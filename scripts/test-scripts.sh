@@ -444,46 +444,76 @@ if [ "$(uname -s)" = Darwin ]; then
   expect 0 "isolate: --prune after that run" env HOME="$fh" scripts/isolate.sh --prune
   [ ! -e "$run" ] && ok "isolate: the next prune removes that cache" || bad "isolate: the next prune removes that cache"
   # A check ends what its command leaves behind: a program in a process
-  # group of its own whose parent ends after three seconds, as a test that
-  # reaches its time limit leaves one.
-  mkdir -p "$tmp/wt-left" && git -C "$tmp/wt-left" init -q
-  leave='set -m; (sleep 300 & echo $! > "$0"; sleep 3)'
-  check=(env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-left" --)
-  left="$tmp/wt-left/left"
-  # left_run <command>: starts it as a check in the background and waits
-  # until the program it leaves runs and the supervisor has seen it.
+  # group of its own. In the first case its parent ends before the command,
+  # as when a test reaches its time limit; it lives for six seconds, twice
+  # the longest gap between two looks of the supervisor (supervise.go). In
+  # the others the command is its parent, which the supervisor finds also
+  # when it stops.
+  mkdir -p "$tmp/wt-left" "$tmp/left-tmp" && git -C "$tmp/wt-left" init -q
+  left="$tmp/wt-left/left" stopping="$tmp/wt-left/stopping" release="$tmp/wt-left/release"
+  leave='set -m; sleep 300 & echo $! > left; set +m;'
+  # left_start <command>: starts it as a check in the background.
+  left_start() {
+    rm -f "$left" "$stopping" "$release"
+    env -u CI -u GITHUB_ACTIONS HOME="$fh" TMPDIR="$tmp/left-tmp" scripts/isolate.sh check "$tmp/wt-left" -- /bin/sh -c "$1" > "$tmp/left.out" 2>&1 & cpid=$!
+  }
+  # left_run <command>: also waits until the program to leave behind runs.
+  # The first check here builds the tool with an empty cache: up to a minute.
   left_run() {
-    rm -f "$left"
-    TMPDIR="$tmp/left-tmp" "${check[@]}" /bin/sh -c "$1" "$left" > "$tmp/left.out" 2>&1 & cpid=$!
-    waitfile "$left" && kill -0 "$(cat "$left")" 2>/dev/null && ok "isolate: the program to leave behind runs" || bad "isolate: the program to leave behind runs ($(head -c 300 "$tmp/left.out"))"
+    left_start "$1"
+    for _ in 1 2 3 4 5 6; do waitfile "$left" && break; done
+    [ -s "$left" ] && kill -0 "$(cat "$left")" 2>/dev/null && ok "isolate: the program to leave behind runs" || bad "isolate: the program to leave behind runs ($(head -c 300 "$tmp/left.out"))"
   }
-  # left_clean <name>: the program, the temporary directory and the lease
-  # are gone.
-  left_clean() {
-    gone_now "$left" "isolate: $1: the program left behind is gone"
-    [ -z "$(ls -A "$tmp/left-tmp")" ] && ok "isolate: $1: the temporary directory is gone" || bad "isolate: $1: the temporary directory is gone"
-    ! ls "$(cdir check "$tmp/wt-left")".lease.* >/dev/null 2>&1 && ok "isolate: $1: the lease is gone" || bad "isolate: $1: the lease is gone"
+  left_lease() { ls "$(cdir check "$tmp/wt-left")".lease.* >/dev/null 2>&1; }
+  # left_end <status> <name>: the check ends with that status, and its
+  # temporary directory and its lease are gone.
+  left_end() {
+    local st=0; wait "$cpid" || st=$?
+    [ "$st" -eq "$1" ] && ok "isolate: $2: status $1" || bad "isolate: $2: status $1 (exit $st: $(head -c 300 "$tmp/left.out"))"
+    [ -z "$(ls -A "$tmp/left-tmp")" ] && ok "isolate: $2: the temporary directory is gone" || bad "isolate: $2: the temporary directory is gone"
+    left_lease && bad "isolate: $2: the lease is gone" || ok "isolate: $2: the lease is gone"
   }
-  mkdir -p "$tmp/left-tmp"
-  for want in 0 7; do
-    left_run "$leave; exit $want"
-    st=0; wait "$cpid" || st=$?
-    [ "$st" -eq "$want" ] && ok "isolate: a check that leaves a program keeps its status $want" || bad "isolate: a check that leaves a program keeps its status $want (exit $st)"
-    left_clean "after status $want"
-  done
+  left_run "($leave sleep 6); exit 0"
+  left_end 0 "the program's parent ended first"
+  gone_now "$left" "isolate: the program's parent ended first: the program is gone"
+  left_run "$leave sleep 6; exit 7"
+  left_end 7 "a command that fails"
+  gone_now "$left" "isolate: a command that fails: the program is gone"
+  left_run "$leave sleep 6; kill -KILL \$\$"
+  left_end 137 "a command that is killed"
+  gone_now "$left" "isolate: a command that is killed: the program is gone"
   for sig in HUP:129 INT:130 TERM:143; do
-    left_run "$leave; sleep 300"
-    sleep 4
+    # A value of CHIDOLI_SIGNALS_RESET left by another process changes nothing.
+    export CHIDOLI_SIGNALS_RESET=1
+    left_run "$leave sleep 300"
+    unset CHIDOLI_SIGNALS_RESET
     kill -"${sig%:*}" "$cpid"
-    st=0; wait "$cpid" || st=$?
-    [ "$st" -eq "${sig#*:}" ] && ok "isolate: SIG${sig%:*} stops a check (${sig#*:})" || bad "isolate: SIG${sig%:*} stops a check (exit $st)"
-    left_clean "after SIG${sig%:*}"
+    # An ignored signal must show as a failure, not hold the tests up.
+    ( sleep 40; kill -KILL "$cpid" ) 2>/dev/null & guard=$!
+    left_end "${sig#*:}" "SIG${sig%:*}"
+    kill "$guard" 2>/dev/null || true
+    gone_now "$left" "isolate: SIG${sig%:*}: the program is gone"
   done
-  left_run "$leave; sleep 300"
-  sleep 4
+  # While the command stops, the directory and the lease are still there,
+  # and a second signal changes nothing.
+  left_run "$leave trap 'echo x > stopping; i=0; while [ ! -e release ] && [ \$i -lt 25 ]; do sleep 0.1; i=\$((i + 1)); done; exit 0' TERM; while :; do sleep 0.1; done"
+  kill -TERM "$cpid"
+  waitfile "$stopping" && ok "isolate: the command is told to stop" || bad "isolate: the command is told to stop"
+  kill -INT "$cpid" 2>/dev/null || true
+  sleep 0.3
+  [ -n "$(ls -A "$tmp/left-tmp")" ] && left_lease && kill -0 "$cpid" 2>/dev/null && ok "isolate: the check waits for the command before it cleans up" || bad "isolate: the check waits for the command before it cleans up"
+  : > "$release"
+  left_end 143 "a second signal"
+  gone_now "$left" "isolate: a second signal: the program is gone"
+  # A signal while the check still prepares: its lease is there.
+  left_start "$leave sleep 300"
+  for _ in $(seq 100); do left_lease && break; sleep 0.05; done
+  kill -TERM "$cpid"
+  left_end 143 "SIGTERM at the start"
+  [ ! -e "$left" ] || gone_now "$left" "isolate: SIGTERM at the start: the program is gone"
+  left_run "$leave sleep 300"
   kill -KILL "$cpid"; wait "$cpid" 2>/dev/null || true
-  for _ in $(seq 150); do kill -0 "$(cat "$left")" 2>/dev/null || break; sleep 0.1; done
-  gone_now "$left" "isolate: after SIGKILL: the program left behind is gone"
+  gone "$left" "isolate: SIGKILL: the program is gone"
   rm -rf "$tmp/wt-left" "$tmp/left-tmp"
   expect 2 "isolate: --prune takes no argument" env HOME="$fh" scripts/isolate.sh --prune x
   expect 2 "isolate: --cache-dir needs a mode" env HOME="$fh" scripts/isolate.sh --cache-dir other "$tmp/wt-live"

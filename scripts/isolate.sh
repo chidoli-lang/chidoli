@@ -59,7 +59,8 @@
 # script dies, even by SIGKILL, it stops everything the command started. It
 # finds processes by looking again and again, so one that leaves its
 # process group and loses its parent between two looks can escape; see
-# scripts/tool/supervise.go. It adds no time limit.
+# scripts/tool/supervise.go. It adds no time limit. After a SIGKILL the
+# temporary directory stays; a later prune removes the lease with the cache.
 # In GitHub Actions (CI=true and GITHUB_ACTIONS=true), whose machine holds
 # no credentials of the maintainer, it runs the command as is; the
 # orchestrator never sets these. Without a sandbox it refuses (exit 2).
@@ -252,10 +253,11 @@ if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
 fi
 
 # A shell that starts a check in the background makes it ignore SIGINT, which
-# bash cannot undo; the tool starts this script again with default handling.
-if [ "$mode" = check ] && [ -z "$self_test" ] && [ "${CHIDOLI_SIGNALS_RESET:-}" != 1 ]; then
+# bash cannot undo; the tool starts this script again with default handling,
+# under the same PID, so a value left by another process does not count.
+if [ "$mode" = check ] && [ -z "$self_test" ] && [ "${CHIDOLI_SIGNALS_RESET:-}" != "$$" ]; then
   tool=$("$(cd "$(dirname "$0")" && pwd -P)/build-tool.sh") || exit 2
-  CHIDOLI_SIGNALS_RESET=1 exec "$tool" default-signals "$BASH" "$0" "$@"
+  CHIDOLI_SIGNALS_RESET=$$ exec "$tool" default-signals "$BASH" "$0" "$@"
 fi
 unset CHIDOLI_SIGNALS_RESET
 
@@ -524,14 +526,17 @@ if [ -z "$self_test" ]; then
     env -i "${environment[@]}" "${sandbox[@]}" "$@" || st=$?
     exit "$st"
   fi
-  # The supervisor is the only background process of a check, so $! is its
-  # PID, also in a signal that comes before the next line. The temporary
-  # directory goes (EXIT) only after the supervisor has ended.
+  # The supervisor is the only background process of a check. jobs names it
+  # while this shell has not reaped it, so no signal reaches another process
+  # that got its PID. The temporary directory goes (EXIT) only after the
+  # supervisor has ended.
   on_signal() {
+    local sup
     trap '' HUP INT TERM    # a second signal must not cut this short
-    if [ -n "${!:-}" ]; then
-      kill -TERM "$!" 2>/dev/null || true
-      wait "$!" 2>/dev/null || true
+    sup=$(jobs -pr)
+    if [ -n "$sup" ]; then
+      kill -TERM "$sup" 2>/dev/null || true
+      wait "$sup" 2>/dev/null || true
     fi
     exit $(( 128 + $1 ))
   }
@@ -540,6 +545,7 @@ if [ -z "$self_test" ]; then
   trap 'on_signal 15' TERM
   "$tool" supervise "$$" 0 3 -- env -i "${environment[@]}" "${sandbox[@]}" "$@" < /dev/null &
   wait "$!" || st=$?
+  trap '' HUP INT TERM      # nor must one cut the cleanup short
   exit "$st"
 fi
 
