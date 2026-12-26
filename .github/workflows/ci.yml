@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [command, conformance, tests, rest]
+        part: [command, stack, conformance, tests, rest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +80,10 @@ jobs:
           # The tests of ./tests that the part "conformance" runs. The part
           # "tests" skips exactly these, so each test runs in one of them.
           CONFORMANCE: ^Test(Compiler|Interp)Conformance$
+          # The tests of the command about stack frames and inlining, about
+          # half of its time, run in the part "stack". The part "command"
+          # skips exactly these, so each test runs in one of them.
+          STACK: Frame|Inlin|Slot|Stack|ThirdAttempt
         run: |
           case "$PART" in
             rest)
@@ -92,7 +96,24 @@ jobs:
               # shellcheck disable=SC2086
               go test $rest
               ;;
-            command) go test ./compiler/cmd/chidoli ;;
+            command | stack)
+              listed=$(go test -list . ./compiler/cmd/chidoli)
+              names=$(grep -E '^(Test|Fuzz|Example)[[:alnum:]_]*$' <<< "$listed")
+              if [ "$PART" = command ]; then
+                # Fails if every test is in the other part.
+                rest=$(grep -vE "^Test.*($STACK)" <<< "$names")
+                echo "$(wc -l <<< "$rest") of $(wc -l <<< "$names") tests"
+                go test -skip "^Test.*($STACK)" ./compiler/cmd/chidoli
+              else
+                # Tests that get other names run in "command". This part
+                # fails once one of the words matches no test at all.
+                for word in ${STACK//|/ }; do
+                  grep -q "^Test.*$word" <<< "$names" || { echo "No test named $word"; exit 1; }
+                done
+                echo "$(grep -cE "^Test.*($STACK)" <<< "$names") of $(wc -l <<< "$names") tests"
+                go test -run "^Test.*($STACK)" ./compiler/cmd/chidoli
+              fi
+              ;;
             conformance)
               # If the tests get other names, "tests" runs them again and
               # this part fails instead of passing with nothing to run.
