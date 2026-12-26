@@ -489,14 +489,14 @@ if [ "$(uname -s)" = Darwin ]; then
     unset CHIDOLI_SIGNALS_RESET
     kill -"${sig%:*}" "$cpid"
     # An ignored signal must show as a failure, not hold the tests up.
-    ( sleep 40; kill -KILL "$cpid" ) 2>/dev/null & guard=$!
+    for _ in $(seq 200); do alive "$cpid" || break; sleep 0.2; done
+    ! alive "$cpid" || kill -KILL "$cpid"
     left_end "${sig#*:}" "SIG${sig%:*}"
-    kill "$guard" 2>/dev/null || true
     gone_now "$left" "isolate: SIG${sig%:*}: the program is gone"
   done
   # While the command stops, the directory and the lease are still there,
   # and a second signal changes nothing.
-  left_run "$leave trap 'echo x > stopping; i=0; while [ ! -e release ] && [ \$i -lt 25 ]; do sleep 0.1; i=\$((i + 1)); done; exit 0' TERM; while :; do sleep 0.1; done"
+  left_run "trap 'echo x > stopping; i=0; while [ ! -e release ] && [ \$i -lt 25 ]; do sleep 0.1; i=\$((i + 1)); done; exit 0' TERM; $leave while :; do sleep 0.1; done"
   kill -TERM "$cpid"
   waitfile "$stopping" && ok "isolate: the command is told to stop" || bad "isolate: the command is told to stop"
   kill -INT "$cpid" 2>/dev/null || true
@@ -508,6 +508,7 @@ if [ "$(uname -s)" = Darwin ]; then
   # A signal while the check still prepares: its lease is there.
   left_start "$leave sleep 300"
   for _ in $(seq 100); do left_lease && break; sleep 0.05; done
+  left_lease && ok "isolate: SIGTERM at the start: the lease is there" || bad "isolate: SIGTERM at the start: the lease is there"
   kill -TERM "$cpid"
   left_end 143 "SIGTERM at the start"
   [ ! -e "$left" ] || gone_now "$left" "isolate: SIGTERM at the start: the program is gone"

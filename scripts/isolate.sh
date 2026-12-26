@@ -59,7 +59,8 @@
 # script dies, even by SIGKILL, it stops everything the command started. It
 # finds processes by looking again and again, so one that leaves its
 # process group and loses its parent between two looks can escape; see
-# scripts/tool/supervise.go. It adds no time limit. After a SIGKILL the
+# scripts/tool/supervise.go. It adds no time limit, and the
+# command reads its standard input from /dev/null. After a SIGKILL the
 # temporary directory stays; a later prune removes the lease with the cache.
 # In GitHub Actions (CI=true and GITHUB_ACTIONS=true), whose machine holds
 # no credentials of the maintainer, it runs the command as is; the
@@ -527,8 +528,8 @@ if [ -z "$self_test" ]; then
     exit "$st"
   fi
   # The supervisor is the only background process of a check. jobs names it
-  # while this shell has not reaped it, so no signal reaches another process
-  # that got its PID. The temporary directory goes (EXIT) only after the
+  # only while it runs, so an old PID, which another process may have got by
+  # now, is not used. The temporary directory goes (EXIT) only after the
   # supervisor has ended.
   on_signal() {
     local sup
