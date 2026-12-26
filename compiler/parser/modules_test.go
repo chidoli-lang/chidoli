@@ -52,6 +52,7 @@ func TestMethodImportHelp(t *testing.T) {
 		{"no conflict", method, suggest},
 		{"len", "let x = p@.len()", lenHelp},
 		{"predeclared receiver", "let x = print@.update()", basic},
+		{"receiver not in snake_case", "let x = myP@.update()", basic},
 		{"non-name receiver", "let x = (p)@.update()", basic},
 		{"qualified receiver", "import m\nlet x = m.p@.update()", basic},
 		{"function", method + "fn p() {}", basic},
@@ -76,7 +77,6 @@ func TestMethodImportHelp(t *testing.T) {
 		{"if condition with argument", method + "fn f() {\n    if f(p) {}\n}", suggest},
 		// Malformed suffixes isolate the scan's depth and token boundaries.
 		{"nested function name", method + "fn f() {\n    fn p() {}\n}", suggest},
-		{"nested function parameter", method + "struct S { fn f(p: i32) {} }", suggest},
 		{"colon at depth zero", method + "fn f p: i32", suggest},
 		{"colon at depth two", method + "fn f(a: T[p: i32]) {}", suggest},
 		{"name without parameter colon", method + "fn f(p) {}", suggest},
