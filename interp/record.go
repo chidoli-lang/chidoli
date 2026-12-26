@@ -43,7 +43,8 @@ var (
 	canonF64NaNBytes = [8]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
 )
 
-func validRecordVersion(version string) bool {
+// ValidRecordVersion reports whether version is a supported record format version.
+func ValidRecordVersion(version string) bool {
 	return version == "v0.0.7" || version == "v0.1.0"
 }
 
@@ -103,7 +104,7 @@ var recordOpenHook func(path string)
 // copies it whole in the same pass, so that the run does not depend on the file
 // (18.1). Call SetProgramHash before running. Every error is one with exit code 2.
 func OpenRecordVersion(path string, version string) (*Record, error) {
-	if !validRecordVersion(version) {
+	if !ValidRecordVersion(version) {
 		return nil, fmt.Errorf("invalid record version %q", version)
 	}
 	// 18.1: a regular file, found without opening the file.
@@ -200,7 +201,7 @@ const (
 // and returns its hash. It keeps one part of one line at a time, so its memory
 // does not grow with the record or with a line of it (12.6).
 func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
-	if !validRecordVersion(version) {
+	if !ValidRecordVersion(version) {
 		return "", fmt.Errorf("invalid record version %q", version)
 	}
 	prefix := recordPrefix(version)
@@ -816,6 +817,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		rec.badCall(pos, x.CName)
 	}
 	var res Value
+	nextRes := rec.nextRes
 	if x.ReturnType != nil {
 		if !rec.matchByte(' ') {
 			rec.badCall(pos, x.CName)
@@ -832,8 +834,8 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if x.ReturnType.Kind == TyOption && x.ReturnType.Elem.Kind == TyResource {
 			if word == "none" {
 				res = makeCase(x.ReturnType, 0, Value{})
-			} else if next := rec.nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
-				rec.nextRes = next
+			} else if next := nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
+				nextRes = next
 				res = makeCase(x.ReturnType, 1, Value{u: next})
 			} else {
 				rec.badCall(pos, x.CName)
@@ -845,6 +847,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			}
 		}
 		if !hasMut {
+			rec.nextRes = nextRes
 			return res
 		}
 	} else if !hasMut {
@@ -878,6 +881,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 				if _, err := rec.lines.Discard(lf + 1); err != nil {
 					panic(&StopError{IsReadErr: true})
 				}
+				rec.nextRes = nextRes
 				return res
 			}
 		}
@@ -896,6 +900,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			rec.badCall(pos, x.CName)
 		}
 	}
+	rec.nextRes = nextRes
 	return res
 }
 
