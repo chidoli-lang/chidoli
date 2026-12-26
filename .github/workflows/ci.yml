@@ -98,15 +98,15 @@ jobs:
               ;;
             command | stack)
               listed=$(go test -list . ./compiler/cmd/chidoli)
-              names=$(grep -E '^(Test|Fuzz|Example)' <<< "$listed")
+              names=$(grep -E '^(Test|Fuzz|Example)[[:alnum:]_]*$' <<< "$listed")
               if [ "$PART" = command ]; then
                 # Fails if every test is in the other part.
                 rest=$(grep -vE "^Test.*($STACK)" <<< "$names")
                 echo "$(wc -l <<< "$rest") of $(wc -l <<< "$names") tests"
                 go test -skip "^Test.*($STACK)" ./compiler/cmd/chidoli
               else
-                # If the tests get other names, "command" runs them, and
-                # this part fails instead of running less and less.
+                # Tests that get other names run in "command". This part
+                # fails once one of the words matches no test at all.
                 for word in ${STACK//|/ }; do
                   grep -q "^Test.*$word" <<< "$names" || { echo "No test named $word"; exit 1; }
                 done
