@@ -965,11 +965,11 @@ const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
 const inlinePrefix = functionPrefix + "__attribute__((always_inline)) inline "
 
-// StackRetryDefinition returns the symbol and non-inline definition for a
+// stackRetryDefinition returns the symbol and non-inline definition for a
 // generated function, or an empty symbol if line is not a definition.
 // Declarations end with a semicolon. The caller never marks wrappers of
 // external functions.
-func StackRetryDefinition(line string) (string, string) {
+func stackRetryDefinition(line string) (string, string) {
 	name, tail := functionDefinition(line)
 	if name == "" {
 		return "", line
@@ -977,7 +977,7 @@ func StackRetryDefinition(line string) (string, string) {
 	return name, noinlinePrefix + tail
 }
 
-// InlineDefinition is StackRetryDefinition for a definition that the C
+// InlineDefinition is stackRetryDefinition for a definition that the C
 // compiler always inlines.
 func InlineDefinition(line string) (string, string) {
 	name, tail := functionDefinition(line)

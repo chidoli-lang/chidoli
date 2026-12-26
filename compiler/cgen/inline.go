@@ -1,6 +1,9 @@
 package cgen
 
 import (
+	"bufio"
+	"errors"
+	"io"
 	"maps"
 	"slices"
 
@@ -99,6 +102,77 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 			if g.unmarked == 0 && g.places != 0 {
 				ready = append(ready, g)
 			}
+		}
+	}
+}
+
+// WriteInline copies generated C with the selected functions marked for inlining.
+func WriteInline(in io.Reader, out io.Writer, functions map[string]bool) error {
+	return rewriteC(in, out, "", func(line string) string {
+		if name, definition := InlineDefinition(line); functions[name] {
+			return definition
+		}
+		return line
+	})
+}
+
+// ErrMissingRetryDefinition reports a missing definition after a successful rewrite.
+var ErrMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
+
+// WriteStackRetry copies generated C with inlining disabled for Chidoli
+// functions and optimization disabled for the marked functions.
+func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked map[string]bool) error {
+	preamble := ""
+	if len(marked) != 0 {
+		// Clang also defines __GNUC__.
+		preamble = `#if defined(__clang__)
+#define CHD_STACK_UNOPTIMIZED __attribute__((optnone))
+#elif defined(__GNUC__)
+#define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
+#else
+#define CHD_STACK_UNOPTIMIZED
+#endif
+`
+	}
+	seen := make(map[string]bool)
+	err := rewriteC(in, out, preamble, func(line string) string {
+		name, definition := stackRetryDefinition(line)
+		if costs[name] <= 0 {
+			return line
+		}
+		seen[name] = true
+		if marked[name] {
+			return "CHD_STACK_UNOPTIMIZED " + definition
+		}
+		return definition
+	})
+	if err != nil {
+		return err
+	}
+	for name, cost := range costs {
+		if cost > 0 && !seen[name] {
+			return ErrMissingRetryDefinition
+		}
+	}
+	return nil
+}
+
+// rewriteC copies the C from in, after preamble, with each line changed by rewrite.
+func rewriteC(in io.Reader, out io.Writer, preamble string, rewrite func(line string) string) error {
+	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
+	if _, err := writer.WriteString(preamble); err != nil {
+		return err
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if _, err := writer.WriteString(rewrite(line)); err != nil {
+			return err
+		}
+		if err == io.EOF {
+			return writer.Flush()
 		}
 	}
 }
