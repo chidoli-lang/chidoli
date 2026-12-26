@@ -41,9 +41,6 @@ func firstDiffLine(in, out []byte) int {
 	for end < min(len(in), len(out)) && in[end] == out[end] {
 		end++
 	}
-	if end == len(in) && end > 0 && in[end-1] == '\n' {
-		end--
-	}
 	return bytes.Count(in[:end], []byte{'\n'}) + 1
 }
 

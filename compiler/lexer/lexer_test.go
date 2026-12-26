@@ -63,7 +63,7 @@ func TestTokens(t *testing.T) {
 		"0.5 1_000.2_3E-5_6 18446744073709551616.0 0x1e-3 0..n " +
 		"0xFFFF_FFFF_FFFF_FFFF 18446744073709551615 " +
 		"+ - * / % x & | ^ ~ << >> == != < <= > >= = += -= *= /= %= &= |= ^= <<= >>= " +
-		"( ) [ ] { } , : . .. ->"
+		"( ) [ ] { } , : . .. -> 42"
 	want := []Kind{
 		"fn", "struct", "let", "var", "if", "else", "for", "in", "break", "continue",
 		"return", "and", "or", "not", "true", "false", "ref", "mut", "arena",
@@ -72,7 +72,7 @@ func TestTokens(t *testing.T) {
 		Float, Float, Float, Integer, "-", Integer, Integer, "..", Identifier, Integer, Integer,
 		"+", "-", "*", "/", "%", Identifier, "&", "|", "^", "~", "<<", ">>",
 		"==", "!=", "<", "<=", ">", ">=", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
-		"(", ")", "[", "]", "{", "}", ",", ":", ".", "..", "->", EOF,
+		"(", ")", "[", "]", "{", "}", ",", ":", ".", "..", "->", Integer, NL, EOF,
 	}
 	tokens, err := Scan([]byte(source))
 	if err != nil {
