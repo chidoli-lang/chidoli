@@ -43,8 +43,7 @@ var (
 	canonF64NaNBytes = [8]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
 )
 
-// ValidRecordVersion reports whether version is a supported record format version.
-func ValidRecordVersion(version string) bool {
+func validRecordVersion(version string) bool {
 	return version == "v0.0.7" || version == "v0.1.0"
 }
 
@@ -104,7 +103,7 @@ var recordOpenHook func(path string)
 // copies it whole in the same pass, so that the run does not depend on the file
 // (18.1). Call SetProgramHash before running. Every error is one with exit code 2.
 func OpenRecordVersion(path string, version string) (*Record, error) {
-	if !ValidRecordVersion(version) {
+	if !validRecordVersion(version) {
 		return nil, fmt.Errorf("invalid record version %q", version)
 	}
 	// 18.1: a regular file, found without opening the file.
@@ -201,7 +200,7 @@ const (
 // and returns its hash. It keeps one part of one line at a time, so its memory
 // does not grow with the record or with a line of it (12.6).
 func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
-	if !ValidRecordVersion(version) {
+	if !validRecordVersion(version) {
 		return "", fmt.Errorf("invalid record version %q", version)
 	}
 	prefix := recordPrefix(version)

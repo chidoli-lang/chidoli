@@ -32,16 +32,19 @@ func checkReadmeTable(readme string, files []string) error {
 	if start < 0 {
 		return fmt.Errorf("README.md has no | File | Rules | table")
 	}
+	if start+1 >= len(lines) || lines[start+1] != "| --- | --- |" {
+		return fmt.Errorf("expected table separator | --- | --- |")
+	}
 
 	seen := make(map[string]bool, len(files))
-	// Skip header and separator row.
-	for i := start + 2; i < len(lines); i++ {
+	i := start + 2
+	for ; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
 		if !strings.HasPrefix(line, "|") {
 			break
 		}
 		parts := strings.Split(line, "|")
-		if len(parts) < 4 {
+		if len(parts) != 4 || parts[3] != "" {
 			return fmt.Errorf("malformed table row: %q", line)
 		}
 		fileCell := strings.TrimSpace(parts[1])
@@ -59,6 +62,11 @@ func checkReadmeTable(readme string, files []string) error {
 		}
 		if !readmeSectionRE.MatchString(rulesCell) {
 			return fmt.Errorf("row for %q has no section number", path)
+		}
+	}
+	for ; i < len(lines); i++ {
+		if line := strings.TrimSpace(lines[i]); strings.HasPrefix(line, "|") {
+			return fmt.Errorf("unexpected table line after table: %q", line)
 		}
 	}
 
@@ -147,6 +155,28 @@ func TestCheckReadmeTable(t *testing.T) {
 				"| `a.go` | A without section |\n",
 			files: []string{"a.go"},
 			want:  `no section number`,
+		},
+		{
+			name: "bad_separator",
+			readme: "| File | Rules |\n| --- | --- | --- |\n" +
+				"| `a.go` | A (§1) |\n",
+			files: []string{"a.go"},
+			want:  `table separator`,
+		},
+		{
+			name: "extra_cell",
+			readme: "| File | Rules |\n| --- | --- |\n" +
+				"| `a.go` | A (§1) | extra |\n",
+			files: []string{"a.go"},
+			want:  `malformed table row`,
+		},
+		{
+			name: "trailing_pipe_line",
+			readme: "| File | Rules |\n| --- | --- |\n" +
+				"| `a.go` | A (§1) |\n\n" +
+				"| `extra.go` | B (§2) |\n",
+			files: []string{"a.go"},
+			want:  `after table`,
 		},
 	}
 	for _, tc := range cases {
