@@ -44,7 +44,5 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
 | 2026-12-25 | — | judgment | Decided #905 (A and B): one check for each kind of finding that comes back, and trials of faults in nightly runs of their own, with the conditions listed there |
 | 2026-12-26 | — | judgment | Approved #916, which carries out #905, to be merged after v0.0.7 was accepted; asked that the workflow reviews judge it by the share of faults noticed, the number tried, the cost and whether fewer issues come up; after the acceptance approved its last state, which counts only the issues from reviews that repeat a known kind of finding, without a further review of that paragraph |
-| 2026-12-26 | v0.1.0 | judgment | Asked for a `human/` pull request that archives the rows of v0.0.7 and says in the README that it is accepted |
-| 2026-12-26 | v0.1.0 | judgment | Decided #923 (A, X): for pull requests of v0.1.0 a noted refusal of Copilot for lack of quota counts as its answered review, and every other review, check and approval stays; Codex reads all of #916 once more; asked that the term of each exception is checked whenever the version changes |
-| 2026-12-26 | v0.1.0 | judgment | Approved #924 (A), the fixes for the trials of faults: a run that fails without need because of an unusual file name in a `//line` comment is better than a wrong report of success |
-| 2026-12-26 | v0.1.0 | judgment | Confirmed the syntax of v0.1.0 (#925, all six questions A; D33) |
+| 2026-12-26 | — | judgment | Asked for two plans for the time after v0.1.0: a comparison with other languages in a repository of its own (#994), and a website that introduces the language (#995) |
+| 2026-12-27 | v0.1.1 | judgment | Agreed to a `human/` pull request that archives the rows of v0.1.0 and says in the README that it is accepted |
