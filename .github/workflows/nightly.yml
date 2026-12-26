@@ -33,16 +33,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build:
-          - { name: clang, cc: clang, sanitize: "0" }
-          - { name: gcc, cc: gcc, sanitize: "0" }
-          - { name: undefined behavior, cc: clang, sanitize: "1" }
-          - { name: addresses, cc: clang, sanitize: address }
-        # Together the two parts run every test of tests/ once.
-        part:
-          - { name: suite, filter: "-skip" }
-          - { name: random programs, filter: "-run" }
-    name: checks (${{ matrix.build.name }}, ${{ matrix.part.name }})
+        # Together the parts of a build run every test of tests/ once. The
+        # builds with a sanitizer are slow, so their random programs run in two
+        # jobs (#997): "plain" has those named idx, "other" all the rest.
+        include:
+          - { build: clang, cc: clang, sanitize: "0", part: suite }
+          - { build: clang, cc: clang, sanitize: "0", part: random programs }
+          - { build: gcc, cc: gcc, sanitize: "0", part: suite }
+          - { build: gcc, cc: gcc, sanitize: "0", part: random programs }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: suite }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: plain random programs }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: other random programs }
+          - { build: addresses, cc: clang, sanitize: address, part: suite }
+          - { build: addresses, cc: clang, sanitize: address, part: plain random programs }
+          - { build: addresses, cc: clang, sanitize: address, part: other random programs }
+    name: checks (${{ matrix.build }}, ${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -50,16 +55,59 @@ jobs:
           go-version-file: go.mod
       - name: Conformance suite or random programs
         env:
-          CC: ${{ matrix.build.cc }}
-          CHIDOLI_SANITIZE: ${{ matrix.build.sanitize }}
+          CC: ${{ matrix.cc }}
+          CHIDOLI_SANITIZE: ${{ matrix.sanitize }}
           CHIDOLI_RANDOM_SEED: ${{ github.run_number }}
           CHIDOLI_RANDOM_COUNT: ${{ github.event_name == 'push' && '200' || '1000' }}
+          PART: ${{ matrix.part }}
         run: |
           "$CC" --version
           # Without these lists the suite would skip its programs and pass.
           grep -q '^v0' compiler/conformance.txt
           grep -q '^v0' interp/conformance.txt
-          go test -count=1 -timeout 9m ${{ matrix.part.filter }} '^TestRandomDifferential$' ./tests/
+          all='^TestRandomDifferential$'
+          plain="$all/^seed_[0-9]+\$/^idx_"
+          case "$PART" in
+            suite)
+              go test -count=1 -timeout 9m -skip "$all" ./tests/
+              exit ;;
+            "random programs") filter=(-run "$all") kinds="idx checks mod" ;;
+            "plain random programs") filter=(-run "$plain") kinds="idx" ;;
+            "other random programs") filter=(-run "$all" -skip "$plain") kinds="checks mod" ;;
+            *) echo "unknown part: $PART" >&2; exit 1 ;;
+          esac
+          set -o pipefail
+          log="$RUNNER_TEMP/random-programs.log"
+          go test -v -count=1 -timeout 9m "${filter[@]}" ./tests/ | tee "$log" |
+            awk '!/^=== / && !/^ *--- PASS: /'
+          # go test passes when a filter matches nothing or a test is skipped.
+          # So every program of this part must have passed once, and no other:
+          # idx and checks from 0 on without a gap, mod at every fourth index.
+          awk -v count="$CHIDOLI_RANDOM_COUNT" -v kinds="$kinds" '
+            /^ *--- PASS: TestRandomDifferential\/seed_/ {
+              split($3, name, "/")
+              if (name[3] !~ /^[a-z]+_[0-9]+$/) { print "unexpected program: " $3; bad = 1; next }
+              split(name[3], id, "_")
+              if (seen[id[1], id[2] + 0]++) { print "ran twice: " $3; bad = 1 }
+              ran[id[1]]++
+            }
+            END {
+              n = split(kinds, want, " ")
+              for (i = 1; i <= n; i++) {
+                kind = want[i]
+                step = kind == "mod" ? 4 : 1
+                total = kind == "mod" ? int((count + 3) / 4) : count + 0
+                # Small counts still run every required case of checks.
+                if (kind == "checks" && ran[kind] > total) total = ran[kind]
+                for (k = 0; k < total; k++)
+                  if (!((kind, k * step) in seen)) { print "did not run: " kind "_" k * step; bad = 1 }
+                if (ran[kind] + 0 != total) { print kind ": " ran[kind] + 0 " programs, want " total; bad = 1 }
+                print kind ": " ran[kind] + 0 " programs passed"
+                delete ran[kind]
+              }
+              for (kind in ran) { print "not in this part: " kind; bad = 1 }
+              exit bad
+            }' "$log"
 
   # The documents and the tests of the development scripts. A pull request runs
   # those tests only when it changes scripts/.
