@@ -53,6 +53,13 @@
 # (Xcode's tool cache, kept private: a shared one could redirect clang),
 # and the supervisor's CHIDOLI_SUPERVISED_* mark. Setuid programs such as ps
 # do not run, so the supervisor stays outside (scripts/run-agent.sh).
+# check: the command runs under a supervisor of its own (scripts/tool
+# supervise, also outside the sandbox). When the command ends, when this
+# script gets HUP, INT or TERM (exit status 128 + the signal), or when this
+# script dies, even by SIGKILL, it stops everything the command started. It
+# finds processes by looking again and again, so one that leaves its
+# process group and loses its parent between two looks can escape; see
+# scripts/tool/supervise.go. It adds no time limit.
 # In GitHub Actions (CI=true and GITHUB_ACTIONS=true), whose machine holds
 # no credentials of the maintainer, it runs the command as is; the
 # orchestrator never sets these. Without a sandbox it refuses (exit 2).
@@ -243,6 +250,14 @@ if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
   echo "isolate.sh: no sandbox on this system; agent work runs only on macOS or in CI." >&2
   exit 2
 fi
+
+# A shell that starts a check in the background makes it ignore SIGINT, which
+# bash cannot undo; the tool starts this script again with default handling.
+if [ "$mode" = check ] && [ -z "$self_test" ] && [ "${CHIDOLI_SIGNALS_RESET:-}" != 1 ]; then
+  tool=$("$(cd "$(dirname "$0")" && pwd -P)/build-tool.sh") || exit 2
+  CHIDOLI_SIGNALS_RESET=1 exec "$tool" default-signals "$BASH" "$0" "$@"
+fi
+unset CHIDOLI_SIGNALS_RESET
 
 home=$(cd "$HOME" && pwd -P)
 cache="$home/Library/Caches/chidoli-isolated/$mode"
@@ -505,7 +520,26 @@ sandbox=("$tool" new-session /usr/bin/sandbox-exec -p "$profile" -D HOME="$home"
 cd "$worktree"
 if [ -z "$self_test" ]; then
   st=0
-  env -i "${environment[@]}" "${sandbox[@]}" "$@" || st=$?
+  if [ "$mode" != check ]; then # run-agent.sh supervises these
+    env -i "${environment[@]}" "${sandbox[@]}" "$@" || st=$?
+    exit "$st"
+  fi
+  # The supervisor is the only background process of a check, so $! is its
+  # PID, also in a signal that comes before the next line. The temporary
+  # directory goes (EXIT) only after the supervisor has ended.
+  on_signal() {
+    trap '' HUP INT TERM    # a second signal must not cut this short
+    if [ -n "${!:-}" ]; then
+      kill -TERM "$!" 2>/dev/null || true
+      wait "$!" 2>/dev/null || true
+    fi
+    exit $(( 128 + $1 ))
+  }
+  trap 'on_signal 1' HUP
+  trap 'on_signal 2' INT
+  trap 'on_signal 15' TERM
+  "$tool" supervise "$$" 0 3 -- env -i "${environment[@]}" "${sandbox[@]}" "$@" < /dev/null &
+  wait "$!" || st=$?
   exit "$st"
 fi
 

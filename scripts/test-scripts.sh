@@ -443,6 +443,48 @@ if [ "$(uname -s)" = Darwin ]; then
   ! ls "$run".lease.* >/dev/null 2>&1 && ok "isolate: a run removes its lease at the end" || bad "isolate: a run removes its lease at the end"
   expect 0 "isolate: --prune after that run" env HOME="$fh" scripts/isolate.sh --prune
   [ ! -e "$run" ] && ok "isolate: the next prune removes that cache" || bad "isolate: the next prune removes that cache"
+  # A check ends what its command leaves behind: a program in a process
+  # group of its own whose parent ends after three seconds, as a test that
+  # reaches its time limit leaves one.
+  mkdir -p "$tmp/wt-left" && git -C "$tmp/wt-left" init -q
+  leave='set -m; (sleep 300 & echo $! > "$0"; sleep 3)'
+  check=(env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-left" --)
+  left="$tmp/wt-left/left"
+  # left_run <command>: starts it as a check in the background and waits
+  # until the program it leaves runs and the supervisor has seen it.
+  left_run() {
+    rm -f "$left"
+    TMPDIR="$tmp/left-tmp" "${check[@]}" /bin/sh -c "$1" "$left" > "$tmp/left.out" 2>&1 & cpid=$!
+    waitfile "$left" && kill -0 "$(cat "$left")" 2>/dev/null && ok "isolate: the program to leave behind runs" || bad "isolate: the program to leave behind runs ($(head -c 300 "$tmp/left.out"))"
+  }
+  # left_clean <name>: the program, the temporary directory and the lease
+  # are gone.
+  left_clean() {
+    gone_now "$left" "isolate: $1: the program left behind is gone"
+    [ -z "$(ls -A "$tmp/left-tmp")" ] && ok "isolate: $1: the temporary directory is gone" || bad "isolate: $1: the temporary directory is gone"
+    ! ls "$(cdir check "$tmp/wt-left")".lease.* >/dev/null 2>&1 && ok "isolate: $1: the lease is gone" || bad "isolate: $1: the lease is gone"
+  }
+  mkdir -p "$tmp/left-tmp"
+  for want in 0 7; do
+    left_run "$leave; exit $want"
+    st=0; wait "$cpid" || st=$?
+    [ "$st" -eq "$want" ] && ok "isolate: a check that leaves a program keeps its status $want" || bad "isolate: a check that leaves a program keeps its status $want (exit $st)"
+    left_clean "after status $want"
+  done
+  for sig in HUP:129 INT:130 TERM:143; do
+    left_run "$leave; sleep 300"
+    sleep 4
+    kill -"${sig%:*}" "$cpid"
+    st=0; wait "$cpid" || st=$?
+    [ "$st" -eq "${sig#*:}" ] && ok "isolate: SIG${sig%:*} stops a check (${sig#*:})" || bad "isolate: SIG${sig%:*} stops a check (exit $st)"
+    left_clean "after SIG${sig%:*}"
+  done
+  left_run "$leave; sleep 300"
+  sleep 4
+  kill -KILL "$cpid"; wait "$cpid" 2>/dev/null || true
+  for _ in $(seq 150); do kill -0 "$(cat "$left")" 2>/dev/null || break; sleep 0.1; done
+  gone_now "$left" "isolate: after SIGKILL: the program left behind is gone"
+  rm -rf "$tmp/wt-left" "$tmp/left-tmp"
   expect 2 "isolate: --prune takes no argument" env HOME="$fh" scripts/isolate.sh --prune x
   expect 2 "isolate: --cache-dir needs a mode" env HOME="$fh" scripts/isolate.sh --cache-dir other "$tmp/wt-live"
   chmod -R u+w "$fh"
