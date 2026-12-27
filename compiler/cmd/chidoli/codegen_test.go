@@ -606,16 +606,39 @@ fn main() {
 `, "a\x00\nb\n4\n0\n\n0\n169\n", "", "--sanitize")
 }
 
-func TestPrintStringShortWrites(t *testing.T) {
+// buildWithShim compiles the C of a program with a stand-in for a system call
+// put after the system headers.
+func buildWithShim(t *testing.T, source, shim string) string {
+	t.Helper()
 	dir := t.TempDir()
 	cFile, exe := filepath.Join(dir, "program.c"), filepath.Join(dir, "program")
-	buildProgram(t, `fn main() {
+	buildProgram(t, source, "--emit-c", cFile)
+	emitted, err := os.ReadFile(cFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lastHeader = "#include <unistd.h>\n"
+	before, after, ok := strings.Cut(string(emitted), lastHeader)
+	if !ok {
+		t.Fatal("missing runtime header " + lastHeader)
+	}
+	if err := os.WriteFile(cFile, []byte(before+lastHeader+shim+after), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if _, err := interrupts(nil).compileC(compilerName(), cFile, exe, false, &stderr); err != nil {
+		t.Fatalf("compile with the shim: %v\n%s", err, stderr.String())
+	}
+	return exe
+}
+
+func TestPrintStringShortWrites(t *testing.T) {
+	exe := buildWithShim(t, `fn main() {
     print("x")
     print("abcde")
     print("")
 }
-`, "--emit-c", cFile)
-	const shim = `
+`, `
 static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
     // x then LF, ab then an error, cde and LF together, then the empty line.
     static const int steps[] = {1, 1, 2, -1, 0, 1};
@@ -632,23 +655,7 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
     return write(fd, parts[0].iov_base, (size_t)size);
 }
 #define writev test_writev
-`
-	emitted, err := os.ReadFile(cFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const lastHeader = "#include <unistd.h>\n"
-	before, after, ok := strings.Cut(string(emitted), lastHeader)
-	if !ok {
-		t.Fatal("missing runtime header " + lastHeader)
-	}
-	if err := os.WriteFile(cFile, []byte(before+lastHeader+shim+after), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if _, err := interrupts(nil).compileC(compilerName(), cFile, exe, false, &stderr); err != nil {
-		t.Fatalf("compile with writev shim: %v\n%s", err, stderr.String())
-	}
+`)
 	for _, tc := range []struct {
 		fault, stdout string
 		exit          int
@@ -666,6 +673,38 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 				t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit %d and stdout %q", err, out, stderr.String(), tc.exit, tc.stdout)
 			}
 		})
+	}
+}
+
+// Integers, booleans and the line of a stop go through write, which may take
+// only a part or be interrupted. The record is written by the same function.
+func TestShortWrites(t *testing.T) {
+	exe := buildWithShim(t, `fn main() {
+    print(-1234567890)
+    print(true)
+    let xs = [1, 2]
+    var i = 2
+    print(xs[i])
+}
+`, `
+static ssize_t test_write(int fd, const void *data, size_t size) {
+    static int calls;
+    if (++calls % 3 == 0) {
+        errno = EINTR;
+        return -1;
+    }
+    return write(fd, data, size < 3 ? size : 3);
+}
+#define write test_write
+`)
+	cmd := exec.Command(exe)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if cmd.ProcessState.ExitCode() != 101 || string(out) != "-1234567890\ntrue\n" ||
+		!strings.HasPrefix(stderr.String(), "stop[R0201] ") || !strings.HasSuffix(stderr.String(), "\n") ||
+		!strings.Contains(stderr.String(), ":6:13: ") {
+		t.Fatalf("run returned %v, stdout = %q, stderr = %q", err, out, stderr.String())
 	}
 }
 
