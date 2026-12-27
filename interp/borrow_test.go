@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -598,6 +599,73 @@ func TestSpanTree(t *testing.T) {
 		}
 		if spanOverlaps(root, 100, 104, &checks) {
 			t.Fatalf("[100,104) overlaps, want none")
+		}
+	})
+
+	t.Run("overlap_seen_only_in_right_child_of_left_subtree", func(t *testing.T) {
+		t.Parallel()
+		// Rule 8.7: maxEnd of left child [2,3) must include its right child [5,20).
+		var steps, checks uint64
+		var root *spanNode
+		for _, s := range [][2]int64{{8, 9}, {2, 3}, {10, 11}, {5, 20}} {
+			root = spanInsert(root, s[0], s[1], &steps)
+		}
+		if !spanOverlaps(root, 15, 16, &checks) {
+			t.Fatalf("[15,16) does not overlap, want overlap with [5,20)")
+		}
+	})
+
+	t.Run("remove_root_after_rebalance_keeps_left_child", func(t *testing.T) {
+		t.Parallel()
+		// Rule 8.7: removing [1,2) after inserting [0,1), [2,3), [1,2) leaves [0,1) reachable.
+		var steps, checks uint64
+		var root *spanNode
+		for _, s := range [][2]int64{{0, 1}, {2, 3}, {1, 2}} {
+			root = spanInsert(root, s[0], s[1], &steps)
+		}
+		root = spanRemove(root, 1, 2, &steps)
+		if !spanOverlaps(root, 0, 1, &checks) {
+			t.Fatalf("[0,1) does not overlap, want overlap with [0,1)")
+		}
+	})
+
+	t.Run("matches_plain_list_on_random_sequences", func(t *testing.T) {
+		t.Parallel()
+		// Rule 8.7: overlap queries after rotations and removals must agree
+		// with a plain list of pending spans.
+		rng := rand.New(rand.NewSource(1))
+		var steps, checks uint64
+		for seq := 0; seq < 6000; seq++ {
+			var root *spanNode
+			var list [][2]int64
+			for step := 0; step < 9; step++ {
+				if len(list) == 0 || rng.Intn(4) != 0 {
+					start := int64(rng.Intn(12))
+					end := start + 1 + int64(rng.Intn(16))
+					root = spanInsert(root, start, end, &steps)
+					list = append(list, [2]int64{start, end})
+				} else {
+					idx := rng.Intn(len(list))
+					s := list[idx]
+					root = spanRemove(root, s[0], s[1], &steps)
+					list = append(list[:idx], list[idx+1:]...)
+				}
+				for q := 0; q < 16; q++ {
+					qStart := int64(rng.Intn(28))
+					qEnd := qStart + 1 + int64(rng.Intn(8))
+					want := false
+					for _, s := range list {
+						if s[0] < qEnd && qStart < s[1] {
+							want = true
+							break
+						}
+					}
+					if got := spanOverlaps(root, qStart, qEnd, &checks); got != want {
+						t.Fatalf("seq %d step %d query [%d,%d): spanOverlaps=%v, want %v (list=%v)",
+							seq, step, qStart, qEnd, got, want, list)
+					}
+				}
+			}
 		}
 	})
 

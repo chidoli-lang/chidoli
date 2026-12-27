@@ -577,7 +577,7 @@ func TestReplayExternNextResCommit(t *testing.T) {
 			Name:       "open_f",
 			ReturnType: resType,
 		}
-		rec, err := newRecord(strings.NewReader(testHead+"call open_f = #1\ncall open_f = none\ncall open_f = #2 extra\n"), testHash, DefaultRecordVersion)
+		rec, err := newRecord(strings.NewReader(testHead+"call open_f = #1\ncall open_f = none\ncall open_f = #2 0\n"), testHash, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}

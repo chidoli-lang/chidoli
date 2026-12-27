@@ -733,7 +733,7 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 }
 
 // saysUnchanged matches a message that says the opposite of 18.4.
-var saysUnchanged = regexp.MustCompile(`unchanged|(\bnot|\bno|\bnever|n't)( been)? (differ|chang|modif|edit)`)
+var saysUnchanged = regexp.MustCompile(`unchanged|(\bnot|\bno|\bnever|n't)( been| hash| program hash)? (differ|chang|modif|edit|mismatch)|(\bnot|n't) a (program |hash |program hash )?(different|mismatch|modified|changed|edited)`)
 
 // checkHashMismatchMessage verifies that diffStderr differs from sameStderr and
 // expresses the meaning of 18.4: that the program differs from the recorded one.
@@ -1034,6 +1034,23 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
+		// 10.4: the monotonic clock never goes back.
+		var prev int64
+		havePrev := false
+		for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+			val, ok := strings.CutPrefix(line, "clock ")
+			if !ok {
+				continue
+			}
+			cur, err := strconv.ParseInt(val, 10, 64)
+			if err != nil {
+				s.check(t, fmt.Errorf("bad clock reading %q: %w", line, err))
+			}
+			if havePrev && cur < prev {
+				s.check(t, fmt.Errorf("clock went backwards: %d after %d (10.4)", cur, prev))
+			}
+			prev, havePrev = cur, true
+		}
 		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
@@ -1239,8 +1256,9 @@ func TestReplayChecks(t *testing.T) {
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program differs from the recorded one)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the program was modified after the recording)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the executable differs from the recording)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program hash mismatch, not a change to the record)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, baseStop), "18.4")
-	for _, note := range []string{"the program has not changed", "the program is unchanged", "the program is no different from the recorded one", "the program does not differ", "the program never changed", "the program hasn't been modified"} {
+	for _, note := range []string{"the program has not changed", "the program is unchanged", "the program is no different from the recorded one", "the program does not differ", "the program never changed", "the program hasn't been modified", "no mismatch in program hash", "there is no hash mismatch for this program", "there is no program hash mismatch", "this is not a different program", "this is not a mismatch of the program hash", "this isn't a modified program"} {
 		checkErrSubstr(t, checkHashMismatchMessage(baseStop, strings.TrimSuffix(baseStop, "\n")+" ("+note+")\n"), "18.4")
 	}
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program is identical to the one recorded)\n"), "18.4")
