@@ -1099,18 +1099,17 @@ func TestMapsBudgetBoundaries(t *testing.T) {
 		if bytes.Count(base, []byte(tc.before)) != 1 {
 			t.Fatalf("maps_checked.c: no single %q", tc.before)
 		}
+		// Reset chd_used after the helper returns in both cases (rule 11.3)
+		// so a later helper with a larger cost cannot trip the budget and
+		// mask a tested call that wrongly passed.
+		resetMarker := "        chd_used -= COST_" + strings.ToUpper(tc.name) + ";\n"
+		if bytes.Count(base, []byte(resetMarker)) != 1 {
+			t.Fatalf("maps_checked.c: no single %q", resetMarker)
+		}
+		base = bytes.Replace(base, []byte(resetMarker), []byte(resetMarker+"        chd_used = COST_MAIN;\n"), 1)
 		for short, wantExit := range []int{0, 101} {
 			set := fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
 			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
-			if short == 0 {
-				// For the exact-fit case, reset chd_used after the helper returns
-				// so subsequent helpers with larger costs do not trip the budget.
-				resetMarker := "        chd_used -= COST_" + strings.ToUpper(tc.name) + ";\n"
-				if bytes.Count(src, []byte(resetMarker)) != 1 {
-					t.Fatalf("maps_checked.c: no single %q", resetMarker)
-				}
-				src = bytes.Replace(src, []byte(resetMarker), []byte(resetMarker+"        chd_used = COST_MAIN;\n"), 1)
-			}
 			bin := compileC(t, dir, fmt.Sprintf("maps_%s_%d", tc.name, short), src)
 			if got := runCExitCode(t, bin); got != wantExit {
 				t.Errorf("%s, %d bytes short: exit code = %d, want %d", tc.name, short, got, wantExit)

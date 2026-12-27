@@ -64,7 +64,7 @@ func runAcceptChildHelper() {
 			}
 			os.Exit(0)
 		}
-	case "pass", "miss-binding", "miss-goal", "omit-workload-run-4", "fail-run-3", "fail-silent-run-3":
+	case "pass", "miss-binding", "miss-goal", "omit-workload-run-4", "checksum-mismatch-run-4", "missing-checksum-run-4", "fail-run-3", "fail-silent-run-3":
 	default:
 		fmt.Fprintf(os.Stderr, "unknown %s=%q\n", acceptModeEnv, mode)
 		os.Exit(2)
@@ -83,7 +83,14 @@ func runAcceptChildHelper() {
 		if mode == "miss-goal" && j == 0 {
 			unc = w.targetUnchecked + 0.05
 		}
-		wrs = append(wrs, makeWorkloadRatio(w.name, chk, unc))
+		wr := makeWorkloadRatio(w.name, chk, unc)
+		if mode == "checksum-mismatch-run-4" && cfg.offset == 3 && j == 0 {
+			wr.Checksum = "999"
+		}
+		if mode == "missing-checksum-run-4" && cfg.offset == 3 && j == 0 {
+			wr.Checksum = ""
+		}
+		wrs = append(wrs, wr)
 	}
 	if err := writeRatiosFile(cfg.ratiosOut, runRatios{Workloads: wrs}); err != nil {
 		fmt.Fprintf(os.Stderr, "helper writeRatiosFile: %v\n", err)
