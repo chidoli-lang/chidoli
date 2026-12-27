@@ -771,7 +771,7 @@ fn main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := fmt.Sprintf("chidoli-record v0.1.0\nprogram %x\ncall fill x", recordProgramHash([]byte(src)))
+	head := fmt.Sprintf("chidoli-record v0.2.0\nprogram %x\ncall fill x", recordProgramHash([]byte(src)))
 	if _, err := f.WriteString(head); err != nil {
 		t.Fatal(err)
 	}

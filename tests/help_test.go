@@ -1309,6 +1309,8 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"28-lanes.md", "**28.7**"},
 		{"29-noalloc.md", "**29.6**"},
 		{"31-byte-literals.md", "**31.4**"},
+		{"32-saves.md", "**32.8**"},
+		{"33-bytes.md", "**33.7**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1514,7 +1516,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.7/17/fake_multi.chi"
+		const p = "v0.1.0/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1536,7 +1538,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.7/23/fake_mod/main.chi"
+		const p = "v0.1.0/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}

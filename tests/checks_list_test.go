@@ -652,19 +652,7 @@ func TestCompilerChecksList(t *testing.T) {
 	})
 
 	// Rule 30.1, 30.2, 31.3: ranges of byte literals.
-	// Skipped while compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi.
 	t.Run("rule_30_1/byte_literals", func(t *testing.T) {
-		all, err := discoverTests(suiteVersions...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		listed, err := loadConformanceListMode("../compiler/conformance.txt", all, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !listed["v0.1.0/31/all_bytes_run.chi"] {
-			t.Skip("compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi")
-		}
 		byteCases := []struct {
 			name string
 			src  string
@@ -745,32 +733,34 @@ func TestCompilerChecksListOfBytePrograms(t *testing.T) {
 		name: "compiler", kind: implCompiler,
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
-	for name, want := range map[string]string{
-		"21/soa_noalloc_byte_loop_run":          "a.chi:24:27: overflow check\n",
-		"30/byte_distinct_u8_proved_run":        "",
-		"30/byte_for_break_continue_proved_run": "a.chi:17:11: overflow check\n",
-		"30/byte_mask_plus_proved_run":          "",
-		"30/byte_outer_inner_loop_proved_run":   "a.chi:10:24: overflow check\na.chi:15:13: overflow check\n",
-		"30/byte_select_range_proved_run":       "",
-		"30/byte_shl_diff_proved_run":           "",
-	} {
-		src, err := os.ReadFile(filepath.Join("v0.1.0", filepath.FromSlash(name)+".chi"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "a.chi"), string(src))
-			res := runner.execCmd(dir, runner.bin, "check", "--checks", "a.chi")
-			if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
+	for _, ver := range suiteVersions {
+		for name, want := range map[string]string{
+			"21/soa_noalloc_byte_loop_run":          "a.chi:24:27: overflow check\n",
+			"30/byte_distinct_u8_proved_run":        "",
+			"30/byte_for_break_continue_proved_run": "a.chi:17:11: overflow check\n",
+			"30/byte_mask_plus_proved_run":          "",
+			"30/byte_outer_inner_loop_proved_run":   "a.chi:10:24: overflow check\na.chi:15:13: overflow check\n",
+			"30/byte_select_range_proved_run":       "",
+			"30/byte_shl_diff_proved_run":           "",
+		} {
+			src, err := os.ReadFile(filepath.Join(ver, filepath.FromSlash(name)+".chi"))
+			if err != nil {
 				t.Fatal(err)
 			}
-			if res.stdout != want {
-				t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, want)
-			}
-			if res.stderr != "" {
-				t.Fatalf("stderr = %q, want none", res.stderr)
-			}
-		})
+			t.Run(ver+"/"+name, func(t *testing.T) {
+				dir := t.TempDir()
+				writeCLIFile(t, filepath.Join(dir, "a.chi"), string(src))
+				res := runner.execCmd(dir, runner.bin, "check", "--checks", "a.chi")
+				if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
+					t.Fatal(err)
+				}
+				if res.stdout != want {
+					t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, want)
+				}
+				if res.stderr != "" {
+					t.Fatalf("stderr = %q, want none", res.stderr)
+				}
+			})
+		}
 	}
 }

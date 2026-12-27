@@ -27,12 +27,12 @@ func TestInterpRecordsVersion(t *testing.T) {
 	write("b.chi", bSrc)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(src)))
 	recBody := "program " + hash + "\nclock 1\ncall c_fn 2 = 3\n"
-	write("a.rec", "chidoli-record v0.1.0\n"+recBody)
-	write("old.rec", "chidoli-record v0.0.7\n"+recBody)
-	write("v6.rec", "chidoli-record v0.0.6\n"+recBody)
-	write("next.rec", "chidoli-record v0.1.1\n"+recBody)
+	write("a.rec", "chidoli-record v0.2.0\n"+recBody)
+	write("old.rec", "chidoli-record v0.1.0\n"+recBody)
+	write("v7.rec", "chidoli-record v0.0.7\n"+recBody)
+	write("next.rec", "chidoli-record v0.2.1\n"+recBody)
 	bHash := fmt.Sprintf("%x", sha256.Sum256([]byte(bSrc)))
-	write("b.rec", "chidoli-record v0.1.0\nprogram "+bHash+"\n")
+	write("b.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\n")
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -49,22 +49,22 @@ func TestInterpRecordsVersion(t *testing.T) {
 		code           int
 		stdout, stderr string
 	}{
-		{[]string{"v0.0.7", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", ""},
-		{[]string{"v0.0.7", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", ""},
-		{[]string{"v0.1.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", ""},
-		{[]string{"v0.0.7", "a.chi", "--replay", "a.rec"}, 2, "", usage},
-		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec"}, 2, "", usage},
-		{[]string{"v0.0.6", "a.chi", "--replay", "v6.rec"}, 2, "", usage},
-		{[]string{"v0.1.1", "a.chi", "--replay", "next.rec"}, 2, "", usage},
+		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", ""},
+		{[]string{"v0.1.0", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", ""},
+		{[]string{"v0.2.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", ""},
+		{[]string{"v0.1.0", "a.chi", "--replay", "a.rec"}, 2, "", usage},
+		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec"}, 2, "", usage},
+		{[]string{"v0.0.7", "a.chi", "--replay", "v7.rec"}, 2, "", usage},
+		{[]string{"v0.2.1", "a.chi", "--replay", "next.rec"}, 2, "", usage},
 		{nil, 2, "", usage},
 		{[]string{""}, 2, "", usage},
 		{[]string{"", "a.chi"}, 2, "", usage},
 		{[]string{"", "a.chi", "--replay", "a.rec"}, 2, "", usage},
-		{[]string{"v0.0.7"}, 2, "", usage},
-		{[]string{"v0.0.7", "a.chi", "--replay", "old.rec", "--record-version", "v0.0.7"}, 2, "", usage},
-		{[]string{"v0.1.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", ""},
+		{[]string{"v0.1.0"}, 2, "", usage},
+		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec", "--record-version", "v0.1.0"}, 2, "", usage},
+		{[]string{"v0.2.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", ""},
+		{[]string{"v0.2.0", "b.chi"}, 2, "", usage},
 		{[]string{"v0.1.0", "b.chi"}, 2, "", usage},
-		{[]string{"v0.0.7", "b.chi"}, 2, "", usage},
 		{[]string{"nonsense", "b.chi", "--replay", "b.rec"}, 2, "", usage},
 		{[]string{"nonsense", "b.chi"}, 2, "", usage},
 	}
