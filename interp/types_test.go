@@ -3,6 +3,8 @@ package interp
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -441,6 +443,9 @@ extern "local_ext" fn ext(x: i64) -> i64
 		{"global_let_inferred", func(c string) string {
 			return fmt.Sprintf("let n = %s\n\nfn main() {}\n", c)
 		}},
+		{"global_let_after_its_length", func(c string) string {
+			return fmt.Sprintf("let arr: [i64(1) + 1]i64 = [%s, 2]\n\nfn main() {}\n", c)
+		}},
 		{"global_let_array_len", func(c string) string {
 			return fmt.Sprintf("let arr: [%s]i32 = zeroed()\n\nfn main() {}\n", c)
 		}},
@@ -491,6 +496,12 @@ extern "local_ext" fn ext(x: i64) -> i64
 		{"other_mod_extern", "other.ext(1)"},
 		{"builtin_clock_ns", "clock_ns()"},
 		{"builtin_ok_or", "ok_or(None, 1)"},
+		{"builtin_wrong_arguments", "clock_ns(1)"},
+		{"undefined", "missing()"},
+		{"other_mod_undefined", "other.missing()"},
+		{"copy_of_a_literal", "copy(1)"},
+		{"copy_of_a_copy", "copy((copy(1)))"},
+		{"question", "Some(1)?"},
 	}
 
 	for _, ctx := range constContexts {
@@ -529,6 +540,9 @@ fn main() {
 `,
 			wantCode: "E7002",
 		},
+		testCase{name: "const/no_initializer", src: "let g\n\nfn main() {}\n", wantCode: "E7002"},
+		testCase{name: "const/no_initializer_typed", src: "let g: i64\n\nfn main() {}\n", wantCode: "E7002"},
+		testCase{name: "const/no_initializer_through_a_name", src: "let a = g\n\nlet g: i64\n\nfn main() {}\n", wantCode: "E7002"},
 	)
 
 	// 2. Non-primitive distinct bases (5.15, 5.10).
@@ -611,6 +625,16 @@ let c_union_b: Shape = Shape.Nothing
 let c_vec: Vec2 = Vec2{x: 1.0, y: 2.0} + Vec2{x: 3.0, y: 4.0}
 let c_lit: [2]i64 = [10, 20]
 
+struct Row[T] {
+    a: [i64(D64(1)) + 1]T
+}
+
+fn sized[T](x: T) -> i64 {
+    let a: [i64(D64(2)) + 1]T = filled(copy(x))
+    let r: Row[T] = Row{a: filled(copy(x))}
+    return other.f(a.len + r.a.len)
+}
+
 fn main() {
     let d8: D8 = 1
     let d16: D16 = 2
@@ -634,9 +658,10 @@ fn main() {
     // After a constant length in a body, calls are allowed again.
     let local: [other.limit + 1]i64 = filled(8)
     print(other.f(local[2]))
+    print(sized(true))
 }
 `,
-		wantOut: "4\n5\n2.5\ntrue\n7\n2\n20\n3\n25\n3\n8\n",
+		wantOut: "4\n5\n2.5\ntrue\n7\n2\n20\n3\n25\n3\n8\n5\n",
 	})
 
 	parseProg := func(t *testing.T, src string) *Program {
@@ -694,5 +719,37 @@ fn main() {
 				t.Fatalf("output = %q, want %q", got, tc.wantOut)
 			}
 		})
+	}
+}
+
+// TestRefusedConstantsDoNotCrash runs the check on every program of the
+// conformance tests that the compiler refuses with E7002. The interpreter may
+// accept one (D23), but not crash.
+func TestRefusedConstantsDoNotCrash(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("../tests/v*/*/*.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(src, []byte("// expect: compile-error E7002")) {
+			continue
+		}
+		n++
+		prog, err := LoadProgram(file)
+		if err == nil {
+			_, err = Check(prog)
+		}
+		if err != nil && strings.Contains(err.Error(), "internal") {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+	if n < 60 {
+		t.Fatalf("only %d programs with E7002 found", n)
 	}
 }

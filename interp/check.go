@@ -552,15 +552,16 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	}
 }
 
-// collectDeps returns the unresolved global constants named in e (in source
-// order). Declared types need no walk: an array length is an integer, and an
+// collectDeps returns the unresolved global constants named in the initializer
+// of gl (in source order), which must be there (6.10). Declared types need no walk: an array length is an integer, and an
 // integer constant expression can only name primitive or distinct constants
 // (6.9), so resolveType inside evalGlobal can re-enter resolveGlobal at most
 // once.
-func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
-	if e == nil {
-		return nil
+func (c *checker) collectDeps(gl *LetDecl) []*LetDecl {
+	if gl.Init == nil {
+		failf("E7002: global constant %q needs an initializer at %d:%d", gl.Name, gl.Pos.Line, gl.Pos.Col)
 	}
+	mod, e := gl.Mod, gl.Init
 	var buf [16]Expr
 	work := append(buf[:0], e)
 	var deps []*LetDecl
@@ -622,7 +623,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 	case globalVisiting:
 		failf("E7003: cyclic global constant %q at %d:%d", root.Name, root.Pos.Line, root.Pos.Col)
 	}
-	deps := c.collectDeps(root.Mod, root.Init)
+	deps := c.collectDeps(root)
 	c.globalState[root.Slot] = globalVisiting
 	if len(deps) == 0 {
 		c.evalGlobal(root)
@@ -646,7 +647,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 				failf("E7003: cyclic global constant %q at %d:%d", dep.Name, dep.Pos.Line, dep.Pos.Col)
 			case globalUnvisited:
 				c.globalState[dep.Slot] = globalVisiting
-				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Mod, dep.Init)})
+				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep)})
 			}
 			continue
 		}
@@ -1170,14 +1171,18 @@ func exprPos(e Expr) Pos {
 	}
 }
 
-func poolRowsPos(e Expr) Pos {
+func unparen(e Expr) Expr {
 	for {
-		if p, ok := e.(*ParenExpr); ok {
-			e = p.Inner
-			continue
+		p, ok := e.(*ParenExpr)
+		if !ok {
+			return e
 		}
-		break
+		e = p.Inner
 	}
+}
+
+func poolRowsPos(e Expr) Pos {
+	e = unparen(e)
 	if f, ok := e.(*FieldExpr); ok {
 		return f.Pos
 	}
@@ -1459,6 +1464,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *QuestionExpr:
 		// e has no expected type (5.16); the type of e? is that of the payload
 		// of Some or Ok (7.11).
+		if c.inConst {
+			failf("E7002: ? is not allowed in a constant expression at %d:%d", x.Pos.Line, x.Pos.Col)
+		}
 		t := c.checkExpr(x.Operand, nil)
 		goesOn, _ := questionCases(t)
 		x.Typ = t.Cases[goesOn].Payload
@@ -1738,7 +1746,15 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		if call.Module == "" {
 			if kind, ok := builtinByName[call.Name]; ok {
 				switch kind {
-				case CallZeroed, CallFilled, CallCopy:
+				case CallCopy:
+					if len(call.Args) == 1 {
+						if _, named := unparen(call.Args[0]).(*IdentExpr); !named {
+							pos := exprPos(call.Args[0])
+							failf("E7002: copy in a constant expression needs the name of a global constant at %d:%d", pos.Line, pos.Col)
+						}
+					}
+					return c.checkBuiltin(call, kind, expected)
+				case CallZeroed, CallFilled:
 					return c.checkBuiltin(call, kind, expected)
 				}
 			}
