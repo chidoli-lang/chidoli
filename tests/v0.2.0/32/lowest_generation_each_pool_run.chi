@@ -1,0 +1,57 @@
+// rule: 32.4
+// expect: run
+// stdout:
+// false
+// false
+// gone
+// gone
+// 4
+// 6
+// end
+
+struct World {
+    tag: u8
+    a: Pool[u8]
+    mid: i64
+    b: Pool[i64]
+}
+
+fn main() {
+    arena mem(2048) {
+        var w = World{tag: 4, a: alloc_pool(mut mem, 3), mid: 6, b: alloc_pool(mut mem, 2)}
+        var saves: Saves[World] = alloc_saves(mut mem, w, 1)
+        save(mut saves, 0, w)
+        w.tag = 5
+        w.mid = 7
+
+        // Both elements are gone before the restore, but their handles still count.
+        let a1 = insert(mut w.a, 1)
+        let b1 = insert(mut w.b, 2)
+        let ra = remove(mut w.a, a1)
+        let rb = remove(mut w.b, b1)
+        restore(mut w, saves, 0)
+        restore(mut w, saves, 0)
+        let a2 = insert(mut w.a, 3)
+        let b2 = insert(mut w.b, 4)
+        print(a1 == a2)
+        print(b1 == b2)
+        match get(w.a, a1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print("gone")
+            }
+        }
+        match get(w.b, b1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print("gone")
+            }
+        }
+        print(w.tag)
+        print(w.mid)
+    }
+}

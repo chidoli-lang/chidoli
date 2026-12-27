@@ -8,19 +8,19 @@ struct Enemy {
 }
 
 struct World {
-    enemies: Pool[Enemy]
     frame: i64
+    enemies: Pool[Enemy]
 }
 
 fn main() {
     arena storage(1024) {
-        var first = World{enemies: alloc_pool(mut storage, 4), frame: 1}
+        var first = World{frame: 1, enemies: alloc_pool(mut storage, 4)}
         var saves: Saves[World] = alloc_saves(mut storage, first, 2)
         save(mut saves, 0, first)
         print("saved")
 
         for i in 0..2 {
-            var world = World{enemies: alloc_pool(mut storage, 4), frame: 1}
+            var world = World{frame: 1, enemies: alloc_pool(mut storage, 4)}
             if i == 1 {
                 restore(mut world, saves, 0)
             }

@@ -3262,10 +3262,13 @@ v0.2.0/32/empty_and_full_pool_run.chi
 v0.2.0/32/empty_pools_same_place_r0510.chi
 v0.2.0/32/eval_order_stop_r0201.chi
 v0.2.0/32/example_32_2_run.chi
+v0.2.0/32/free_slots_after_restore_run.chi
 v0.2.0/32/generic_saves_run.chi
+v0.2.0/32/generic_struct_saves_run.chi
 v0.2.0/32/handles_before_between_after_run.chi
 v0.2.0/32/index_u8_expr_run.chi
 v0.2.0/32/loop_indirect_restore_r0201.chi
+v0.2.0/32/lowest_generation_each_pool_run.chi
 v0.2.0/32/lowest_generation_mixed_saves_run.chi
 v0.2.0/32/mixed_pool_and_struct_saves_run.chi
 v0.2.0/32/module_saves_run/main.chi
