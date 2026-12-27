@@ -247,7 +247,7 @@ type generator struct {
 	columnSliceCount                                  int
 	columnHelpers                                     map[columnHelper]bool
 	columnTables                                      map[check.Type]bool
-	columnLayouts                                     map[check.Type][]columnLayout
+	columnPrefixes                                    map[check.Type][]check.ColumnPrefix
 	pendingColumns                                    []columnHelper
 	traceResources                                    bool
 	traceLayouts                                      map[check.Type]string

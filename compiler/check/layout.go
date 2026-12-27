@@ -155,7 +155,7 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 		// Adding MaxAlignment rows adds a multiple of every field alignment.
 		// Use a positive sample even for residue zero.
 		sample := (t.length-1)%MaxAlignment + 1
-		layout := columnLayout{length: sample, align: 1}
+		layout := columnWalk{length: sample, align: 1}
 		for i := range fields {
 			ft := c.fieldType(t.elem, i)
 			if ft.align <= 0 || MaxAlignment%ft.align != 0 {
@@ -177,9 +177,9 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 
 type columnSize struct{ payload, padding, align int64 }
 
-type columnLayout struct{ length, end, align int64 }
+type columnWalk struct{ length, end, align int64 }
 
-func (l *columnLayout) add(field *checkedType) (offset, size int64) {
+func (l *columnWalk) add(field *checkedType) (offset, size int64) {
 	size = 1
 	if l.length != 0 {
 		l.align = max(l.align, field.align)
@@ -189,6 +189,46 @@ func (l *columnLayout) add(field *checkedType) (offset, size int64) {
 	offset = l.end
 	l.end += size
 	return offset, size
+}
+
+// ColumnPrefix describes the offset of a column for a positive row count.
+type ColumnPrefix struct {
+	BytesPerRow int64
+	Padding     [MaxAlignment]int64
+}
+
+// AlignsTo reports whether rounding the unpadded offset to align accounts
+// for all of the padding, including padding from earlier columns.
+func (p ColumnPrefix) AlignsTo(align int64) bool {
+	for n, padding := range p.Padding {
+		bytes := int64(n) * p.BytesPerRow
+		if padding != roundUp(bytes, align)-bytes {
+			return false
+		}
+	}
+	return true
+}
+
+// ColumnPrefixes computes the offsets used by column slices. Adding
+// MaxAlignment rows adds a multiple of every column alignment, so the
+// padding repeats. At a positive multiple of MaxAlignment it is zero.
+func (p *Program) ColumnPrefixes(row Type) []ColumnPrefix {
+	prefixes := make([]ColumnPrefix, p.FieldCount(row))
+	var samples [MaxAlignment]columnWalk
+	for n := 1; n < MaxAlignment; n++ {
+		samples[n] = columnWalk{length: int64(n), align: 1}
+	}
+	var bytesPerRow int64
+	for i := range prefixes {
+		_, field := p.Field(row, i)
+		prefixes[i].BytesPerRow = bytesPerRow
+		for n := 1; n < MaxAlignment; n++ {
+			offset, _ := samples[n].add(field.t)
+			prefixes[i].Padding[n] = offset - int64(n)*bytesPerRow
+		}
+		bytesPerRow += field.Size()
+	}
+	return prefixes
 }
 
 func (c *checker) handle(elem *checkedType) *checkedType {
@@ -415,15 +455,19 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	if deferred := c.deferElementLayout(at, t); deferred != nil {
 		return deferred
 	}
-	var l taggedLayout
-	l.add(c, elem)
-	if errType != nil {
-		l.add(c, errType)
-	}
-	l.finish(c, &t, at)
+	c.sizeTagged(&t, at)
 	t.layoutLimited = elem.layoutLimited || errType != nil && errType.layoutLimited
 	t.pending = t.layoutLimited
 	return c.registerBodyComposite(c.internComposite(t))
+}
+
+func (c *checker) sizeTagged(t *checkedType, at lexer.Position) {
+	var l taggedLayout
+	l.add(c, t.elem)
+	if t.errType != nil {
+		l.add(c, t.errType)
+	}
+	l.finish(c, t, at)
 }
 
 // Layout notices use the checked sizes and offsets (12.11). Each group
@@ -447,7 +491,7 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 		t, at := named.typ, named.at
 		var contentsSize int64
 		members := []Notice{{Position: at}}
-		layout := columnLayout{length: t.length, align: 1}
+		layout := columnWalk{length: t.length, align: 1}
 		for i, field := range c.fields[t.elem.record] {
 			offset, size := layout.add(c.fieldType(t.elem, i))
 			contentsSize += size
