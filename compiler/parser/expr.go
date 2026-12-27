@@ -25,8 +25,8 @@ func startsExpr(kind lexer.Kind) bool {
 	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, lexer.String, lexer.Byte, "true", "false", "(", "[", "-", "~", "not")
 }
 
-func (p *parser) expression(header, inside bool) ast.Expr {
-	return p.binary(1, 0, header, inside)
+func (p *parser) expression(header bool) ast.Expr {
+	return p.binary(1, 0, header)
 }
 
 func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
@@ -35,8 +35,8 @@ func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
 	return at
 }
 
-func (p *parser) binary(minPrec, unaryRun int, header, inside bool) ast.Expr {
-	left := p.operand(minPrec, unaryRun, header, inside)
+func (p *parser) binary(minPrec, unaryRun int, header bool) ast.Expr {
+	left := p.operand(minPrec, unaryRun, header)
 	compared := false
 	for {
 		op := p.peek()
@@ -51,12 +51,12 @@ func (p *parser) binary(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			compared = true
 		}
 		p.take()
-		right := p.binary(prec+1, 0, header, inside)
+		right := p.binary(prec+1, 0, header)
 		left = &ast.Binary{ExprAt: p.exprAt(left.Position()), Left: left, Right: right, Op: op}
 	}
 }
 
-func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
+func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
 	t := p.peek()
 	if hasKind(t.Kind, "-", "~") || t.Kind == "not" && minPrec <= notPrec {
 		if unaryRun == maxUnary {
@@ -70,18 +70,15 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		if t.Kind == "not" {
 			binding = notPrec
 		}
-		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, inside)}
+		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header)}
 	}
 
-	e := p.primary(header, inside)
+	e := p.primary(header)
 	for hasKind(p.peek().Kind, ".", "[") {
 		at := p.exprAt(e.Position())
 		switch p.peek().Kind {
 		case ".":
 			dot := p.take()
-			if inside {
-				p.inside()
-			}
 			name := p.expect(lexer.Identifier)
 			if p.peek().Kind == "(" {
 				base, _ := e.(*ast.Name)
@@ -121,10 +118,7 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 	return e
 }
 
-func (p *parser) primary(header, inside bool) ast.Expr {
-	if inside {
-		p.inside()
-	}
+func (p *parser) primary(header bool) ast.Expr {
 	t := p.peek()
 	at := p.exprAt(t.Position)
 	switch t.Kind {
@@ -132,14 +126,14 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
-		name := p.qualify(t, inside)
+		name := p.qualify(t)
 		if p.peek().Kind == "(" {
 			return p.call(name, at)
 		}
 		if typeName(name.Text) {
 			switch p.peek().Kind {
 			case ".":
-				return p.caseValue(name, at, inside)
+				return p.caseValue(name, at)
 			case "{":
 				if !header {
 					p.mark(p.next, TightBefore)
@@ -153,7 +147,7 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		p.take()
 		return &ast.Group{ExprAt: at, Value: p.delimitedExpr(")")}
 	case "[":
-		elems := list(p, p.take(), "]", maxMembers, func() ast.Expr { return p.expression(false, true) })
+		elems := list(p, p.take(), "]", maxMembers, func() ast.Expr { return p.expression(false) })
 		return &ast.ArrayLiteral{ExprAt: at, Elems: elems}
 	case "if":
 		fail(t, "E2009", "if used as an expression", helpIf)
@@ -235,28 +229,25 @@ func (p *parser) call(name ast.Reference, at ast.ExprAt) *ast.Call {
 	return &ast.Call{ExprAt: at, Callee: name, Args: args, Close: p.tokens[p.next-1].Position}
 }
 
-func (p *parser) caseValue(union ast.Reference, at ast.ExprAt, inside bool) *ast.CaseValue {
+func (p *parser) caseValue(union ast.Reference, at ast.ExprAt) *ast.CaseValue {
 	p.take() // .
-	if inside {
-		p.inside()
-	}
 	c := &ast.CaseValue{ExprAt: at, Union: union, Case: p.expect(lexer.Identifier)}
 	if p.peek().Kind == "(" {
 		p.mark(p.next, TightBefore)
 		open := p.take()
 		c.Open = open.Position
-		c.Args = list(p, open, ")", 0, func() ast.Expr { return p.expression(false, true) })
+		c.Args = list(p, open, ")", 0, func() ast.Expr { return p.expression(false) })
 	}
 	return c
 }
 
-func (p *parser) moveExpression(header, inside bool) ast.Expr {
+func (p *parser) moveExpression(header bool) ast.Expr {
 	if p.peek().Kind != "move" {
-		return p.expression(header, inside)
+		return p.expression(header)
 	}
 	at := p.take().Position
 	start := p.peek()
-	e := p.expression(header, inside)
+	e := p.expression(header)
 	name, ok := e.(*ast.Name)
 	if !ok || name.Ref.Text == "None" || name.Ref.Qualifier != "" {
 		fail(start, "E5008", "move needs a variable name", "")
@@ -276,9 +267,9 @@ func (p *parser) argument() ast.Argument {
 	}
 	start := p.peek()
 	if arg.Mut.Line != 0 {
-		arg.Value = p.expression(false, true)
+		arg.Value = p.expression(false)
 	} else {
-		arg.Value = p.moveExpression(false, true)
+		arg.Value = p.moveExpression(false)
 	}
 	if arg.Mut.Line != 0 && !isTarget(arg.Value) {
 		fail(start, "E5008", "invalid mut argument target", "")
@@ -287,7 +278,7 @@ func (p *parser) argument() ast.Argument {
 }
 
 func (p *parser) delimitedExpr(close lexer.Kind) ast.Expr {
-	e := p.expression(false, true)
+	e := p.expression(false)
 	p.expectInside(close)
 	return e
 }
@@ -295,5 +286,5 @@ func (p *parser) delimitedExpr(close lexer.Kind) ast.Expr {
 func (p *parser) fieldInit() ast.FieldInit {
 	name := p.expect(lexer.Identifier)
 	p.expectInside(":")
-	return ast.FieldInit{At: ast.At(name.Position), Name: name, Value: p.expression(false, true)}
+	return ast.FieldInit{At: ast.At(name.Position), Name: name, Value: p.expression(false)}
 }
