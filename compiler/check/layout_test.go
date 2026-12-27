@@ -26,12 +26,43 @@ func TestColumnArraySizeByResidue(t *testing.T) {
 	}
 	fn := tree.Decls[1].(*ast.Function)
 	for n, p := range fn.Params {
-		layout := columnLayout{length: int64(n), align: 1}
+		layout := columnWalk{length: int64(n), align: 1}
 		for _, typ := range []string{"u8", "u16", "u8", "u64"} {
 			layout.add(primitives[typ])
 		}
 		assertLayout(t, fmt.Sprintf("soa [%d]Row", n), c.Body(fn).types[p.Type],
 			roundUp(layout.end, layout.align), layout.align, 2)
+	}
+}
+
+// 21.2. Offsets include padding carried over from earlier columns.
+func TestColumnPrefixes(t *testing.T) {
+	tree := parse(t, `struct Row {
+    first: u8
+    second: u16
+    third: u8
+    last: u64
+}
+
+fn main() {}
+`)
+	c, diagnostic := analyze(tree)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	row := c.DeclType(tree.Decls[0])
+	got := c.ColumnPrefixes(row)
+	want := []ColumnPrefix{
+		{BytesPerRow: 0},
+		{BytesPerRow: 1, Padding: [MaxAlignment]int64{0, 1, 0, 1, 0, 1, 0, 1}},
+		{BytesPerRow: 3, Padding: [MaxAlignment]int64{0, 1, 0, 1, 0, 1, 0, 1}},
+		{BytesPerRow: 4, Padding: [MaxAlignment]int64{0, 4, 0, 4, 0, 4, 0, 4}},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("column prefixes = %v, want %v", got, want)
+	}
+	if !got[1].AlignsTo(2) || got[2].AlignsTo(1) {
+		t.Fatal("expected alignment to account for the second column's padding and require a table for the third")
 	}
 }
 
