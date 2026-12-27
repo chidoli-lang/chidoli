@@ -99,8 +99,21 @@ type Type struct {
 
 var soaLayoutMu sync.Mutex
 
-// maxAlign is the largest alignment of any type (5.5); it is a power of two.
-const maxAlign = 8
+const (
+	maxAlign       = 8         // the largest alignment of any type (5.5), a power of two
+	maxArrayLen    = 1<<31 - 1 // 5.3
+	maxGlobalBytes = 64 << 20  // 12.6
+	maxTypeSize    = 16 << 20  // 5.6
+)
+
+// checkSize refuses a value type that is too large. Its parts passed the same
+// check and lengths are at most maxArrayLen, so size has not overflowed.
+func checkSize(size int64) int64 {
+	if size > maxTypeSize {
+		failf("E4012: type larger than %d bytes", maxTypeSize)
+	}
+	return size
+}
 
 // alignRem returns n modulo maxAlign for n > 0.
 func alignRem(n int64) int64 {
@@ -322,7 +335,7 @@ func NewArrayType(elem *Type, length int64) *Type {
 	if length == 1 {
 		inner = unwrapSingle(elem)
 	}
-	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: length * elem.Size, Align: elem.Align, singleInner: inner}
+	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: checkSize(length * elem.Size), Align: elem.Align, singleInner: inner}
 }
 
 func NewSliceType(elem *Type) *Type {
@@ -335,7 +348,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 			Kind:  TySoaArray,
 			Elem:  elem,
 			Len:   0,
-			Size:  int64(len(elem.Fields)),
+			Size:  checkSize(int64(len(elem.Fields))),
 			Align: 1,
 		}
 	}
@@ -345,7 +358,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 		Kind:  TySoaArray,
 		Elem:  elem,
 		Len:   length,
-		Size:  size,
+		Size:  checkSize(size),
 		Align: elem.Align,
 	}
 }
@@ -432,7 +445,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	return &Type{
 		Kind:         TyStruct,
 		Name:         name,
-		Size:         roundUp(offset, align),
+		Size:         checkSize(roundUp(offset, align)),
 		Align:        align,
 		Fields:       laid,
 		IsPoolStruct: isPoolStruct,
@@ -474,7 +487,7 @@ func newTaggedType(kind TypeKind, name string, cases []UnionCase) *Type {
 	return &Type{
 		Kind:       kind,
 		Name:       name,
-		Size:       roundUp(size, align),
+		Size:       checkSize(roundUp(size, align)),
 		Align:      align,
 		Cases:      cases,
 		PayloadOff: off,
