@@ -603,6 +603,21 @@ func (t *Type) IsInt() bool {
 
 func (t *Type) IsFloat() bool { return t.numClass() == numFloat }
 
+// IsPrimitive reports whether t is a primitive type (5.1).
+func (t *Type) IsPrimitive() bool {
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool:
+		return true
+	case TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap,
+		TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
+}
+
 // IsNumeric includes a distinct type with a numeric base type (5.15).
 func (t *Type) IsNumeric() bool {
 	return t.IsInt() || t.IsFloat()
