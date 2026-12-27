@@ -417,8 +417,8 @@ func elems(n int) string {
 }
 
 // relLabel names v relative to a length n, using "len0" when v and n are both
-// 0 (an index or the end of a range on a zero-length array, slice, string, or
-// column array or slice) so length 0 gets distinct keys from length N > 0
+// 0 (an index or the end of a range on a zero-length array, slice, string,
+// list, or column array or slice) so length 0 gets distinct keys from length N > 0
 // (rules 6.12, 21.1, 21.3, 30.2).
 func relLabel(v, n int) string {
 	if n == 0 && v == 0 {
