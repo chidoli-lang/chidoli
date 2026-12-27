@@ -13,10 +13,11 @@ code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.1.0](../v0.1.0/README.md), revision 4. Until a section is
 changed for v0.2.0, it keeps that text, also where it names v0.1.0.
 
+A [quick reference](../v0.2.0-quick-reference.md) for writing programs sums it up.
+
 The new syntax is confirmed ([#1038](https://github.com/tkakkie/chidoli/pull/1038), D35).
 Its design is in
-[`docs/design/syntax-v0.2.0.md`](../../docs/design/syntax-v0.2.0.md);
-the sections take it up one after the other.
+[`docs/design/syntax-v0.2.0.md`](../../docs/design/syntax-v0.2.0.md).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
@@ -72,3 +73,4 @@ each must do and where they must agree.
 | [Appendix G. Lanes sample](appendix-g-lanes-sample.md) |
 | [Appendix H. Game sample: the game](appendix-h-game-sample.md) |
 | [Appendix I. Game sample: the screen](appendix-i-game-sample-screen.md) |
+| [Appendix J. Game sample: going back and saving](appendix-j-game-sample-saves.md) |

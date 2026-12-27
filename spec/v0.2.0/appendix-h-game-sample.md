@@ -1,12 +1,15 @@
 # Appendix H. Game sample: the game
 
-The v0.1.0 sample, a small game of four modules and one C file in one directory: `level.chi` and `game.chi` here, `draw.chi`, `main.chi` and `screen.c` in
-[Appendix I](appendix-i-game-sample-screen.md). `chidoli build main.chi --link screen.c` must compile it with the C file at the end, and `chidoli fmt --check` must
-accept each file. The player walks and shoots, enemies come out of nests, wander, hunt and are stunned, and what spawns and deletes is collected in a list of commands
-that is applied at the end of each update. Neither the update nor the drawing takes new memory (29).
+The v0.2.0 sample, a small game of five modules and one C file in one directory: `level.chi` and `game.chi` here, `draw.chi` and `screen.c` in
+[Appendix I](appendix-i-game-sample-screen.md), `saved.chi` and `main.chi` in [Appendix J](appendix-j-game-sample-saves.md). `chidoli build main.chi --link screen.c` must
+compile it with the C file at the end, and `chidoli fmt --check` must accept each file. The player walks and shoots, enemies come out of nests, wander, hunt and are stunned, and what spawns and deletes is
+collected in a list of commands that is applied at the end of each update. A shot follows the enemy it was aimed at, and flies straight on when that one is gone. Neither the update nor the drawing takes new memory (29).
 
-If the C function `screen_open` gets its memory, the program prints `4` (the nests), `321` (the frames until the player has no health), `50` (the score), `0` (the health), `27` (the enemies) and `3458353707`, a
-number made from every picture. Otherwise it prints `4` and `no screen`.
+The state before each of the last 60 frames is kept (32). The input asks twice to go back, by 60 and by 25 frames, and these frames are then played again. The player leaves once. The world is then written into bytes and read into a new one (33), where the game goes on until the
+player has no health.
+
+If the C function `screen_open` gets its memory, the program prints `4` (the nests), `230` (the frame at which the player leaves), `85` (the frames played again), `85` (those of them that gave the same picture as the first time), `600` (the bytes of the world), `331` (the frames until the
+player has no health), `100` (the score), `0` (the health), `22` (the enemies) and `1461073481`, a number made from every picture. Otherwise it prints `4` and `no screen`.
 
 `level.chi`:
 
@@ -140,6 +143,7 @@ pub struct Input {
     dx: i32
     dy: i32
     fire: i32
+    back: i32
 }
 
 pub union Command {
@@ -155,6 +159,9 @@ pub let max_enemies: i64 = 64
 pub let max_shots: i64 = 128
 
 pub let max_commands: i64 = 512
+
+// The number of frames that one can go back.
+pub let max_back: i64 = 60
 
 let half: f32 = 3.0
 
@@ -179,6 +186,20 @@ fn near(a: Vec2, b: Vec2, r: f32) -> bool {
     return dot(d, d) < r * r
 }
 
+// The nearest enemy that a shot from `at` can follow.
+fn aim(enemies: ref Pool[Enemy], at: Vec2) -> Option[Handle[Enemy]] {
+    var best: f32 = 40.0
+    var target: Option[Handle[Enemy]] = None
+    for i in 0..enemies.rows.len {
+        if near(enemies.rows[i].at, at, best) {
+            let d = enemies.rows[i].at - at
+            best = sqrt(dot(d, d))
+            target = Some(handle_at(enemies, i))
+        }
+    }
+    return target
+}
+
 // Moves along each axis on its own, so that one slides along walls.
 fn slide(room: ref level.Room, at: mut Vec2, step: Vec2) {
     let across = Vec2{x: at.x + step.x, y: at.y}
@@ -191,7 +212,7 @@ fn slide(room: ref level.Room, at: mut Vec2, step: Vec2) {
     }
 }
 
-fn move_player(player: mut Player, room: ref level.Room, input: Input, commands: mut List[Command]) {
+fn move_player(player: mut Player, enemies: ref Pool[Enemy], room: ref level.Room, input: Input, commands: mut List[Command]) {
     let wish = Vec2{x: f32(input.dx), y: f32(input.dy)}
     if input.dx != 0 or input.dy != 0 {
         player.facing = unit(wish)
@@ -201,7 +222,7 @@ fn move_player(player: mut Player, room: ref level.Room, input: Input, commands:
         player.cooldown -= 1
     } else if input.fire != 0 {
         player.cooldown = 6
-        append(mut commands, Command.SpawnShot(Shot{at: player.at, speed: player.facing * 3.0, life: 40, target: None}))
+        append(mut commands, Command.SpawnShot(Shot{at: player.at, speed: player.facing * 3.0, life: 40, target: aim(enemies, player.at)}))
     }
 }
 
@@ -241,6 +262,17 @@ fn move_enemies(world: mut World, room: ref level.Room) {
 
 fn move_shots(world: mut World, room: ref level.Room, commands: mut List[Command]) {
     for i in 0..world.shots.rows.len {
+        match world.shots.rows[i].target {
+            Some(h) {
+                match get(world.enemies, h) {
+                    Some(enemy) {
+                        world.shots.rows[i].speed = unit(enemy.at - world.shots.rows[i].at) * 3.0
+                    }
+                    None {}
+                }
+            }
+            None {}
+        }
         world.shots.rows[i].at += world.shots.rows[i].speed
         world.shots.rows[i].life -= 1
         let shot = world.shots.rows[i]
@@ -317,7 +349,7 @@ fn apply(world: mut World, commands: ref List[Command]) {
 @noalloc
 pub fn update(world: mut World, room: ref level.Room, input: Input, commands: mut List[Command]) {
     clear(mut commands)
-    move_player(mut world.player, room, input, mut commands)
+    move_player(mut world.player, world.enemies, room, input, mut commands)
     move_enemies(mut world, room)
     move_shots(mut world, room, mut commands)
     spawn(mut world, room, mut commands)
