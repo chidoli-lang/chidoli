@@ -26,7 +26,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–28) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
-| `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |
+| `check/check.go`, `check/placement.go` | Checker state, names, type resolution and resource placement (§§4–7, 10.2, 13.3, 24, 26) |
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
 | `check/composite.go` | Constant calls, conversions, and aggregate literals (§§5.13–5.15, 6.14–6.19, 10, 21.5) |
 | `check/dependencies.go` | Type and constant dependency ordering and cycles (§§5.4, 6.10, 24.6) |

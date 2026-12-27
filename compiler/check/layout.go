@@ -79,7 +79,7 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 }
 
 func (c *checker) registerBodyComposite(t *checkedType) *checkedType {
-	if c.locals != nil && len(c.body.fn.TypeParams) == 0 {
+	if c.function.locals != nil && len(c.function.body.fn.TypeParams) == 0 {
 		c.compositeTypes = append(c.compositeTypes, t)
 	}
 	return t
@@ -90,13 +90,13 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 	if elem.open {
 		t.open, t.pending = true, true
 		typ := c.internShape(t)
-		if c.locals != nil && c.body != nil {
-			c.body.noteLayout(typ)
+		if c.function.locals != nil && c.function.body != nil {
+			c.function.body.noteLayout(typ)
 		}
 		return typ
 	}
 	if columns {
-		if existing := c.composites[t.key()]; existing != nil && existing.size != 0 {
+		if existing := c.typeCache.composites[t.key()]; existing != nil && existing.size != 0 {
 			return c.registerBodyComposite(existing)
 		}
 	}
@@ -141,13 +141,13 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 		c.setLayout(t, at, int64(len(fields)), 1, depth)
 		return
 	}
-	sizes := c.columnSizes[t.elem]
+	sizes := c.typeCache.columnSizes[t.elem]
 	if sizes == nil {
-		if c.columnSizes == nil {
-			c.columnSizes = make(map[*checkedType]*[MaxAlignment]columnSize)
+		if c.typeCache.columnSizes == nil {
+			c.typeCache.columnSizes = make(map[*checkedType]*[MaxAlignment]columnSize)
 		}
 		sizes = new([MaxAlignment]columnSize)
-		c.columnSizes[t.elem] = sizes
+		c.typeCache.columnSizes[t.elem] = sizes
 	}
 	residue := t.length % MaxAlignment
 	size := &sizes[residue]
@@ -203,7 +203,7 @@ func (c *checker) handle(elem *checkedType) *checkedType {
 // inside Cell, the array has an identity now but can only be sized
 // after Cell. Revisit such arguments inside out, in resolution order.
 func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedType {
-	if !c.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
+	if !c.preparation.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
 		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
 		return nil
 	}
@@ -212,7 +212,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedT
 	t.pending = len(c.generics) != 0
 	deferred := c.internShape(t)
 	decl := c.current
-	c.afterPrepare = append(c.afterPrepare, func() {
+	c.preparation.afterPrepare = append(c.preparation.afterPrepare, func() {
 		c.current = decl
 		if t.pending {
 			c.layout(deferred)
@@ -226,7 +226,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedT
 		case arrayKind:
 			resolved := c.arrayLayout(at, t.length, t.elem, t.columns)
 			if resolved.layoutError != "" {
-				c.composites[t.key()].layoutError = resolved.layoutError
+				c.typeCache.composites[t.key()].layoutError = resolved.layoutError
 			}
 		case optionKind, resultKind:
 			c.tagged(at, t.elem, t.errType)
@@ -255,7 +255,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	switch t.kind {
 	case structKind, unionKind:
-		if c.preparing && len(c.generics) != 0 && !t.layoutStarted {
+		if c.preparation.preparing && len(c.generics) != 0 && !t.layoutStarted {
 			return 0
 		}
 	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, mapKind, handleKind, parameterKind, laneKind:
@@ -404,8 +404,8 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	if elem.open || errType != nil && errType.open {
 		t.open, t.pending = true, true
 		typ := c.internShape(t)
-		if c.locals != nil && c.body != nil {
-			c.body.noteLayout(typ)
+		if c.function.locals != nil && c.function.body != nil {
+			c.function.body.noteLayout(typ)
 		}
 		return typ
 	}

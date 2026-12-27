@@ -63,7 +63,7 @@ func (c *checker) match(n *ast.Match) {
 		if arm.Binding.Text != "" {
 			c.declareLocal(&arm.Binding, payload, nil)
 		}
-		c.body.arms[arm.Body] = matchArm{name: &arm.Binding, tag: tag, payload: payload}
+		c.function.body.arms[arm.Body] = matchArm{name: &arm.Binding, tag: tag, payload: payload}
 		c.block(arm.Body)
 		c.leaveScope(mark)
 	}

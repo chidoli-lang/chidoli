@@ -97,8 +97,8 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		if c.constantContext() {
 			return c.forbidden(n.Question)
 		}
-		c.questions = append(c.questions, n)
-		if c.inDefer {
+		c.stmt.transfers.questions = append(c.stmt.transfers.questions, n)
+		if c.stmt.inDefer {
 			c.error(n.Question, "E5010", "cannot propagate from a deferred call", "")
 			return invalid()
 		}
@@ -115,7 +115,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		} else {
 			c.checkCopy(n.Value, value, nil)
 		}
-		result := c.result
+		result := c.function.result
 		if result == nil || result != unknown && (result.kind != t.kind ||
 			t.kind == resultKind && c.matchTypes(t.errType, result.errType) == mismatch) {
 			c.error(n.Question, "E4028", "cannot propagate to this function's result",
@@ -132,7 +132,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		if n.Ref.Unqualified() == builtin.NoneCase {
 			return c.constructor(n.Ref, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
-		if l := c.locals[n.Ref.Unqualified()]; l != nil {
+		if l := c.function.locals[n.Ref.Unqualified()]; l != nil {
 			if c.constantContext() {
 				return c.forbidden(n.Ref.Position)
 			}
@@ -149,12 +149,12 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			return invalid()
 		}
 		if n.Move.Line != 0 && result.known() {
-			if c.shortCircuit {
+			if c.stmt.shortCircuit {
 				c.error(n.Move, "E5017", "move in a short-circuit operand", "")
 			}
-			c.transfer(n.Move, true)
-			if !result.typ.owns() {
-				c.error(n.Position(), "E4034", "move requires a resource", "")
+			c.stmt.transfers.transfer(n.Move, true)
+			if !result.typ.owns() || !moveOperand.allowsResource(result.typ) {
+				c.placementError(moveOperand, n.Position())
 				return invalid()
 			}
 			if result.local != nil && result.local.indirect {
@@ -200,7 +200,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	return result
 }
 
-func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
+func (c *checker) constantContext() bool { return c.function.locals == nil || c.lengthLiteral != nil }
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")
@@ -275,17 +275,17 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 			// Only structural comparisons can walk a type. Its shape is fixed
 			// at construction, even when its layout is still unknown.
 			pair := [2]*checkedType{a, b}
-			if result, ok := c.typeMatches[pair]; ok {
+			if result, ok := c.typeCache.typeMatches[pair]; ok {
 				return result
 			}
-			if result, ok := c.typeMatches[[2]*checkedType{b, a}]; ok {
+			if result, ok := c.typeCache.typeMatches[[2]*checkedType{b, a}]; ok {
 				return result
 			}
 			result := c.walkTypeMatch(a, b)
-			if c.typeMatches == nil {
-				c.typeMatches = make(map[[2]*checkedType]int)
+			if c.typeCache.typeMatches == nil {
+				c.typeCache.typeMatches = make(map[[2]*checkedType]int)
 			}
-			c.typeMatches[pair] = result
+			c.typeCache.typeMatches[pair] = result
 			return result
 		}
 	}
@@ -295,8 +295,8 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 func (c *checker) walkTypeMatch(a, b *checkedType) int {
 	result := matching
 	for {
-		if c.typeMatchSteps != nil {
-			(*c.typeMatchSteps)++
+		if c.testCounts.typeMatchSteps != nil {
+			(*c.testCounts.typeMatchSteps)++
 		}
 		if a.kind == unknownKind || b.kind == unknownKind {
 			return undetermined
@@ -649,10 +649,10 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, first firstO
 		return c.multiplySecond(op, n.Left, n.Right, first, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
 	case "and", "or":
 		t := primitives["bool"]
-		previous := c.shortCircuit
-		c.shortCircuit = true
+		previous := c.stmt.shortCircuit
+		c.stmt.shortCircuit = true
 		b := c.defaultExpr(n.Right, t)
-		c.shortCircuit = previous
+		c.stmt.shortCircuit = previous
 		if a.known() && a.typ != t || b.known() && b.typ != t {
 			return c.badOperator(op, a, b)
 		}

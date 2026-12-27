@@ -14,14 +14,14 @@ func checkBodyBudget(t *testing.T, source string, remaining int) (*checker, *Dia
 	tree := parse(t, source)
 	c := newChecker(tree, nil)
 	var substitutions int
-	c.substituteSteps = &substitutions
-	c.problems = make(map[ast.Decl]lexer.Diagnostic)
-	c.report = func(d lexer.Diagnostic) {
-		if _, ok := c.problems[c.current]; !ok {
-			c.problems[c.current] = d
+	c.testCounts.substituteSteps = &substitutions
+	c.diagnostic.problems = make(map[ast.Decl]lexer.Diagnostic)
+	c.diagnostic.report = func(d lexer.Diagnostic) {
+		if _, ok := c.diagnostic.problems[c.current]; !ok {
+			c.diagnostic.problems[c.current] = d
 		}
 	}
-	c.bodyTokens = maxBodyTokens - remaining
+	c.genericLimits.bodyTokens = maxBodyTokens - remaining
 	c.checkTypes(tree, nil)
 	return c, c.diagnostics(tree)
 }
@@ -46,10 +46,10 @@ fn inspect[T](box: ref Box[T], choice: ref Choice[T]) {
 fn main() {}
 `
 	c, ds := checkBodyBudget(t, source, 0)
-	if ds == nil || ds.Code != "E9001" || ds.Line != 11 || ds.Column != 23 || c.errorCount != 1 {
+	if ds == nil || ds.Code != "E9001" || ds.Line != 11 || ds.Column != 23 || c.diagnostic.errorCount != 1 {
 		t.Fatalf("24.6: want only the field to exceed the limit, got %+v", ds)
 	}
-	if n := *c.substituteSteps; n != 0 {
+	if n := *c.testCounts.substituteSteps; n != 0 {
 		t.Errorf("24.6: copying or inspecting blocked members made %d substitutions", n)
 	}
 }
@@ -88,22 +88,22 @@ func TestBodyBudgetInferredComposite(t *testing.T) {
 			literal := fmt.Sprintf(test.format, "missing")
 			source := test.decl + "fn main() {\n    let x = " + literal + "\n    let y = " + literal + "\n}\n"
 			c, ds := checkBodyBudget(t, source, 2*test.tokens)
-			if ds == nil || ds.Code != "E3001" || c.errorCount != 2 || c.bodyTokens != maxBodyTokens {
-				t.Fatalf("24.6: both unknown lists must count, got %+v (%d errors, %d tokens)", ds, c.errorCount, c.bodyTokens)
+			if ds == nil || ds.Code != "E3001" || c.diagnostic.errorCount != 2 || c.genericLimits.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: both unknown lists must count, got %+v (%d errors, %d tokens)", ds, c.diagnostic.errorCount, c.genericLimits.bodyTokens)
 			}
 		})
 		t.Run(test.name+"/global_known", func(t *testing.T) {
 			source := test.decl + "let global = " + fmt.Sprintf(test.format, "1") + "\n\nfn main() {}\n"
 			c, ds := checkBodyBudget(t, source, 0)
-			if ds != nil || c.bodyTokens != maxBodyTokens {
-				t.Fatalf("24.6: global initializer must spend no body tokens, got %+v (%d tokens)", ds, c.bodyTokens)
+			if ds != nil || c.genericLimits.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: global initializer must spend no body tokens, got %+v (%d tokens)", ds, c.genericLimits.bodyTokens)
 			}
 		})
 		t.Run(test.name+"/global_unknown", func(t *testing.T) {
 			source := test.decl + "let global = " + fmt.Sprintf(test.format, "missing") + "\n\nfn main() {}\n"
 			c, ds := checkBodyBudget(t, source, 0)
-			if ds == nil || ds.Code != "E3001" || c.errorCount != 1 || c.bodyTokens != maxBodyTokens {
-				t.Fatalf("24.6: unknown global list must spend no body tokens, got %+v (%d errors, %d tokens)", ds, c.errorCount, c.bodyTokens)
+			if ds == nil || ds.Code != "E3001" || c.diagnostic.errorCount != 1 || c.genericLimits.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: unknown global list must spend no body tokens, got %+v (%d errors, %d tokens)", ds, c.diagnostic.errorCount, c.genericLimits.bodyTokens)
 			}
 		})
 	}
@@ -123,8 +123,8 @@ fn main() {
 }
 `
 	c, ds := checkBodyBudget(t, source, 10)
-	if ds == nil || ds.Code != "E9001" || ds.Line != 9 || ds.Column != 25 || c.errorCount != 1 {
-		t.Fatalf("24.6: want only E9001 at other.n, got %+v (%d errors)", ds, c.errorCount)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 9 || ds.Column != 25 || c.diagnostic.errorCount != 1 {
+		t.Fatalf("24.6: want only E9001 at other.n, got %+v (%d errors)", ds, c.diagnostic.errorCount)
 	}
 	fn := c.names[declarationKey{name: "main"}].(*ast.Function)
 	last := fn.Body.Stmts[4].(*ast.Binding)
@@ -149,8 +149,8 @@ fn main() {
 }
 `
 	c, ds := checkBodyBudget(t, source, 0)
-	if ds == nil || ds.Code != "E9001" || ds.Line != 11 || ds.Column != 21 || c.errorCount != 1 {
-		t.Fatalf("24.6: want E9001 without a case payload mismatch, got %+v (%d errors)", ds, c.errorCount)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 11 || ds.Column != 21 || c.diagnostic.errorCount != 1 {
+		t.Fatalf("24.6: want E9001 without a case payload mismatch, got %+v (%d errors)", ds, c.diagnostic.errorCount)
 	}
 }
 
@@ -199,8 +199,8 @@ fn main() {
 						wantTokens++
 					}
 					c, ds := checkBodyBudget(t, source, budget.remaining)
-					if ds == nil || ds.Code != "E4012" || ds.Line != 14 || ds.Column != 41 || c.errorCount != wantErrors {
-						t.Fatalf("24.6 and 13.3: want E4012 and %d total errors, got %+v (%d errors)", wantErrors, ds, c.errorCount)
+					if ds == nil || ds.Code != "E4012" || ds.Line != 14 || ds.Column != 41 || c.diagnostic.errorCount != wantErrors {
+						t.Fatalf("24.6 and 13.3: want E4012 and %d total errors, got %+v (%d errors)", wantErrors, ds, c.diagnostic.errorCount)
 					}
 					if budget.name == "over_at_field" {
 						if len(ds.Rest) != 1 || ds.Rest[0].Code != "E9001" || ds.Rest[0].Line != 19 || ds.Rest[0].Column != 15 {
@@ -209,8 +209,8 @@ fn main() {
 					} else if len(ds.Rest) != 0 {
 						t.Fatalf("24.6: want diagnostics only in f, got %+v", ds)
 					}
-					if c.bodyTokens != wantTokens {
-						t.Errorf("24.6: counted %d tokens, want %d", c.bodyTokens, wantTokens)
+					if c.genericLimits.bodyTokens != wantTokens {
+						t.Errorf("24.6: counted %d tokens, want %d", c.genericLimits.bodyTokens, wantTokens)
 					}
 					fn := c.names[declarationKey{name: "f"}].(*ast.Function)
 					outer := fn.Body.Stmts[0].(*ast.Binding).Value.(*ast.StructLiteral)
@@ -249,8 +249,8 @@ fn main() {}
 	// The second element keeps its u8 expectation. The next field loses it.
 	for i, pair := range []string{"box.last, 1", "box.last, true"} {
 		c, ds := checkBodyBudget(t, strings.Replace(source, "box.last, true", pair, 1), 0)
-		if ds == nil || ds.Code != "E9001" || ds.Line != 7 || ds.Column != 40 || c.errorCount != 1+i {
-			t.Errorf("24.6: %s: got %+v (%d errors)", pair, ds, c.errorCount)
+		if ds == nil || ds.Code != "E9001" || ds.Line != 7 || ds.Column != 40 || c.diagnostic.errorCount != 1+i {
+			t.Errorf("24.6: %s: got %+v (%d errors)", pair, ds, c.diagnostic.errorCount)
 		}
 	}
 }
@@ -319,8 +319,8 @@ fn caller(flag: i64) {
 fn main() {}
 `
 	c, ds := checkBodyBudget(t, source, 0)
-	if ds == nil || ds.Code != "E9001" || ds.Line != 10 || ds.Column != 23 || len(ds.Rest) != 0 || c.errorCount != 1 {
-		t.Errorf("24.6: want only the inner call's E9001, got %+v (%d errors)", ds, c.errorCount)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 10 || ds.Column != 23 || len(ds.Rest) != 0 || c.diagnostic.errorCount != 1 {
+		t.Errorf("24.6: want only the inner call's E9001, got %+v (%d errors)", ds, c.diagnostic.errorCount)
 	}
 	_, ds = checkBodyBudget(t, strings.Replace(source, "keep(true), flag", "keep(true), true", 1), 13)
 	if ds == nil || ds.Code != "E9001" || ds.Line != 10 || ds.Column != 18 || len(ds.Rest) != 0 {
@@ -378,8 +378,8 @@ fn main() {}
 `
 	c, ds := checkBodyBudget(t, source, 32)
 	if ds == nil || ds.Code != "E4001" || ds.Line != 8 || ds.Column != 17 || len(ds.Rest) != 1 ||
-		ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 20 || c.errorCount != 3 {
-		t.Fatalf("24.6 and 13.3: want the exceeding call's argument error and a later independent error, got %+v (%d errors)", ds, c.errorCount)
+		ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 20 || c.diagnostic.errorCount != 3 {
+		t.Fatalf("24.6 and 13.3: want the exceeding call's argument error and a later independent error, got %+v (%d errors)", ds, c.diagnostic.errorCount)
 	}
 }
 
@@ -435,16 +435,16 @@ func TestCallHeadLimitBoundsSubstitution(t *testing.T) {
 	const end = "}\n\nfn main() {}\n"
 	for _, head := range []string{"fn calls[T](v: ref T) {\n", "fn calls(v: ref u8) {\n"} {
 		before, ds := checkBodyBudget(t, prefix+head+atLimit+end, 19)
-		if ds != nil || *before.substituteSteps == 0 {
+		if ds != nil || *before.testCounts.substituteSteps == 0 {
 			t.Fatalf("24.6: expected one admitted result specialization, got %+v", ds)
 		}
 		after, ds := checkBodyBudget(t, prefix+head+atLimit+extra+end, 19)
 		if ds == nil || ds.Code != "E9001" || ds.Line != 7 || ds.Column != 18 || len(ds.Rest) != 0 {
 			t.Fatalf("24.6: want E9001 at the second call, got %+v", ds)
 		}
-		if *after.substituteSteps != *before.substituteSteps {
+		if *after.testCounts.substituteSteps != *before.testCounts.substituteSteps {
 			t.Errorf("24.6: rejected calls increased substitution work from %d to %d",
-				*before.substituteSteps, *after.substituteSteps)
+				*before.testCounts.substituteSteps, *after.testCounts.substituteSteps)
 		}
 	}
 }

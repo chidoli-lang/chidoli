@@ -359,8 +359,8 @@ func TestGenericLayoutBudget(t *testing.T) {
 					t.Fatalf("created %d instances, want at most %d", count, limit)
 				}
 			}
-			if len(c.problems) != 0 {
-				t.Fatalf("limit produced earlier-phase diagnostics: %v", c.problems)
+			if len(c.diagnostic.problems) != 0 {
+				t.Fatalf("limit produced earlier-phase diagnostics: %v", c.diagnostic.problems)
 			}
 		})
 	}
@@ -450,7 +450,7 @@ func TestGenericUnknownCopyDuringPreparation(t *testing.T) {
 	var diagnostics []lexer.Diagnostic
 	c := newChecker(tree, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
 	var steps int
-	c.copyShapeSteps = &steps
+	c.testCounts.copyShapeSteps = &steps
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	if len(diagnostics) != 1 || diagnostics[0].Code != "E3001" ||
@@ -478,13 +478,13 @@ func TestGenericCopyRechecksProvisionalUnknown(t *testing.T) {
 			c.declare(tree)
 			box, later := tree.Decls[0], tree.Decls[1]
 			g := c.generics[box]
-			c.preparing, c.prepareStep, c.current = true, 1, box
+			c.preparation.preparing, c.preparation.prepareStep, c.current = true, 1, box
 			c.recordTypes(box, func(node ast.Type) { c.resolveField(node) })
 			g.ready = true
 			if got := c.genericCopy(g).class; got != copyUnknown {
 				t.Fatalf("before Later's layout: copy kind = %d, want unknown", got)
 			}
-			c.preparing, c.prepareStep = test.preparing, test.step
+			c.preparation.preparing, c.preparation.prepareStep = test.preparing, test.step
 			c.layoutRecord(c.records[later])
 			if got := c.genericCopy(g).class; got != copyOrdinary {
 				t.Fatalf("after Later's layout: copy kind = %d, want ordinary", got)
@@ -525,7 +525,7 @@ func TestGenericEarlierOriginCanFinishLayout(t *testing.T) {
 			c.prepare(c.cycles(tree.Decls))
 			// Simulate later origins consuming the early layout budget, as function
 			// heads can do before a name in an earlier function's body is reached.
-			c.programLayoutBudget = maxUseTokens
+			c.genericLimits.programLayoutBudget = maxUseTokens
 			c.sizeDeclarations(tree)
 			ds := c.collectUses()
 			if ds == nil || ds.Code != "E4012" || ds.Line != 9 || ds.Column != 11 {
@@ -548,7 +548,7 @@ func TestGenericLimitedLayoutChecksOnlyAccessedMember(t *testing.T) {
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	// The phases of checkTypes that this test needs, by hand: the budget is set between two of them.
-	c.programLayoutBudget = maxUseTokens
+	c.genericLimits.programLayoutBudget = maxUseTokens
 	c.sizeDeclarations(tree)
 	c.checkBodies(tree)
 	if got := len(c.generics[c.names[declarationKey{name: "Small"}]].instances); got != fields+1 {
@@ -599,7 +599,7 @@ func TestGenericUnusedNamesShareVisitedTypes(t *testing.T) {
 	tree := parse(t, source.String())
 	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 	var steps int
-	c.useWalkSteps = &steps
+	c.testCounts.useWalkSteps = &steps
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	c.sizeDeclarations(tree)
@@ -666,7 +666,7 @@ func TestGenericLayoutSpellingBudget(t *testing.T) {
 	}
 	source.WriteString("struct Step14[T] {\n    n: u8\n}\n\nfn f(a: ref Step0[u8]) {}\n\nfn main() {}\n")
 	c, ds := analyzeAll(parse(t, source.String()))
-	if ds == nil || ds.Code != "E9001" || ds.Column != 13 || len(c.problems) != 0 {
+	if ds == nil || ds.Code != "E9001" || ds.Column != 13 || len(c.diagnostic.problems) != 0 {
 		t.Fatalf("want a phase 7 E9001 at Step0, got %+v", ds)
 	}
 	if count := len(c.generics[c.names[declarationKey{name: "Step14"}]].instances); count != 1 {

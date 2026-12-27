@@ -292,7 +292,7 @@ func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.code, func(t *testing.T) {
 			var got lexer.Diagnostic
-			c := checker{report: func(d lexer.Diagnostic) { got = d }}
+			c := checker{diagnostic: diagnosticState{report: func(d lexer.Diagnostic) { got = d }}}
 			c.naming(name, test.structure)
 			if got.Code != test.code || got.Help != test.help {
 				t.Errorf("got %#v, want %s with help %q", got, test.code, test.help)

@@ -122,7 +122,7 @@ fn main() {}
 				t.Fatal(diagnostic.Format("ranges.chi"))
 			}
 			fn := p.Decls[len(p.Decls)-1].(*ast.Function)
-			c.body = c.bodies[fn]
+			c.function.body = c.bodies[fn]
 			stmts := fn.Body.Stmts
 			switch last := stmts[len(stmts)-1].(type) {
 			case *ast.For:

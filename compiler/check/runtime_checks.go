@@ -20,7 +20,7 @@ const (
 // body's plan after all pending list proofs are resolved.
 
 func (c *checker) runtimeType(e ast.Expr) *checkedType {
-	return c.body.expression(ungroup(e)).typ
+	return c.function.body.expression(ungroup(e)).typ
 }
 
 func (c *checker) planExpression(e ast.Expr, result *expression) {
@@ -29,15 +29,15 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 	}
 	t := typeRange(result.typ.underlying())
 	if t.typ == nil {
-		if n, ok := e.(*ast.Call); ok && c.body.Call(n).Builtin.Op == builtin.PoolIndex {
-			c.body.checks[n.Callee.Position] = boundsCheck
+		if n, ok := e.(*ast.Call); ok && c.function.body.Call(n).Builtin.Op == builtin.PoolIndex {
+			c.function.body.checks[n.Callee.Position] = boundsCheck
 		}
 		return
 	}
 	var r integerRange
 	switch n := e.(type) {
 	case *ast.Literal:
-		value := c.body.expression(n).number
+		value := c.function.body.expression(n).number
 		r = integerRange{value, value, t.typ}
 	case *ast.Name:
 		r = c.nameRange(*result, t)
@@ -51,7 +51,7 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 		}
 	case *ast.Unary:
 		if foldedLiteral(n) != nil {
-			value := c.body.expression(n).number
+			value := c.function.body.expression(n).number
 			r = integerRange{value, value, t.typ}
 		} else if n.Op.Kind == "-" {
 			r = c.planArithmetic(n.Op.Position, "neg", t, c.expressionRange(n.Value), integerRange{})
@@ -62,11 +62,11 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			r = c.planArithmetic(n.Op.Position, n.Op.Kind, t, c.expressionRange(n.Left), c.expressionRange(n.Right))
 		}
 	case *ast.Call:
-		target := c.body.Call(n)
+		target := c.function.body.Call(n)
 		switch {
 		case target.Builtin.Op == builtin.Shift:
 			b := c.expressionRange(n.Args[1].Value)
-			c.body.checks[n.Callee.Position] = shiftChecks(t, b)
+			c.function.body.checks[n.Callee.Position] = shiftChecks(t, b)
 		case target.Builtin.Op == builtin.Select:
 			a, b := c.expressionRange(n.Args[1].Value), c.expressionRange(n.Args[2].Value)
 			// Both operands have the result type. Without a saved
@@ -88,13 +88,13 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			if !a.within(t) {
 				checks = conversionCheck
 			}
-			c.body.checks[n.Callee.Position] = checks
+			c.function.body.checks[n.Callee.Position] = checks
 		}
 	case *ast.Group, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 	default:
 		panic("unexpected expression syntax")
 	}
-	c.ranges[e.ExprID()-c.body.fn.ExprStart] = r
+	c.proofs.ranges[e.ExprID()-c.function.body.fn.ExprStart] = r
 }
 
 // integerConversionLimits reports the guards needed when source and target
@@ -114,10 +114,10 @@ func (c *checker) planAssignment(n *ast.Assign, left expression) {
 		return
 	}
 	if left.typ.lanes() {
-		c.columnLoop.countValues(3)
+		c.proofs.columnLoop.countValues(3)
 	}
 	if !c.wideIndex(n.Target) {
-		c.columnLoop.countValues(1)
+		c.proofs.columnLoop.countValues(1)
 	}
 	// The old value of an assignment target always has its type range.
 	t := typeRange(left.typ.underlying())
@@ -154,24 +154,24 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t, a, b integ
 			// A rejected signed shift amount can still have a saved range.
 			// Prove both endpoints safe before passing them to big.Int.Lsh.
 			if checks == 0 && b.nonnegative() {
-				if _, fits := c.rangeMath.arithmeticRange(op, t, a, b); fits {
-					c.body.checks[at] = 0
+				if _, fits := c.proofs.rangeMath.arithmeticRange(op, t, a, b); fits {
+					c.function.body.checks[at] = 0
 					return t
 				}
 			}
-			c.body.checks[at] = checks | overflowCheck
+			c.function.body.checks[at] = checks | overflowCheck
 			return t // 30.1 gives left shift the type range.
 		}
 	case "&":
 	default:
 		panic("unexpected checked operator")
 	}
-	r, fits := c.rangeMath.arithmeticRange(op, t, a, b)
+	r, fits := c.proofs.rangeMath.arithmeticRange(op, t, a, b)
 	if fits && (op == "+" || op == "-" || op == "*" || op == "neg") {
 		checks = 0
 	}
 	if op != "&" {
-		c.body.checks[at] = checks
+		c.function.body.checks[at] = checks
 	}
 	return r
 }

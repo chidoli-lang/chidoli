@@ -511,7 +511,7 @@ func TestDiagnosticDeclarationOrder(t *testing.T) {
 				count := 0
 				for j, i := range order {
 					decl := p.Decls[j]
-					if d, ok := c.problems[decl]; ok {
+					if d, ok := c.diagnostic.problems[decl]; ok {
 						count++
 						got[i] = fmt.Sprintf("%s@%d:%d", d.Code, d.Line-decl.Position().Line+1, d.Column)
 					}

@@ -13,7 +13,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !c.constantContext() {
 		e := c.bodyCall(n, want, false)
 		if e.typ.owns() && c.lookup(n.Callee) != nil {
-			c.transfer(n.Close, false)
+			c.stmt.transfers.transfer(n.Close, false)
 		}
 		return e
 	}
@@ -118,8 +118,8 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 		case copyExplicit:
 			at := n.Callee.Position
 			copies := &c.declarationCopies
-			if c.body != nil && c.body.contains(at) {
-				copies = &c.body.copies
+			if c.function.body != nil && c.function.body.contains(at) {
+				copies = &c.function.body.copies
 			}
 			if *copies == nil {
 				*copies = make(map[lexer.Position]*checkedType)
@@ -146,8 +146,8 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
 			c.uncheckedArguments(n)
 			return invalid()
-		} else if b.Op == builtin.Zeroed && !want.valueOrUnknown() {
-			c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
+		} else if b.Op == builtin.Zeroed && !zeroedType.allowsValue(want) {
+			c.placementError(zeroedType, n.Callee.Position)
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
@@ -198,8 +198,8 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 			switch {
 			case !e.known():
 				want, elem = unknown, unknown
-			case !e.typ.valueOrUnknown():
-				c.error(n.Position(), "E4020", "array elements must have a value type", "")
+			case !arrayLiteralElement.allowsValue(e.typ):
+				c.placementError(arrayLiteralElement, n.Position())
 				want, elem = unknown, unknown
 			case c.genericBody() && !c.givenLayouts(n.Position(), e.typ):
 				want, elem = unknown, unknown
@@ -236,7 +236,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	}
 	if record != nil {
 		fields = c.fields[record]
-		if t.poolStruct && n != c.initializer {
+		if t.poolStruct && n != c.stmt.initializer {
 			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
 		}
 		match := len(fields) == len(n.Fields)
@@ -274,7 +274,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
 		want := unknown
-		if t != unknown && (t.generic == nil || !c.bodyLimited) {
+		if t != unknown && (t.generic == nil || !c.genericLimits.bodyLimited) {
 			want = c.fieldType(t, i)
 		}
 		args = append(args, c.useValue(field.Value, want))
@@ -440,8 +440,12 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 	if !x.known() {
 		return invalid()
 	}
-	if !x.typ.valueOrUnknown() && !(b.Option && x.typ.kind == resourceKind) {
-		c.error(name.Position, "E4020", "payload must have a value type", "")
+	position := okOrError
+	if b.Option {
+		position = somePayload
+	}
+	if !position.allowsValue(x.typ) {
+		c.placementError(position, name.Position)
 		return invalid()
 	}
 	x = c.checkCopy(arg.Value, x, nil)

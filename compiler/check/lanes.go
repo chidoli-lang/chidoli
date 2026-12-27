@@ -52,15 +52,15 @@ func laneCallHelp(t *checkedType) string {
 func (c *checker) laneTransfer(n *ast.Call, b builtin.Function) expression {
 	// A load has a fixed result type. An operator on an unknown argument
 	// can return invalid() without reporting an error (13.3).
-	before := c.errorCount
+	before := c.diagnostic.errorCount
 	c.builtinArgument(n, b, 0, nil, false)
 	c.indexArgument(n.Args[1])
 	t := laneTypes[[2]int64{int64(b.Lanes), 0}]
 	c.registerLane(t)
-	c.body.checks[n.Callee.Position] = boundsCheck
+	c.function.body.checks[n.Callee.Position] = boundsCheck
 	if b.Op == builtin.LaneStore {
 		c.builtinArgument(n, b, 2, t, false)
-	} else if c.errorCount == before {
+	} else if c.diagnostic.errorCount == before {
 		return expression{typ: t}
 	}
 	return invalid()
@@ -117,9 +117,9 @@ func (c *checker) laneComparisonHelp(node ast.Expr, partner *checkedType) {
 }
 
 func (c *checker) replaceLaneHelp(at lexer.Position, code, help string) {
-	if diagnostic := c.problems[c.current]; diagnostic.Code == code && diagnostic.Position == at {
+	if diagnostic := c.diagnostic.problems[c.current]; diagnostic.Code == code && diagnostic.Position == at {
 		diagnostic.Help = help
-		c.problems[c.current] = diagnostic
+		c.diagnostic.problems[c.current] = diagnostic
 	}
 }
 

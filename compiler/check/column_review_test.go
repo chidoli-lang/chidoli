@@ -54,8 +54,8 @@ fn probe(items: ref soa []Item, writable: mut soa []Item) {
 			if d == nil || d.Code != tc.code || d.Position != at || d.Help != tc.help || len(d.Rest) != 0 {
 				t.Fatalf("diagnostic = %+v, want only %s at %+v with help %q", d, tc.code, at, tc.help)
 			}
-			if tc.code == "E5012" && c.errorCount != 1 {
-				t.Fatalf("checker raised %d errors, want only the borrow error", c.errorCount)
+			if tc.code == "E5012" && c.diagnostic.errorCount != 1 {
+				t.Fatalf("checker raised %d errors, want only the borrow error", c.diagnostic.errorCount)
 			}
 		})
 	}

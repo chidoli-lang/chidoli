@@ -104,7 +104,7 @@ func (c *checker) checkNoAlloc(program *ast.Program) {
 		if !ok {
 			continue
 		}
-		first, hasError := c.problems[fn]
+		first, hasError := c.diagnostic.problems[fn]
 		if fn.NoAlloc {
 			if node := graph[fn]; node != nil && node.best.at.Line != 0 {
 				site := node.best
@@ -116,7 +116,7 @@ func (c *checker) checkNoAlloc(program *ast.Program) {
 					if reported < maxDiagnostics {
 						d.Help = site.help(program, fn.Name.File)
 					}
-					c.problems[fn], hasError = d, true
+					c.diagnostic.problems[fn], hasError = d, true
 				}
 			}
 		}

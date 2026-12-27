@@ -43,13 +43,13 @@ func (ds *Diagnostics) Format(path string) string {
 }
 
 func (c *checker) diagnostics(p *ast.Program) *Diagnostics {
-	if len(c.problems) == 0 {
+	if len(c.diagnostic.problems) == 0 {
 		return nil
 	}
-	ds := &Diagnostics{More: max(0, len(c.problems)-maxDiagnostics)}
-	ds.Diagnostic = c.problems[nil] // Missing main precedes every declaration.
+	ds := &Diagnostics{More: max(0, len(c.diagnostic.problems)-maxDiagnostics)}
+	ds.Diagnostic = c.diagnostic.problems[nil] // Missing main precedes every declaration.
 	for _, decl := range p.Decls {
-		if d, ok := c.problems[decl]; ok {
+		if d, ok := c.diagnostic.problems[decl]; ok {
 			if ds.Code == "" {
 				ds.Diagnostic = d
 			} else {
@@ -72,7 +72,7 @@ func (c *checker) hidden(name ast.Reference) bool {
 		target, found := c.importTarget(name)
 		return found && c.doubtful[declarationKey{target.File, name.Text}]
 	}
-	return c.doubtful[key] && c.declared[c.current] != key && c.locals[name.Text] == nil
+	return c.doubtful[key] && c.declared[c.current] != key && c.function.locals[name.Text] == nil
 }
 
 // Values needed for lengths are computed before the size limit is known.
@@ -94,7 +94,7 @@ func (c *checker) reportStops(order []ast.Decl) {
 			}
 			if g.stop != nil && (g.needed || !g.blocked) {
 				c.current = d
-				c.report(*g.stop)
+				c.diagnostic.report(*g.stop)
 			}
 		}
 	}
@@ -128,21 +128,21 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 	var fallback *Diagnostics
 	for {
 		c := newChecker(p, nil)
-		c.limitHelp = maxDiagnostics
+		c.diagnostic.limitHelp = maxDiagnostics
 		if fallback != nil {
 			c.doubtful = doubtful
 		}
-		c.problems = make(map[ast.Decl]lexer.Diagnostic)
-		c.report = func(d lexer.Diagnostic) {
-			if fallback == nil && c.locals == nil && d.Code != "E9001" {
+		c.diagnostic.problems = make(map[ast.Decl]lexer.Diagnostic)
+		c.diagnostic.report = func(d lexer.Diagnostic) {
+			if fallback == nil && c.function.locals == nil && d.Code != "E9001" {
 				if c.current == nil {
 					doubtful[declarationKey{p.Position().File, "main"}] = true
 				} else {
 					doubtful[c.declared[c.current]] = true
 				}
 			}
-			if _, ok := c.problems[c.current]; !ok {
-				c.problems[c.current] = d
+			if _, ok := c.diagnostic.problems[c.current]; !ok {
+				c.diagnostic.problems[c.current] = d
 			}
 		}
 		c.checkTypes(p, neededStops)
@@ -163,7 +163,7 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 			fallback = &Diagnostics{Diagnostic: c.diagnostics(p).Diagnostic}
 			continue
 		}
-		if len(c.problems) == 0 {
+		if len(c.diagnostic.problems) == 0 {
 			if fallback != nil {
 				return c, fallback
 			}
@@ -171,7 +171,7 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 			c.checkFlow(p)
 			c.checkNoAlloc(p)
 		}
-		if len(c.problems) == 0 {
+		if len(c.diagnostic.problems) == 0 {
 			if ds := c.growingFunctionCycle(p.Decls); ds != nil {
 				return c, ds
 			}

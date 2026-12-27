@@ -28,39 +28,37 @@ func (c *checker) checkBodies(program *ast.Program) {
 			continue
 		}
 		c.current = fn
-		c.body = c.bodies[fn]
+		c.function.body = c.bodies[fn]
 		c.beginRanges()
 		c.missingHelp = nil
-		c.locals = make(map[string]*local)
+		c.function.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for i := range fn.Params {
 			param := &fn.Params[i]
-			c.locals[param.Name.Text] = &local{
+			c.function.locals[param.Name.Text] = &local{
 				name: &param.Name,
-				typ:  c.body.types[param.Type].valueContext(), mutable: param.Mode.Kind == "mut",
+				typ:  c.function.body.types[param.Type].valueContext(), mutable: param.Mode.Kind == "mut",
 				indirect: param.Mode.Kind == "ref" || param.Mode.Kind == "mut",
 			}
 		}
-		c.result = c.body.types[fn.Result].valueContext()
+		c.function.result = c.function.body.types[fn.Result].valueContext()
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
 		c.checkNamedUses(firstUse)
-		c.body.layoutSeen = nil
-		c.body.givenLayouts = nil
-		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
+		c.function.body.layoutSeen = nil
+		c.function.body.givenLayouts = nil
+		if d := c.diagnostic.problems[fn]; d.Code == "E4026" && c.diagnostic.limitHelp > 0 {
 			d.Help = c.missingHelp()
-			c.problems[fn] = d
-			c.limitHelp--
+			c.diagnostic.problems[fn] = d
+			c.diagnostic.limitHelp--
 		}
-		c.result = nil
-		c.body.bindingCount = c.nextBindingID
-		c.body = nil
-		c.locals = nil
+		c.function.body.bindingCount = c.nextBindingID
+		c.function = functionContext{}
 	}
 }
 
 func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
-	if c.locals[name.Text] != nil || c.names[keyFor(*name)] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
+	if c.function.locals[name.Text] != nil || c.names[keyFor(*name)] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
 			c.naming(*name, false)
@@ -72,13 +70,13 @@ func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast
 	if binding != nil {
 		mutable = binding.Keyword == "var"
 	}
-	c.locals[name.Text] = &local{name: name, typ: typ, binding: binding, mutable: mutable}
+	c.function.locals[name.Text] = &local{name: name, typ: typ, binding: binding, mutable: mutable}
 	c.localNames = append(c.localNames, name.Text)
 }
 
 func (c *checker) leaveScope(mark int) {
 	for _, name := range c.localNames[mark:] {
-		delete(c.locals, name)
+		delete(c.function.locals, name)
 	}
 	c.localNames = c.localNames[:mark]
 }
@@ -98,15 +96,15 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.Match:
 		c.match(n)
 	case *ast.Defer:
-		c.inDefer = true
+		c.stmt.inDefer = true
 		c.bodyCall(n.Call, nil, true)
-		c.inDefer = false
+		c.stmt.inDefer = false
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType).valueContext()
 		if n.Value != nil {
-			c.initializer = ungroup(n.Value)
+			c.stmt.initializer = ungroup(n.Value)
 			initializer := c.useValue(n.Value, t)
-			c.initializer = nil
+			c.stmt.initializer = nil
 			if t == nil {
 				t = initializer.typ
 			}
@@ -114,7 +112,9 @@ func (c *checker) statement(stmt ast.Stmt) {
 			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
 			t = unknown
 		} else if t.owns() {
-			c.error(n.Name.Position, "E4022", "resource requires an initializer", "")
+			if !uninitializedLocal.allowsResource(t) {
+				c.placementError(uninitializedLocal, n.Name.Position)
+			}
 		} else if t.view() || t.managed() {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
@@ -131,7 +131,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
 		c.declareLocal(&n.Name, t, n)
-		c.body.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
+		c.function.body.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
 		c.nextBindingID++
 	case *ast.Assign:
 		c.assignment(n)
@@ -148,7 +148,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.For:
 		mark := len(c.localNames)
 		var proof *rangeProof
-		outer := c.columnLoop
+		outer := c.proofs.columnLoop
 		if outer != nil {
 			outer.nested = true
 		}
@@ -163,24 +163,24 @@ func (c *checker) statement(stmt ast.Stmt) {
 				}
 			}
 			proof = c.declareRangeCounter(n, t)
-			c.body.counters[n] = t
+			c.function.body.counters[n] = t
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
-		c.columnLoop = nil
+		c.proofs.columnLoop = nil
 		if n.Start != nil {
-			c.columnLoop = &columnRange{loop: n, calls: len(c.body.calls)}
+			c.proofs.columnLoop = &columnRange{loop: n, calls: len(c.function.body.calls)}
 		}
 		c.block(n.Body)
-		candidate := c.columnLoop
-		c.columnLoop = outer
+		candidate := c.proofs.columnLoop
+		c.proofs.columnLoop = outer
 		c.finishRange(proof)
 		c.finishColumnRange(candidate)
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {
 		case "return":
-			result := c.result
+			result := c.function.result
 			if (n.Value == nil) != (result == nil) {
 				c.error(n.Position(), "E4016", "return does not match the function's result declaration", "")
 				result = unknown
@@ -194,7 +194,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 		}
 	case *ast.Arena:
 		if c.memory != nil {
-			c.memory.function(c.body.fn).direct(memorySite{at: n.Position(), name: lexer.Token{Text: "arena"}})
+			c.memory.function(c.function.body.fn).direct(memorySite{at: n.Position(), name: lexer.Token{Text: "arena"}})
 		}
 		c.expr(n.Capacity, primitives["i64"])
 		mark := len(c.localNames)
@@ -339,7 +339,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return e
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
-			c.columnLoop.countValues(1)
+			c.proofs.columnLoop.countValues(1)
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
@@ -391,8 +391,8 @@ func (c *checker) assignment(n *ast.Assign) {
 			binding := left.local.binding
 			mutable = left.local.mutable || binding != nil && simple && n.Op.Kind == "=" && binding.Value == nil
 		}
-		if !mutable || !left.typ.valueOrUnknown() || left.stringElement {
-			c.error(at, "E5003", "assignment to an immutable place", "")
+		if !mutable || !assignmentTarget.allowsValue(left.typ) || left.stringElement {
+			c.placementError(assignmentTarget, at)
 			c.expr(n.Value, unknown)
 			return
 		}
