@@ -26,9 +26,10 @@ var gameFuncNames = []string{
 	"screen_close",
 }
 
-func loadGameSample(t *testing.T) (files map[string]string, appHText string) {
+// loadGameSample reads the sample of ver, the version that the compiler
+// implements: the one of v0.2.0 needs saves (32) and bytes (33).
+func loadGameSample(t *testing.T, ver string) (files map[string]string, appHText string) {
 	t.Helper()
-	ver := currentVersion()
 	appHPath := filepath.Join("..", "spec", ver, "appendix-h-game-sample.md")
 	appIPath := filepath.Join("..", "spec", ver, "appendix-i-game-sample-screen.md")
 
@@ -82,7 +83,7 @@ func checkPPMFrame(name string, data []byte) error {
 //   - checks CHIDOLI_FRAMES writes every tenth picture as a valid P6 PPM file
 func TestGameSample(t *testing.T) {
 	r, listed, recVer := setupCHeaderTest(t)
-	files, appHText := loadGameSample(t)
+	files, appHText := loadGameSample(t, recVer)
 	want := testHeader{kind: expectRun, stdout: gameWantStdout}
 
 	stage := func(t *testing.T) (string, string, string) {
