@@ -5,7 +5,7 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.1.0 is accepted: programs of several
+> **Status:** early and experimental. v0.1.1 is accepted: programs of several
 > files, with numbers, booleans, vectors, lanes of 4 or 8 `f32` that are
 > computed together, with masks, loads and stores, structs, fixed-size arrays,
 > slices, structures of arrays, lists, maps, strings, bytes written as `'A'`,
@@ -27,7 +27,7 @@ input. Games and simulations are the first targets.
 
 ## What it aims for
 
-These are the goals; v0.1.0 has only some of them.
+These are the goals; v0.1.1 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
