@@ -578,6 +578,7 @@ func (c *checker) canCacheFormalType() bool {
 		len(c.pendingTypeArgs) == 0 &&
 		len(c.resolvingStructs) == 0 &&
 		len(c.resolvingUnions) == 0 &&
+		len(c.resolvingDistincts) == 0 &&
 		len(c.resolvingInsts) == 0
 }
 
