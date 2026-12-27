@@ -13,7 +13,8 @@ Section and rule numbers below refer to the
 | `arith.go` | Literal parsing, arithmetic, vectors, lanes, masks, conversions, and stops (§§2.7, 2.8, 5.15, 6.3, 6.4, 6.5, 6.6, 6.7, 6.14, 10.8, 11, 22, 28) |
 | `ast.go` | AST nodes for modules, declarations, types, statements, and expressions (§§3, 23, 24, 26) |
 | `borrows.go` | Run-time borrow tracking, conflict checks, and place borrowing (§§8, 20, 21, 25) |
-| `builtins.go` | Built-in function table and argument passing modes (§§6.20, 9.4, 10, 11.3, 20, 22.5, 25.3, 28.4, 28.5) |
+| `builtins.go` | Built-in function table and argument passing modes (§§6.20, 9.4, 10, 11.3, 20, 22.5, 25.3, 28.4, 28.5, 33) |
+| `bytes.go` | Canonical byte encoding and decoding for `append_bytes` and `read_bytes` (§§11.2, 33) |
 | `check.go` | Type checking, name resolution, constant evaluation, and frame costs (§§4, 5, 6, 7, 8.3, 9, 10, 11.3, 20, 21, 22, 23, 24, 25, 26, 28) |
 | `cmd/interp-records/main.go` | `interp-records` command requiring `--replay` and a record version (§§18.2, 18.4) |
 | `cmd/interp/main.go` | `interp` command entry point (§§12.5, 18.2) |

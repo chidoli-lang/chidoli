@@ -1,0 +1,104 @@
+// rule: 33.1, 33.2, 33.3
+// expect: run
+// stdout:
+// 0
+// 1
+// ok
+// end
+struct Dot {
+    x: i32
+    y: i32
+}
+
+struct EmptyBox {
+    a: [0]u8
+    b: [0]i64
+}
+
+fn main() {
+    arena a(16) {
+        // Capacity-0 list accepts zero-byte values.
+        var zero_cap: List[u8] = alloc_list(mut a, 0)
+        let e1: [0]u8 = []
+        let e2: [3][0]u8 = [[], [], []]
+        let e3: soa [0]Dot = zeroed()
+        let e4 = EmptyBox{a: [], b: []}
+        append_bytes(mut zero_cap, e1)
+        append_bytes(mut zero_cap, e2)
+        append_bytes(mut zero_cap, e3)
+        append_bytes(mut zero_cap, e4)
+        print(zero_cap.len)
+
+        // Full list also accepts zero-byte values.
+        var full: List[u8] = alloc_list(mut a, 1)
+        append(mut full, 7)
+        append_bytes(mut full, e1)
+        append_bytes(mut full, e3)
+        append_bytes(mut full, e4)
+        print(full.len)
+
+        // Reading at 0..data.len succeeds and keeps at unchanged; -1 and data.len + 1 give None.
+        var at: i64 = 0
+        let r0: Option[EmptyBox] = read_bytes(full, mut at)
+        match copy(r0) {
+            Some(v) {}
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 0)
+
+        at = 1
+        let r1: Option[soa [0]Dot] = read_bytes(full, mut at)
+        match copy(r1) {
+            Some(v) {}
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 1)
+
+        at = -1
+        let rneg: Option[[0]u8] = read_bytes(full, mut at)
+        match copy(rneg) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == -1)
+
+        at = 2
+        let rover: Option[[0]u8] = read_bytes(full, mut at)
+        match copy(rover) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 2)
+
+        // Empty data slice: at == 0 succeeds, at == 1 fails.
+        at = 0
+        let rempty: Option[[0]u8] = read_bytes(zero_cap, mut at)
+        match copy(rempty) {
+            Some(v) {}
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 0)
+
+        at = 1
+        let rempty_over: Option[[0]u8] = read_bytes(zero_cap, mut at)
+        match copy(rempty_over) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 1)
+
+        print("ok")
+    }
+}

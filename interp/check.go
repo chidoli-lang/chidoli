@@ -2097,6 +2097,31 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: count_of() requires a mask at %d:%d", pos.Line, pos.Col)
 		}
 		call.Typ = TypeI64
+	case CallAppendBytes:
+		lt := args[0].GetType()
+		if lt == nil || lt.Kind != TyList || lt.Elem.Kind != TyU8 {
+			pos := exprPos(args[0])
+			failf("E4001: append_bytes() target is not a List[u8] at %d:%d", pos.Line, pos.Col)
+		}
+		vt := args[1].GetType()
+		if vt == nil || vt.IsNoCopy() || vt.isRowsView() || vt.Kind == TySoaColumn {
+			pos := exprPos(args[1])
+			failf("E4001: append_bytes() value is not a value type at %d:%d", pos.Line, pos.Col)
+		}
+		if !vt.IsByteType() {
+			failf("E4020: append_bytes() value is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+	case CallReadBytes:
+		if expected == nil {
+			failf("E4009: read_bytes() without expected Option type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TyOption {
+			failf("E4001: read_bytes() with non-Option expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if !expected.Elem.IsByteType() {
+			failf("E4020: read_bytes() element type is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Typ = expected
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}

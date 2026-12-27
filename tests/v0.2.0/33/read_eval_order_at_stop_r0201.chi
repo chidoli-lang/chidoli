@@ -1,0 +1,20 @@
+// rule: 33.3, 6.12
+// expect: stop R0201 line 13 column 56
+// stdout:
+// low
+// end
+fn low() -> u8 {
+    print("low")
+    return 2
+}
+
+fn main() {
+    var ats: [2]i64 = [0, 0]
+    let r: Option[u16] = read_bytes([low(), 1], mut ats[5])
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}

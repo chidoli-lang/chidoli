@@ -1,0 +1,7 @@
+// rule: 33.1, 33.3, 33.7, 24.2
+// expect: compile-error E4020 line 4 column 24
+fn load[T](unused: ref T, data: ref []u8, at: mut i64) {
+    let o: Option[T] = read_bytes(data, mut at)
+}
+
+fn main() {}

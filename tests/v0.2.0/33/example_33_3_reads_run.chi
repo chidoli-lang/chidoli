@@ -1,0 +1,83 @@
+// rule: 33.3
+// expect: run
+// stdout:
+// none
+// 0
+// 258
+// 2
+// true
+// 6
+// empty
+// 6
+// none
+// 7
+// end
+fn main() {
+    let data: [6]u8 = [2, 1, 0, 0, 0, 1]
+    var at: i64 = 0
+    let b: Option[bool] = read_bytes(data, mut at)
+    match b {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    print(at)
+
+    at = 0
+    let n: Option[u16] = read_bytes(data, mut at)
+    match n {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    print(at)
+
+    at = 1
+    let o: Option[Option[bool]] = read_bytes(data, mut at)
+    match o {
+        Some(inner) {
+            match inner {
+                Some(v) {
+                    print(v)
+                }
+                None {
+                    print("inner-none")
+                }
+            }
+        }
+        None {
+            print("none")
+        }
+    }
+    print(at)
+
+    at = 6
+    let e: Option[[0]u8] = read_bytes(data, mut at)
+    match copy(e) {
+        Some(v) {
+            print("empty")
+        }
+        None {
+            print("none")
+        }
+    }
+    print(at)
+
+    at = 7
+    let e2: Option[[0]u8] = read_bytes(data, mut at)
+    match copy(e2) {
+        Some(v) {
+            print("empty")
+        }
+        None {
+            print("none")
+        }
+    }
+    print(at)
+}

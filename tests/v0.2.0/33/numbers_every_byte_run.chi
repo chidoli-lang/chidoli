@@ -1,0 +1,179 @@
+// rule: 33.1, 33.2, 33.3
+// expect: run
+// stdout:
+// 8
+// 7
+// 6
+// 5
+// 4
+// 3
+// 2
+// 1
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 4
+// 3
+// 2
+// 1
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 239
+// 127
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 239
+// 255
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 16
+// 0
+// 1
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 8
+// 7
+// 6
+// 5
+// 4
+// 3
+// 2
+// 64
+// 4
+// 3
+// 2
+// 64
+// 64
+// end
+fn main() {
+    arena a(128) {
+        var out: List[u8] = alloc_list(mut a, 128)
+        let v0: i64 = 72623859790382856
+        append_bytes(mut out, v0)
+        let v1: u64 = 578437695752307201
+        append_bytes(mut out, v1)
+        let v2: u32 = 16909060
+        append_bytes(mut out, v2)
+        let v3: f64 = 1.7976931348623157e308
+        append_bytes(mut out, v3)
+        let v4: f64 = -1.7976931348623157e308
+        append_bytes(mut out, v4)
+        let v5: f64 = 2.2250738585072014e-308
+        append_bytes(mut out, v5)
+        let v6: f64 = 4.9406564584124654e-324
+        append_bytes(mut out, v6)
+        let v7: f64 = 2.2514725105728566
+        append_bytes(mut out, v7)
+        let v8: f32 = 2.0314340591430664
+        append_bytes(mut out, v8)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let r0: Option[i64] = read_bytes(out, mut at)
+        match r0 {
+            Some(v) {
+                assert(v == v0)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r1: Option[u64] = read_bytes(out, mut at)
+        match r1 {
+            Some(v) {
+                assert(v == v1)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r2: Option[u32] = read_bytes(out, mut at)
+        match r2 {
+            Some(v) {
+                assert(v == v2)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r3: Option[f64] = read_bytes(out, mut at)
+        match r3 {
+            Some(v) {
+                assert(v == v3)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r4: Option[f64] = read_bytes(out, mut at)
+        match r4 {
+            Some(v) {
+                assert(v == v4)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r5: Option[f64] = read_bytes(out, mut at)
+        match r5 {
+            Some(v) {
+                assert(v == v5)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r6: Option[f64] = read_bytes(out, mut at)
+        match r6 {
+            Some(v) {
+                assert(v == v6)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r7: Option[f64] = read_bytes(out, mut at)
+        match r7 {
+            Some(v) {
+                assert(v == v7)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r8: Option[f32] = read_bytes(out, mut at)
+        match r8 {
+            Some(v) {
+                assert(v == v8)
+            }
+            None {
+                assert(false)
+            }
+        }
+        print(at)
+    }
+}

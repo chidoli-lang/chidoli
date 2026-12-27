@@ -1,0 +1,9 @@
+// rule: 33.2, 33.7
+// expect: compile-error E4001 line 7 column 31
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        var other: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut out, other)
+    }
+}

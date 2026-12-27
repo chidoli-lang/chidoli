@@ -1,0 +1,11 @@
+pub type Score = distinct i32
+
+pub struct Entry {
+    score: Score
+    ok: bool
+}
+
+pub union Packet {
+    Ping
+    Data(Entry)
+}

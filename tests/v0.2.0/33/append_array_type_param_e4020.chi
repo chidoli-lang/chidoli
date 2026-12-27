@@ -1,0 +1,7 @@
+// rule: 33.1, 33.2, 33.7, 24.2
+// expect: compile-error E4020 line 4 column 5
+fn dump[T](out: mut List[u8], xs: ref [4]T) {
+    append_bytes(mut out, xs)
+}
+
+fn main() {}
