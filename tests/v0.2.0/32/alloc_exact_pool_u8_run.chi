@@ -1,0 +1,23 @@
+// rule: 32.3
+// expect: run
+// stdout:
+// 42
+// end
+fn main() {
+    arena a(136) {
+        var p: Pool[u8] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 1)
+        let h = insert(mut p, 42)
+        save(mut s, 0, p)
+        let dead = remove(mut p, h)
+        restore(mut p, s, 0)
+        match get(p, h) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(0)
+            }
+        }
+    }
+}

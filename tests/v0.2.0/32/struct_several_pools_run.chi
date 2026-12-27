@@ -1,0 +1,103 @@
+// rule: 32.4, 32.2
+// expect: run
+// stdout:
+// 1
+// 1
+// 1
+// 10
+// 100
+// 2
+// 2
+// 2
+// 20
+// 200
+// 1
+// 1
+// 1
+// 10
+// 100
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct Shot {
+    dmg: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    shots: Pool[Shot]
+    frame: i64
+}
+
+fn show_enemy(p: ref Pool[Enemy], h: Handle[Enemy]) {
+    match get(p, h) {
+        Some(e) {
+            print(e.hp)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn show_shot(p: ref Pool[Shot], h: Handle[Shot]) {
+    match get(p, h) {
+        Some(s) {
+            print(s.dmg)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var w = World{
+            enemies: alloc_pool(mut a, 4),
+            shots: alloc_pool(mut a, 4),
+            frame: 1,
+        }
+        var saves: Saves[World] = alloc_saves(mut a, w, 2)
+
+        let e1 = insert(mut w.enemies, Enemy{hp: 10})
+        let s1 = insert(mut w.shots, Shot{dmg: 100})
+        save(mut saves, 0, w)
+
+        w.frame = 2
+        let e2 = insert(mut w.enemies, Enemy{hp: 20})
+        let s2 = insert(mut w.shots, Shot{dmg: 200})
+        save(mut saves, 1, w)
+
+        w.frame = 3
+        let d1 = remove(mut w.enemies, e1)
+        let d2 = remove(mut w.shots, s1)
+
+        // Restore older state (0) after newer state (1)
+        restore(mut w, saves, 0)
+        print(w.frame)
+        print(w.enemies.rows.len)
+        print(w.shots.rows.len)
+        show_enemy(w.enemies, e1)
+        show_shot(w.shots, s1)
+
+        // Restore newer state (1) after older state (0)
+        restore(mut w, saves, 1)
+        print(w.frame)
+        print(w.enemies.rows.len)
+        print(w.shots.rows.len)
+        show_enemy(w.enemies, e2)
+        show_shot(w.shots, s2)
+
+        // Restore same place (0) twice in a row
+        restore(mut w, saves, 0)
+        restore(mut w, saves, 0)
+        print(w.frame)
+        print(w.enemies.rows.len)
+        print(w.shots.rows.len)
+        show_enemy(w.enemies, e1)
+        show_shot(w.shots, s1)
+    }
+}

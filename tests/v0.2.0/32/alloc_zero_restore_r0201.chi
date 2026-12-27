@@ -1,0 +1,17 @@
+// rule: 32.3, 32.2, 32.8, 11.2
+// expect: stop R0201 line 15 column 9
+// stdout:
+// zero
+// end
+struct World {
+    items: Pool[i64]
+}
+
+fn main() {
+    arena storage(128) {
+        var world = World{items: alloc_pool(mut storage, 2)}
+        var saves: Saves[World] = alloc_saves(mut storage, world, 0)
+        print("zero")
+        restore(mut world, saves, 0)
+    }
+}
