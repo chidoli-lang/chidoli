@@ -1,0 +1,38 @@
+// rule: 32.4, 25.3
+// expect: run
+// stdout:
+// 2
+// 10
+// gone
+// end
+fn main() {
+    arena mem(2048) {
+        var p: Pool[i64] = alloc_pool(mut mem, 4)
+        var s: Saves[Pool[i64]] = alloc_saves(mut mem, p, 1)
+        var m: Map[Handle[i64], i64] = alloc_map(mut mem, 8)
+        let h1 = insert(mut p, 10)
+        let o1 = put(mut m, h1, 100)
+        save(mut s, 0, p)
+        let r = remove(mut p, h1)
+        let h2 = insert(mut p, 20)
+        let o2 = put(mut m, h2, 200)
+        restore(mut p, s, 0)
+        print(m.keys.len)
+        match get(p, h1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print("gone")
+            }
+        }
+        match get(p, h2) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print("gone")
+            }
+        }
+    }
+}

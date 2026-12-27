@@ -1,0 +1,114 @@
+// rule: 33.3, 25.3, 32.4
+// expect: run
+// stdout:
+// 100
+// 200
+// gone
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct Shot {
+    dmg: i64
+    target: Option[Handle[Enemy]]
+}
+
+struct SavedShot {
+    dmg: i64
+    row: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    shots: Pool[Shot]
+}
+
+fn write_world(w: ref World, rows: mut Map[Handle[Enemy], i64], out: mut List[u8]) {
+    clear(mut rows)
+    clear(mut out)
+    append_bytes(mut out, w.enemies.rows.len)
+    append_bytes(mut out, w.shots.rows.len)
+    for i in 0..w.enemies.rows.len {
+        append_bytes(mut out, w.enemies.rows[i])
+        let old = put(mut rows, handle_at(w.enemies, i), i)
+    }
+    for i in 0..w.shots.rows.len {
+        var row: i64 = -1
+        match w.shots.rows[i].target {
+            Some(h) {
+                match get(rows, h) {
+                    Some(r) {
+                        row = r
+                    }
+                    None {}
+                }
+            }
+            None {}
+        }
+        append_bytes(mut out, SavedShot{dmg: w.shots.rows[i].dmg, row: row})
+    }
+}
+
+fn read_world(w: mut World, data: ref []u8) -> Option[i64] {
+    var at: i64 = 0
+    let ne: Option[i64] = read_bytes(data, mut at)
+    let enemy_count = ne?
+    let ns: Option[i64] = read_bytes(data, mut at)
+    let shot_count = ns?
+    for i in 0..enemy_count {
+        let e: Option[Enemy] = read_bytes(data, mut at)
+        let h = insert(mut w.enemies, e?)
+    }
+    for i in 0..shot_count {
+        let s: Option[SavedShot] = read_bytes(data, mut at)
+        let ss = s?
+        var target: Option[Handle[Enemy]] = None
+        if ss.row >= 0 and ss.row < w.enemies.rows.len {
+            target = Some(handle_at(w.enemies, ss.row))
+        }
+        let h = insert(mut w.shots, Shot{dmg: ss.dmg, target: target})
+    }
+    return Some(at)
+}
+
+fn main() {
+    arena mem(4096) {
+        var w1 = World{enemies: alloc_pool(mut mem, 4), shots: alloc_pool(mut mem, 4)}
+        let e1 = insert(mut w1.enemies, Enemy{hp: 100})
+        let e2 = insert(mut w1.enemies, Enemy{hp: 200})
+        let e3 = insert(mut w1.enemies, Enemy{hp: 300})
+        let dead = remove(mut w1.enemies, e3)
+        let s1 = insert(mut w1.shots, Shot{dmg: 10, target: Some(e1)})
+        let s2 = insert(mut w1.shots, Shot{dmg: 20, target: Some(e2)})
+        let s3 = insert(mut w1.shots, Shot{dmg: 30, target: Some(e3)})
+
+        var rows: Map[Handle[Enemy], i64] = alloc_map(mut mem, 8)
+        var data: List[u8] = alloc_list(mut mem, 256)
+        write_world(w1, mut rows, mut data)
+
+        var w2 = World{enemies: alloc_pool(mut mem, 4), shots: alloc_pool(mut mem, 4)}
+        match read_world(mut w2, data) {
+            Some(sz) {
+                for i in 0..w2.shots.rows.len {
+                    match w2.shots.rows[i].target {
+                        Some(h) {
+                            match get(w2.enemies, h) {
+                                Some(e) {
+                                    print(e.hp)
+                                }
+                                None {
+                                    print("gone")
+                                }
+                            }
+                        }
+                        None {
+                            print("gone")
+                        }
+                    }
+                }
+            }
+            None {}
+        }
+    }
+}

@@ -1,0 +1,13 @@
+// rule: 33.1, 33.2
+// expect: compile-error E4020 line 11 column 9
+struct S {
+    h: Handle[i64]
+}
+
+fn main() {
+    arena mem(64) {
+        var out: List[u8] = alloc_list(mut mem, 16)
+        let xs: soa [0]S = zeroed()
+        append_bytes(mut out, xs)
+    }
+}

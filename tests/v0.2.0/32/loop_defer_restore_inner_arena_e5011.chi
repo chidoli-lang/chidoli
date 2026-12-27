@@ -1,0 +1,13 @@
+// rule: 32.5, 8.8
+// expect: compile-error E5011 line 9 column 31
+fn main() {
+    arena a(1024) {
+        var p: Pool[i64] = alloc_pool(mut a, 2)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        for i in 0..p.rows.len {
+            arena tmp(64) {
+                defer restore(mut p, s, 0)
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+// rule: 30.2, 33.5
+// expect: stop R0201 line 13 column 21
+// stdout:
+// 9
+// end
+fn main() {
+    arena mem(64) {
+        var xs: List[u8] = alloc_list(mut mem, 8)
+        append_bytes(mut xs, u32(1))
+        for i in 0..xs.len {
+            clear(mut xs)
+            append_bytes(mut xs, u8(9))
+            print(xs[i])
+        }
+    }
+}

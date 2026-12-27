@@ -396,6 +396,7 @@ var helpDueEntries = map[string]bool{
 	"33/append_handle_e4020.chi":                true,
 	"33/append_option_handle_e4020.chi":         true,
 	"33/append_zero_array_handle_e4020.chi":     true,
+	"33/append_zero_soa_handle_e4020.chi":       true,
 	"33/append_struct_handle_e4020.chi":         true,
 	"33/append_handle_and_type_param_e4020.chi": true,
 	"33/read_handle_e4020.chi":                  true,
