@@ -367,6 +367,17 @@ func TestCheckBytePlaceClosedArena(t *testing.T) {
 			})
 		})
 	})
+	t.Run("opDiscardPlace", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		ev.pushPlace(placeRef{mem: mem, off: 0, typ: TypeI64})
+		expectInternal(t, "opDiscardPlace/closed_arena", "access through closed arena", func() {
+			runVMCode(ev, []instr{
+				{op: opDiscardPlace},
+				{op: opReturnVoid},
+			})
+		})
+	})
 
 	t.Run("makeBorrow_scalar", func(t *testing.T) {
 		t.Parallel()
@@ -1786,7 +1797,7 @@ fn main() {
 	})
 }
 
-func TestMakeTempSliceInternalErrors(t *testing.T) {
+func TestBorrowTempSliceInternalErrors(t *testing.T) {
 	t.Parallel()
 
 	sliceI64 := NewSliceType(TypeI64)

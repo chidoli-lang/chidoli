@@ -30,6 +30,16 @@ func (ev *evaluator) popPlace() placeRef {
 	return p
 }
 
+// popReadable pops a place that is read whole, with the checks of the read.
+func (ev *evaluator) popReadable() placeRef {
+	p := ev.popPlace()
+	if p.typ.storage() == storeRef {
+		internalf("cannot read place of type kind %d", p.typ.Kind)
+	}
+	ev.checkPlace(p, "access to", true)
+	return p
+}
+
 func (ev *evaluator) pushArg(s localSlot) {
 	ev.callArgs = append(ev.callArgs, s)
 }
@@ -546,11 +556,7 @@ func (ev *evaluator) exec() {
 			checkPlaceMem(p.mem, p.off)
 
 		case opReadPlace:
-			p := ev.popPlace()
-			if p.typ.storage() == storeRef {
-				internalf("cannot read place of type kind %d", p.typ.Kind)
-			}
-			ev.checkPlace(p, "access to", true)
+			p := ev.popReadable()
 			if p.soaLen > 0 {
 				ev.pushOp(readSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex))
 			} else {
@@ -558,11 +564,7 @@ func (ev *evaluator) exec() {
 			}
 
 		case opDiscardPlace:
-			p := ev.popPlace()
-			if p.typ.storage() == storeRef {
-				internalf("cannot read place of type kind %d", p.typ.Kind)
-			}
-			ev.checkPlace(p, "access to", true)
+			ev.popReadable()
 
 		case opAssign:
 			rhs := ev.popOp()
