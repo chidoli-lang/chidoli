@@ -246,15 +246,16 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 		switch n := e.(type) {
 		case *ast.Name:
 			name, global := c.body.Name(n)
-			t := c.runtimeType(n)
 			// Body checking can reach a move from a local of a resource
-			// type even if its declaration was rejected.
-			if n.Move.Line != 0 || name.Text == "" || t == nil {
+			// type even if its declaration was rejected. Unresolved or
+			// unrecorded names and None have no declaration token.
+			if n.Move.Line != 0 || name.Text == "" {
 				return false
 			}
 			if global == nil && in.loop.Position().Before(name.Position) {
 				continue
 			}
+			t := c.runtimeType(n)
 			if write || !(t.numeric() || t.kind == boolKind || global == nil && t.vectorWidth != 0) {
 				return false
 			}

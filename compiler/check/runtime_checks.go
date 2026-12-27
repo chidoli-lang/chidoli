@@ -69,7 +69,8 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			c.body.checks[n.Callee.Position] = shiftChecks(t, b)
 		case target.Builtin.Op == builtin.Select:
 			a, b := c.expressionRange(n.Args[1].Value), c.expressionRange(n.Args[2].Value)
-			// A missing operand range cuts to the full result range.
+			// Both operands have the result type. Without a saved
+			// refinement, expressionRange supplies the type range.
 			a, b = a.cut(t), b.cut(t)
 			r = a
 			if lessInteger(b.low, t.typ, a.low, t.typ) {
@@ -82,11 +83,9 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			arg := n.Args[0].Value
 			a := c.expressionRange(arg)
 			r = a.cut(t)
-			from := c.runtimeType(arg)
 			var checks runtimeChecks
-			// A known conversion has a typed argument. For conversions
-			// between a distinct integer and its base, the range already fits.
-			if from.kind == floatKind || !a.within(t) {
+			// A float has no integer range, so it also fails within.
+			if !a.within(t) {
 				checks = conversionCheck
 			}
 			c.body.checks[n.Callee.Position] = checks

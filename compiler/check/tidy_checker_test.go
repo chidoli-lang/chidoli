@@ -70,8 +70,6 @@ fn read(x: Choice) -> i64 {
 `
 	for _, name := range []string{"Err", "Some", "None", "Ok"} {
 		t.Run(name, func(t *testing.T) {
-			// Give each case a resource payload in turn. Its constructor
-			// still has union syntax and provides no propagation exemption.
 			body := fmt.Sprintf("fn main() {\n    let x = echo(Choice.%s(1))\n    print(read(x))\n}\n", name)
 			tree := parse(t, head+body)
 			if d := Check(tree); d != nil {
@@ -81,6 +79,8 @@ fn read(x: Choice) -> i64 {
 			if _, ok := call.Args[0].Value.(*ast.CaseValue); !ok {
 				t.Fatalf("expected a user union constructor, got %T", call.Args[0].Value)
 			}
+			// Give each case a resource payload in turn. Its constructor
+			// still has union syntax and provides no propagation exemption.
 			invalidHead := "resource File\n\n" + strings.Replace(head, name+"(i64)", name+"(@File)", 1)
 			input, at := marked(t, invalidHead+`extern "open_file" fn open_file() -> Option[File]
 
@@ -185,11 +185,15 @@ fn main() {}
 // 30.2 needs a proof at both ends of the shift range. A rejected signed
 // amount can reach planning with a high endpoint below the width.
 func TestLeftShiftProofNeedsNonnegativeAmount(t *testing.T) {
-	at := lexer.Position{Line: 1}
-	c := checker{body: &Body{checks: make(map[lexer.Position]runtimeChecks)}}
-	u32, i64 := primitives["u32"], primitives["i64"]
-	c.planArithmetic(at, "<<", typeRange(u32), integerRange{0, 0, u32}, integerRange{^uint64(0), 1, i64})
-	if got := c.body.checks[at]; got != overflowCheck {
-		t.Fatalf("checks = %v, want overflow check", got)
+	input, at := marked(t, `fn main() {
+    let s = -(clock_ns() & 9223372036854775807)
+    var x: u32 = 1
+    x @<<= s
+    print(x)
+}
+`)
+	d := Check(parse(t, input))
+	if d == nil || d.Code != "E4015" || d.Position != at {
+		t.Fatalf("diagnostic = %+v, want E4015 at %+v", d, at)
 	}
 }

@@ -114,6 +114,7 @@ func CaseNames(option bool) [2]string {
 // ForwardsResource reports whether the result can carry the resource
 // from the first argument (26.2 and 26.4).
 func (f Function) ForwardsResource() bool {
+	// None is a zero-argument tagged constructor with no payload.
 	return f.Op == OptionOr || f.Op == Tagged && f.Arity != 0 && (f.Option || f.Tag == 0)
 }
 
