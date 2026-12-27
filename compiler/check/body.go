@@ -30,9 +30,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.current = fn
 		c.function.body = c.bodies[fn]
 		c.beginRanges()
-		c.missingHelp = nil
 		c.function.locals = make(map[string]*local)
-		c.nextBindingID = 0
 		for i := range fn.Params {
 			param := &fn.Params[i]
 			c.function.locals[param.Name.Text] = &local{
@@ -48,11 +46,11 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.function.body.layoutSeen = nil
 		c.function.body.givenLayouts = nil
 		if d := c.diagnostic.problems[fn]; d.Code == "E4026" && c.diagnostic.limitHelp > 0 {
-			d.Help = c.missingHelp()
+			d.Help = c.function.missingHelp()
 			c.diagnostic.problems[fn] = d
 			c.diagnostic.limitHelp--
 		}
-		c.function.body.bindingCount = c.nextBindingID
+		c.function.body.bindingCount = c.function.nextBindingID
 		c.function = functionContext{}
 	}
 }
@@ -131,8 +129,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
 		c.declareLocal(&n.Name, t, n)
-		c.function.body.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
-		c.nextBindingID++
+		c.function.body.bindings[n] = bodyBinding{typ: t, id: c.function.nextBindingID}
+		c.function.nextBindingID++
 	case *ast.Assign:
 		c.assignment(n)
 	case *ast.CallStmt:

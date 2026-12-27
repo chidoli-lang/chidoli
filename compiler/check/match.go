@@ -72,8 +72,8 @@ func (c *checker) match(n *ast.Match) {
 		count = len(t.cases)
 	}
 	if coverage && len(seen) < count {
-		if c.missingHelp == nil {
-			c.missingHelp = func() string { return missingCases(t, seen) }
+		if c.function.missingHelp == nil {
+			c.function.missingHelp = func() string { return missingCases(t, seen) }
 		}
 		c.error(n.Position(), "E4026", "missing match arms", "")
 	}

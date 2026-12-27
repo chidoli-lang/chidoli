@@ -26,8 +26,9 @@ type placementRule struct {
 	code, text   string
 }
 
+// These diagnostics also cover invalid views and immutable assignment targets.
 var resourcePlacements = [...]placementRule{
-	ordinaryType:          {false, false, "E4020", "type is not allowed here"},              // 26.1, 24.2–24.3
+	ordinaryType:          {false, false, "E4020", "type is not allowed here"},              // 26.1, 24.2
 	localOrResultType:     {true, true, "E4020", "type is not allowed here"},                // 26.1
 	borrowedResourceParam: {true, false, "E4020", "type is not allowed here"},               // 26.1
 	movedResourceParam:    {true, true, "E4020", "type is not allowed here"},                // 26.1–26.2
@@ -38,7 +39,7 @@ var resourcePlacements = [...]placementRule{
 	arrayLiteralElement:   {false, false, "E4020", "array elements must have a value type"}, // 6.16, 26.1–26.2
 	somePayload:           {true, false, "E4020", "payload must have a value type"},         // 5.14, 26.2–26.3
 	okOrError:             {false, false, "E4020", "payload must have a value type"},        // 5.14, 26.3
-	zeroedType:            {false, false, "E4001", "zeroed requires a value type"},          // 10.2, 26.1, 26.3
+	zeroedType:            {false, false, "E4001", "zeroed requires a value type"},          // 10.1, 13.3, 26.1, 26.3
 	selectType:            {false, false, "E4001", "select requires a value type"},          // 10.2, 26.2–26.3
 	inferredTypeArgument:  {false, false, "E4020", "type argument must be a value type"},    // 24.4–24.5, 26.1–26.2
 }
@@ -60,8 +61,6 @@ func (c *checker) placementError(p resourcePosition, at lexer.Position) {
 	c.error(at, rule.code, rule.text, "")
 }
 
-// An external signature gets its own ABI check. A map key also has a
-// separate rule and must reach that check with its type intact.
 func (c *checker) typeResourcePosition(p typePosition) resourcePosition {
 	switch p {
 	case localType, resultType:
@@ -75,6 +74,12 @@ func (c *checker) typeResourcePosition(p typePosition) resourcePosition {
 			}
 			return borrowedResourceParam
 		}
+		return ordinaryType
+	case valueTypeOnly, fieldType, plainParam, distinctBase, columnElementType:
+		return ordinaryType
+	case externalType, mapKeyType:
+		panic("type position has a separate placement check")
+	default:
+		panic("unexpected type position")
 	}
-	return ordinaryType
 }

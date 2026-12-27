@@ -222,11 +222,13 @@ func boolNumber(b bool) int {
 }
 
 // functionContext holds the active function's facts during its signature or
-// body check. The locals and result are used only while checking the body.
+// body check. Other checker phases read locals, which is nil outside a body.
 type functionContext struct {
-	body   *Body
-	result *checkedType
-	locals map[string]*local
+	body          *Body
+	result        *checkedType
+	locals        map[string]*local
+	nextBindingID int
+	missingHelp   func() string
 }
 
 // statementState holds transfers for one statement and context for its
@@ -315,11 +317,9 @@ type checker struct {
 	cyclic             map[ast.Decl]bool
 	importCycles       map[declarationKey]bool
 	declared           map[ast.Decl]declarationKey
-	missingHelp        func() string
 	literals           []literalClass
-	localNames         []string
-	nextBindingID      int
-	lengthLiteral      *bool // Set by a struct literal or case value while typing a length.
+	localNames         []string // The scope stack is emptied by block and reused across bodies.
+	lengthLiteral      *bool    // Set by a struct literal or case value while typing a length.
 	generics           map[ast.Decl]*genericDecl
 	namedUses          []genericUse
 	useColumns         map[*checkedType]lexer.Position
@@ -905,6 +905,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		panic("unexpected type syntax")
 	}
 	owns := t.owns()
+	// Map keys and external signatures keep their types for their own checks.
 	if owns && position != mapKeyType || position == moveParam && t != unknown {
 		if position != externalType {
 			p := c.typeResourcePosition(position)
