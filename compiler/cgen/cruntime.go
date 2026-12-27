@@ -11,12 +11,10 @@ import (
 )
 
 //go:embed runtime/preamble.c
-var cPreambleTemplate string
+var cPreambleSource string
 
+var cFeatureMacros, cPreambleTemplate = cutRuntimeMarker(cPreambleSource, "CHD_FEATURE_MACROS_END")
 var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1), 2)
-
-// The feature macros occupy the lines before the preamble's first include.
-var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
 
 //go:embed runtime/abi.c
 var cABIPrologue string
@@ -48,46 +46,43 @@ var cResourceReplay string
 //go:embed runtime/resource_bytes.c
 var cResourceBytes string
 
-//go:embed runtime/start.c
-var cStart string
+var cResourcePrefix, cResourceLayoutAndHelpers = cutRuntimeMarker(cResourceBytes, "CHD_VALUE_LAYOUT")
+var cResourceLayout, cResourceHelpers = cutRuntimeMarker(cResourceLayoutAndHelpers, "CHD_VALUE_LAYOUT_END")
 
-//go:embed runtime/replay_finish.c
-var cReplayFinish string
-
-//go:embed runtime/return.c
-var cReturn string
-
-//go:embed runtime/main.c
-var cMain string
-
-//go:embed runtime/trace_main.c
-var cTraceMain string
-
-//go:embed runtime/signals.c
-var cSignals string
-
-//go:embed runtime/record_begin.c
-var cRecordBegin string
-
-//go:embed runtime/replay_begin.c
-var cReplayBegin string
-
-//go:embed runtime/stack.c
-var cStack string
+//go:embed runtime/entry.c
+var cEntry string
 
 //go:embed runtime/handle.c
 var cHandle string
 
 //go:embed runtime/pool.c
-var cPoolTemplate string
+var cPool string
 
-var cPool = fillRuntimePlaceholder(cPoolTemplate, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
+var cPoolHead, cPoolFunctions = cutRuntimeMarker(cPool, "CHD_POOL_DECLARATIONS")
+var cABIPool, cPoolDefinitions = cutRuntimeMarker(cPoolFunctions, "CHD_POOL_DEFINITIONS")
+var cPoolBody, cPoolTyped = cutRuntimeMarker(cPoolDefinitions, "CHD_POOL_TYPED")
+var cPoolRuntime = fillRuntimePlaceholder(cPoolBody, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
 
 //go:embed runtime/map.c
 var cMap string
 
+var cMapHead, cMapFunctions = cutRuntimeMarker(cMap, "CHD_MAP_DECLARATIONS")
+var cABIMap, cMapDefinitions = cutRuntimeMarker(cMapFunctions, "CHD_MAP_DEFINITIONS")
+var cMapRuntime, cMapTyped = cutRuntimeMarker(cMapDefinitions, "CHD_MAP_TYPED")
+
 //go:embed runtime/columns.c
 var cColumns string
+
+const cRecordBegin = `    if (argc != 2) _Exit(103);
+    (void)argv;
+    chd_begin();
+`
+
+const cReplayBegin = `    if (argc != 2) _Exit(103);
+    chd_begin(argv[1]);
+`
+
+const cReplayFinish = "    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n"
 
 // The program uses the runtime declarations before the system headers (27.5).
 // Recording and replay add the trace header, shared helpers and mode-specific
@@ -97,12 +92,12 @@ var cColumns string
 // with --record. Ordinary runs and --replay exit only on a failed write to
 // stdout.
 func (g *generator) runtime() (string, string) {
-	writeFails, main := "chd_fd == STDOUT_FILENO", cMain
+	writeFails, mainParams := "chd_fd == STDOUT_FILENO", "void"
 	var trace, mode, finish, begin string
 	if g.Hash != "" {
 		header := RecordHeader + "program " + g.Hash + "\n"
 		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header), 1)
-		main = cTraceMain
+		mainParams = "int argc, char **argv"
 		if g.Replay {
 			more := "        "
 			if g.traceResources {
@@ -110,15 +105,27 @@ func (g *generator) runtime() (string, string) {
 			}
 			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more, 1), cReplayBegin
 			at := g.program.Main().Name.Position
-			position := fmt.Sprintf("%d, %d", g.stopLine(at), at.Column)
-			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position, 1)
+			finish = fmt.Sprintf(cReplayFinish, g.stopLine(at), at.Column)
 		} else {
 			mode, begin = cRecord, cRecordBegin
 			writeFails = "chd_fd != STDERR_FILENO"
 		}
 	}
+	var layouts string
 	if g.traceResources {
-		mode += cResourceBytes
+		mode += cResourcePrefix
+		if g.Hash == "" {
+			mode += cResourceLayout
+		} else {
+			layouts = strings.ReplaceAll(cResourceLayout, "size_t", "uint64_t")
+			if g.Replay {
+				layouts += cResourceReplayDecls
+			} else {
+				layouts += "static void chd_opened(const void *);\nstatic void chd_put_resource(const void *, bool);\n"
+			}
+			layouts += "static void chd_put_value(const void *, const chd_value_layout *);\n"
+		}
+		mode += cResourceHelpers
 		if g.Replay {
 			mode += cResourceReplay
 		} else {
@@ -142,59 +149,32 @@ func (g *generator) runtime() (string, string) {
 	if g.columnSliceCount != 0 {
 		columns = cColumns
 	}
-	entry := cStart + finish + cReturn + main + cSignals + begin + cStack
+	entry := fillRuntimePlaceholder(cEntry, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
+	entry = fillRuntimePlaceholder(entry, "CHD_MAIN_PARAMS", mainParams, 1)
+	entry = fillRuntimePlaceholder(entry, "    /* CHD_TRACE_BEGIN */\n", begin, 1)
 	// The ABI has already emitted the feature macros. Keep their line slots
 	// so cABIEnd still maps the runtime to the same lines.
-	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) +
-		preamble[len(cFeatureMacros):]
+	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) + preamble
 	var poolRuntime, mapRuntime string
 	if g.poolCount != 0 {
-		start := strings.Index(cPool, "static uint32_t chd_pools_made;")
-		end := strings.Index(cPool, "// Instantiate the typed header")
-		poolRuntime = cPool[start:end]
-		pools = cPool[:start] + cABIPool + cPool[end:]
+		poolRuntime = cPoolRuntime
+		pools = cPoolHead + cABIPool + cPoolTyped
 	}
 	if g.mapCount != 0 {
-		start := strings.Index(cMap, "static void chd_map_alloc(")
-		end := strings.Index(cMap, "static inline uint32_t chd_map_mix")
-		mapRuntime = cMap[start:end]
-		maps = cMap[:start] + cABIMap + cMap[end:]
+		mapRuntime = cMapRuntime
+		maps = cMapHead + cABIMap + cMapTyped
 	}
-	var earlyTrace, layouts string
+	var earlyTrace string
 	if g.Hash != "" {
 		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
 		if len(g.program.Externals()) != 0 {
 			earlyTrace += fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay), 1)
 			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
 		}
-		if g.traceResources {
-			start := strings.Index(mode, "typedef struct chd__value_layout")
-			end := strings.Index(mode, "static bool chd_float_leaf")
-			layouts = strings.ReplaceAll(mode[start:end], "size_t", "uint64_t")
-			mode = mode[:start] + mode[end:]
-			if g.Replay {
-				layouts += cResourceReplayDecls
-			} else {
-				layouts += "static void chd_opened(const void *);\nstatic void chd_put_resource(const void *, bool);\n"
-			}
-			layouts += "static void chd_put_value(const void *, const chd_value_layout *);\n"
-		}
 	}
 	return cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
 		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
 }
-
-const cABIPool = `
-static void *chd_pool_alloc(chd_arena *, int64_t, int64_t, chd_slot **, uint32_t *, int, int);
-static inline uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
-static inline uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
-static inline void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
-`
-
-const cABIMap = `
-static void chd_map_alloc(chd_arena *, int64_t, int64_t, int64_t, int64_t, int64_t,
-                          uint32_t **, void **, void **, int, int);
-`
 
 const cABIEnd = "\n#line 1 \"<chidoli runtime>\"\n"
 
@@ -253,4 +233,14 @@ func fillRuntimePlaceholder(source, placeholder, value string, want int) string 
 		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want %d", placeholder, count, want))
 	}
 	return strings.Replace(source, placeholder, value, want)
+}
+
+// cutRuntimeMarker removes a marker line between two emitted parts.
+func cutRuntimeMarker(source, name string) (string, string) {
+	marker := "/* " + name + " */\n"
+	if count := strings.Count(source, marker); count != 1 {
+		panic(fmt.Sprintf("runtime marker %s occurs %d times, want 1", name, count))
+	}
+	before, after, _ := strings.Cut(source, marker)
+	return before, after
 }

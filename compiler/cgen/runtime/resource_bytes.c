@@ -14,6 +14,7 @@ static bool chd_canonical(const unsigned char *p, size_t width) {
     return (u & UINT64_C(0x7fffffffffffffff)) <= UINT64_C(0x7ff0000000000000) || u == UINT64_C(0x7ff8000000000000);
 }
 
+/* CHD_VALUE_LAYOUT */
 typedef struct chd__value_layout chd_value_layout;
 typedef struct { size_t offset; const chd_value_layout *type; } chd_value_field;
 struct chd__value_layout {
@@ -26,6 +27,7 @@ struct chd__value_layout {
     const chd_value_field *fields;
 };
 
+/* CHD_VALUE_LAYOUT_END */
 static bool chd_float_leaf(const chd_value_layout *type) {
     return type->scalar == CHD_HEX_f32 || type->scalar == CHD_HEX_f64;
 }

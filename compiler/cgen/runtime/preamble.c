@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE 1
 #define _DARWIN_C_SOURCE 1
+/* CHD_FEATURE_MACROS_END */
 #include <errno.h>
 #include <float.h>
 #include <inttypes.h>

@@ -30,9 +30,7 @@ func TestArenaRegionPadding(t *testing.T) {
 
 // 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
 func TestRuntimeParts(t *testing.T) {
-	const ordinary = "start.c return.c main.c signals.c stack.c"
-	const record = "start.c return.c trace_main.c signals.c record_begin.c stack.c"
-	const replay = "start.c replay_finish.c return.c trace_main.c signals.c replay_begin.c stack.c"
+	const entry = "entry.c"
 	const scalar = "extern \"step\" fn step(x: i64) -> i64\n\n"
 	const resource = "resource File\n\n" +
 		"extern \"open_file\" fn open_file() -> Option[File]\n\n" +
@@ -44,21 +42,21 @@ func TestRuntimeParts(t *testing.T) {
 	for _, tc := range []struct {
 		name, source, before, after string
 	}{
-		{"ordinary", "", "", ordinary},
-		{"record", "", "", "trace.c record.c " + record},
-		{"replay", "", "", "trace.c replay.c " + replay},
-		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", ordinary},
-		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + ordinary},
-		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + ordinary},
-		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "columns.c", ordinary},
-		{"modules", "import support\n\n", "", ordinary},
-		{"external", scalar, "", ordinary},
-		{"resource", resource, "", ordinary},
-		{"record_external", scalar, "abi_trace.c", "trace.c record.c " + record},
-		{"replay_external", scalar, "abi_trace.c", "trace.c replay.c " + replay},
-		{"record_resource", resource, "abi_trace.c resource_bytes.c", "trace.c record.c resource_bytes.c resource_record.c " + record},
+		{"ordinary", "", "", entry},
+		{"record", "", "", "trace.c record.c " + entry},
+		{"replay", "", "", "trace.c replay.c " + entry},
+		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},
+		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + entry},
+		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + entry},
+		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "columns.c", entry},
+		{"modules", "import support\n\n", "", entry},
+		{"external", scalar, "", entry},
+		{"resource", resource, "", entry},
+		{"record_external", scalar, "abi_trace.c", "trace.c record.c " + entry},
+		{"replay_external", scalar, "abi_trace.c", "trace.c replay.c " + entry},
+		{"record_resource", resource, "abi_trace.c resource_bytes.c", "trace.c record.c resource_bytes.c resource_record.c " + entry},
 		{"replay_resource", resource, "abi_trace.c resource_bytes.c resource_replay_decls.c",
-			"trace.c replay.c replay_more.c replay.c resource_bytes.c resource_replay.c " + replay},
+			"trace.c replay.c replay_more.c replay.c resource_bytes.c resource_replay.c " + entry},
 	} {
 		wantBefore := strings.Fields("preamble.c abi.c " + tc.before)
 		wantAfter := strings.Fields("preamble.c " + tc.after)
@@ -147,16 +145,9 @@ func runtimePartLines(t *testing.T) (map[string]runtimePartLine, map[string]bool
 }
 
 func runtimePartNames(code string, lines map[string]runtimePartLine) []string {
-	// replay_finish.c has only one line. Match its fixed text around the
-	// position placeholder, whose value is checked by the replay tests.
-	finish := strings.TrimSuffix(cReplayFinish, "\n")
-	prefix, suffix, _ := strings.Cut(finish, "CHD_MAIN_POSITION")
 	var names []string
 	var last runtimePartLine
 	for line := range strings.SplitSeq(code, "\n") {
-		if strings.HasPrefix(line, prefix) && strings.HasSuffix(line, suffix) {
-			line = finish
-		}
 		part := lines[line]
 		if part.file == "" {
 			continue
@@ -168,6 +159,87 @@ func runtimePartNames(code string, lines map[string]runtimePartLine) []string {
 		last = part
 	}
 	return names
+}
+
+func TestRuntimeMarkerPanics(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		run        func()
+	}{
+		{"missing marker", "runtime marker CHD_MARK occurs 0 times, want 1",
+			func() { cutRuntimeMarker("text\n", "CHD_MARK") }},
+		{"duplicate marker", "runtime marker CHD_MARK occurs 2 times, want 1",
+			func() { cutRuntimeMarker("/* CHD_MARK */\ntext\n/* CHD_MARK */\n", "CHD_MARK") }},
+		{"missing placeholder", "runtime placeholder CHD_MARK occurs 0 times, want 1",
+			func() { fillRuntimePlaceholder("text", "CHD_MARK", "", 1) }},
+		{"duplicate placeholder", "runtime placeholder CHD_MARK occurs 2 times, want 1",
+			func() { fillRuntimePlaceholder("CHD_MARK CHD_MARK", "CHD_MARK", "", 1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if got := recover(); got != tc.want {
+					t.Errorf("panic = %v, want %q", got, tc.want)
+				}
+			}()
+			tc.run()
+		})
+	}
+}
+
+func TestRuntimePrototypes(t *testing.T) {
+	signature := regexp.MustCompile(`(?m)^static (?:inline )?([^();{}\n]+?)\b(chd_\w+)\(([^();{}]*)\)\s*([;{])`)
+	parameterName := regexp.MustCompile(`\b[A-Za-z_]\w*\s*$`)
+	normalizeType := func(typ string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(typ, "*", " * ")), " ")
+	}
+	for _, tc := range []struct {
+		name, prototypes, definitions string
+	}{
+		{"pool", cABIPool, cPoolRuntime},
+		{"map", cABIMap, cMapRuntime},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prototypes := signature.FindAllStringSubmatch(tc.prototypes, -1)
+			if len(prototypes) == 0 || strings.TrimSpace(signature.ReplaceAllString(tc.prototypes, "")) != "" {
+				t.Fatalf("could not read prototypes in %q", tc.prototypes)
+			}
+			definitions := make(map[string][]string)
+			for _, match := range signature.FindAllStringSubmatch(tc.definitions, -1) {
+				if match[4] != "{" {
+					continue
+				}
+				params := strings.Split(match[3], ",")
+				types := []string{normalizeType(match[1])}
+				for _, param := range params {
+					if strings.TrimSpace(param) != "void" {
+						param = parameterName.ReplaceAllString(param, "")
+					}
+					types = append(types, normalizeType(param))
+				}
+				definitions[match[2]] = types
+			}
+			for _, match := range prototypes {
+				name := match[2]
+				if match[4] != ";" {
+					t.Errorf("%s is not a prototype", name)
+				}
+				want := []string{normalizeType(match[1])}
+				for _, param := range strings.Split(match[3], ",") {
+					want = append(want, normalizeType(param))
+				}
+				got, ok := definitions[name]
+				if !ok {
+					t.Errorf("no matching definition for %s", name)
+				} else if !slices.Equal(got, want) {
+					t.Errorf("%s definition types = %q, prototype types = %q", name, got, want)
+				}
+				delete(definitions, name)
+			}
+			for _, name := range slices.Sorted(maps.Keys(definitions)) {
+				t.Errorf("no matching prototype for %s", name)
+			}
+		})
+	}
 }
 
 //go:embed runtime/*.c
@@ -242,7 +314,7 @@ func TestRuntimeSymbols(t *testing.T) {
 		})
 	}
 	t.Run("inline sections", func(t *testing.T) {
-		checkSymbols(t, cABIPool+cABIMap+cABIEnd+"static void chd_init_globals(void) {\n")
+		checkSymbols(t, cABIEnd+"static void chd_init_globals(void) {\n")
 	})
 	t.Run("static inline functions", func(t *testing.T) {
 		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t, int64_t)\n" +
