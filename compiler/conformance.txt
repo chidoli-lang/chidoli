@@ -5489,6 +5489,7 @@ v0.1.0/07/zeroed_default_expected_types_valid.chi
 v0.1.0/07/zeroed_e4001_slice_type.chi
 v0.1.0/07/zeroed_in_print_no_expected.chi
 v0.1.0/07/zeroed_no_expected_type.chi
+v0.1.0/08/borrow_array_struct_disjoint_fields_run.chi
 v0.1.0/08/borrow_control_flow_valid.chi
 v0.1.0/08/borrow_disjoint_arena_size_valid.chi
 v0.1.0/08/borrow_disjoint_array_lit_valid.chi
@@ -5533,6 +5534,7 @@ v0.1.0/08/borrow_e5009_two_mut_arena.chi
 v0.1.0/08/borrow_e5009_two_mut_elements.chi
 v0.1.0/08/borrow_e5009_two_mut_list.chi
 v0.1.0/08/borrow_e5009_whole_and_element.chi
+v0.1.0/08/borrow_map_values_and_keys_len_run.chi
 v0.1.0/08/borrow_nested_disjoint_fields_through_index_valid.chi
 v0.1.0/08/borrow_valid.chi
 v0.1.0/08/immut_global_const.chi
@@ -5772,6 +5774,8 @@ v0.1.0/10/alloc_zeroed_wrong_arity.chi
 v0.1.0/10/append_float_element.chi
 v0.1.0/10/append_slice_first_arg.chi
 v0.1.0/10/append_wrong_arity.chi
+v0.1.0/10/arena_zero_len_array_elem_r0503.chi
+v0.1.0/10/arena_zero_len_array_elem_run.chi
 v0.1.0/10/assert_non_bool_int.chi
 v0.1.0/10/assert_true_valid.chi
 v0.1.0/10/assert_wrong_arity_zero.chi
@@ -6087,6 +6091,7 @@ v0.1.0/11/frame_cost_result_accepted.chi
 v0.1.0/11/frame_cost_result_exceeded.chi
 v0.1.0/11/frame_cost_temp_accepted.chi
 v0.1.0/11/frame_cost_temp_exceeded.chi
+v0.1.0/11/recursion_cost_views_pool_map_r0401.chi
 v0.1.0/11/stack_arg_call_shrinks_before_outer_valid.chi
 v0.1.0/11/stack_args_eval_before_check.chi
 v0.1.0/11/stack_boundary_exact_fit.chi
@@ -6270,6 +6275,7 @@ v0.1.0/18/record_example_valid.chi
 v0.1.0/18/record_f32_values_valid.chi
 v0.1.0/18/record_f64_values_valid.chi
 v0.1.0/18/record_nothing_from_outside_valid.chi
+v0.1.0/18/record_replay_frexp_generic_run.chi
 v0.1.0/18/record_soa_clock_valid.chi
 v0.1.0/18/record_soa_stop_oob_after_clock.chi
 v0.1.0/18/stop_record_after_calls.chi
@@ -7208,6 +7214,8 @@ v0.1.0/26/defer_ref_then_move_e5013.chi
 v0.1.0/26/defer_then_try_run.chi
 v0.1.0/26/defer_way_out_break_before_e5015.chi
 v0.1.0/26/defer_way_out_return_before_e5014.chi
+v0.1.0/26/for_loop_defer_outer_res_continue_e5015.chi
+v0.1.0/26/generic_fn_local_opt_res_defer_run.chi
 v0.1.0/26/generic_local_resource_unclosed_e5014.chi
 v0.1.0/26/generic_result_resource_run.chi
 v0.1.0/26/import_level_move_e2010.chi
