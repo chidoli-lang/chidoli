@@ -137,6 +137,142 @@ func TestPoolAllocCheckOrderBeforeR0507(t *testing.T) {
 	}
 }
 
+func TestPoolAllocBounds(t *testing.T) {
+	t.Parallel()
+
+	// Rule 10.10, 11.2: Pool[i64] largest count that fits (n=4 -> 4*12=48 slots +
+	// 4*8=32 rows = 80 bytes) and one more (n=5 -> 60 rounded to 64 + 40 = 104 -> R0503).
+	t.Run("largest_count_and_one_more_used_unchanged", func(t *testing.T) {
+		t.Parallel()
+		mk := func(n string) string {
+			return `fn main() {
+    arena world(80) {
+        let p: Pool[i64] = alloc_pool(mut world, ` + n + `)
+        print(p.rows.len)
+    }
+}
+`
+		}
+		out, stop := runPoolProg(t, mk("4"), 0, 1)
+		if stop != nil {
+			t.Fatalf("n=4 in arena(80): unexpected stop: %+v", stop)
+		}
+		if out != "0\n" {
+			t.Fatalf("n=4 in arena(80): got %q, want %q", out, "0\n")
+		}
+		_, stop = runPoolProg(t, mk("5"), 0, 1)
+		if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != 28 {
+			t.Fatalf("n=5 in arena(80): got stop=%+v, want R0503 at 3:28", stop)
+		}
+
+		// Direct check: R0503 leaves ar.used unchanged (even when first range fits).
+		ar := &arenaObj{capacity: 88, used: 3, mem: &memObj{buf: make([]byte, 88)}}
+		ev := &evaluator{}
+		var gotStop *StopError
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if se, ok := r.(*StopError); ok {
+						gotStop = se
+						return
+					}
+					panic(r)
+				}
+			}()
+			ev.allocPool(ar, 5, TypeI64, Pos{Line: 3, Col: 28})
+		}()
+		if gotStop == nil || gotStop.Code != "R0503" {
+			t.Fatalf("allocPool(n=5): got stop=%+v, want R0503", gotStop)
+		}
+		if ar.used != 3 {
+			t.Fatalf("allocPool R0503 changed ar.used to %d, want 3", ar.used)
+		}
+	})
+
+	// Rule 10.10, 11.2: alignment gaps that make the difference:
+	// (a) slot table end 12 rounded up to 8 -> rows at 16..24 for n=1 from used=0;
+	// (b) used=1 rounded up to 8 -> slots 8..20, rows 24..32 for n=1.
+	t.Run("alignment_gap_makes_difference", func(t *testing.T) {
+		t.Parallel()
+		mkZeroUsed := func(arenaCap string) string {
+			return `fn main() {
+    arena world(` + arenaCap + `) {
+        let p: Pool[i64] = alloc_pool(mut world, 1)
+        print(p.rows.len)
+    }
+}
+`
+		}
+		if out, stop := runPoolProg(t, mkZeroUsed("24"), 0, 1); stop != nil || out != "0\n" {
+			t.Fatalf("rows align arena(24): got out=%q stop=%+v, want 0\\n and nil", out, stop)
+		}
+		if _, stop := runPoolProg(t, mkZeroUsed("23"), 0, 1); stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != 28 {
+			t.Fatalf("rows align arena(23): got stop=%+v, want R0503 at 3:28", stop)
+		}
+
+		mkUnaligned := func(arenaCap string) string {
+			return `fn main() {
+    arena world(` + arenaCap + `) {
+        let pad: []u8 = alloc_zeroed(mut world, 1)
+        let p: Pool[i64] = alloc_pool(mut world, 1)
+        print(pad.len + p.rows.len)
+    }
+}
+`
+		}
+		if out, stop := runPoolProg(t, mkUnaligned("32"), 0, 1); stop != nil || out != "1\n" {
+			t.Fatalf("slot align arena(32): got out=%q stop=%+v, want 1\\n and nil", out, stop)
+		}
+		if _, stop := runPoolProg(t, mkUnaligned("31"), 0, 1); stop == nil || stop.Code != "R0503" || stop.Pos.Line != 4 || stop.Pos.Col != 28 {
+			t.Fatalf("slot align arena(31): got stop=%+v, want R0503 at 4:28", stop)
+		}
+	})
+
+	// Rule 10.10, 11.2: count 0 in an arena that is exactly full:
+	// aligned-full (used=8 == cap=8) fits; unaligned-full (used=1 == cap=1) stops with R0503 and leaves used unchanged.
+	t.Run("zero_in_full_arena", func(t *testing.T) {
+		t.Parallel()
+		mkFullZero := func(capAndPad string) string {
+			return `fn main() {
+    arena world(` + capAndPad + `) {
+        let pad: []u8 = alloc_zeroed(mut world, ` + capAndPad + `)
+        let p: Pool[i64] = alloc_pool(mut world, 0)
+        print(pad.len + p.rows.len)
+    }
+}
+`
+		}
+		if out, stop := runPoolProg(t, mkFullZero("8"), 0, 1); stop != nil || out != "8\n" {
+			t.Fatalf("n=0 in aligned-full arena(8): got out=%q stop=%+v, want 8\\n and nil", out, stop)
+		}
+		if _, stop := runPoolProg(t, mkFullZero("1"), 0, 1); stop == nil || stop.Code != "R0503" || stop.Pos.Line != 4 || stop.Pos.Col != 28 {
+			t.Fatalf("n=0 in unaligned-full arena(1): got stop=%+v, want R0503 at 4:28", stop)
+		}
+
+		ar := &arenaObj{capacity: 1, used: 1, mem: &memObj{buf: make([]byte, 1)}}
+		ev := &evaluator{}
+		var gotStop *StopError
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if se, ok := r.(*StopError); ok {
+						gotStop = se
+						return
+					}
+					panic(r)
+				}
+			}()
+			ev.allocPool(ar, 0, TypeI64, Pos{Line: 4, Col: 28})
+		}()
+		if gotStop == nil || gotStop.Code != "R0503" {
+			t.Fatalf("allocPool(n=0) unaligned-full: got stop=%+v, want R0503", gotStop)
+		}
+		if ar.used != 1 {
+			t.Fatalf("allocPool(n=0) R0503 changed ar.used to %d, want 1", ar.used)
+		}
+	})
+}
+
 func TestPoolRetiredSlotSingleCapacity(t *testing.T) {
 	t.Parallel()
 

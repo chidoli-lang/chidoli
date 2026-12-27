@@ -570,6 +570,107 @@ func TestAllocArenaNegBeforeR0503(t *testing.T) {
 	}
 }
 
+func TestAllocArenaBounds(t *testing.T) {
+	t.Parallel()
+	// Rule 10.5, 11.2: plain (alloc_filled), zeroed (alloc_zeroed), and list
+	// (alloc_list) boundary checks: largest fitting count, one more (R0503),
+	// alignment gap, and count 0 in an exactly full arena.
+	type kindCase struct {
+		name      string
+		stmtFor   func(n string) string
+		col       int
+		wantOutFn func(pad int, n int) string
+	}
+	kinds := []kindCase{
+		{
+			name: "plain",
+			stmtFor: func(n string) string {
+				return "let s: []i64 = alloc_filled(mut a, " + n + ", 7)"
+			},
+			col: 24,
+			wantOutFn: func(pad, n int) string {
+				return fmt.Sprintf("%d\n", pad+n)
+			},
+		},
+		{
+			name: "zeroed",
+			stmtFor: func(n string) string {
+				return "let s: []i64 = alloc_zeroed(mut a, " + n + ")"
+			},
+			col: 24,
+			wantOutFn: func(pad, n int) string {
+				return fmt.Sprintf("%d\n", pad+n)
+			},
+		},
+		{
+			name: "list",
+			stmtFor: func(n string) string {
+				return "let s: List[i64] = alloc_list(mut a, " + n + ")"
+			},
+			col: 28,
+			wantOutFn: func(pad, _ int) string {
+				return fmt.Sprintf("%d\n", pad)
+			},
+		},
+	}
+
+	for _, k := range kinds {
+		t.Run(k.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Largest count that fits (n=3 -> 24 bytes in arena(24)) and one more (n=4 -> R0503).
+			mkCount := func(n string) string {
+				return "fn main() {\n    arena a(24) {\n        " + k.stmtFor(n) + "\n        print(s.len)\n    }\n}\n"
+			}
+			writes, stop := runProgramCollectWrites(t, mkCount("3"))
+			if stop != nil {
+				t.Fatalf("n=3 in arena(24): unexpected stop: %+v", stop)
+			}
+			if got, want := string(bytes.Join(writes, nil)), k.wantOutFn(0, 3); got != want {
+				t.Fatalf("n=3 in arena(24): got %q, want %q", got, want)
+			}
+			_, stop = runProgramCollectWrites(t, mkCount("4"))
+			if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != k.col {
+				t.Fatalf("n=4 in arena(24): got stop=%+v, want R0503 at 3:%d", stop, k.col)
+			}
+
+			// Alignment gap makes the difference: used=1, align=8 -> start=8, end=16.
+			// Fits in arena(16), stops with R0503 in arena(15).
+			mkAlign := func(arenaCap string) string {
+				return "fn main() {\n    arena a(" + arenaCap + ") {\n        let pad: []u8 = alloc_zeroed(mut a, 1)\n        " + k.stmtFor("1") + "\n        print(pad.len + s.len)\n    }\n}\n"
+			}
+			writes, stop = runProgramCollectWrites(t, mkAlign("16"))
+			if stop != nil {
+				t.Fatalf("aligned gap arena(16): unexpected stop: %+v", stop)
+			}
+			if got, want := string(bytes.Join(writes, nil)), k.wantOutFn(1, 1); got != want {
+				t.Fatalf("aligned gap arena(16): got %q, want %q", got, want)
+			}
+			_, stop = runProgramCollectWrites(t, mkAlign("15"))
+			if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 4 || stop.Pos.Col != k.col {
+				t.Fatalf("aligned gap arena(15): got stop=%+v, want R0503 at 4:%d", stop, k.col)
+			}
+
+			// Count of 0 in an arena that is exactly full:
+			// aligned-full (used=8 == cap=8) fits; unaligned-full (used=1 == cap=1) stops with R0503.
+			mkFullZero := func(capAndPad string) string {
+				return "fn main() {\n    arena a(" + capAndPad + ") {\n        let pad: []u8 = alloc_zeroed(mut a, " + capAndPad + ")\n        " + k.stmtFor("0") + "\n        print(pad.len + s.len)\n    }\n}\n"
+			}
+			writes, stop = runProgramCollectWrites(t, mkFullZero("8"))
+			if stop != nil {
+				t.Fatalf("n=0 in aligned-full arena(8): unexpected stop: %+v", stop)
+			}
+			if got, want := string(bytes.Join(writes, nil)), k.wantOutFn(8, 0); got != want {
+				t.Fatalf("n=0 in aligned-full arena(8): got %q, want %q", got, want)
+			}
+			_, stop = runProgramCollectWrites(t, mkFullZero("1"))
+			if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 4 || stop.Pos.Col != k.col {
+				t.Fatalf("n=0 in unaligned-full arena(1): got stop=%+v, want R0503 at 4:%d", stop, k.col)
+			}
+		})
+	}
+}
+
 func TestRuntimeMemorySafetyChecks(t *testing.T) {
 	t.Parallel()
 	bin := buildInterpBin(t)

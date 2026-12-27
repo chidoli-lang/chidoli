@@ -146,6 +146,59 @@ func TestMapAllocOrderAndExactBytes(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("largest_count_and_one_more", func(t *testing.T) {
+		t.Parallel()
+		// 25.4: Map[u8, i64] in arena(64): n=3 takes 64 bytes (table 0..32, keys 32..35, vals 40..64);
+		// n=4 takes 72 bytes and stops with R0503.
+		mk := func(n string) string {
+			return `fn main() {
+    arena a(64) {
+        let m: Map[u8, i64] = alloc_map(mut a, ` + n + `)
+        print(m.keys.len)
+    }
+}
+`
+		}
+		writes, stop := runProgramCollectWrites(t, mk("3"))
+		if stop != nil {
+			t.Fatalf("n=3 in arena(64): unexpected stop: %+v", stop)
+		}
+		if got := string(bytes.Join(writes, nil)); got != "0\n" {
+			t.Fatalf("n=3 in arena(64): got %q, want %q", got, "0\n")
+		}
+		_, stop = runProgramCollectWrites(t, mk("4"))
+		if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != 31 {
+			t.Fatalf("n=4 in arena(64): got stop=%+v, want R0503 at 3:31", stop)
+		}
+	})
+
+	t.Run("zero_in_full_arena", func(t *testing.T) {
+		t.Parallel()
+		// 25.4: count 0 in an arena that is exactly full:
+		// aligned-full (used=8 == cap=8) fits; unaligned-full (used=1 == cap=1) stops with R0503.
+		mkFullZero := func(capAndPad string) string {
+			return `fn main() {
+    arena a(` + capAndPad + `) {
+        let pad: []u8 = alloc_zeroed(mut a, ` + capAndPad + `)
+        let m: Map[u8, i64] = alloc_map(mut a, 0)
+        print(pad.len + m.keys.len)
+    }
+}
+`
+		}
+		writes, stop := runProgramCollectWrites(t, mkFullZero("8"))
+		if stop != nil {
+			t.Fatalf("n=0 in aligned-full arena(8): unexpected stop: %+v", stop)
+		}
+		if got := string(bytes.Join(writes, nil)); got != "8\n" {
+			t.Fatalf("n=0 in aligned-full arena(8): got %q, want %q", got, "8\n")
+		}
+		_, stop = runProgramCollectWrites(t, mkFullZero("1"))
+		if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 4 || stop.Pos.Col != 31 {
+			t.Fatalf("n=0 in unaligned-full arena(1): got stop=%+v, want R0503 at 4:31", stop)
+		}
+	})
 }
 
 func TestMapPutEvalOrderAndFullReplace(t *testing.T) {
