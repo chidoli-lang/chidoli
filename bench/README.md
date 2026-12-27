@@ -107,14 +107,14 @@ Exit codes (the built binary; `go run` itself exits `1`):
   Precedence: `2` > `3` > `1`.
 - `bench/runtime` (single run): `0` all workloads measured and checksums matched
   (whatever the ratios), `2` measurement failure, checksum mismatch, a report
-  that cannot be written, or invalid usage, such as an unknown name after
-  `-only` or `-runs` outside 1 to 1000.
+  that cannot be written, or invalid usage, such as an unknown or empty name
+  after `-only` or `-runs` outside 1 to 1000.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
   `-runs` or `-only`): compares unrounded 5-run medians against each figure and records
   each run's per-place medians (ns) and 5-run per-place ratios (record only);
   `0` all binding targets met (even if a goal is missed), `1` any binding
-  target missed, `2` measurement failure, checksum mismatch, a report that
-  cannot be written, or invalid usage.
+  target missed, `2` measurement failure, missing or mismatched checksum, a
+  report that cannot be written, or invalid usage.
 
 ## Compile-time items
 
