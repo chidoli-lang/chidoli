@@ -117,6 +117,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {
+			case savesKind:
+				help = "Write `var saves: Saves[T] = alloc_saves(mut a, world, n)`."
 			case mapKind:
 				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."
 			case sliceKind, listKind, poolKind, structKind:

@@ -20,7 +20,7 @@ func TestBuiltinTypes(t *testing.T) {
 		names[name] = 0
 	}
 	for kind, arity := range map[typeKind]int{
-		listKind: 1, poolKind: 1, handleKind: 1, optionKind: 1, resultKind: 2, mapKind: 2,
+		listKind: 1, poolKind: 1, handleKind: 1, optionKind: 1, resultKind: 2, mapKind: 2, savesKind: 1,
 	} {
 		names[(&checkedType{kind: kind}).spellingPrefix()] = arity
 	}
@@ -39,6 +39,9 @@ func TestBuiltinTypes(t *testing.T) {
 				mode = "mut"
 			}
 			args := []string{"", "[i32]", "[i32, i32]"}[names[name]]
+			if name == ast.SavesName {
+				args = "[Pool[i32]]"
+			}
 			tree := parse(t, "fn use(x: "+mode+" "+name+args+") {}\n\nfn main() {}\n")
 			program, d := AnalyzeForTranslation(tree)
 			if d != nil {

@@ -4,6 +4,7 @@ import (
 	"math/bits"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -128,6 +129,7 @@ type flowCheck struct {
 	localDepth      []int
 	places          []ast.Expr
 	muts            []ast.Argument
+	restoreMut      lexer.Position
 	sharedArena     map[ast.Expr]bool
 	rangeEnd        bool
 	rowReads        []placeStep
@@ -457,10 +459,15 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
+			if b.Op == builtin.Restore {
+				f.restoreMut = arg.Mut
+			}
 			isMap := info.typ.kind == mapKind
 			if (info.typ.managed() || isMap) && !b.PreservesRows && f.held[f.rowsPath(arg.Value)] > 0 {
 				help := ""
-				if isMap {
+				if b.Op == builtin.Restore {
+					help = "Restore before or after the loop."
+				} else if isMap {
 					help = "Collect the keys in a list first, or end the loop with a number read before it."
 				}
 				f.errorWithHelp(arg.Mut, "E5011", "cannot change rows held by a range loop", help)

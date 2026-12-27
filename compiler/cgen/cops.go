@@ -328,7 +328,7 @@ descend:
 				reset(cLvalue(temp))
 				continue
 			}
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind ResourceKind parameterKind LaneKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind SavesKind MapKind ResourceKind parameterKind LaneKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
@@ -434,7 +434,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 		return cPlace{}
 	}
 	var length, elements string
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch base.Kind() {
 	case checker.LaneKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
@@ -699,6 +699,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 			return g.mapCall(n, b.Op, t, args)
 		}
 		return g.poolCall(n, b, t, args)
+	case builtin.AllocateSaves, builtin.Save, builtin.Restore:
+		return g.savesCall(n, b.Op, t, args)
 	case builtin.AllocateMap, builtin.MapPut:
 		return g.mapCall(n, b.Op, t, args)
 	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
@@ -778,7 +780,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind ResourceKind parameterKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")
