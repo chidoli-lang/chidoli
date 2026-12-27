@@ -382,15 +382,16 @@ var helpDueEntries = map[string]bool{
 	"28/soa_slice_param_lanes_e4020.chi": true,
 
 	// Rule 32.8 and 13.5: Saves
-	"32/type_missing_brackets_e2001.chi":    true,
-	"32/type_elem_i64_e4020.chi":            true,
-	"32/type_elem_list_e4020.chi":           true,
-	"32/type_return_e4020.chi":              true,
-	"32/type_param_no_mode_e4020.chi":       true,
-	"32/type_uninit_e4022.chi":              true,
-	"32/loop_restore_world_e5011.chi":       true,
-	"32/loop_defer_restore_world_e5011.chi": true,
-	"32/loop_restore_pool_e5011.chi":        true,
+	"32/type_missing_brackets_e2001.chi":          true,
+	"32/type_elem_i64_e4020.chi":                  true,
+	"32/type_elem_list_e4020.chi":                 true,
+	"32/type_return_e4020.chi":                    true,
+	"32/type_param_no_mode_e4020.chi":             true,
+	"32/type_uninit_e4022.chi":                    true,
+	"32/loop_restore_world_e5011.chi":             true,
+	"32/loop_defer_restore_world_e5011.chi":       true,
+	"32/loop_defer_restore_inner_arena_e5011.chi": true,
+	"32/loop_restore_pool_e5011.chi":              true,
 
 	// Rule 33.7: Bytes
 	"33/append_handle_e4020.chi":                true,
