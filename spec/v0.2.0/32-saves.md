@@ -125,6 +125,8 @@ It follows, for every program and any order of calls:
 
 Accepted: in 32.2, `first` has the generation 1 and `second` the generation 2 of the slot 0. `restore` sets the slot back to the generation 1 and the lowest generation to 3. `remove` then gives the slot the generation 2, and `insert` the generation 3, so
 `third == second` is `false`. A second `restore(mut world, saves, 0)` directly after the first one leaves the lowest generation at 3.
+After `var p: Pool[u8] = alloc_pool(mut a, 2)`, `var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 1)` and `save(mut s, 0, p)`, the loop `for i in 0..n {` with `restore(mut p, s, 0)` and `let h = insert(mut p, 1)` in its body gives the generations 1, 2, 3 and so on.
+With `n` = 4,294,967,294 it ends. Stops with R0506 at `insert`: the same with `n` = 4,294,967,295, although both slots are free.
 
 **32.5** Borrows. `save` and `restore` are calls with `mut` arguments, so 8.7 holds for them: nothing else in the statement may use what is passed as `mut`. In `save` the world is only read, so its fields may give the index.
 
@@ -147,7 +149,7 @@ A pool of a pool struct may be saved alone, in a `Saves[Pool[Enemy]]` made with 
   and a struct has at most 65,536 fields (12.6). It marks each place as empty, for example with the pool id 0, which no pool has, and writes nothing else.
 - `save` copies the value of `T` and, of each pool, the rows and the entries of the slot table with `memcpy`. It may leave out only the room after the last row and the entries of slots that were never used: which slots are free, in what order, their generations and which are retired are part of the state (32.4), also if the pool is empty. `restore` copies them back. The addresses, the capacity and the id of a pool do not change.
 - The lowest generation is the member `low` of a pool (14.3). `restore` keeps it out of what it copies. It can find the new one before it copies, without a count in `insert`: it is the largest of `low` and, for each slot that has been used in the state that ends, its generation, plus 1 if it holds an element.
-- `save` and `restore` evaluate their arguments into temporaries in order, the first one to a pointer. They call functions of the runtime (11.8), the same ones for every `T`, which are given where in a `T` its pools are and how large their elements. A `Saves` with a mode is a parameter as a list is (14.14).
+- `save` and `restore` evaluate their arguments in order: the `Saves` and `world` to pointers to their places, as in 14.14, so that no `T` is copied to the stack, and `i` into a temporary. They call functions of the runtime (11.8), the same ones for every `T`, which are given where in a `T` its pools are and how large their elements. A `Saves` with a mode is a parameter as a list is (14.14).
 
 The examples of 32.2 to 32.5 apply to this translation.
 
