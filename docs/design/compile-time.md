@@ -109,8 +109,10 @@ Pass rules:
   only an internal option of Clang turns it off, and a function of this
   length is rare and can be split (#985).
 
-  Loops over no slice do the same with less source. For
-  `for k in 0..n { s += k }`, measured the same way, with `n` a parameter:
+  Build time also grows faster than the source for loops over no slice.
+  `fn f(n: i64) -> i64` adds up `k` in many loops `for k in 0..n { s += k }`,
+  and `main` prints `f(3)`, or the sum of the four functions' results,
+  measured the same way:
 
   | Loops | Source | Build |
   | --- | --- | --- |
@@ -119,12 +121,15 @@ Pass rules:
   | 500 in one function | 21 kB | 4.5 s |
   | 125 in each of four functions | 21 kB | 0.72 s |
 
-  With the constant bounds `0..10`, 500 loops take 2.2 s. There the time is
-  in other passes, mainly those that unroll loops and remove repeated
-  values. Splitting the function helps in both cases (#1018).
-- **Many instances of generic functions.** The limits of 12.6 bound what the
-  front end does, not what Clang makes of it. If each of 13 generic functions
-  calls the one before it twice with a new type, 1 kB of source becomes 21 MB
-  of C: `check` takes 0.06 s, but the build 49 s and 0.7 GB of memory. With 12
-  such functions it takes 9.7 s, with 11 it takes 2.8 s. This is accepted: a
-  lower limit would refuse programs that build quickly (#1018).
+  With `0..10` in place of `0..n`, 500 loops take 2.2 s in one function and
+  0.59 s in four. There the time is not in `ConstraintEliminationPass` but
+  mostly in the passes that unroll loops, remove repeated values and thread
+  jumps (#1018).
+- **Many instances of generic functions.** The ceiling of 12.6 on time and
+  memory leaves out the C compiler. In this program `f0` returns 1, each of
+  `f1` to `f13` adds the results of two calls of the function before it, with
+  an array of one and an array of two copies of its argument, and `main`
+  prints `f13(1)`. Its 1 kB of source becomes 21 MB of C. `check` takes 0.06 s,
+  the build 49 s of processor time (one run), and its largest process uses
+  0.7 GB. Up to `f12` the build takes 9.7 s, up to `f11` 2.8 s. `f14` is
+  still accepted; `f15` exceeds a limit of 12.6 (E9001) (#1018).
