@@ -163,7 +163,7 @@ func (p *Program) Field(t Type, i int) (string, Type) {
 // ColumnOffsets walks the array layout without retaining per-array offsets.
 func (p *Program) ColumnOffsets(t Type) iter.Seq2[string, int64] {
 	return func(yield func(string, int64) bool) {
-		layout := columnLayout{length: t.Length(), align: 1}
+		layout := columnWalk{length: t.Length(), align: 1}
 		for i := range p.FieldCount(t.Elem()) {
 			name, field := p.Field(t.Elem(), i)
 			offset, _ := layout.add(field.t)

@@ -101,12 +101,7 @@ walk:
 			case arrayKind:
 				c.sizeArray(t, at)
 			case optionKind, resultKind:
-				var l taggedLayout
-				l.add(c, t.elem)
-				if t.errType != nil {
-					l.add(c, t.errType)
-				}
-				l.finish(c, t, at)
+				c.sizeTagged(t, at)
 			default:
 				panic("unexpected specialized storage type")
 			}
