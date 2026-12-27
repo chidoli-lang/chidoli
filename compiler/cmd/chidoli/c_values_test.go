@@ -188,6 +188,33 @@ bool check_values(const bool *flag, const bool *flags, int64_t n,
 	}
 }
 
+// Values that take more characters than the buffer of the record holds. The
+// first starts after an odd and the second after an even number of characters.
+func TestCValuesFillRecordBuffer(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `struct V {
+    a: [4001]u8
+}
+
+extern "take" fn take(n: i64, v: ref V, w: ref V)
+
+fn main() {
+    let v: V = zeroed()
+    take(1, v, v)
+}
+`
+	testFile(t, "take.c", `#include <stdint.h>
+struct V { uint8_t a[4001]; };
+void take(int64_t n, const struct V *v, const struct V *w) { (void)n; (void)v; (void)w; }
+`, 0600)
+	v := " x" + strings.Repeat("00", 4001)
+	lines := "call take 1" + v + v + " =\n"
+	recordRun(t, bin, src, 0, "", "", "--link", "take.c", "--sanitize", "--record", "r")
+	requireFileContents(t, "r", header(src)+lines)
+	recordRun(t, bin, src, 0, "", "", "--sanitize", "--replay", "r")
+}
+
 // 10.10, 20.4. An external call selects the C array representation for the
 // pool. Each operation exposes the corresponding array copy in the output.
 func TestCValuesArrayPool(t *testing.T) {

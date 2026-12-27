@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -133,6 +134,47 @@ fn main() {}
 
 fn main() {}
 `, "E4012")
+}
+
+// 8.7 lets the allocations of one literal share an arena. The first one from
+// another arena still conflicts with a use of that arena in its capacity.
+func TestPoolAllocationsFromTwoArenas(t *testing.T) {
+	for _, tc := range []struct{ first, capacity, code string }{
+		{"mut y", "2", ""},
+		{"@mut y", "room(mut y)", "E5009"},
+	} {
+		t.Run(tc.capacity, func(t *testing.T) {
+			source := fmt.Sprintf(`struct World {
+    a: Pool[i32]
+    b: Pool[i32]
+}
+
+fn room(a: mut Arena) -> i64 {
+    let p: Pool[i32] = alloc_pool(mut a, 1)
+    return 1
+}
+
+fn main() {
+    arena x(1024) {
+        arena y(1024) {
+            var w = World{a: alloc_pool(mut x, 1), b: alloc_pool(%s, %s)}
+            let h = insert(mut w.b, 1)
+            print(h == h)
+        }
+    }
+}
+`, tc.first, tc.capacity)
+			if tc.code == "" {
+				checkPools(t, source, "")
+				return
+			}
+			input, at := marked(t, source)
+			d := Check(parse(t, input))
+			if d == nil || d.Code != tc.code || d.Position != at {
+				t.Fatalf("diagnostic = %+v, want %s at %+v", d, tc.code, at)
+			}
+		})
+	}
 }
 
 // 8.7. Both direct allocations may share storage, including grouped places.
