@@ -237,22 +237,63 @@ func elemFields(elem genType, structs []genStruct) []genField {
 	}
 }
 
-// soaArrayLayout returns the size and alignment of soa [n]elem (21.2).
-func soaArrayLayout(n int64, elem genType, structs []genStruct, unions []genUnion) (size, align int64) {
-	fields := elemFields(elem, structs)
+// typeLayout is a size and alignment pair in bytes (5.5).
+type typeLayout struct {
+	size, align int64
+}
+
+// arrayLayout returns the size and alignment of [n]T (5.5).
+func arrayLayout(n, elemSize, elemAlign int64) (size, align int64) {
 	if n == 0 {
-		return int64(len(fields)), 1
+		return 1, 1
 	}
+	return n * elemSize, elemAlign
+}
+
+// structLayout returns the size and alignment of a struct from the layouts of
+// its fields in declaration order (5.5).
+func structLayout(fields []typeLayout) (size, align int64) {
 	var off int64
 	align = 1
 	for _, f := range fields {
-		fs, fa := f.typ.layout(structs, unions...)
-		if fa > align {
-			align = fa
+		if f.align > align {
+			align = f.align
 		}
-		off = alignUp(off, fa) + n*fs
+		off = alignUp(off, f.align) + f.size
 	}
 	return alignUp(off, align), align
+}
+
+// taggedLayout returns the size and alignment of a union, Option or Result
+// from the layouts of its payloads (5.5).
+func taggedLayout(payloads ...typeLayout) (size, align int64) {
+	if len(payloads) == 0 {
+		return 4, 4
+	}
+	var maxSize, maxAlign int64
+	for _, p := range payloads {
+		if p.size > maxSize {
+			maxSize = p.size
+		}
+		if p.align > maxAlign {
+			maxAlign = p.align
+		}
+	}
+	align = max(maxAlign, 4)
+	off := alignUp(4, maxAlign)
+	return alignUp(off+maxSize, align), align
+}
+
+// soaArrayLayout returns the size and alignment of soa [n]elem (21.2).
+func soaArrayLayout(n int64, elem genType, structs []genStruct, unions []genUnion) (size, align int64) {
+	fields := elemFields(elem, structs)
+	cols := make([]typeLayout, len(fields))
+	for i, f := range fields {
+		fs, fa := f.typ.layout(structs, unions...)
+		cs, ca := arrayLayout(n, fs, fa)
+		cols[i] = typeLayout{cs, ca}
+	}
+	return structLayout(cols)
 }
 
 // soaArenaStep advances an arena's used byte count by one alloc_zeroed or
@@ -264,28 +305,6 @@ func soaArenaStep(used, n int64, elem genType, structs []genStruct, unions ...ge
 	_, ea := elem.layout(structs, unions...)
 	sz, _ := soaArrayLayout(n, elem, structs, unions)
 	return alignUp(used, ea) + sz
-}
-
-func unionLayout(payloads []genType, structs []genStruct, unions []genUnion) (size, align int64) {
-	if len(payloads) == 0 {
-		return 4, 4
-	}
-	var maxSize, maxAlign int64
-	for _, p := range payloads {
-		ps, pa := p.layout(structs, unions...)
-		if ps > maxSize {
-			maxSize = ps
-		}
-		if pa > maxAlign {
-			maxAlign = pa
-		}
-	}
-	align = maxAlign
-	if align < 4 {
-		align = 4
-	}
-	off := alignUp(4, maxAlign)
-	return alignUp(off+maxSize, align), align
 }
 
 // layout returns the size and alignment of t in bytes, following 5.5 and 5.11.
@@ -304,34 +323,32 @@ func (t genType) layout(structs []genStruct, unions ...genUnion) (size, align in
 		}
 		panic(fmt.Sprintf("random generator: layout does not handle prim %q", t.prim.name))
 	case gkArray:
-		if t.arrLen == 0 {
-			return 1, 1
-		}
 		es, ea := t.elem.layout(structs, unions...)
-		return int64(t.arrLen) * es, ea
+		return arrayLayout(int64(t.arrLen), es, ea)
 	case gkStruct:
-		var off int64
-		align = 1
-		for _, f := range structs[t.structIdx].fields {
-			fs, fa := f.typ.layout(structs, unions...)
-			if fa > align {
-				align = fa
-			}
-			off = alignUp(off, fa) + fs
+		fs := structs[t.structIdx].fields
+		fields := make([]typeLayout, len(fs))
+		for i, f := range fs {
+			s, a := f.typ.layout(structs, unions...)
+			fields[i] = typeLayout{s, a}
 		}
-		return alignUp(off, align), align
+		return structLayout(fields)
 	case gkUnion:
-		var payloads []genType
+		var payloads []typeLayout
 		for _, c := range unions[t.unionIdx].cases {
 			if c.hasPayload {
-				payloads = append(payloads, c.payload)
+				s, a := c.payload.layout(structs, unions...)
+				payloads = append(payloads, typeLayout{s, a})
 			}
 		}
-		return unionLayout(payloads, structs, unions)
+		return taggedLayout(payloads...)
 	case gkOption:
-		return unionLayout([]genType{*t.elem}, structs, unions)
+		s, a := t.elem.layout(structs, unions...)
+		return taggedLayout(typeLayout{s, a})
 	case gkResult:
-		return unionLayout([]genType{*t.elem, *t.errTyp}, structs, unions)
+		s1, a1 := t.elem.layout(structs, unions...)
+		s2, a2 := t.errTyp.layout(structs, unions...)
+		return taggedLayout(typeLayout{s1, a1}, typeLayout{s2, a2})
 	case gkSlice, gkStr, gkSoaSlice:
 		return 16, 8
 	case gkList:
@@ -539,4 +556,105 @@ func expectKindPanic(t *testing.T, rule, kind string, f func()) {
 		}
 	}()
 	f()
+}
+
+// TestLayoutModel checks the shared 5.5 layout functions (arrayLayout,
+// structLayout, taggedLayout) and mType.layout on values worked out by hand
+// from rule 5.5, including length-0 arrays.
+func TestLayoutModel(t *testing.T) {
+	t.Parallel()
+
+	arr0i64S, arr0i64A := arrayLayout(0, 8, 8)
+	arr0i64 := typeLayout{arr0i64S, arr0i64A}
+
+	for _, tc := range []struct {
+		name               string
+		n, elemS, elemA    int64
+		wantSize, wantAlgn int64
+	}{
+		{"[0]i64", 0, 8, 8, 1, 1},
+		{"[0]u8", 0, 1, 1, 1, 1},
+		{"[1]u8", 1, 1, 1, 1, 1},
+		{"[3]i32", 3, 4, 4, 12, 4},
+		{"[2]Handle[T]", 2, 12, 4, 24, 4},
+	} {
+		gotS, gotA := arrayLayout(tc.n, tc.elemS, tc.elemA)
+		if gotS != tc.wantSize || gotA != tc.wantAlgn {
+			t.Errorf("5.5: arrayLayout(%s) = (%d, %d), want (%d, %d)",
+				tc.name, gotS, gotA, tc.wantSize, tc.wantAlgn)
+		}
+	}
+
+	for _, tc := range []struct {
+		name               string
+		fields             []typeLayout
+		wantSize, wantAlgn int64
+	}{
+		{"{u8}", []typeLayout{{1, 1}}, 1, 1},
+		{"{u8, i64, u8}", []typeLayout{{1, 1}, {8, 8}, {1, 1}}, 24, 8},
+		{"{u8, [0]i64, u16}", []typeLayout{{1, 1}, arr0i64, {2, 2}}, 4, 2},
+		{"{u8, [0]i64, u8}", []typeLayout{{1, 1}, arr0i64, {1, 1}}, 3, 1},
+		{"{i64, [0]i64, u8}", []typeLayout{{8, 8}, arr0i64, {1, 1}}, 16, 8},
+	} {
+		gotS, gotA := structLayout(tc.fields)
+		if gotS != tc.wantSize || gotA != tc.wantAlgn {
+			t.Errorf("5.5: structLayout(%s) = (%d, %d), want (%d, %d)",
+				tc.name, gotS, gotA, tc.wantSize, tc.wantAlgn)
+		}
+	}
+
+	for _, tc := range []struct {
+		name               string
+		payloads           []typeLayout
+		wantSize, wantAlgn int64
+	}{
+		{"empty_union", nil, 4, 4},
+		{"Option[u8]", []typeLayout{{1, 1}}, 8, 4},
+		{"Option[f64]", []typeLayout{{8, 8}}, 16, 8},
+		{"Option[[0]i64]", []typeLayout{arr0i64}, 8, 4},
+		{"Result[u8, f64]", []typeLayout{{1, 1}, {8, 8}}, 16, 8},
+		{"union(12/4, 8/8)", []typeLayout{{12, 4}, {8, 8}}, 24, 8},
+		{"union(5/1, 2/2)", []typeLayout{{5, 1}, {2, 2}}, 12, 4},
+	} {
+		gotS, gotA := taggedLayout(tc.payloads...)
+		if gotS != tc.wantSize || gotA != tc.wantAlgn {
+			t.Errorf("5.5: taggedLayout(%s) = (%d, %d), want (%d, %d)",
+				tc.name, gotS, gotA, tc.wantSize, tc.wantAlgn)
+		}
+	}
+
+	// Length-0 arrays in random_modules_test.go types (mType.layout).
+	mU8 := mType{kind: mkPrim, prim: intPrims[4]}
+	mU16 := mType{kind: mkPrim, prim: intPrims[5]}
+	mI64 := mType{kind: mkPrim, prim: intPrims[3]}
+	mArr0 := mType{kind: mkArray, arrLen: 0, elem: mPtr(mI64)}
+	g := &modGen{
+		structs: []mStructDecl{
+			{name: "Mid", fields: []mField{{"a", mU8}, {"z", mArr0}, {"b", mU16}}},
+		},
+		genStructs: []mStructDecl{
+			{name: "Wrap", typeParams: []string{"A"}, fields: []mField{
+				{"a", mU8},
+				{"z", mType{kind: mkTypeParam, tpName: "A"}},
+				{"b", mU16},
+			}},
+		},
+	}
+	for _, tc := range []struct {
+		name               string
+		typ                mType
+		wantSize, wantAlgn int64
+	}{
+		{"[0]i64", mArr0, 1, 1},
+		{"Mid{u8, [0]i64, u16}", mType{kind: mkStruct, declIdx: 0}, 4, 2},
+		{"Wrap[[0]i64]", mType{kind: mkGenStruct, declIdx: 0, typeArgs: []mType{mArr0}}, 4, 2},
+		{"Option[[0]i64]", mType{kind: mkOption, elem: mPtr(mArr0)}, 8, 4},
+		{"Result[[0]i64, u8]", mType{kind: mkResult, elem: mPtr(mArr0), errTyp: mPtr(mU8)}, 8, 4},
+	} {
+		gotS, gotA := tc.typ.layout(g)
+		if gotS != tc.wantSize || gotA != tc.wantAlgn {
+			t.Errorf("5.5: mType.layout(%s) = (%d, %d), want (%d, %d)",
+				tc.name, gotS, gotA, tc.wantSize, tc.wantAlgn)
+		}
+	}
 }

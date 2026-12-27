@@ -208,37 +208,28 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 	}
 
 	for _, ud := range m.unionDecls {
+		var payloads []typeLayout
 		var maxPaySize, maxPayAlign int64
-		hasAnyPayload := false
 		hasAnyEmpty := false
 		paySizes := make([]int64, len(ud.cases))
 		for i, c := range ud.cases {
 			if c.hasPayload {
-				hasAnyPayload = true
 				ps, pa := c.payload.layout(m.structs, m.unions...)
 				paySizes[i] = ps
-				if ps > maxPaySize {
-					maxPaySize = ps
-				}
-				if pa > maxPayAlign {
-					maxPayAlign = pa
-				}
+				payloads = append(payloads, typeLayout{ps, pa})
+				maxPaySize = max(maxPaySize, ps)
+				maxPayAlign = max(maxPayAlign, pa)
 			} else {
 				hasAnyEmpty = true
 			}
 		}
-		var totalSize, align, payOff, padding int64
-		if !hasAnyPayload {
-			totalSize, align, padding = 4, 4, 0
+		totalSize, align := taggedLayout(payloads...)
+		var payOff, padding int64
+		if len(payloads) == 0 {
 			cov.unionWithoutPayload++
 		} else {
 			cov.unionWithPayload++
-			align = maxPayAlign
-			if align < 4 {
-				align = 4
-			}
 			payOff = alignUp(4, maxPayAlign)
-			totalSize = alignUp(payOff+maxPaySize, align)
 			padding = totalSize - 4 - maxPaySize
 		}
 		if hasAnyEmpty {
@@ -269,14 +260,8 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 		var maxAlign int64 = 1
 		colLines := make([]string, len(fields))
 		for i, f := range fields {
-			var cs, ca int64
-			if su.arrLen == 0 {
-				// 5.5, 21.2: [0]F has size 1, alignment 1.
-				cs, ca = 1, 1
-			} else {
-				fs, fa := f.typ.layout(m.structs, m.unions...)
-				cs, ca = int64(su.arrLen)*fs, fa
-			}
+			fs, fa := f.typ.layout(m.structs, m.unions...)
+			cs, ca := arrayLayout(int64(su.arrLen), fs, fa)
 			if ca > maxAlign {
 				maxAlign = ca
 			}

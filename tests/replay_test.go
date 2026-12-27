@@ -530,14 +530,35 @@ func replayPrograms() []*replayProgram {
 }
 
 // replayHeader turns an expectation into the form that the runner compares with.
+// A non-empty stop has the form "CODE line:column" or "CODE file:line:column".
 func replayHeader(stdout, stop string) (testHeader, error) {
 	if stop == "" {
 		return testHeader{kind: expectRun, stdout: stdout}, nil
 	}
 	hdr := testHeader{kind: expectStop, stdout: stdout}
-	if _, err := fmt.Sscanf(stop, "%5s %d:%d", &hdr.code, &hdr.line, &hdr.column); err != nil {
-		return hdr, fmt.Errorf("bad expectation %q: %w", stop, err)
+	code, place, ok := strings.Cut(stop, " ")
+	if !ok || len(code) != 5 || strings.ContainsAny(place, " \t\r\n") {
+		return hdr, fmt.Errorf("bad expectation %q", stop)
 	}
+	parts := strings.Split(place, ":")
+	var lineStr, colStr string
+	switch len(parts) {
+	case 2:
+		lineStr, colStr = parts[0], parts[1]
+	case 3:
+		if parts[0] == "" {
+			return hdr, fmt.Errorf("bad expectation %q", stop)
+		}
+		hdr.file, lineStr, colStr = parts[0], parts[1], parts[2]
+	default:
+		return hdr, fmt.Errorf("bad expectation %q", stop)
+	}
+	line, err1 := strconv.Atoi(lineStr)
+	col, err2 := strconv.Atoi(colStr)
+	if err1 != nil || err2 != nil || line < 1 || col < 1 {
+		return hdr, fmt.Errorf("bad expectation %q", stop)
+	}
+	hdr.code, hdr.line, hdr.column = code, line, col
 	return hdr, nil
 }
 
@@ -1381,4 +1402,74 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 		wantRec := modHead(mainChanged, extOrig) + "call abs -4 = 4\n"
 		checkMismatchReplay(t, workDir, mainChanged, extOrig, origRec, wantRec)
 	})
+}
+
+func TestReplayHeader(t *testing.T) {
+	t.Parallel()
+
+	var r testRunner
+	for _, tc := range []struct {
+		name    string
+		stdout  string
+		stop    string
+		want    testHeader
+		stderr  string
+		wantErr bool
+	}{
+		{
+			name:   "run",
+			stdout: "ok\n",
+			want:   testHeader{kind: expectRun, stdout: "ok\n"},
+		},
+		{
+			name:   "main_file",
+			stdout: "1\n",
+			stop:   "R0601 11:22",
+			want:   testHeader{kind: expectStop, code: "R0601", line: 11, column: 22, stdout: "1\n"},
+			stderr: "stop[R0601] main.chi:11:22: no line left\n",
+		},
+		{
+			name:   "sibling_module",
+			stop:   "R0601 helper.chi:4:9",
+			want:   testHeader{kind: expectStop, file: "helper.chi", code: "R0601", line: 4, column: 9},
+			stderr: "stop[R0601] helper.chi:4:9: no line left\n",
+		},
+		{
+			name:   "dir_module",
+			stdout: "2\n",
+			stop:   "R0601 net/helper.chi:12:5",
+			want:   testHeader{kind: expectStop, file: "net/helper.chi", code: "R0601", line: 12, column: 5, stdout: "2\n"},
+			stderr: "stop[R0601] net/helper.chi:12:5: no line left\n",
+		},
+		{name: "missing_place", stop: "R0601", wantErr: true},
+		{name: "empty_file", stop: "R0601 :10:5", wantErr: true},
+		{name: "too_many_colons", stop: "R0601 a:b:10:5", wantErr: true},
+		{name: "zero_line", stop: "R0601 0:5", wantErr: true},
+		{name: "trailing_text", stop: "R0601 10:5 extra", wantErr: true},
+		{name: "short_code", stop: "R06 10:5", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := replayHeader(tc.stdout, tc.stop)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("replayHeader(%q, %q) = %+v, want error", tc.stdout, tc.stop, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("replayHeader(%q, %q): %v", tc.stdout, tc.stop, err)
+			}
+			if got.kind != tc.want.kind || got.file != tc.want.file || got.code != tc.want.code ||
+				got.line != tc.want.line || got.column != tc.want.column || got.stdout != tc.want.stdout {
+				t.Fatalf("replayHeader(%q, %q) = %+v, want %+v", tc.stdout, tc.stop, got, tc.want)
+			}
+			if tc.want.kind == expectStop {
+				res := execResult{exitCode: 101, stdout: tc.stdout, stderr: tc.stderr}
+				if err := r.checkRuntime(res, "main.chi", got); err != nil {
+					t.Fatalf("checkRuntime rejected matching stop %q: %v", tc.stderr, err)
+				}
+			}
+		})
+	}
 }
