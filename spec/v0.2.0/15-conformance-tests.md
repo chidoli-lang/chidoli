@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.1.0/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.2.0/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -120,6 +120,11 @@ is accepted ("success" tests catch rules that are too strict).
   alignment of the slot table and the rows, literals of pool structs, nested
   loops over rows (8.8), recursive types that hold handles, and R0501, R0503, R0506
   and R0507.
+- Saves (32): states of empty and full pools, of a pool alone and of a struct with several; handles from before, between and
+  after a `save` and a `restore`, kept inside and outside of the world; restoring the same place twice, an older state after a newer one and
+  the other way round; the same steps played twice; places -1, 0, `n` - 1 and `n`; an empty place, another world and a world made anew;
+  an arena that fits exactly and by one byte not; `restore` in loops over rows. The end of the generations (32.4) takes too many
+  steps for a program: tests inside of both implementations start with a pool that is close to it.
 - Deep recursion stopping with R0401 at the same call on both
   implementations; large parameters, results, locals and temporaries; E4019.
 - Evaluation order of expressions whose operands print or stop.
@@ -241,7 +246,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.1.0/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.2.0/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 

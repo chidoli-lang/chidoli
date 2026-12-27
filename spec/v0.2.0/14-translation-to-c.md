@@ -39,7 +39,7 @@ temporaries are `chdt_<n>`. External functions: 19.1; modules: 23.15; types that
 | `str` | `typedef struct { const uint8_t *p; int64_t len; } chd_str;` |
 | `Arena` | `chd_arena`, a struct of the runtime: the address `base` of its first byte and the `int64_t` numbers `cap` and `used` (14.13) |
 | `Handle[T]` | `chd_handle`, a single struct of the runtime that every handle type shares, whatever its `T`: the `uint32_t` members `id`, `slot` and `gen`, in this order (5.5) |
-| `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len; uint32_t cap; uint32_t id; uint32_t free; uint32_t fresh; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
+| `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh, low; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
 
 For every struct, union, `Option`, `Result`, array, slice, list, string, handle and pool type, and for `chd_slot`, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the

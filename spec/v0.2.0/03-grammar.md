@@ -33,7 +33,7 @@ extern_param = param ;                     (* types: 27.1 *)
 
 qual         = ident "." ;                 (* 3.23 *)
 type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
-             | option_type | result_type | pool_type | map_type | handle_type ;
+             | option_type | result_type | pool_type | saves_type | map_type | handle_type ;
 type_args    = "[" type { "," type } "]" ;      (* 3.15 *)
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
@@ -42,6 +42,7 @@ list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
 result_type  = "Result" "[" type "," type "]" ;
 pool_type    = "Pool" "[" type "]" ;
+saves_type   = "Saves" "[" type "]" ;      (* section 32 *)
 map_type     = "Map" "[" type "," type "]" ;
 handle_type  = "Handle" "[" type "]" ;
 
@@ -380,9 +381,9 @@ Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
 (E5008).
 
 **3.15** Types with brackets. `[N]T` is an array, `[]T` a slice, `List[T]`
-a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool, `Map[K, V]` a map and
+a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool, `Saves[T]` saves, `Map[K, V]` a map and
 `Handle[T]` a handle. Where the grammar reads a `type`, the identifiers
-`List`, `Option`, `Pool` and `Handle` are always
+`List`, `Option`, `Pool`, `Saves` and `Handle` are always
 followed by `[`, one type and `]`, and `Result` and `Map` by `[`, two types with a `,`
 between them and `]`. Any other identifier may be followed by `[`, one or more types with a `,` between them, and `]`: the type
 arguments of a generic struct or union (24.2). There is no `,` before the `]`. The length in `[N]T` is an ordinary
@@ -501,7 +502,7 @@ followed by `.`, and only at the start of a `type`, a `pattern`, or an operand; 
 before everything else, so a file alone settles how it is read. An `import` and its name stand on one line; a name on a later line is
 error **E2006**, at the name.
 
-`List`, `Option`, `Result`, `Pool`, `Map` and `Handle` have their own forms (3.15) only where no `qual` stands before them. So
+`List`, `Option`, `Result`, `Pool`, `Saves`, `Map` and `Handle` have their own forms (3.15) only where no `qual` stands before them. So
 `score.List` and `score.List[i32]` both name a declaration `List` of `score`, which cannot exist (E3001).
 
 Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Every other rule about targets
