@@ -49,6 +49,8 @@ var cResourceBytes string
 var cResourcePrefix, cResourceLayoutAndHelpers = cutRuntimeMarker(cResourceBytes, "CHD_VALUE_LAYOUT")
 var cResourceLayout, cResourceHelpers = cutRuntimeMarker(cResourceLayoutAndHelpers, "CHD_VALUE_LAYOUT_END")
 
+// runtime fills the placeholders in entry.c.
+//
 //go:embed runtime/entry.c
 var cEntry string
 

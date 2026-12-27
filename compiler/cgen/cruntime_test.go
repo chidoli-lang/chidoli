@@ -28,7 +28,7 @@ func TestArenaRegionPadding(t *testing.T) {
 	}
 }
 
-// 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
+// 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
 func TestRuntimeParts(t *testing.T) {
 	const entry = "entry.c"
 	const scalar = "extern \"step\" fn step(x: i64) -> i64\n\n"
@@ -90,6 +90,28 @@ func TestRuntimeParts(t *testing.T) {
 			gotBefore, gotAfter := runtimePartNames(before, lines), runtimePartNames(after, lines)
 			if !slices.Equal(gotBefore, wantBefore) || !slices.Equal(gotAfter, wantAfter) {
 				t.Errorf("got  before %v, after %v\nwant before %v, after %v", gotBefore, gotAfter, wantBefore, wantAfter)
+			}
+			params, begin, finish := "void", "", ""
+			if trace.Replay {
+				params = "int argc, char **argv"
+				begin = "    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n"
+				// Replay cases append fn main after the source prefix, with main in column 4.
+				line := strings.Count(tc.source, "\n") + 1
+				finish = fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, 4, \"unused record lines\");\n", line)
+			} else if trace.Hash != "" {
+				params = "int argc, char **argv"
+				begin = "    if (argc != 2) _Exit(103);\n    (void)argv;\n    chd_begin();\n"
+			}
+			for _, part := range []struct {
+				name, text string
+			}{
+				{"main parameters", "\nint main(" + params + ") {\n    if (signal("},
+				{"trace beginning after output signals", "        chd_fail(\"internal error: could not ignore output signals\\n\");\n" + begin + "#ifdef __APPLE__\n"},
+				{"replay finish", "    chdu_main();\n" + finish + "    return NULL;\n"},
+			} {
+				if !strings.Contains(after, part.text) {
+					t.Errorf("missing %s in entry point: %q", part.name, part.text)
+				}
 			}
 			if name := allocators[tc.name]; name != "" {
 				body := regexp.MustCompile(`(?m)^static void \*?` + name + `\([^;{}]*\)\s*\{`)
@@ -187,7 +209,10 @@ func TestRuntimeMarkerPanics(t *testing.T) {
 }
 
 func TestRuntimePrototypes(t *testing.T) {
-	signature := regexp.MustCompile(`(?m)^static (?:inline )?([^();{}\n]+?)\b(chd_\w+)\(([^();{}]*)\)\s*([;{])`)
+	const signature = `^static (?:inline )?([^();{}\n]+?)\b(chd_\w+)\(([^();{}]*)\)\s*`
+	prototype := regexp.MustCompile(`(?m)` + signature + `;`)
+	definition := regexp.MustCompile(`(?m)` + signature + `\{\n(?:[ \t][^\n]*\n|\n)*}\n`)
+	other := regexp.MustCompile(`(?m)^(?://.*|static uint32_t chd_pools_made;)\n`)
 	parameterName := regexp.MustCompile(`\b[A-Za-z_]\w*\s*$`)
 	normalizeType := func(typ string) string {
 		return strings.Join(strings.Fields(strings.ReplaceAll(typ, "*", " * ")), " ")
@@ -199,14 +224,21 @@ func TestRuntimePrototypes(t *testing.T) {
 		{"map", cABIMap, cMapRuntime},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prototypes := signature.FindAllStringSubmatch(tc.prototypes, -1)
-			if len(prototypes) == 0 || strings.TrimSpace(signature.ReplaceAllString(tc.prototypes, "")) != "" {
+			prototypes := prototype.FindAllStringSubmatch(tc.prototypes, -1)
+			if len(prototypes) == 0 || strings.TrimSpace(prototype.ReplaceAllString(tc.prototypes, "")) != "" {
 				t.Fatalf("could not read prototypes in %q", tc.prototypes)
 			}
+			// Every function in this section has a prototype on purpose.
+			// Account for the entire section, including indented function bodies.
+			matches := definition.FindAllStringSubmatch(tc.definitions, -1)
+			leftover := definition.ReplaceAllString(tc.definitions, "")
+			if leftover := strings.TrimSpace(other.ReplaceAllString(leftover, "")); leftover != "" {
+				t.Fatalf("could not read definitions in %q", leftover)
+			}
 			definitions := make(map[string][]string)
-			for _, match := range signature.FindAllStringSubmatch(tc.definitions, -1) {
-				if match[4] != "{" {
-					continue
+			for _, match := range matches {
+				if _, exists := definitions[match[2]]; exists {
+					t.Errorf("duplicate definition for %s", match[2])
 				}
 				params := strings.Split(match[3], ",")
 				types := []string{normalizeType(match[1])}
@@ -220,9 +252,6 @@ func TestRuntimePrototypes(t *testing.T) {
 			}
 			for _, match := range prototypes {
 				name := match[2]
-				if match[4] != ";" {
-					t.Errorf("%s is not a prototype", name)
-				}
 				want := []string{normalizeType(match[1])}
 				for _, param := range strings.Split(match[3], ",") {
 					want = append(want, normalizeType(param))
