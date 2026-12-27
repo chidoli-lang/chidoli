@@ -155,9 +155,10 @@ func (g *generator) finishBlock(at lexer.Position) {
 
 func (g *generator) propagate(n *ast.Propagate) string {
 	x := g.expression(n.Value)
+	t := g.body.Expression(n.Value).Type
 	at, success := n.Question, g.temp()
 	tag := 1 // Some
-	if g.body.Expression(n.Value).Type.Kind() == check.ResultKind {
+	if t.Kind() == check.ResultKind {
 		tag = 0 // Ok
 	}
 	g.emit(at, "if (%s.tag == %d) goto %s;", x, tag, success)
@@ -165,9 +166,11 @@ func (g *generator) propagate(n *ast.Propagate) string {
 	source := cLvalue(x)
 	g.emit(at, "%s", result.member("tag").store(strconv.Itoa(1-tag)))
 	if tag == 0 {
-		g.emit(at, "%s", result.member("u.e1").store(source.member("u.e1").load()))
+		// Propagation requires the same error type in both results.
+		err := g.taggedPayload(t, 1).access()
+		g.emit(at, "%s", result.member(err).store(source.member(err).load()))
 	}
 	g.leave(at, "return", g.returnValue)
 	g.emit(at, "%s: ;", success)
-	return g.storage(at, g.body.Expression(n).Type, source.member("u.e"+strconv.Itoa(tag)).load())
+	return g.storage(at, g.body.Expression(n).Type, source.member(g.taggedPayload(t, tag).access()).load())
 }

@@ -9,16 +9,66 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+type cPayload struct {
+	typ     check.Type
+	field   string
+	wrapped bool
+}
+
+func (g *generator) taggedPayload(t check.Type, tag int) cPayload {
+	p := cPayload{typ: g.program.Payload(t, tag), field: "e" + strconv.Itoa(tag)}
+	if p.typ == (check.Type{}) {
+		return p
+	}
+	// Clang's const-member search descends into structs and unions but
+	// stops at arrays. Classify the by-value C type, including wrappers
+	// for Chidoli arrays and lanes.
+	// exhaustiveness: omit UnknownKind DistinctKind parameterKind
+	switch p.typ.Underlying().Kind() {
+	case check.BoolKind, check.IntegerKind, check.FloatKind, check.ResourceKind:
+	case check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind,
+		check.ArrayKind, check.LaneKind, check.HandleKind, check.StringKind,
+		check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind,
+		check.SavesKind, check.MapKind:
+		p.wrapped = true
+	default:
+		panic("unexpected C payload type")
+	}
+	return p
+}
+
+func (p cPayload) member() string {
+	return "u." + p.field
+}
+
+func (p cPayload) access() string {
+	if p.wrapped {
+		return p.member() + "[0]"
+	}
+	return p.member()
+}
+
+func (p cPayload) initializer(value string) string {
+	if p.wrapped {
+		value = "{ " + value + " }"
+	}
+	return "." + p.member() + " = " + value
+}
+
 func (g *generator) emitTaggedType(t check.Type, name string) {
 	g.types.WriteString("typedef struct { uint32_t tag;")
 	hasPayload := false
 	for tag := range t.CaseCount() {
-		if p := g.program.Payload(t, tag); p != (check.Type{}) {
+		if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) {
 			if !hasPayload {
 				g.types.WriteString(" union {\n")
 				hasPayload = true
 			}
-			fmt.Fprintf(&g.types, "%s e%d;\n", g.typeNames[p], tag)
+			suffix := ""
+			if p.wrapped {
+				suffix = "[1]"
+			}
+			fmt.Fprintf(&g.types, "%s %s%s;\n", g.typeNames[p.typ], p.field, suffix)
 		}
 	}
 	if hasPayload {
@@ -32,7 +82,7 @@ func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value str
 	result := cLvalue(r)
 	g.emit(at, "%s", result.member("tag").store(strconv.Itoa(tag)))
 	if value != "" {
-		g.emit(at, "%s", result.member("u.e"+strconv.Itoa(tag)).store(value))
+		g.emit(at, "%s", result.member(g.taggedPayload(t, tag).access()).store(value))
 	}
 	return r
 }
@@ -42,6 +92,7 @@ func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value str
 // outside the switch so break still targets the enclosing loop.
 func (g *generator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
+	t := g.body.Expression(n.Value).Type
 	dispatch, exit, end := g.temp(), g.temp(), g.temp()
 	close := n.Arms[len(n.Arms)-1].Body.Close
 	labels := make([]string, len(n.Arms))
@@ -56,7 +107,7 @@ func (g *generator) matchCode(n *ast.Match) {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
 		if tag, p := g.body.MatchArm(arm.Body); p != (check.Type{}) {
-			value := cLvalue(x).member("u.e" + strconv.Itoa(tag)).load()
+			value := cLvalue(x).member(g.taggedPayload(t, tag).access()).load()
 			g.emit(arm.Binding.Position, "const %s %s = %s;", g.cType(p), user(arm.Binding.Text), value)
 		}
 		g.blockCode(arm.Body, "")

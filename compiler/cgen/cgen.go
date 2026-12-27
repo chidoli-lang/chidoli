@@ -828,7 +828,8 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				return false
 			}
 			if v.Len() != 0 {
-				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", tag), false)
+				payload := g.taggedPayload(t, v.Tag())
+				return walk(payload.typ, v.Element(0), extend(path, ".", payload.access()), false)
 			}
 		default:
 			panic("unexpected composite constant")
@@ -922,7 +923,8 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 				stack[i].body = body
 			}
 		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", v.Tag())), f.body)
+			payload := g.taggedPayload(t, v.Tag())
+			body := add(payload.typ, v.Element(0), cLvalue("chd_out->"+payload.access()), f.body)
 			stack[i].body = body
 		default:
 			panic("unexpected composite constant")
@@ -1037,7 +1039,8 @@ func (g *generator) externalDecl(e *ast.Extern, names functionNames) {
 		return
 	}
 	if opening {
-		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names, true), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType))
+		payload := g.taggedPayload(resultType, 1).initializer("p")
+		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, %s }; }\n", g.signature(fn, resultType, names, true), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType), payload)
 		return
 	}
 	ret := ""

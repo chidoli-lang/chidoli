@@ -35,7 +35,7 @@ func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, arg
 	}
 	result := g.storage(at, t, "")
 	elem := mapType.Elem()
-	payload := g.elementAddress(elem, cLvalue(result+".u.e1"), false)
+	payload := g.elementAddress(elem, cLvalue(result).member(g.taggedPayload(t, 1).access()), false)
 	var extra string
 	if op == builtin.MapPut {
 		src := g.elementAddress(elem, cLvalue(args[2]), true)

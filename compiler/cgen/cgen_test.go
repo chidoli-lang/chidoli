@@ -146,6 +146,9 @@ fn main() {}
 	for _, name := range []string{"wide", "over_limit"} {
 		checkConstantStorage(t, code, name, false, true)
 	}
+	if !strings.Contains(code, "(&chd_out->u.e1[0].e);") {
+		t.Error("missing the startup initializer for an array payload")
+	}
 }
 
 func TestCConstantInitializerByteLimit(t *testing.T) {
@@ -263,7 +266,7 @@ fn main() {}
 	code := translateConstantData(t, fmt.Sprintf(source, strings.Repeat("[1]", 16), strings.Repeat("[1]", 17)))
 	checkConstantStorage(t, code, "at_limit", true, false)
 	checkConstantStorage(t, code, "over_limit", false, true)
-	if !strings.Contains(code, " chdu_at_limit = {.tag = 1, .u.e1 = {0}, };") {
+	if !strings.Contains(code, " chdu_at_limit = {.tag = 1, .u.e1[0] = {0}, };") {
 		t.Error("missing the explicit zero payload")
 	}
 	if !strings.Contains(code, "static const chdu_Record chdu_record = {.chdu_head = (uint8_t)UINT64_C(7), };") {
