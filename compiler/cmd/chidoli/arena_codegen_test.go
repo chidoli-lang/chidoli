@@ -152,6 +152,64 @@ func TestAllocationCodegen(t *testing.T) {
 	}
 }
 
+// Rules 10.5, 10.10, 21.6, and 25.4.
+func TestArenaAllocationBoundaries(t *testing.T) {
+	const source = `struct Pair {
+    x: u8
+    y: i64
+}
+
+fn main() {
+    arena a(%d) {
+        let prefix: []u8 = alloc_zeroed(mut a, 1)
+        let first: %s = %s
+        print("first")
+        let second: %s = %s
+        print("second")
+    }
+}
+`
+	for _, kind := range []struct {
+		name, typ, alloc string
+		count, end       int
+	}{
+		{"plain", "[]i64", "alloc_filled(mut a, %d, 7)", 1, 16},
+		{"zeroed", "[]i64", "alloc_zeroed(mut a, %d)", 1, 16},
+		{"list", "List[i64]", "alloc_list(mut a, %d)", 1, 16},
+		{"columns", "soa []Pair", "alloc_zeroed(mut a, %d)", 2, 32},
+		{"pool", "Pool[i64]", "alloc_pool(mut a, %d)", 1, 32},
+		{"map", "Map[u8, i64]", "alloc_map(mut a, %d)", 1, 24},
+	} {
+		program := func(capacity, first, second int) string {
+			return fmt.Sprintf(source, capacity, kind.typ, fmt.Sprintf(kind.alloc, first),
+				kind.typ, fmt.Sprintf(kind.alloc, second))
+		}
+		for _, tc := range []struct {
+			name                    string
+			capacity, first, second int
+			output, stop            string
+		}{
+			{"exact_then_zero", kind.end, kind.count, 0, "first\nsecond\n", ""},
+			{"one_more", kind.end, kind.count + 1, 0, "", "R0503"},
+			{"alignment_gap", kind.end - 1, kind.count, 0, "", "R0503"},
+			{"exact_then_one", kind.end, kind.count, 1, "first\n", "R0503"},
+		} {
+			t.Run(kind.name+"/"+tc.name, func(t *testing.T) {
+				runProgram(t, program(tc.capacity, tc.first, tc.second), tc.output, tc.stop, "--sanitize")
+			})
+		}
+		t.Run(kind.name+"/full_unaligned_then_zero", func(t *testing.T) {
+			unaligned := fmt.Sprintf(source, 1, "[]u8", "alloc_zeroed(mut a, 0)",
+				kind.typ, fmt.Sprintf(kind.alloc, 0))
+			if kind.name == "columns" {
+				runProgram(t, unaligned, "first\nsecond\n", "", "--sanitize")
+			} else {
+				runProgram(t, unaligned, "first\n", "R0503", "--sanitize")
+			}
+		})
+	}
+}
+
 func TestArenaAddressSpaceLimit(t *testing.T) {
 	exe, _ := buildProgram(t, `fn main() {
     print("ready")

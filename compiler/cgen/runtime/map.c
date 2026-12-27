@@ -26,8 +26,7 @@ static void chd_map_alloc(chd_arena *arena, int64_t n,
         chd_stop("R0501", line, column, "negative allocation count");
     if (n > arena->cap / 8)
         chd_stop("R0503", line, column, "allocation exceeds arena capacity");
-    // Reserve in a copy until all three aligned ranges fit. chd_reserve
-    // divides before multiplying and rounds even when the count is zero.
+    // Reserve in a copy until all three aligned ranges fit, even for zero entries.
     chd_arena next = *arena;
     chd_allocation slots = chd_reserve(&next, chd_map_places(n), 4, 4, line, column);
     chd_allocation k = chd_reserve(&next, n, key_size, key_align, line, column);
