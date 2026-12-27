@@ -430,6 +430,11 @@ func TestGateSearchFix(t *testing.T) {
 		{"files unreadable", filesPath, "", "FAIL invalid page from " + filesPath},
 		{"file without a name on a later page", filesPath, files("interp/check.go") + files(""), "FAIL #4 has a changed file without a name"},
 		{"edit data invalid", editsPath, "{}", "FAIL #4 has invalid GraphQL edit data"},
+		{"another merge time", editsPath, strings.Replace(edits, "01-05", "01-06", 1), "FAIL #4 has two merge times"},
+		{"no list of closed issues", editsPath, strings.Replace(edits, "closingIssuesReferences", "other", 1), "FAIL #4 has an invalid list of the issues it closes"},
+		{"null list of closed issues", editsPath, strings.Replace(edits, `{"nodes":[{"number":3,"repository":{"nameWithOwner":"a/b"}}]}`, "null", 1), "FAIL #4 has an invalid list of the issues it closes"},
+		{"closed issue without a number", editsPath, strings.Replace(edits, `"number":3,`, "", 1), "FAIL #4 has an invalid list of the issues it closes"},
+		{"closed issue without a repository", editsPath, strings.Replace(edits, "a/b", "", 1), "FAIL #4 has an invalid list of the issues it closes"},
 	} {
 		t.Run(tc.name+", before a fix of its own", func(t *testing.T) {
 			f := both()
@@ -1024,7 +1029,7 @@ func TestGateCommands(t *testing.T) {
 	// The query asks for all that edits reads.
 	write("gh", "#!/bin/sh\necho \"$*\" >&2\nexit 1\n")
 	_, err := g.src.get("graphql/6", false)
-	if err == nil || !strings.Contains(err.Error(), "{number mergedAt lastEditedAt closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}}}}") {
+	if err == nil || !strings.Contains(err.Error(), "{number mergedAt lastEditedAt closingIssuesReferences(first:100,excludeUserLinked:true){nodes{number repository{nameWithOwner}}}}") {
 		t.Fatal(err)
 	}
 

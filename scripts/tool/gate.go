@@ -27,7 +27,7 @@ func (r githubRepo) get(path string, list bool) ([]byte, error) {
 	args := []string{"-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh", "api"}
 	if number, graph := strings.CutPrefix(path, "graphql/"); graph {
 		owner, name, _ := strings.Cut(string(r), "/")
-		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}}}}}}"
+		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt closingIssuesReferences(first:100,excludeUserLinked:true){nodes{number repository{nameWithOwner}}}}}}"
 		args = append(args, "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+number)
 	} else {
 		if list {
@@ -480,7 +480,16 @@ func (g *gate) repairs(p gatePull, n int) bool {
 		return false
 	}
 	mergedAt, edited, closing := g.edits(p.Number)
-	if edited.After(mergedAt) || !closing[n] {
+	switch {
+	case mergedAt.IsZero():
+		return false // edits has failed.
+	case !mergedAt.Equal(p.MergedAt):
+		g.fail("#%d has two merge times", p.Number)
+		return false
+	case closing == nil:
+		g.fail("#%d has an invalid list of the issues it closes", p.Number)
+		return false
+	case edited.After(mergedAt) || !closing[n]:
 		return false
 	}
 	more := false
@@ -694,7 +703,7 @@ func (g *gate) editTimes(n int) (time.Time, time.Time) {
 
 // edits returns when pull request n was merged, when its description was last
 // edited (zero if never), and the issues of this repository that GitHub says
-// it closes.
+// its description closes (nil if that list is missing or invalid).
 func (g *gate) edits(n int) (time.Time, time.Time, map[int]bool) {
 	var response struct {
 		Errors json.RawMessage
@@ -724,8 +733,14 @@ func (g *gate) edits(n int) (time.Time, time.Time, map[int]bool) {
 		g.fail("#%d has invalid GraphQL edit data", n)
 		return time.Time{}, time.Time{}, nil
 	}
+	if p.Closing.Nodes == nil {
+		return p.MergedAt, edited, nil
+	}
 	closing := map[int]bool{}
 	for _, i := range p.Closing.Nodes {
+		if i.Number <= 0 || !gateRepoName.MatchString(i.Repository.NameWithOwner) {
+			return p.MergedAt, edited, nil
+		}
 		if strings.EqualFold(i.Repository.NameWithOwner, g.repo) {
 			closing[i.Number] = true
 		}
