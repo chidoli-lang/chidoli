@@ -2107,6 +2107,7 @@ v0.1.0/07/return_with_and_without_value_valid.chi
 v0.1.0/07/zeroed_and_filled_valid.chi
 v0.1.0/07/zeroed_and_or_default_expected_valid.chi
 v0.1.0/07/zeroed_default_expected_types_valid.chi
+v0.1.0/08/borrow_array_struct_disjoint_fields_run.chi
 v0.1.0/08/borrow_control_flow_valid.chi
 v0.1.0/08/borrow_disjoint_arena_size_valid.chi
 v0.1.0/08/borrow_disjoint_array_lit_valid.chi
@@ -2124,6 +2125,7 @@ v0.1.0/08/borrow_disjoint_nested_call_valid.chi
 v0.1.0/08/borrow_disjoint_question_valid.chi
 v0.1.0/08/borrow_disjoint_return_valid.chi
 v0.1.0/08/borrow_disjoint_struct_lit_valid.chi
+v0.1.0/08/borrow_map_values_and_keys_len_run.chi
 v0.1.0/08/borrow_nested_disjoint_fields_through_index_valid.chi
 v0.1.0/08/borrow_valid.chi
 v0.1.0/08/init_continue_skips_read_ok.chi
@@ -2183,6 +2185,10 @@ v0.1.0/10/alloc_zero_elements_full_arena.chi
 v0.1.0/10/alloc_zeroed_reused_memory_valid.chi
 v0.1.0/10/alloc_zeroed_reused_struct_valid.chi
 v0.1.0/10/alloc_zeroed_struct_f64_bool.chi
+v0.1.0/10/arena_copy_string_bad_utf8_full_r0505.chi
+v0.1.0/10/arena_lanes_align4_gap_r0503.chi
+v0.1.0/10/arena_lanes_align4_gap_run.chi
+v0.1.0/10/arena_zero_len_array_elem_run.chi
 v0.1.0/10/assert_true_valid.chi
 v0.1.0/10/checked_add_i16_limits_valid.chi
 v0.1.0/10/checked_add_i32_limits_valid.chi
@@ -2420,6 +2426,7 @@ v0.1.0/11/frame_cost_local_accepted.chi
 v0.1.0/11/frame_cost_param_accepted.chi
 v0.1.0/11/frame_cost_result_accepted.chi
 v0.1.0/11/frame_cost_temp_accepted.chi
+v0.1.0/11/recursion_cost_views_pool_map_r0401.chi
 v0.1.0/11/stack_arg_call_shrinks_before_outer_valid.chi
 v0.1.0/11/stack_args_eval_before_check.chi
 v0.1.0/11/stack_boundary_exact_fit.chi
@@ -2496,6 +2503,7 @@ v0.1.0/18/record_example_valid.chi
 v0.1.0/18/record_f32_values_valid.chi
 v0.1.0/18/record_f64_values_valid.chi
 v0.1.0/18/record_nothing_from_outside_valid.chi
+v0.1.0/18/record_replay_frexp_generic_run.chi
 v0.1.0/18/record_soa_clock_valid.chi
 v0.1.0/18/record_soa_stop_oob_after_clock.chi
 v0.1.0/18/stop_record_after_calls.chi
@@ -2605,6 +2613,7 @@ v0.1.0/21/soa_oob_zero_len_r0201.chi
 v0.1.0/21/soa_pool_handles_run.chi
 v0.1.0/21/soa_slice_forwarding_valid.chi
 v0.1.0/21/soa_types_and_contexts_valid.chi
+v0.1.0/21/soa_zero_count_full_arena_eval_run.chi
 v0.1.0/21/soa_zero_len_valid.chi
 v0.1.0/22/fp_div_vs_recip_valid.chi
 v0.1.0/22/fp_example_valid.chi
@@ -2740,6 +2749,7 @@ v0.1.0/26/defer_order_visible_run.chi
 v0.1.0/26/defer_path_leaves_before_run.chi
 v0.1.0/26/defer_ref_in_loop_then_move_after_run.chi
 v0.1.0/26/defer_then_try_run.chi
+v0.1.0/26/generic_fn_local_opt_res_defer_run.chi
 v0.1.0/26/generic_result_resource_run.chi
 v0.1.0/26/move_constructors_run.chi
 v0.1.0/26/move_not_for_ref_mut_run.chi
@@ -3026,6 +3036,7 @@ v0.1.0/30/generic_index_oob_r0201.chi
 v0.1.0/30/generic_index_run.chi
 v0.1.0/30/list_clear_direct_r0201.chi
 v0.1.0/30/list_clear_nested_r0201.chi
+v0.1.0/30/list_defer_clear_in_loop_r0201.chi
 v0.1.0/30/list_loop_end_plus_one_r0201.chi
 v0.1.0/30/list_loop_neg_start_r0201.chi
 v0.1.0/30/list_mut_argument_defer_r0201.chi

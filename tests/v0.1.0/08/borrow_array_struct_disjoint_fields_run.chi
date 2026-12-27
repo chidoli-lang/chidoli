@@ -1,0 +1,27 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 15
+// 15
+// end
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn add_to(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    var pts: [2]Point = [Point{x: 10, y: 2}, Point{x: 3, y: 5}]
+    add_to(mut pts[0].x, pts[1].y)
+    print(pts[0].x)
+    arena mem(256) {
+        var p: Pool[Point] = alloc_pool(mut mem, 4)
+        let h1 = insert(mut p, Point{x: 10, y: 2})
+        let h2 = insert(mut p, Point{x: 3, y: 5})
+        add_to(mut p.rows[0].x, p.rows[1].y)
+        print(p.rows[0].x)
+    }
+}

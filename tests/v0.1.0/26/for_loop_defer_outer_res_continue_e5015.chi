@@ -1,0 +1,19 @@
+// rule: 26.5, 26.6
+// expect: compile-error E5015 line 10 column 5
+resource File
+
+fn consume(f: move File) {
+    consume(move f)
+}
+
+fn test(f: move File, c: bool) {
+    for {
+        defer consume(move f)
+        if c {
+            continue
+        }
+        break
+    }
+}
+
+fn main() {}

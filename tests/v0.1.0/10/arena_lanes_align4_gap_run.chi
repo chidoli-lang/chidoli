@@ -1,0 +1,17 @@
+// rule: 10.5, 28.1
+// expect: run
+// stdout:
+// 7
+// 1.5
+// 2.5
+// end
+fn main() {
+    arena mem(52) {
+        let pad: []u8 = alloc_filled(mut mem, 1, 7)
+        let v4: []f32x4 = alloc_filled(mut mem, 1, filled(1.5))
+        let v8: []f32x8 = alloc_filled(mut mem, 1, filled(2.5))
+        print(pad[0])
+        print(v4[0][3])
+        print(v8[0][7])
+    }
+}

@@ -1,0 +1,25 @@
+// rule: 21.6, 10.1
+// expect: run
+// stdout:
+// 77
+// 1
+// 0
+// end
+struct Pair {
+    k: u8
+    v: i64
+}
+
+fn make_pair() -> Pair {
+    print(77)
+    return Pair{k: 1, v: 2}
+}
+
+fn main() {
+    arena mem(1) {
+        let pad: []u8 = alloc_filled(mut mem, 1, 1)
+        let s: soa []Pair = alloc_filled(mut mem, 0, make_pair())
+        print(pad[0])
+        print(s.len)
+    }
+}
