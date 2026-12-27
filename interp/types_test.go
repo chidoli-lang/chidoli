@@ -731,6 +731,22 @@ func TestRefusedConstantsDoNotCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mains, err := filepath.Glob("../tests/v*/*/*/main.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, mains...)
+	check := func(file string) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: %v", file, r)
+			}
+		}()
+		// An ordinary refusal is an error, a crash a panic.
+		if prog, err := LoadProgram(file); err == nil {
+			_, _ = Check(prog)
+		}
+	}
 	n := 0
 	for _, file := range files {
 		src, err := os.ReadFile(file)
@@ -741,15 +757,9 @@ func TestRefusedConstantsDoNotCrash(t *testing.T) {
 			continue
 		}
 		n++
-		prog, err := LoadProgram(file)
-		if err == nil {
-			_, err = Check(prog)
-		}
-		if err != nil && strings.Contains(err.Error(), "internal") {
-			t.Errorf("%s: %v", file, err)
-		}
+		check(file)
 	}
-	if n < 60 {
+	if n < 80 {
 		t.Fatalf("only %d programs with E7002 found", n)
 	}
 }
