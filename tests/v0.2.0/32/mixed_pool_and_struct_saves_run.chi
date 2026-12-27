@@ -1,0 +1,65 @@
+// rule: 32.4, 32.5
+// expect: run
+// stdout:
+// 2
+// 10
+// 20
+// none
+// 1
+// 10
+// none
+// false
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    frame: i64
+}
+
+fn show(p: ref Pool[Enemy], h: Handle[Enemy]) {
+    match get(p, h) {
+        Some(e) {
+            print(e.hp)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var world = World{enemies: alloc_pool(mut a, 4), frame: 1}
+        var wsaves: Saves[World] = alloc_saves(mut a, world, 2)
+        var psaves: Saves[Pool[Enemy]] = alloc_saves(mut a, world.enemies, 2)
+
+        let e1 = insert(mut world.enemies, Enemy{hp: 10})
+        save(mut wsaves, 0, world)
+
+        world.frame = 2
+        let e2 = insert(mut world.enemies, Enemy{hp: 20})
+        save(mut psaves, 0, world.enemies)
+
+        let e3 = insert(mut world.enemies, Enemy{hp: 30})
+
+        // Restore only the pool: frame stays 2, e1 and e2 exist, e3 is gone
+        restore(mut world.enemies, psaves, 0)
+        print(world.frame)
+        show(world.enemies, e1)
+        show(world.enemies, e2)
+        show(world.enemies, e3)
+
+        // Restore whole struct: frame is 1, only e1 exists
+        restore(mut world, wsaves, 0)
+        print(world.frame)
+        show(world.enemies, e1)
+        show(world.enemies, e2)
+
+        // Insert after mixed restores must never alias e2 or e3
+        let e4 = insert(mut world.enemies, Enemy{hp: 40})
+        print(e4 == e2 or e4 == e3)
+    }
+}

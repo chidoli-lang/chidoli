@@ -1,0 +1,36 @@
+// rule: 32.1, 32.2, 24.1
+// expect: run
+// stdout:
+// 1
+// 2.5
+// 1
+// 7
+// end
+
+struct Two[T] {
+    count: i64
+    items: Pool[T]
+}
+
+fn main() {
+    arena a(2048) {
+        var floats: Two[f64] = Two{count: 1, items: alloc_pool(mut a, 2)}
+        var bytes: Two[u8] = Two{count: 1, items: alloc_pool(mut a, 5)}
+        var float_saves: Saves[Two[f64]] = alloc_saves(mut a, floats, 1)
+        var byte_saves: Saves[Two[u8]] = alloc_saves(mut a, bytes, 1)
+        let f = insert(mut floats.items, 2.5)
+        let b = insert(mut bytes.items, 7)
+        save(mut float_saves, 0, floats)
+        save(mut byte_saves, 0, bytes)
+        floats.count = 9
+        bytes.count = 9
+        floats.items.rows[0] = 0.5
+        bytes.items.rows[0] = 0
+        restore(mut floats, float_saves, 0)
+        restore(mut bytes, byte_saves, 0)
+        print(floats.count)
+        print(floats.items.rows[0])
+        print(bytes.count)
+        print(bytes.items.rows[0])
+    }
+}

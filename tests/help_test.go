@@ -380,6 +380,17 @@ var helpDueEntries = map[string]bool{
 	"28/soa_array_lanes_e4020.chi":       true,
 	"28/soa_array_mask_e4020.chi":        true,
 	"28/soa_slice_param_lanes_e4020.chi": true,
+
+	// Rule 32.8 and 13.5: Saves
+	"32/type_missing_brackets_e2001.chi":    true,
+	"32/type_elem_i64_e4020.chi":            true,
+	"32/type_elem_list_e4020.chi":           true,
+	"32/type_return_e4020.chi":              true,
+	"32/type_param_no_mode_e4020.chi":       true,
+	"32/type_uninit_e4022.chi":              true,
+	"32/loop_restore_world_e5011.chi":       true,
+	"32/loop_defer_restore_world_e5011.chi": true,
+	"32/loop_restore_pool_e5011.chi":        true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -883,6 +894,20 @@ var helpNotDueEntries = map[string]bool{
 	"28/width_mismatch_decl_e4001.chi":            true,
 	"28/width_mismatch_field_e4001.chi":           true,
 	"28/width_mismatch_return_e4001.chi":          true,
+
+	// Rule 32: no row in 13.5 or 32.8
+	"32/type_struct_field_e4020.chi":          true,
+	"32/type_field_len_e4005.chi":             true,
+	"32/alloc_saves_no_expected_e4009.chi":    true,
+	"32/alloc_saves_wrong_expected_e4001.chi": true,
+	"32/alloc_saves_wrong_world_e4001.chi":    true,
+	"32/save_first_not_saves_e4001.chi":       true,
+	"32/save_wrong_world_type_e4001.chi":      true,
+	"32/restore_first_not_managed_e4001.chi":  true,
+	"32/restore_wrong_saves_type_e4001.chi":   true,
+	"32/save_index_float_e4001.chi":           true,
+	"32/save_index_bool_e4001.chi":            true,
+	"32/restore_index_bool_e4001.chi":         true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -1946,6 +1971,14 @@ var helpContentCases = []helpContentCase{
 	{"31.4", "not_closed_e1009", "E1009", "31/not_closed_e1009.chi", "", []string{`'\''`}, nil, nil, nil},
 	{"31.4", "wrong_escape_unicode_e1009", "E1009", "31/wrong_escape_unicode_e1009.chi", "", []string{`\n`, `\t`, `\\`, `\'`}, nil, nil, nil},
 	{"31.4", "closed_non_ascii_e1001", "E1001", "31/closed_non_ascii_e1001.chi", "", []string{"UTF-8"}, nil, nil, nil},
+
+	// Rule 32.8
+	{"32.8", "saves_missing_brackets_e2001", "E2001", "32/type_missing_brackets_e2001.chi", "", []string{"Saves["}, nil, nil, nil},
+	{"32.8", "saves_elem_not_managed_e4020", "E4020", "32/type_elem_i64_e4020.chi", "", []string{"pool"}, nil, nil, nil},
+	{"32.8", "saves_copy_e6003", "E6003", "32/type_copy_let_e6003.chi", "", []string{"ref", "mut"}, nil, nil, nil},
+	{"32.8", "saves_uninit_e4022", "E4022", "32/type_uninit_e4022.chi", "", []string{"alloc_saves"}, nil, nil, nil},
+	{"32.8", "restore_own_index_e5009", "E5009", "32/restore_own_index_e5009.chi", "", []string{"let"}, nil, nil, nil},
+	{"32.8", "loop_restore_e5011", "E5011", "32/loop_restore_world_e5011.chi", "", []string{"loop"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the

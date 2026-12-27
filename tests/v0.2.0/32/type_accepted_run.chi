@@ -1,0 +1,48 @@
+// rule: 32.1, 32.2
+// expect: run
+// stdout:
+// 7
+// 11
+// end
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    frame: i64
+}
+
+fn keep(saves: mut Saves[World], world: ref World) {
+    save(mut saves, 0, world)
+}
+
+fn back[E](pool: mut Pool[E], saves: ref Saves[Pool[E]]) {
+    restore(mut pool, saves, 0)
+}
+
+fn main() {
+    arena a(16384) {
+        var world = World{enemies: alloc_pool(mut a, 8), frame: 7}
+        var saves: Saves[World] = alloc_saves(mut a, world, 60)
+        keep(mut saves, world)
+        world.frame = 99
+        restore(mut world, saves, 0)
+        print(world.frame)
+
+        var pool: Pool[i64] = alloc_pool(mut a, 4)
+        var psaves: Saves[Pool[i64]] = alloc_saves(mut a, pool, 2)
+        let h = insert(mut pool, 11)
+        save(mut psaves, 0, pool)
+        let old = remove(mut pool, h)
+        back(mut pool, psaves)
+        match get(pool, h) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}

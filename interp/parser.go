@@ -340,7 +340,7 @@ func (p *parser) parseType() TypeExpr {
 		return &NamedTypeExpr{Module: tok.Text, Name: nameTok.Text, TypeArgs: p.parseTypeArgs(), Pos: nameTok.Pos}
 	}
 	switch tok.Text {
-	case "List", "Option", "Pool", "Handle":
+	case "List", "Option", "Pool", "Handle", "Saves":
 		p.expect(TokLBracket)
 		elem := p.parseType()
 		p.expect(TokRBracket)
@@ -351,6 +351,8 @@ func (p *parser) parseType() TypeExpr {
 			return &OptionTypeExpr{Elem: elem, Pos: tok.Pos}
 		case "Pool":
 			return &PoolTypeExpr{Elem: elem, Pos: tok.Pos}
+		case "Saves":
+			return &SavesTypeExpr{Elem: elem, Pos: tok.Pos}
 		default:
 			return &HandleTypeExpr{Elem: elem, Pos: tok.Pos}
 		}

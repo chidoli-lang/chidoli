@@ -124,6 +124,10 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		b.WriteString(", ")
 		writeTypeKey(b, t.Elem)
 		b.WriteByte(']')
+	case TySaves:
+		b.WriteString("Saves[")
+		writeTypeKey(b, t.Elem)
+		b.WriteByte(']')
 	case TyHandle:
 		b.WriteString("Handle[")
 		if t.Elem == nil {
@@ -211,6 +215,10 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 		b.WriteByte(']')
 	case *PoolTypeExpr:
 		b.WriteString("Pool[")
+		c.writeTypeExprKey(b, t.Elem, env)
+		b.WriteByte(']')
+	case *SavesTypeExpr:
+		b.WriteString("Saves[")
 		c.writeTypeExprKey(b, t.Elem, env)
 		b.WriteByte(']')
 	case *MapTypeExpr:
@@ -515,6 +523,8 @@ func collectTypeParamDeps(te TypeExpr, tpSet map[string]bool, seen map[string]bo
 		collectTypeParamDeps(t.Err, tpSet, seen)
 	case *PoolTypeExpr:
 		collectTypeParamDeps(t.Elem, tpSet, seen)
+	case *SavesTypeExpr:
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *MapTypeExpr:
 		collectTypeParamDeps(t.Key, tpSet, seen)
 		collectTypeParamDeps(t.Val, tpSet, seen)
@@ -711,6 +721,11 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 		c.unifyTypeExpr(t.Err, actual.Cases[1].Payload, tpSet, settled, argPos)
 	case *PoolTypeExpr:
 		if actual.Kind != TyPool {
+			failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
+		}
+		c.unifyTypeExpr(t.Elem, actual.Elem, tpSet, settled, argPos)
+	case *SavesTypeExpr:
+		if actual.Kind != TySaves {
 			failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
 		}
 		c.unifyTypeExpr(t.Elem, actual.Elem, tpSet, settled, argPos)
@@ -1026,6 +1041,8 @@ func cloneTypeExpr(te TypeExpr) TypeExpr {
 		return &ResultTypeExpr{Ok: cloneTypeExpr(t.Ok), Err: cloneTypeExpr(t.Err), Pos: t.Pos}
 	case *PoolTypeExpr:
 		return &PoolTypeExpr{Elem: cloneTypeExpr(t.Elem), Pos: t.Pos}
+	case *SavesTypeExpr:
+		return &SavesTypeExpr{Elem: cloneTypeExpr(t.Elem), Pos: t.Pos}
 	case *MapTypeExpr:
 		return &MapTypeExpr{Key: cloneTypeExpr(t.Key), Val: cloneTypeExpr(t.Val), Pos: t.Pos}
 	case *HandleTypeExpr:

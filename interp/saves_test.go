@@ -1,0 +1,389 @@
+package interp
+
+import (
+	"math"
+	"testing"
+)
+
+func TestSavesEndOfGenerations(t *testing.T) {
+	t.Parallel()
+
+	// 32.4: starting from generation MaxUint32-3 (4,294,967,292), the loop
+	// restoring an empty pool and inserting gives generations 4,294,967,292,
+	// 4,294,967,293, 4,294,967,294 and ends cleanly for n = 3.
+	mkLoop := func(n string) string {
+		return `fn main() {
+    arena a(256) {
+        var p: Pool[u8] = alloc_pool(mut a, 2)
+        var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 1)
+        save(mut s, 0, p)
+        for i in 0..` + n + ` {
+            restore(mut p, s, 0)
+            let h = insert(mut p, 1)
+        }
+        print(p.rows.len)
+    }
+}
+`
+	}
+
+	out, stop := runPoolProg(t, mkLoop("3"), 0, math.MaxUint32-3)
+	if stop != nil {
+		t.Fatalf("n=3 from MaxUint32-3: unexpected stop %+v (stdout=%q)", stop, out)
+	}
+	if out != "1\n" {
+		t.Fatalf("n=3 from MaxUint32-3: got stdout %q, want %q", out, "1\n")
+	}
+
+	// With n = 4, the 4th iteration's restore raises lowGen to 4,294,967,295
+	// (MaxUint32), so insert stops with R0506 even though both slots are free.
+	out, stop = runPoolProg(t, mkLoop("4"), 0, math.MaxUint32-3)
+	if stop == nil || stop.Code != "R0506" || stop.Pos.Line != 8 || stop.Pos.Col != 21 {
+		t.Fatalf("n=4 from MaxUint32-3: got stop=%+v, want R0506 at 8:21 (stdout=%q)", stop, out)
+	}
+	if out != "" {
+		t.Fatalf("n=4 from MaxUint32-3: got stdout %q, want empty", out)
+	}
+
+	// 32.4 point 3: once lowGen reaches MaxUint32 after a restore, save,
+	// restore, get, set, remove, handle_at, rows, and inserts into another
+	// pool of the same world all continue to work; only insert into the
+	// exhausted pool stops with R0506 (even after another restore).
+	srcOtherOps := `struct World {
+    a: Pool[i64]
+    b: Pool[i64]
+}
+
+fn main() {
+    arena mem(2048) {
+        var w = World{a: alloc_pool(mut mem, 2), b: alloc_pool(mut mem, 2)}
+        var s: Saves[World] = alloc_saves(mut mem, w, 2)
+        let ha = insert(mut w.a, 10)
+        save(mut s, 0, w)
+
+        // Restore sets w.a's lowGen to MaxUint32 (since ha had gen MaxUint32-1).
+        restore(mut w, s, 0)
+        // A second restore does not lower lowGen.
+        restore(mut w, s, 0)
+
+        // Everything else on w.a still works: get, set, handle_at, rows, save, remove.
+        assert(handle_at(w.a, 0) == ha)
+        print(w.a.rows[0])
+        match set(mut w.a, ha, 25) {
+            Some(old) {
+                print(old)
+            }
+            None {
+                print(-1)
+            }
+        }
+        save(mut s, 1, w)
+        match get(w.a, ha) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        match remove(mut w.a, ha) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        // Restoring place 1 brings ha back with 25.
+        restore(mut w, s, 1)
+        print(w.a.rows[0])
+
+        // Another pool in the same world (w.b) had no insert before restore,
+        // so its lowGen is still MaxUint32-1 and insert succeeds.
+        let hb = insert(mut w.b, 99)
+        print(w.b.rows[0])
+        assert(handle_at(w.b, 0) == hb)
+
+        // Insert into w.a stops with R0506 even though slot 1 is free.
+        let fail = insert(mut w.a, 30)
+    }
+}
+`
+	out, stop = runPoolProg(t, srcOtherOps, 0, math.MaxUint32-1)
+	if stop == nil || stop.Code != "R0506" || stop.Pos.Line != 57 || stop.Pos.Col != 20 {
+		t.Fatalf("other ops after exhaustion: got stop=%+v, want R0506 at 57:20 (stdout=%q)", stop, out)
+	}
+	want := "10\n10\n25\n25\n25\n99\n"
+	if out != want {
+		t.Fatalf("other ops after exhaustion: got stdout %q, want %q", out, want)
+	}
+
+	// 32.4 point 3: without a restore after giving generation MaxUint32-1,
+	// only that one slot is retired when removed; the second slot still works.
+	srcNoRestore := `fn main() {
+    arena mem(256) {
+        var p: Pool[i64] = alloc_pool(mut mem, 2)
+        let h0 = insert(mut p, 1)
+        let r0 = remove(mut p, h0)
+        let h1 = insert(mut p, 2)
+        print(p.rows[0])
+        assert(h0 != h1)
+    }
+}
+`
+	out, stop = runPoolProg(t, srcNoRestore, 0, math.MaxUint32-1)
+	if stop != nil || out != "2\n" {
+		t.Fatalf("without restore: got out=%q stop=%+v, want 2\\n and nil", out, stop)
+	}
+}
+
+func TestSavesRestoreLowGen(t *testing.T) {
+	t.Parallel()
+
+	ar := &arenaObj{capacity: 2048}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 2048)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	optI64 := NewOptionType(TypeI64)
+
+	p := ev.allocPool(ar, 4, TypeI64, pos)
+	if p.lowGen != 1 {
+		t.Fatalf("initial lowGen = %d, want 1", p.lowGen)
+	}
+	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 2, pos)
+
+	// Save empty pool and restore before any insert: lowGen stays 1 (32.4).
+	ev.saveWorld(s, Value{u: 0}, true, p, pos)
+	ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+	if p.lowGen != 1 {
+		t.Fatalf("lowGen after restore with no insert = %d, want 1", p.lowGen)
+	}
+
+	// Trace 32.4 example:
+	// first = insert -> slot 0 gen 1; save place 0
+	first := p.insert(Value{u: 7}, pos)
+	_, s0, g0 := unpackHandle(first)
+	if s0 != 0 || g0 != 1 {
+		t.Fatalf("first = (%d, %d), want (0, 1)", s0, g0)
+	}
+	ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+	// remove first (slot 0 gen becomes 2, not live); restore -> lowGen must be 2, not 3.
+	p.remove(first, optI64)
+	ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+	if p.lowGen != 2 {
+		t.Fatalf("lowGen after remove(gen 1) + restore = %d, want 2", p.lowGen)
+	}
+	if p.slots[0].gen != 1 || !p.slots[0].live {
+		t.Fatalf("slot 0 after restore = %+v, want {gen:1 live:true}", p.slots[0])
+	}
+
+	// Now remove first (slot 0 gen becomes 2) and insert second -> gen 2;
+	// restore -> slot 0 back to gen 1, lowGen becomes 3.
+	p.remove(first, optI64)
+	second := p.insert(Value{u: 9}, pos)
+	_, s1, g1 := unpackHandle(second)
+	if s1 != 0 || g1 != 2 {
+		t.Fatalf("second = (%d, %d), want (0, 2)", s1, g1)
+	}
+	ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+	if p.lowGen != 3 {
+		t.Fatalf("lowGen after insert(gen 2) + restore = %d, want 3", p.lowGen)
+	}
+	if p.slots[0].gen != 1 || !p.slots[0].live {
+		t.Fatalf("slot 0 after restore = %+v, want {gen:1 live:true}", p.slots[0])
+	}
+
+	// Second restore directly after leaves lowGen at 3 (32.4).
+	ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+	if p.lowGen != 3 {
+		t.Fatalf("lowGen after immediate second restore = %d, want 3", p.lowGen)
+	}
+
+	// Remove first (gen becomes 2), then insert third -> must jump to lowGen 3.
+	p.remove(first, optI64)
+	third := p.insert(Value{u: 5}, pos)
+	_, s2, g2 := unpackHandle(third)
+	if s2 != 0 || g2 != 3 {
+		t.Fatalf("third = (%d, %d), want (0, 3)", s2, g2)
+	}
+}
+
+func TestSavesFreeOrderAndRetiredSlots(t *testing.T) {
+	t.Parallel()
+
+	// Free order of an empty pool that was once full is part of the saved state (32.4).
+	t.Run("free_order_empty_once_full", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 2048}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, 2048)}
+		ev := &evaluator{}
+		pos := Pos{Line: 1, Col: 1}
+		optI64 := NewOptionType(TypeI64)
+
+		p := ev.allocPool(ar, 3, TypeI64, pos)
+		s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 2, pos)
+
+		h0 := p.insert(Value{u: 1}, pos)
+		h1 := p.insert(Value{u: 2}, pos)
+		h2 := p.insert(Value{u: 3}, pos)
+		// Free in order 0, 1, 2 -> freeStack is [0, 1, 2] (LIFO pops 2, 1, 0).
+		p.remove(h0, optI64)
+		p.remove(h1, optI64)
+		p.remove(h2, optI64)
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+		// Refill and free in order 2, 1, 0 -> freeStack is [2, 1, 0] (LIFO pops 0, 1, 2).
+		a0 := p.insert(Value{u: 10}, pos)
+		a1 := p.insert(Value{u: 20}, pos)
+		a2 := p.insert(Value{u: 30}, pos)
+		p.remove(a0, optI64) // slot 2
+		p.remove(a1, optI64) // slot 1
+		p.remove(a2, optI64) // slot 0
+		ev.saveWorld(s, Value{u: 1}, true, p, pos)
+
+		// Restore place 0: next inserts must take slots 2, 1, 0.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		_, r0, _ := unpackHandle(p.insert(Value{u: 100}, pos))
+		_, r1, _ := unpackHandle(p.insert(Value{u: 200}, pos))
+		_, r2, _ := unpackHandle(p.insert(Value{u: 300}, pos))
+		if r0 != 2 || r1 != 1 || r2 != 0 {
+			t.Fatalf("place 0 free order = (%d, %d, %d), want (2, 1, 0)", r0, r1, r2)
+		}
+
+		// Restore place 1: next inserts must take slots 0, 1, 2.
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+		_, q0, _ := unpackHandle(p.insert(Value{u: 400}, pos))
+		_, q1, _ := unpackHandle(p.insert(Value{u: 500}, pos))
+		_, q2, _ := unpackHandle(p.insert(Value{u: 600}, pos))
+		if q0 != 0 || q1 != 1 || q2 != 2 {
+			t.Fatalf("place 1 free order = (%d, %d, %d), want (0, 1, 2)", q0, q1, q2)
+		}
+	})
+
+	// Retired slots are part of the saved state (32.4).
+	t.Run("retired_slot_saved_and_restored", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 2048}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, 2048)}
+		ev := &evaluator{initialSlotGen: math.MaxUint32 - 2}
+		pos := Pos{Line: 1, Col: 1}
+		optI64 := NewOptionType(TypeI64)
+
+		p := ev.allocPool(ar, 2, TypeI64, pos)
+		s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 2, pos)
+
+		// Save empty pool with no retired slots in place 0.
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+		// Use slot 0 twice so removing retires it (gen becomes MaxUint32).
+		h0 := p.insert(Value{u: 1}, pos) // gen MaxUint32-2
+		p.remove(h0, optI64)             // gen MaxUint32-1
+		h1 := p.insert(Value{u: 2}, pos) // gen MaxUint32-1
+		p.remove(h1, optI64)             // gen MaxUint32 (retired!)
+		if len(p.freeStack) != 0 || p.slots[0].gen != math.MaxUint32 {
+			t.Fatalf("slot 0 not retired: freeStack=%v slot0=%+v", p.freeStack, p.slots[0])
+		}
+		// Save state with retired slot 0 in place 1.
+		ev.saveWorld(s, Value{u: 1}, true, p, pos)
+
+		// Place 0 has no slot in use, but the lowest generation stays at its end.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if len(p.slots) != 0 || p.lowGen != math.MaxUint32 {
+			t.Fatalf("after restore place 0: slots=%+v lowGen=%d, want none and MaxUint32", p.slots, p.lowGen)
+		}
+
+		// Restoring place 1 preserves slot 0 as retired (empty freeStack, slot 0 gen MaxUint32).
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+		if len(p.freeStack) != 0 || len(p.slots) != 1 || p.slots[0].gen != math.MaxUint32 {
+			t.Fatalf("after restore place 1: freeStack=%v slots=%+v", p.freeStack, p.slots)
+		}
+		if got := catchStop(func() { p.insert(Value{u: 3}, pos) }); got == nil || got.Code != "R0506" {
+			t.Fatalf("insert after restore place 1 = %+v, want R0506", got)
+		}
+	})
+}
+
+func TestSavesPlaceLayoutAndTypeSize(t *testing.T) {
+	t.Parallel()
+
+	// 32.1, 5.11: Saves[T] has size 32, align 8.
+	st := NewSavesType(NewPoolType(TypeI64))
+	if st.Size != 32 || st.Align != 8 {
+		t.Fatalf("Saves[Pool[i64]] layout = (%d, %d), want (32, 8)", st.Size, st.Align)
+	}
+
+	// 32.3: Pool[u8] cap 3 -> place size 40 + 40 + 8 = 88.
+	ar := &arenaObj{capacity: 512}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 512)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	pU8 := ev.allocPool(ar, 3, TypeU8, pos)
+	layoutU8 := computeSavesPlaceLayout(NewPoolType(TypeU8), []*poolObj{pU8})
+	if layoutU8.valueSize != 40 || layoutU8.placeSize != 88 {
+		t.Fatalf("Saves[Pool[u8](3)] layout = (val=%d, place=%d), want (40, 88)", layoutU8.valueSize, layoutU8.placeSize)
+	}
+
+	// 32.3: Pool[i64] cap 0 -> place size 40 + 0 + 0 = 40.
+	pZero := ev.allocPool(ar, 0, TypeI64, pos)
+	layoutZero := computeSavesPlaceLayout(NewPoolType(TypeI64), []*poolObj{pZero})
+	if layoutZero.valueSize != 40 || layoutZero.placeSize != 40 {
+		t.Fatalf("Saves[Pool[i64](0)] layout = (val=%d, place=%d), want (40, 40)", layoutZero.valueSize, layoutZero.placeSize)
+	}
+}
+
+func TestSavesWatchAndStopInvariants(t *testing.T) {
+	t.Parallel()
+
+	// Uninitialized savesObj triggers internal watch.
+	got := catchStop(func() { checkSaves(nil) })
+	if got == nil || !got.IsInternal || got.Msg != "access through uninitialized saves" {
+		t.Fatalf("checkSaves(nil) = %+v, want internal uninitialized saves", got)
+	}
+
+	// Closed arena triggers internal watch on saveWorld and restoreWorld.
+	ar := &arenaObj{capacity: 512}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 512)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	p := ev.allocPool(ar, 2, TypeI64, pos)
+	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+	ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+	ar.closed = true
+	gotSave := catchStop(func() { ev.saveWorld(s, Value{u: 0}, true, p, pos) })
+	if gotSave == nil || !gotSave.IsInternal || gotSave.Msg != "access through closed arena" {
+		t.Fatalf("saveWorld on closed arena = %+v, want internal closed arena", gotSave)
+	}
+	gotRestore := catchStop(func() { ev.restoreWorld(p, s, Value{u: 0}, true, pos) })
+	if gotRestore == nil || !gotRestore.IsInternal || gotRestore.Msg != "access through closed arena" {
+		t.Fatalf("restoreWorld on closed arena = %+v, want internal closed arena", gotRestore)
+	}
+
+	// R0503 on allocSaves leaves ar.used unchanged.
+	ar2 := &arenaObj{capacity: 120}
+	ar2.mem = &memObj{arena: ar2, buf: make([]byte, 120)}
+	p2 := ev.allocPool(ar2, 3, TypeU8, pos)
+	usedBefore := ar2.used
+	gotOOM := catchStop(func() { ev.allocSaves(ar2, NewPoolType(TypeU8), p2, 1, pos) })
+	if gotOOM == nil || gotOOM.Code != "R0503" {
+		t.Fatalf("allocSaves OOM = %+v, want R0503", gotOOM)
+	}
+	if ar2.used != usedBefore {
+		t.Fatalf("allocSaves OOM changed ar2.used from %d to %d", usedBefore, ar2.used)
+	}
+
+	// R0509 on restoreWorld leaves pool state and lowGen unchanged.
+	ar3 := &arenaObj{capacity: 512}
+	ar3.mem = &memObj{arena: ar3, buf: make([]byte, 512)}
+	p3 := ev.allocPool(ar3, 2, TypeI64, pos)
+	s3 := ev.allocSaves(ar3, NewPoolType(TypeI64), p3, 2, pos)
+	p3.insert(Value{u: 77}, pos)
+	gotEmpty := catchStop(func() { ev.restoreWorld(p3, s3, Value{u: 1}, true, pos) })
+	if gotEmpty == nil || gotEmpty.Code != "R0509" {
+		t.Fatalf("restoreWorld empty = %+v, want R0509", gotEmpty)
+	}
+	if p3.lowGen != 1 || p3.length != 1 {
+		t.Fatalf("R0509 modified pool: lowGen=%d length=%d, want 1, 1", p3.lowGen, p3.length)
+	}
+}
