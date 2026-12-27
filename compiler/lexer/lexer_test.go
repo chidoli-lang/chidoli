@@ -101,7 +101,7 @@ func TestTokens(t *testing.T) {
 // TestLineEnds puts each token last on a line and last in the file (2.12).
 func TestLineEnds(t *testing.T) {
 	const ends = "name i64 42 0x1F 0.5 \"s\" 'a' true false break continue return ) ] } ? @noalloc"
-	const goesOn = "fn struct let var if else for in and or not ref mut arena match type distinct defer union extern " +
+	const goesOn = "fn struct soa let var if else for in and or not ref mut arena match type distinct defer union extern " +
 		"import pub resource move + - * / % & | ^ ~ << >> == != < <= > >= " +
 		"= += -= *= /= %= &= |= ^= <<= >>= ( [ { , : . .. ->"
 	for _, tc := range []struct {
