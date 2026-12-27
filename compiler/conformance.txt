@@ -4440,6 +4440,7 @@ v0.2.0/33/generic_body_run.chi
 v0.2.0/33/generic_unused_arg_run.chi
 v0.2.0/33/integers_run.chi
 v0.2.0/33/lanes_and_masks_run.chi
+v0.2.0/33/module_bytes_run/main.chi
 v0.2.0/33/no_copy_e6001_run.chi
 v0.2.0/33/noalloc_run.chi
 v0.2.0/33/numbers_every_byte_run.chi
