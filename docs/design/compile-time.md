@@ -17,9 +17,10 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
   masks, columns as arguments and `@noalloc`. It is used for (3) and (4);
   its build time is recorded with no target.
 - SliceLoops 125 and 250 each have a worker function with that number of
-  loops over a slice, one after the other. They are used for (3), nightly
-  and with `bench` only, and for (4), its size and its linearity; their
-  build times are recorded with no target ("Very long functions").
+  loops over a slice, one after the other. They are used for (3), but not
+  in the smoke check of pull requests, and for (4), its size and its
+  linearity; their build times are recorded with no target ("Very long
+  functions").
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
@@ -93,12 +94,12 @@ Pass rules:
   `--no-cache` on the reference machine (Clang 21, 2026-12-27, processor
   time, the median of three runs):
 
-  | Loops in one function | Source | C | Build |
+  | Loops | Source | C, whole file | Build |
   | --- | --- | --- | --- |
-  | 125 | 21 kB | 105 kB | 0.14 s |
-  | 250 | 42 kB | 193 kB | 0.48 s |
-  | 500 | 84 kB | 368 kB | 3.8 s |
-  | 500, in four functions of 125 | 84 kB | 371 kB | 0.46 s |
+  | 125 in one function | 21 kB | 105 kB | 0.14 s |
+  | 250 in one function | 42 kB | 193 kB | 0.48 s |
+  | 500 in one function | 84 kB | 368 kB | 3.8 s |
+  | 500 in four functions, with the same output | 84 kB | 371 kB | 0.46 s |
 
   At 500 loops Clang takes 3.7 s, and 0.5 s without its pass
   `ConstraintEliminationPass`, which removes conditions that follow from
