@@ -66,7 +66,8 @@ func cCompilerFlags(sanitize bool, family cCompilerFamily, arch string) []string
 		args = append(args, "-fstack-clash-protection")
 	}
 	if family == gccCompiler {
-		args = append(args, "-fno-partial-inlining", "-fno-ipa-icf")
+		// Disabling devirtualization avoids exponential compile time for nested union byte helpers.
+		args = append(args, "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize")
 	}
 	if family == clangCompiler && arch == "arm64" {
 		args = append(args, "-mno-outline")
