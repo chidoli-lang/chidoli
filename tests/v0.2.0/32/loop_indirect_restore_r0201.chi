@@ -1,0 +1,27 @@
+// rule: 32.5, 8.8, 11.2
+// expect: stop R0201 line 20 column 41
+// stdout:
+// 10
+// end
+struct World {
+    enemies: Pool[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{enemies: alloc_pool(mut a, 4)}
+        var one: Saves[Pool[i64]] = alloc_saves(mut a, world.enemies, 1)
+        let h1 = insert(mut world.enemies, 10)
+        save(mut one, 0, world.enemies)
+        let h2 = insert(mut world.enemies, 20)
+        let n = world.enemies.rows.len
+        for i in 0..n {
+            if i == 1 {
+                print(world.enemies.rows[i])
+            } else {
+                print(world.enemies.rows[i])
+                restore(mut world.enemies, one, 0)
+            }
+        }
+    }
+}

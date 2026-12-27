@@ -20,6 +20,7 @@ type poolObj struct {
 	capacity  int64
 	length    int64
 	initGen   uint32
+	lowGen    uint32
 	freeStack []uint32
 	slots     []poolSlot
 	rowToSlot []uint32
@@ -103,6 +104,7 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		elemType: elem,
 		capacity: n,
 		initGen:  initGen,
+		lowGen:   initGen,
 	}
 	if n > 0 {
 		ar.pools = appendWeak(ar.pools, p)
@@ -144,17 +146,27 @@ func (p *poolObj) rowsSlice() *sliceView {
 
 func (p *poolObj) insert(v Value, pos Pos) Value {
 	checkPool(p)
+	if p.lowGen == math.MaxUint32 {
+		stopf("R0506", pos, "pool generations exhausted")
+	}
 	row := p.length
 	var sIdx uint32
 	if n := len(p.freeStack); n > 0 {
 		sIdx = p.freeStack[n-1]
 		p.freeStack = p.freeStack[:n-1]
+		if p.slots[sIdx].gen < p.lowGen {
+			p.slots[sIdx].gen = p.lowGen
+		}
 		p.slots[sIdx].live = true
 		p.slots[sIdx].row = uint32(row)
 	} else if int64(len(p.slots)) < p.capacity {
 		sIdx = uint32(len(p.slots))
+		gen := p.initGen
+		if gen < p.lowGen {
+			gen = p.lowGen
+		}
 		p.slots = append(p.slots, poolSlot{
-			gen:  p.initGen,
+			gen:  gen,
 			row:  uint32(row),
 			live: true,
 		})

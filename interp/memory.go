@@ -273,6 +273,14 @@ func checkRefType(typ *Type, ref any) {
 		if !sameType(m.keyType, typ.Key) || !sameType(m.valType, typ.Elem) {
 			internalf("map type mismatch")
 		}
+	case TySaves:
+		s, ok := ref.(*savesObj)
+		if !ok || s == nil {
+			internalf("expected saves, got %T", ref)
+		}
+		if !sameType(s.elemType, typ.Elem) {
+			internalf("saves element type mismatch")
+		}
 	case TyStruct:
 		ps, ok := ref.(*poolStructObj)
 		if !ok || ps == nil {
@@ -331,6 +339,9 @@ func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
 	case TyMap, TyMapKeys, TyMapValues:
 		m, _ := ref.(*mapObj)
 		checkMap(m)
+	case TySaves:
+		s, _ := ref.(*savesObj)
+		checkSaves(s)
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
 		checkPoolStruct(ps, poolVisits)

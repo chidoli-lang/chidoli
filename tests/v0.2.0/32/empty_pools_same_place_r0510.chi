@@ -1,0 +1,17 @@
+// rule: 32.2, 10.10, 32.8, 11.2
+// expect: stop R0510 line 15 column 9
+// stdout:
+// saved
+// end
+
+fn main() {
+    arena a(256) {
+        // Pools without rows take no bytes, so both stand at the same place.
+        var one: Pool[i64] = alloc_pool(mut a, 0)
+        var two: Pool[i64] = alloc_pool(mut a, 0)
+        var saves: Saves[Pool[i64]] = alloc_saves(mut a, one, 1)
+        save(mut saves, 0, one)
+        print("saved")
+        restore(mut two, saves, 0)
+    }
+}

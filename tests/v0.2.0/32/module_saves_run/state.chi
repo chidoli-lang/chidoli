@@ -1,0 +1,12 @@
+pub struct World {
+    items: Pool[i64]
+    step: i64
+}
+
+pub fn checkpoint(saves: mut Saves[World], i: i64, world: ref World) {
+    save(mut saves, i, world)
+}
+
+pub fn rollback(world: mut World, saves: ref Saves[World], i: i64) {
+    restore(mut world, saves, i)
+}

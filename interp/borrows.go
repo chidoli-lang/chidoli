@@ -45,6 +45,8 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return mapKeysBorrowRec(p.ref.(*mapObj), isMut)
 	case TyMapValues:
 		return mapValuesBorrowRec(p.ref.(*mapObj), isMut)
+	case TySaves:
+		return savesBorrowRec(p.ref.(*savesObj), isMut)
 	case TySoaColumn:
 		internalf("unexpected direct borrowRec for column place")
 		return borrowRec{}
@@ -255,6 +257,16 @@ func mapValuesBorrowRec(m *mapObj, isMut bool) borrowRec {
 		mem:   m.mem,
 		start: start,
 		end:   end,
+	}
+}
+
+func savesBorrowRec(s *savesObj, isMut bool) borrowRec {
+	return borrowRec{
+		isMut: isMut,
+		obj:   s,
+		mem:   s.mem,
+		start: s.off,
+		end:   s.off + s.count*s.layout.placeSize,
 	}
 }
 
@@ -584,7 +596,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
 	}
 	switch pt.Kind {
-	case TyList, TyPool, TyMap, TyStr, TyArena:
+	case TyList, TyPool, TyMap, TySaves, TyStr, TyArena:
 		checkRef(pt.Kind, p.ref)
 		checkRefType(pt, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
