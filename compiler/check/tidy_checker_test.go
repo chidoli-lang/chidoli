@@ -151,6 +151,35 @@ fn main() {}
 	}
 }
 
+// Only an innermost loop is written in two forms, so that nested loops do not
+// multiply the C code.
+func TestColumnLoopIsInnermost(t *testing.T) {
+	tree := parse(t, `fn step(ps: mut soa []Vec2, n: i64) {
+    for i in 0..n {
+        ps[i].x = 1.0
+        for j in 0..n {
+            ps[j].y = 2.0
+        }
+    }
+}
+
+fn main() {}
+`)
+	c, ds := analyzeAll(tree)
+	if ds != nil {
+		t.Fatal(ds)
+	}
+	fn := tree.Decls[0].(*ast.Function)
+	outer := fn.Body.Stmts[0].(*ast.For)
+	inner := outer.Body.Stmts[1].(*ast.For)
+	if got := len(c.Body(fn).ColumnLoop(outer).Slices); got != 0 {
+		t.Errorf("the outer loop is planned with %d slices, want none", got)
+	}
+	if got := len(c.Body(fn).ColumnLoop(inner).Slices); got != 1 {
+		t.Errorf("the inner loop is planned with %d slices, want 1", got)
+	}
+}
+
 // 21.9 excludes moves and writes to slice length even during error recovery.
 func TestColumnLoopPlanAfterError(t *testing.T) {
 	for _, tc := range []struct{ body, code string }{

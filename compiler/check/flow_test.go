@@ -32,6 +32,8 @@ func TestFlowDiagnostics(t *testing.T) {
 		{"8.4 despite immediate return", "E5002", "let x: i32\nfor {\n    @x = 1\n    return\n}"},
 		{"let in enclosing loop", "E5002", "for {\n    let x: i32\n    for {\n        @x = 1\n        break\n    }\n}"},
 		{"let assigned on a possible incoming path", "E5002", "let x: i32\nif true {\n    x = 1\n}\n@x = 2"},
+		{"let assigned only in else", "E5002", "let x: i32\nif true {} else {\n    x = 1\n}\n@x = 2"},
+		{"let assigned only in a later arm", "E5002", "let x: i32\nlet o: Option[i32] = Some(1)\nmatch o {\n    Some(n) {\n        print(n)\n    }\n    None {\n        x = 1\n    }\n}\n@x = 2"},
 		{"8.6 after empty infinite loop", "E5006", "for {}\n@print(1)"},
 		{"8.6 after return", "E5006", "return\n@print(1)"},
 		{"8.6 after continue", "E5006", "for {\n    continue\n    @break\n}"},

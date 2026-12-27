@@ -123,6 +123,8 @@ fn work(file: move File) -> Option[i64] {
 }`, "E5015", mismatch},
 		{fn("@if c {\n        close_file(move a)\n    }"), "E5015", mismatch},
 		{fn("@for consume(move a) {\n        continue\n    }"), "E5015", mismatch},
+		// The whole chain stands on one line, so its parts have the same line.
+		{fn("@if c {} else if consume(move a) {}"), "E5015", mismatch},
 		{fn("if c {\n        close_file(move a)\n        see(@a)\n    }"), "E5013", ""},
 		{fn("@if c {\n        close_file(move a)\n        see(a)\n        close_file(move b)\n    }"), "E5015", mismatch},
 	} {
@@ -139,6 +141,21 @@ fn work(file: move File) -> Option[i64] {
 			if d == nil || d.Code != tc.code || d.Position != at || d.Help != tc.help {
 				t.Errorf("%s: got %#v, want %s at %v, help %q", tc.source, d, tc.code, at, tc.help)
 			}
+		})
+	}
+}
+
+// 26.4. A block starts a new statement, so what the header before it gave
+// away does not stop a ? in its first statement.
+func TestResourceHeaderEndsBeforeBlock(t *testing.T) {
+	for _, header := range []string{"if", "for"} {
+		t.Run(header, func(t *testing.T) {
+			checkPools(t, resourceDecls+"fn work() -> Option[i64] {\n    "+header+` consume(open_file()?) {
+        print(probe()?)
+    }
+    return None
+}
+`, "")
 		})
 	}
 }

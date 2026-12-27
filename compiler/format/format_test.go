@@ -18,6 +18,7 @@ func TestFormat(t *testing.T) {
 		name, in, want string
 	}{
 		{"line endings", "\r\n\tfn main() {} \r\n\r\n", "fn main() {}\n"},
+		{"line endings after comments", "// a\r\nfn main() {}  // b\r\n", "// a\nfn main() {}  // b\n"},
 		{"missing final LF", "fn main() {}", "fn main() {}\n"},
 		{"whitespace only", " \t\r\n\n", ""},
 		{"indentation", "struct Point {\nx:\n//Metres.\ni32\n//No other field.\n}\n\nfn\nmain() {\nlet a = 1 +\n2\nprint(a)\n}\n",

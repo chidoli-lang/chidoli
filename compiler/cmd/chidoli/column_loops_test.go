@@ -115,6 +115,34 @@ fn main() {
 	}
 }
 
+// 21.9 and 6.12. The guard of the unchecked copy covers the counter of its own
+// loop only. Any other index stays checked, also when the guard holds.
+func TestColumnLoopOtherIndexStaysChecked(t *testing.T) {
+	for _, tc := range []struct{ name, loop, stdout string }{
+		{"read", "for i in 0..n {\n        print(ps[k].a)\n    }", ""},
+		{"write", "for i in 0..n {\n        ps[k].a = i\n    }", ""},
+		{"with the counter", "for i in 0..n {\n        print(ps[i].a + ps[k].a)\n    }", ""},
+		{"outer counter", "for i in 3..k + 1 {\n        for j in 0..n {\n            print(ps[i].a + ps[j].a)\n        }\n    }", "0\n0\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, fmt.Sprintf(`struct P {
+    a: i64
+}
+
+fn f(ps: mut soa []P, n: i64, k: i64) {
+    %s
+}
+
+fn main() {
+    var ps: soa [4]P = zeroed()
+    f(mut ps, 2, 4)
+    print(ps[0].a)
+}
+`, tc.loop), tc.stdout, "R0201")
+		})
+	}
+}
+
 func TestColumnLoopCopiedMatchExits(t *testing.T) {
 	runProgram(t, `struct Row {
     pos: i64
