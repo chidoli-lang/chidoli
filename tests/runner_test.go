@@ -1501,7 +1501,7 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccGCC,
 			goos:   "darwin",
 			goarch: "arm64",
-			want:   join("-fno-partial-inlining", "-fno-ipa-icf"),
+			want:   join("-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize"),
 		},
 		{
 			name:   "darwin_amd64_clang",
@@ -1522,7 +1522,7 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccGCC,
 			goos:   "linux",
 			goarch: "amd64",
-			want:   join("-mno-red-zone", "-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf"),
+			want:   join("-mno-red-zone", "-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize"),
 		},
 		{
 			name:   "linux_arm64_clang",
@@ -1536,7 +1536,7 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccGCC,
 			goos:   "linux",
 			goarch: "arm64",
-			want:   join("-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf"),
+			want:   join("-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize"),
 		},
 		{
 			name:    "unknown_darwin_arm64",
@@ -1741,7 +1741,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		// The full list of 14.9, but for the flags of one kind of compiler.
 		var commonFlags []string
 		for _, flag := range gccFlags {
-			if flag != "-fno-partial-inlining" && flag != "-fno-ipa-icf" {
+			if flag != "-fno-partial-inlining" && flag != "-fno-ipa-icf" && flag != "-fno-devirtualize" {
 				commonFlags = append(commonFlags, flag)
 			}
 		}
