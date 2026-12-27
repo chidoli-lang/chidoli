@@ -443,7 +443,7 @@ func TestCLIReplayCopyFails(t *testing.T) {
 	body := strings.Repeat("clock 5\n", 1000)
 	for name, data := range map[string]string{
 		"a.chi": "fn main() {\n    for i in 0..1000 {\n        assert(clock_ns() == 5)\n        if i == 0 {\n            print(1)\n        }\n    }\n}\n",
-		"a.rec": "chidoli-record v0.1.0\nprogram " + strings.Repeat("0", 64) + "\n" + body,
+		"a.rec": "chidoli-record v0.2.0\nprogram " + strings.Repeat("0", 64) + "\n" + body,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
@@ -2115,5 +2115,51 @@ func TestStringPrintReusesBuffer(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Fatalf("WriteLine called %d times, want 3", calls)
+	}
+}
+
+func TestPrintGrowingStringBuffer(t *testing.T) {
+	const src = `fn main() {
+    arena a(16000000) {
+        var buf: List[u8] = alloc_list(mut a, 4096)
+        for i in 0..4000 {
+            append(mut buf, 97)
+            if i >= 1000 {
+                let s = copy_string(mut a, buf)
+                print(s)
+            }
+        }
+    }
+}
+`
+	cp := checkProgram(t, src)
+	var lines int
+	var totalBytes int
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := interp.Run(cp, interp.RunOptions{
+		WriteLine: func(b []byte) error {
+			lines++
+			totalBytes += len(b)
+			return nil
+		},
+	})
+	runtime.ReadMemStats(&after)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if lines != 3000 {
+		t.Fatalf("lines = %d, want 3000", lines)
+	}
+	wantBytes := (1002 + 4001) * 3000 / 2
+	if totalBytes != wantBytes {
+		t.Fatalf("totalBytes = %d, want %d", totalBytes, wantBytes)
+	}
+	allocDelta := after.TotalAlloc - before.TotalAlloc
+	t.Logf("3000 growing prints (1001..4000 bytes): Run TotalAlloc delta = %d bytes (%.2f MB)", allocDelta, float64(allocDelta)/1e6)
+	const maxAlloc = 2_000_000 // without geometric growth, 3000 prints allocate ~7.5 MB
+	if allocDelta >= maxAlloc {
+		t.Fatalf("Run allocated %d bytes (%.2f MB), want < %d bytes", allocDelta, float64(allocDelta)/1e6, maxAlloc)
 	}
 }

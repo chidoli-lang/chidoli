@@ -30,6 +30,16 @@ func (ev *evaluator) popPlace() placeRef {
 	return p
 }
 
+// popReadable pops a place that is read whole, with the checks of the read.
+func (ev *evaluator) popReadable() placeRef {
+	p := ev.popPlace()
+	if p.typ.storage() == storeRef {
+		internalf("cannot read place of type kind %d", p.typ.Kind)
+	}
+	ev.checkPlace(p, "access to", true)
+	return p
+}
+
 func (ev *evaluator) pushArg(s localSlot) {
 	ev.callArgs = append(ev.callArgs, s)
 }
@@ -113,6 +123,12 @@ func (ev *evaluator) closeLastArena() {
 		}
 	}
 	ar.maps = nil
+	for _, ws := range ar.saves {
+		if s := ws.Value(); s != nil {
+			s.places = nil
+		}
+	}
+	ar.saves = nil
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
 		ar.mem.buf = nil
@@ -540,16 +556,15 @@ func (ev *evaluator) exec() {
 			checkPlaceMem(p.mem, p.off)
 
 		case opReadPlace:
-			p := ev.popPlace()
-			if p.typ.storage() == storeRef {
-				internalf("cannot read place of type kind %d", p.typ.Kind)
-			}
-			ev.checkPlace(p, "access to", true)
+			p := ev.popReadable()
 			if p.soaLen > 0 {
 				ev.pushOp(readSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex))
 			} else {
 				ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 			}
+
+		case opDiscardPlace:
+			ev.popReadable()
 
 		case opAssign:
 			rhs := ev.popOp()
@@ -710,7 +725,7 @@ func (ev *evaluator) exec() {
 			dst := ev.operands[len(ev.operands)-1]
 			if ps, ok := dst.ref.(*poolStructObj); ok {
 				if ins.typ.Kind == TyPool {
-					checkRefType(ins.typ, v.ref)
+					ev.checkRefType(ins.typ, v.ref)
 					ps.pools[ins.arg2] = v.ref.(*poolObj)
 				} else {
 					writeVal(ps.mem.buf, int64(ins.arg), ins.typ, v)
@@ -725,19 +740,19 @@ func (ev *evaluator) exec() {
 		case opPushArgRefVal:
 			v := ev.popOp()
 			if ins.typ.Kind == TySlice && ins.extra.typ2.Kind == TyArray {
-				ev.pushArg(makeTempSlice(ins.typ, ins.extra.typ2, v))
+				ev.pushArg(ev.borrowTempSlice(ins.typ, ins.extra.typ2, v))
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
 
 		case opPushArgBorrow:
 			p := ev.popPlace()
-			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsPoolStruct && ins.typ.Kind == TyStruct && p.typ.Equal(ins.typ) {
+			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsPoolStruct && ins.typ.Kind == TyStruct && ev.sameType(p.typ, ins.typ) {
 				ps, _ := p.ref.(*poolStructObj)
 				if ps == nil {
 					internalf("access through uninitialized pool struct")
 				}
-				checkRefType(ins.typ, p.ref)
+				ev.checkRefType(ins.typ, p.ref)
 				rec := poolStructBorrowRec(ps, ins.flag)
 				ev.pushPoolStructBorrow(rec, ins.extra.name)
 				ev.pushArg(localSlot{ref: ps})
@@ -751,10 +766,10 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			switch ins.extra.typ2.Kind {
 			case TyArray:
-				ev.pushArg(makeTempSlice(ins.typ, ins.extra.typ2, v))
+				ev.pushArg(ev.borrowTempSlice(ins.typ, ins.extra.typ2, v))
 			case TySlice:
 				checkRef(TySlice, v.ref)
-				checkRefType(ins.typ, v.ref)
+				ev.checkRefType(ins.typ, v.ref)
 				sv := v.ref.(*sliceView)
 				ev.pushArg(localSlot{ref: sv, readOnly: sv.readOnly})
 			default:
@@ -814,7 +829,7 @@ func (ev *evaluator) exec() {
 		case opReturnVal:
 			retVal := ev.popOp()
 			if fr.fn != nil && fr.fn.ReturnType != nil && fr.fn.ReturnType.storage() == storeRef {
-				checkRefType(fr.fn.ReturnType, retVal.ref)
+				ev.checkRefType(fr.fn.ReturnType, retVal.ref)
 			}
 			ev.unwindFrame(fr)
 			ev.pushOp(retVal)
@@ -824,13 +839,6 @@ func (ev *evaluator) exec() {
 
 		case opBuiltin:
 			ev.execBuiltin(ins)
-
-		case opMakeCase:
-			var v Value
-			if ins.typ.Cases[ins.arg].Payload != nil {
-				v = ev.popOp()
-			}
-			ev.pushOp(makeCase(ins.typ, ins.arg, v))
 
 		case opMatch:
 			b := ev.popOp().bytes()
@@ -892,7 +900,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			if ev.writeLine != nil {
 				need := int(sv.length) + 1
 				if cap(ev.printBuf) < need {
-					ev.printBuf = make([]byte, need)
+					newCap := need
+					if doubled := cap(ev.printBuf) * 2; doubled > newCap {
+						newCap = doubled
+					}
+					ev.printBuf = make([]byte, need, newCap)
 				} else {
 					ev.printBuf = ev.printBuf[:need]
 				}
@@ -1190,6 +1202,25 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		m := ev.popArg().ref.(*mapObj)
 		ev.pushOp(m.put(k, v, ins.typ, ins.extra.pos))
 
+	case CallAllocSaves:
+		n := int64(ev.popOp().u)
+		worldSlot := ev.popArg()
+		arenaSlot := ev.popArg()
+		s := ev.allocSaves(arenaSlot.ref.(*arenaObj), ins.typ.Elem, worldSlot.ref, n, ins.extra.pos)
+		ev.pushOp(Value{ref: s})
+
+	case CallSave:
+		iv := ev.popOp()
+		worldSlot := ev.popArg()
+		savesSlot := ev.popArg()
+		ev.saveWorld(savesSlot.ref.(*savesObj), iv, ins.flag, worldSlot.ref, ins.extra.pos)
+
+	case CallRestore:
+		iv := ev.popOp()
+		savesSlot := ev.popArg()
+		worldSlot := ev.popArg()
+		ev.restoreWorld(worldSlot.ref, savesSlot.ref.(*savesObj), iv, ins.flag, ins.extra.pos)
+
 	case CallLoad4, CallLoad8:
 		iv := ev.popOp()
 		sv := ev.popArg().ref.(*sliceView)
@@ -1249,6 +1280,16 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			}
 		}
 		ev.pushOp(Value{u: count})
+
+	case CallAppendBytes:
+		vSlot := ev.popArg()
+		lSlot := ev.popArg()
+		appendBytes(lSlot.ref.(*listHeader), ins.extra.typ2, vSlot.mem, vSlot.off, ins.extra.pos)
+
+	case CallReadBytes:
+		atSlot := ev.popArg()
+		dataSlot := ev.popArg()
+		ev.pushOp(readBytes(ins.typ, dataSlot.ref.(*sliceView), atSlot.mem, atSlot.off))
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.extra.callKind))

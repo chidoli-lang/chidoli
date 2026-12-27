@@ -1,0 +1,343 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 128
+// 0
+// 0
+// 128
+// 127
+// 0
+// 0
+// 128
+// 255
+// 0
+// 0
+// 192
+// 127
+// 0
+// 0
+// 192
+// 127
+// 0
+// 0
+// 192
+// 127
+// 0
+// 0
+// 192
+// 127
+// 255
+// 255
+// 127
+// 127
+// 1
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 128
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 240
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 240
+// 255
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// ok
+// end
+struct DeepFloat {
+    tag: u8
+    val: f32
+}
+
+struct DeepDouble {
+    tag: u8
+    val: f64
+}
+
+fn reject_f32(bs: ref []u8) {
+    var at: i64 = 0
+    let r: Option[f32] = read_bytes(bs, mut at)
+    match r {
+        Some(v) {
+            assert(false)
+        }
+        None {}
+    }
+    assert(at == 0)
+}
+
+fn reject_f64(bs: ref []u8) {
+    var at: i64 = 0
+    let r: Option[f64] = read_bytes(bs, mut at)
+    match r {
+        Some(v) {
+            assert(false)
+        }
+        None {}
+    }
+    assert(at == 0)
+}
+
+fn main() {
+    arena a(256) {
+        var out: List[u8] = alloc_list(mut a, 256)
+        let z32: f32 = 0.0
+        let nz32: f32 = -0.0
+        let inf32: f32 = 1.0 / z32
+        let ninf32: f32 = -1.0 / z32
+        let nan32_a: f32 = z32 / z32
+        let nan32_b: f32 = -(z32 / z32)
+        let nan32_c: f32 = inf32 - inf32
+        let nan32_d: f32 = sqrt(f32(-1.0))
+        let max32: f32 = 3.4028234663852886e38
+        let sub32: f32 = 1.401298464324817e-45
+
+        append_bytes(mut out, z32)
+        append_bytes(mut out, nz32)
+        append_bytes(mut out, inf32)
+        append_bytes(mut out, ninf32)
+        append_bytes(mut out, nan32_a)
+        append_bytes(mut out, nan32_b)
+        append_bytes(mut out, nan32_c)
+        append_bytes(mut out, nan32_d)
+        append_bytes(mut out, max32)
+        append_bytes(mut out, sub32)
+
+        let z64: f64 = 0.0
+        let nz64: f64 = -0.0
+        let inf64: f64 = 1.0 / z64
+        let ninf64: f64 = -1.0 / z64
+        let nan64_a: f64 = z64 / z64
+        let nan64_b: f64 = -(z64 / z64)
+        let nan64_c: f64 = inf64 - inf64
+        let nan64_d: f64 = sqrt(-1.0)
+
+        append_bytes(mut out, z64)
+        append_bytes(mut out, nz64)
+        append_bytes(mut out, inf64)
+        append_bytes(mut out, ninf64)
+        append_bytes(mut out, nan64_a)
+        append_bytes(mut out, nan64_b)
+        append_bytes(mut out, nan64_c)
+        append_bytes(mut out, nan64_d)
+
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        // Round-trip every written float and check -0.0 vs 0.0 and NaN.
+        var at: i64 = 0
+        let rz32: Option[f32] = read_bytes(out, mut at)
+        match rz32 {
+            Some(v) {
+                assert(1.0 / v == inf32)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rnz32: Option[f32] = read_bytes(out, mut at)
+        match rnz32 {
+            Some(v) {
+                assert(1.0 / v == ninf32)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rinf32: Option[f32] = read_bytes(out, mut at)
+        match rinf32 {
+            Some(v) {
+                assert(v == inf32)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rninf32: Option[f32] = read_bytes(out, mut at)
+        match rninf32 {
+            Some(v) {
+                assert(v == ninf32)
+            }
+            None {
+                assert(false)
+            }
+        }
+        for k in 0..4 {
+            let rnan: Option[f32] = read_bytes(out, mut at)
+            match rnan {
+                Some(v) {
+                    assert(v != v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        let rmax32: Option[f32] = read_bytes(out, mut at)
+        match rmax32 {
+            Some(v) {
+                assert(v == max32)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rsub32: Option[f32] = read_bytes(out, mut at)
+        match rsub32 {
+            Some(v) {
+                assert(v == sub32)
+            }
+            None {
+                assert(false)
+            }
+        }
+
+        let rz64: Option[f64] = read_bytes(out, mut at)
+        match rz64 {
+            Some(v) {
+                assert(1.0 / v == inf64)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rnz64: Option[f64] = read_bytes(out, mut at)
+        match rnz64 {
+            Some(v) {
+                assert(1.0 / v == ninf64)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rinf64: Option[f64] = read_bytes(out, mut at)
+        match rinf64 {
+            Some(v) {
+                assert(v == inf64)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rninf64: Option[f64] = read_bytes(out, mut at)
+        match rninf64 {
+            Some(v) {
+                assert(v == ninf64)
+            }
+            None {
+                assert(false)
+            }
+        }
+        for k in 0..4 {
+            let rnan: Option[f64] = read_bytes(out, mut at)
+            match rnan {
+                Some(v) {
+                    assert(v != v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        assert(at == out.len)
+
+        // Reject non-canonical NaNs for f32 and f64.
+        reject_f32([0, 0, 192, 255])
+        reject_f32([1, 0, 192, 127])
+        reject_f32([1, 0, 128, 127])
+        reject_f32([1, 0, 128, 255])
+        reject_f32([255, 255, 255, 255])
+
+        reject_f64([0, 0, 0, 0, 0, 0, 248, 255])
+        reject_f64([1, 0, 0, 0, 0, 0, 248, 127])
+        reject_f64([1, 0, 0, 0, 0, 0, 240, 127])
+        reject_f64([1, 0, 0, 0, 0, 0, 240, 255])
+        reject_f64([255, 255, 255, 255, 255, 255, 255, 255])
+
+        // Non-canonical NaNs deep in a struct leave at unchanged.
+        var dat: i64 = 0
+        let df: Option[DeepFloat] = read_bytes([7, 0, 0, 192, 255], mut dat)
+        match df {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(dat == 0)
+
+        let dd: Option[DeepDouble] = read_bytes([7, 1, 0, 0, 0, 0, 0, 240, 127], mut dat)
+        match dd {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(dat == 0)
+
+        print("ok")
+    }
+}

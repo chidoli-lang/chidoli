@@ -1,0 +1,34 @@
+// rule: 33.2, 33.3
+// expect: run
+// stdout:
+// 5
+// 99
+// 2
+// 1
+// 0
+// 0
+// 258
+// end
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 5)
+        append(mut out, 99)
+        // Exactly 4 bytes left for i32(258).
+        append_bytes(mut out, i32(258))
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+        var at: i64 = 1
+        let loaded: Option[i32] = read_bytes(out, mut at)
+        match loaded {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 5)
+    }
+}

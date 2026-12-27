@@ -179,7 +179,7 @@ is accepted ("success" tests catch rules that are too strict).
   every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`, also after `mut` (E5008); a column in a constant expression (E7002).
 - The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
   and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
-  output, and without `--record` and `--replay` the same C, if empty lines take the place of all its marks.
+  output, and without `--record` and `--replay` the same C from `--emit-c`, if empty lines take the place of all its marks.
 - Byte literals (31): each byte that has one, by its value; each escape; each E1009, and its place among other lexical errors; `;`, `//`, `/*`, `"`, brackets and `&` inside of one, and a `'` in
   a string and in a comment; a line that ends with one; each context of 6.2 with one, also beside a number and where another type is expected; global constants, array lengths, generic functions,
   distinct types, and the ranges of 30.

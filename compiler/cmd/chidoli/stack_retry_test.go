@@ -465,8 +465,8 @@ func TestStackCompilerFlags(t *testing.T) {
 		family  cCompilerFamily
 		flags   []string
 	}{
-		{"cc (GCC) 15.1.0", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
-		{"cc (Debian 14.2.0) 14.2.0\nCopyright (C) Free Software Foundation, Inc.", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
+		{"cc (GCC) 15.1.0", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize"}},
+		{"cc (Debian 14.2.0) 14.2.0\nCopyright (C) Free Software Foundation, Inc.", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize"}},
 		{"Apple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
 		{"wrapper banner\nApple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
 		{"clang version 20.1.0", clangCompiler, []string{"-mno-outline"}},

@@ -354,3 +354,46 @@ func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestBorrowTypeEqualCached checks that borrowing a deeply nested type in a
+// loop remembers agreed type pairs instead of running Type.Equal on every call.
+func TestBorrowTypeEqualCached(t *testing.T) {
+	t.Parallel()
+	const depth = 64
+	const calls = 5000
+	typ := strings.Repeat("[1]", depth) + "i64"
+	src := "fn take(a: ref " + typ + ") -> i64 {\n    return 1\n}\n\n" +
+		"fn main() {\n    let x: " + typ + " = zeroed()\n    var s: i64 = 0\n" +
+		"    for i in 0..5000 {\n        s += take(x)\n    }\n    print(s)\n}\n"
+
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	cp, err := Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	var out strings.Builder
+	stop, st := runWithAllStats(cp, RunOptions{
+		WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out.String() != "5000\n" {
+		t.Fatalf("output = %q, want %q", out.String(), "5000\n")
+	}
+	t.Logf("%d borrows of %d-level array: typeEqCalls = %d", calls, depth, st.typeEqCalls)
+	const maxEqCalls = 10
+	if st.typeEqCalls > maxEqCalls {
+		t.Fatalf("typeEqCalls = %d, want <= %d", st.typeEqCalls, maxEqCalls)
+	}
+}

@@ -178,6 +178,11 @@ type PoolTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
 }
+
+type SavesTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
 type MapTypeExpr struct {
 	Key, Val TypeExpr
 	Pos      Pos
@@ -196,6 +201,7 @@ func (*ListTypeExpr) typeExprNode()     {}
 func (*OptionTypeExpr) typeExprNode()   {}
 func (*ResultTypeExpr) typeExprNode()   {}
 func (*PoolTypeExpr) typeExprNode()     {}
+func (*SavesTypeExpr) typeExprNode()    {}
 func (*MapTypeExpr) typeExprNode()      {}
 func (*HandleTypeExpr) typeExprNode()   {}
 
@@ -431,6 +437,9 @@ const (
 	CallSqrt
 	CallAllocMap
 	CallPut
+	CallAllocSaves
+	CallSave
+	CallRestore
 	CallLoad4
 	CallLoad8
 	CallStore4
@@ -438,6 +447,8 @@ const (
 	CallAnyOf
 	CallAllOf
 	CallCountOf
+	CallAppendBytes
+	CallReadBytes
 	callKindEnd
 )
 

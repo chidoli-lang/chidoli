@@ -35,6 +35,7 @@ const (
 	opPlaceIndex
 	opCheckPlaceArena
 	opReadPlace
+	opDiscardPlace
 	opAssign
 	opPlaceLen
 	opValLen
@@ -55,7 +56,6 @@ const (
 	opReturnVoid
 	opBuiltin
 	opMatch
-	opMakeCase
 )
 
 // matchTarget is where opMatch goes for one case: the first instruction of
@@ -112,10 +112,17 @@ type lowerer struct {
 	item        int
 	loops       []loopTarget
 	placeVisits *uint64
+	floatParses *uint64
+	floatCache  map[floatCacheKey]floatCacheVal
 }
 
-func lowerFunc(fn *FnDecl, placeVisits *uint64) []instr {
-	l := lowerer{fn: fn, item: noItem, placeVisits: placeVisits}
+func lowerFunc(fn *FnDecl, stats *checkStats, floatCache map[floatCacheKey]floatCacheVal) []instr {
+	var placeVisits, floatParses *uint64
+	if stats != nil {
+		placeVisits = &stats.placeVisits
+		floatParses = &stats.floatParses
+	}
+	l := lowerer{fn: fn, item: noItem, placeVisits: placeVisits, floatParses: floatParses, floatCache: floatCache}
 	l.lowerBlock(fn.Body)
 	l.emit(instr{op: opReturnVoid})
 	return l.code
@@ -440,7 +447,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *IntLitExpr:
 		l.emit(instr{op: opPushConst, val: evalIntLit(x)})
 	case *FloatLitExpr:
-		l.emit(instr{op: opPushConst, val: evalFloatLit(x)})
+		l.emit(instr{op: opPushConst, val: evalFloatLitCached(x, l.floatCache, l.floatParses)})
 	case *BoolLitExpr:
 		l.emit(instr{op: opPushConst, val: boolVal(x.Val)})
 	case *StringLitExpr:
@@ -507,10 +514,8 @@ func (l *lowerer) lowerExpr(e Expr) {
 			l.lowerCompositePart(el, i*stride, x.Typ.Elem)
 		}
 	case *CaseValueExpr:
-		for _, a := range x.Args {
-			l.lowerExpr(a)
-		}
-		l.emit(instr{op: opMakeCase, typ: x.Typ, arg: x.CaseIdx})
+		l.emit(instr{op: opNewComposite, typ: x.Typ})
+		l.lowerCasePart(x, 0)
 	case *QuestionExpr:
 		l.lowerExpr(x.Operand)
 		idx := l.emit(instr{op: opQuestion, typ: x.Operand.GetType(), extra: &instrExtra{typ2: l.fn.ReturnType}})
@@ -522,9 +527,9 @@ func (l *lowerer) lowerExpr(e Expr) {
 }
 
 // lowerCompositePart lowers e directly into the composite value on top of the
-// operand stack at byte offset off. Nested array literals and non-pool struct
-// literals write their parts straight into the outer buffer instead of
-// allocating a copy per level.
+// operand stack at byte offset off. Nested array literals, non-pool struct
+// literals, and case values write their parts straight into the outer buffer
+// instead of allocating a copy per level.
 func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {
 	for {
 		if p, ok := e.(*ParenExpr); ok {
@@ -550,9 +555,26 @@ func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {
 			}
 			return
 		}
+	case *CaseValueExpr:
+		l.lowerCasePart(x, off)
+		return
+	case *CallExpr:
+		if x.Kind == CallZeroed {
+			return
+		}
 	}
 	l.lowerExpr(e)
 	l.emit(instr{op: opStorePart, arg: off, typ: typ})
+}
+
+func (l *lowerer) lowerCasePart(x *CaseValueExpr, off int) {
+	if x.CaseIdx != 0 {
+		l.emit(instr{op: opPushConst, val: Value{u: uint64(x.CaseIdx)}})
+		l.emit(instr{op: opStorePart, arg: off, typ: TypeU32})
+	}
+	if pt := x.Typ.Cases[x.CaseIdx].Payload; pt != nil {
+		l.lowerCompositePart(x.Args[0], off+int(x.Typ.PayloadOff), pt)
+	}
 }
 
 func (l *lowerer) lowerCall(call *CallExpr) {
@@ -595,9 +617,9 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 	}
 }
 
-// isPureZeroFill reports whether e is zeroed() or filled(...) over such
-// expressions, with no side effects or stops.
-func isPureZeroFill(e Expr) bool {
+// lowerDiscard evaluates e for its side effects and stops while discarding its
+// value, avoiding large allocations for zeroed(), filled(...) and copy(...).
+func (l *lowerer) lowerDiscard(e Expr) {
 	for {
 		p, ok := e.(*ParenExpr)
 		if !ok {
@@ -605,18 +627,25 @@ func isPureZeroFill(e Expr) bool {
 		}
 		e = p.Inner
 	}
-	call, ok := e.(*CallExpr)
-	if !ok {
-		return false
+	if call, ok := e.(*CallExpr); ok {
+		switch call.Kind {
+		case CallZeroed:
+			return
+		case CallFilled:
+			if len(call.Args) == 1 {
+				l.lowerDiscard(call.Args[0])
+				return
+			}
+		case CallCopy:
+			if len(call.Args) == 1 {
+				l.lowerPlace(call.Args[0])
+				l.emit(instr{op: opDiscardPlace})
+				return
+			}
+		}
 	}
-	switch call.Kind {
-	case CallZeroed:
-		return true
-	case CallFilled:
-		return len(call.Args) == 1 && isPureZeroFill(call.Args[0])
-	default:
-		return false
-	}
+	l.lowerExpr(e)
+	l.emit(instr{op: opPopN, arg: 1})
 }
 
 // lowerBuiltin lowers the arguments of a built-in by their modes: values go
@@ -630,9 +659,10 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if _, ok := builtinTable[call.Kind]; !ok {
 		panic(fmt.Sprintf("unexpected CallKind %d: %s", call.Kind, call.Name))
 	}
-	// An array of length 0 filled with zeroed()/filled(...) holds no elements:
-	// do not build the element value.
-	if call.Kind == CallFilled && (call.Typ.Kind == TyArray || call.Typ.Kind == TySoaArray) && call.Typ.Len == 0 && len(call.Args) == 1 && isPureZeroFill(call.Args[0]) {
+	// An array of length 0 filled with v holds no elements: evaluate v for its
+	// effects and stops without building discarded zeroed/filled/copy values.
+	if call.Kind == CallFilled && (call.Typ.Kind == TyArray || call.Typ.Kind == TySoaArray) && call.Typ.Len == 0 && len(call.Args) == 1 {
+		l.lowerDiscard(call.Args[0])
 		l.emit(instr{op: opBuiltin, typ: call.Typ, extra: &instrExtra{callKind: CallZeroed, pos: call.NamePos}})
 		return
 	}
@@ -669,6 +699,9 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	var argTyp *Type
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
+	}
+	if call.Kind == CallAppendBytes {
+		argTyp = call.Args[1].GetType()
 	}
 	l.emit(instr{op: opBuiltin, typ: call.Typ, extra: &instrExtra{callKind: call.Kind, typ2: argTyp, pos: call.NamePos}, arg: borrows, flag: flag})
 }

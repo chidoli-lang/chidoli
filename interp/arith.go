@@ -58,24 +58,60 @@ func evalIntLit(e *IntLitExpr) Value {
 	return Value{u: u}
 }
 
+type floatCacheKey struct {
+	text    string
+	neg     bool
+	bitSize int
+}
+
+type floatCacheVal struct {
+	bits uint64
+	ok   bool
+}
+
 func evalFloatLit(e *FloatLitExpr) Value {
+	return evalFloatLitCached(e, nil, nil)
+}
+
+func evalFloatLitCached(e *FloatLitExpr, cache map[floatCacheKey]floatCacheVal, parses *uint64) Value {
+	var bitSize int
 	switch e.Typ.Prim().Kind {
 	case TyF32:
-		f, ok := parseFloatLit(e.Text, e.Neg, 32)
-		if !ok {
-			failf("f32 literal %q is infinite", e.Text)
-		}
-		return Value{u: uint64(math.Float32bits(float32(f)))}
+		bitSize = 32
 	case TyF64:
-		f, ok := parseFloatLit(e.Text, e.Neg, 64)
-		if !ok {
-			failf("f64 literal %q is infinite", e.Text)
-		}
-		return Value{u: math.Float64bits(f)}
+		bitSize = 64
 	default:
 		failf("unexpected float literal type kind: %d", e.Typ.Kind)
 		return Value{}
 	}
+	key := floatCacheKey{text: e.Text, neg: e.Neg, bitSize: bitSize}
+	if cache != nil {
+		if v, found := cache[key]; found {
+			if !v.ok {
+				failf("f%d literal %q is infinite", bitSize, e.Text)
+			}
+			return Value{u: v.bits}
+		}
+	}
+	if parses != nil {
+		*parses++
+	}
+	f, ok := parseFloatLit(e.Text, e.Neg, bitSize)
+	var bits uint64
+	if ok {
+		if bitSize == 32 {
+			bits = uint64(math.Float32bits(float32(f)))
+		} else {
+			bits = math.Float64bits(f)
+		}
+	}
+	if cache != nil {
+		cache[key] = floatCacheVal{bits: bits, ok: ok}
+	}
+	if !ok {
+		failf("f%d literal %q is infinite", bitSize, e.Text)
+	}
+	return Value{u: bits}
 }
 
 // parseFloatLit rounds a float literal of 2.8 (with its folded sign) to the

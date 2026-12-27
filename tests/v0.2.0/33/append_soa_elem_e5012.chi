@@ -1,0 +1,14 @@
+// rule: 33.2, 21.4
+// expect: compile-error E5012 line 12 column 31
+struct Dot {
+    x: f32
+    y: f32
+}
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        var ps: soa [2]Dot = zeroed()
+        append_bytes(mut out, ps[0])
+    }
+}

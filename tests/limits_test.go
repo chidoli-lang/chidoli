@@ -1534,13 +1534,16 @@ func genCBracketNestedIfAdd() []byte {
 	buf.WriteString("// rule: 14.5\nfn main() {\n    var x: i64 = 1\n")
 	depth := limitBrackets - 1 // main's '{' is 1; 255 nested if blocks make 256
 	for i := 0; i < depth; i++ {
+		buf.WriteString(strings.Repeat("    ", i+1))
 		buf.WriteString("if true {\n")
 	}
+	buf.WriteString(strings.Repeat("    ", depth+1))
 	buf.WriteString("x = x + 1\n")
-	for i := 0; i < depth; i++ {
+	for i := depth - 1; i >= 0; i-- {
+		buf.WriteString(strings.Repeat("    ", i+1))
 		buf.WriteString("}\n")
 	}
-	buf.WriteString("print(x)\n}\n")
+	buf.WriteString("    print(x)\n}\n")
 	return buf.Bytes()
 }
 
@@ -1589,11 +1592,11 @@ func genCBracketNestedStructLit() []byte {
 	writeStructChain(&buf, depth, false)
 	fmt.Fprintf(&buf, "fn main() {\n    let s: S%d = ", depth)
 	for i := depth; i >= 1; i-- {
-		fmt.Fprintf(&buf, "S%d { f: ", i)
+		fmt.Fprintf(&buf, "S%d{f: ", i)
 	}
 	buf.WriteByte('1')
 	for i := 0; i < depth; i++ {
-		buf.WriteString(" }")
+		buf.WriteByte('}')
 	}
 	buf.WriteString("\n    print(s")
 	for i := 0; i < depth; i++ {
@@ -1641,6 +1644,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 	listed := anySectionTestListed(allTests, required, suiteVersions, "12")
+	fmtListed := anyFmtSectionListed(required)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
@@ -1673,6 +1677,12 @@ func TestCompilerCBracketDepth(t *testing.T) {
 			workDir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
 				t.Fatalf("writing %s: %v", tc.fileName, err)
+			}
+			if fmtListed || runAll {
+				t.Run("fmt", func(t *testing.T) {
+					fmtRes := runner.execCmd(workDir, runner.bin, "fmt", "--check", tc.fileName)
+					failListed(t, fmtListed, checkCleanSuccess(runner, fmtRes, "fmt --check"))
+				})
 			}
 			cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"
 			res := runner.execCmd(workDir, runner.bin, "build", tc.fileName, "--virtual-clock", "--emit-c", cFile)
@@ -2018,29 +2028,13 @@ func TestCompilerTypeDepthLimitsV4(t *testing.T) {
 // TestCompilerByteLiteralBracketsLimit checks that nothing inside a byte
 // literal counts as a bracket (rule 31.1, 12.6): a valid program with more
 // '(' byte literals than limitBrackets, far from limitTokens, is accepted.
-// Skipped while compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi.
 func TestCompilerByteLiteralBracketsLimit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated 31.1/12.6 byte literal bracket limit test in -short mode")
 	}
 
-	const (
-		cmdDir   = "../compiler/cmd/chidoli"
-		listFile = "../compiler/conformance.txt"
-	)
+	const cmdDir = "../compiler/cmd/chidoli"
 	requireImplDir(t, "compiler", cmdDir)
-
-	all, err := discoverTests(suiteVersions...)
-	if err != nil {
-		t.Fatalf("discovering tests: %v", err)
-	}
-	listed, err := loadConformanceListMode(listFile, all, true)
-	if err != nil {
-		t.Fatalf("%s: %v", listFile, err)
-	}
-	if !listed["v0.1.0/31/all_bytes_run.chi"] {
-		t.Skipf("%s does not list v0.1.0/31/all_bytes_run.chi", listFile)
-	}
 
 	var buf bytes.Buffer
 	buf.WriteString("// rule: 31.1, 12.6\n")

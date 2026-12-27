@@ -41,6 +41,10 @@ temporaries are `chdt_<n>`. External functions: 19.1; modules: 23.15; types that
 | `Handle[T]` | `chd_handle`, a single struct of the runtime that every handle type shares, whatever its `T`: the `uint32_t` members `id`, `slot` and `gen`, in this order (5.5) |
 | `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh, low; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
 
+Where the C type of a payload is the struct of a `union`, `Option` or `Result`, or a struct with a field of such a type at
+any depth, but not through an array, the member is `T<n> e<n>[1];`, and 14.5 means its element 0 by the member of the case.
+With `union A { X(i32) }`, the payload of `Some` is `chdu_A e1[1];` in `Option[A]`, but `chd_arr_<k> e1;` in `Option[[2]A]`.
+
 For every struct, union, `Option`, `Result`, array, slice, list, string, handle and pool type, and for `chd_slot`, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
 values from 5.5; for slices, lists, strings and pools the size of 5.11 and the alignment 8, for a pool struct the size and alignment of 5.11, and for `chd_slot` 12 and 4 (20.4).
@@ -110,8 +114,7 @@ translation. The checks that 30 leaves out are not in the C.
 | `clock_ns()` | `clock_gettime(CLOCK_MONOTONIC)` converted to nanoseconds, or the virtual clock (10.4) |
 
 For any program within the limits of 12.6, the C never has more than 256 brackets of
-one kind (`{`, `(` or `[`) open at the same time, which Clang and GCC accept
-without a flag. The braces of C initializers count too. So a check and its stop open no C block of
+one kind (`{`, `(` or `[`) open at the same time. The braces of C initializers count too. So a check and its stop open no C block of
 their own, an `else if` is not nested in the `else` before it, and the mark of an arena
 is set by assignments.
 
@@ -200,22 +203,20 @@ stack pointer outside its reported frame (14.7). On AArch64 macOS, a
 function that calls no other may use up to 128 bytes below the stack
 pointer, which fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
 is added for the linker, except with AddressSanitizer.
-On Linux,
-`-fstack-clash-protection` is added.
+On Linux, `-fstack-clash-protection`.
 
-GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, and Clang for AArch64 `-mno-outline` (11.8).
+GCC also gets `-fno-partial-inlining`, `-fno-ipa-icf` and `-fno-devirtualize`, and Clang for AArch64 `-mno-outline` (11.8).
 Clang also gets, for the generated C but not for the files of `--link`, `-mllvm -inline-threshold=25` and
 `-mllvm -hotcoldsplit-threshold=1000000` (11.8).
 
-No fast-math flags are ever used.
+No fast-math flag is used.
 
 **14.10** Sanitizers. `--sanitize` adds
 `-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`, and the
 runtime defines `__ubsan_default_options` to return
 `halt_on_error=1:exitcode=102:abort_on_error=0`, so a detected problem exits with code
 **102**, distinct from a stop. The development CI additionally builds the
-conformance suite with AddressSanitizer (14.7). Passing both is evidence,
-not proof, that the C has no undefined behavior.
+conformance suite with AddressSanitizer (14.7).
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
 `--sanitize`. Any difference in output, standard error's whole first line
@@ -252,9 +253,7 @@ arenas (11.6), and `chd_top`, the first free byte of the region.
   `(T *)(a->base + start)`. Nothing here overflows.
 
 Arenas close in reverse order of opening, so open ones never overlap.
-Rounding `chd_top` loses at most 7 bytes for each open arena. Each costs at
-least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and
-lose less than 24 MiB: the region is always large enough.
+At most 2,796,202 are open (11.3), so rounding `chd_top` loses less than 24 MiB.
 The examples of 7.9, 10.5 and 11.6 apply.
 
 **14.14** Parameters with a mode. The parameter struct of 14.7 holds:
@@ -296,7 +295,7 @@ at the target. Where more than one target is possible, a `switch` on the variabl
 Where a `goto` of this rule leaves an arm of a `match` for a point after that `match` (a registered call or a target), all arms of the `match` that go on at the same point of the program
 share one label before the arms: they go back to it, and its only statement is a `goto` to that point. This holds at every `match` that the way out leaves, from the inside out. So the number
 of forward `goto`s that are open across the arms does not grow with the number of arms. A block without a `defer` around a way out needs
-none of this. So the size of the C stays linear in the source, however many ways out and `defer`s a block has.
+none of this.
 
 The examples of 7.10 to 7.12 apply to this translation.
 

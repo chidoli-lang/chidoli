@@ -110,15 +110,6 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 }
 
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
-	if !left.known() || n.Op.Kind == "=" {
-		return
-	}
-	if left.typ.lanes() {
-		c.proofs.columnLoop.countValues(3)
-	}
-	if !c.wideIndex(n.Target) {
-		c.proofs.columnLoop.countValues(1)
-	}
 	// The old value of an assignment target always has its type range.
 	t := typeRange(left.typ.underlying())
 	if t.typ != nil {

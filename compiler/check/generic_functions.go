@@ -354,6 +354,7 @@ func (c *checker) layoutFunction(use *checkedType, origin lexer.Position) (strin
 	// The ordered walk has paid for this closure. A provisional layout
 	// cutoff in phase 5 no longer prevents sizing its constructed shapes.
 	walkTypeArguments(layouts, func(t *checkedType) bool {
+		// Built-in types are shared by all checkers: never write to them.
 		if t.layoutLimited {
 			t.layoutLimited = false
 		}

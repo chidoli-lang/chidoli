@@ -476,6 +476,9 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.inside()
 	}
 	if !p.accept("[") {
+		if ref.Unqualified() == ast.SavesName {
+			p.expectedWithHelp("expected [ after Saves", "Write the type in square brackets: `Saves[World]`.")
+		}
 		if ref.Unqualified() == ast.MapName {
 			p.expectedWithHelp("expected [ after Map", "Write the types in square brackets: `Map[K, V]`.")
 		}

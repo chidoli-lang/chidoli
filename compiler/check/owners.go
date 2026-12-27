@@ -149,7 +149,7 @@ func (f *flowCheck) owner(path *flowPath, name *lexer.Token) {
 	}
 	if f.slots == nil {
 		f.slots = make(map[*lexer.Token]int)
-		f.pinned = make(map[int]bool)
+		f.pinned = make(map[int]struct{})
 	}
 	f.slots[name] = f.top
 	path.owners = path.owners.set(f.top, f.ownerDepth, liveOwner)
@@ -168,8 +168,8 @@ func (f *flowCheck) useOwner(path *flowPath, n *ast.Name) {
 	if state == uncertain {
 		return
 	}
-	scheduled, pinned := f.pinned[id]
-	if state == ended && !scheduled || moving(n) && pinned {
+	_, pinned := f.pinned[id]
+	if state == ended && !pinned || moving(n) && pinned {
 		f.error(n.Position(), "E5013", "resource already moved or reserved by defer")
 		path.owners = path.owners.set(id, f.ownerDepth, unknownOwner)
 		return
@@ -177,10 +177,10 @@ func (f *flowCheck) useOwner(path *flowPath, n *ast.Name) {
 	if moving(n) {
 		path.owners = path.owners.set(id, f.ownerDepth, &owners{flags: ended, last: n.Position().Line})
 	}
-	// A scheduled move counts as ended on every exit. Until this lexical
-	// scope ends, the pin still permits reads and prevents another move.
+	// A scheduled move counts as ended on every exit. A pin permits reads
+	// and prevents moves, so only a pin from a scheduled move can be ended.
 	if f.deferring && !pinned {
-		f.pinned[id] = moving(n)
+		f.pinned[id] = struct{}{}
 		f.pins = append(f.pins, id)
 	}
 }

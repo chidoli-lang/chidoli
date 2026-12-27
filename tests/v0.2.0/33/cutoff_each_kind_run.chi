@@ -1,0 +1,457 @@
+// rule: 33.1, 33.3
+// expect: run
+// stdout:
+// 2
+// 8
+// 8
+// 4
+// 3
+// 4
+// 16
+// 32
+// 4
+// 8
+// 6
+// 12
+// 6
+// 4
+// 1
+// end
+struct Dot {
+    tag: u8
+    val: u16
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_u16(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[u16] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_i64(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[i64] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_f64(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[f64] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_u32(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[u32] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_bytes(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[[3]u8] = read_bytes(part, mut at)
+        match copy(r) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_shorts(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[[2]i16] = read_bytes(part, mut at)
+        match copy(r) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_f4(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[f32x4] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_f8(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[f32x8] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_m4(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[boolx4] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_m8(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[boolx8] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_dots(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[soa [2]Dot] = read_bytes(part, mut at)
+        match copy(r) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_vec(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[Vec3] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_inner(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[Option[u16]] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_bool(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[bool] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
+fn main() {
+    arena a(128) {
+        var full: List[u8] = alloc_list(mut a, 64)
+        var part: List[u8] = alloc_list(mut a, 64)
+        let z4: f32x4 = filled(0.0)
+        let z8: f32x8 = filled(0.0)
+
+        let v_u16: u16 = 258
+        clear(mut full)
+        append_bytes(mut full, v_u16)
+        cut_u16(full, mut part)
+
+        let v_i64: i64 = -2
+        clear(mut full)
+        append_bytes(mut full, v_i64)
+        cut_i64(full, mut part)
+
+        let v_f64: f64 = 2.5
+        clear(mut full)
+        append_bytes(mut full, v_f64)
+        cut_f64(full, mut part)
+
+        let v_u32: u32 = 7
+        clear(mut full)
+        append_bytes(mut full, v_u32)
+        cut_u32(full, mut part)
+
+        let v_bytes: [3]u8 = [1, 2, 3]
+        clear(mut full)
+        append_bytes(mut full, v_bytes)
+        cut_bytes(full, mut part)
+
+        let v_shorts: [2]i16 = [4, -5]
+        clear(mut full)
+        append_bytes(mut full, v_shorts)
+        cut_shorts(full, mut part)
+
+        let v_f4: f32x4 = filled(1.5)
+        clear(mut full)
+        append_bytes(mut full, v_f4)
+        cut_f4(full, mut part)
+
+        let v_f8: f32x8 = filled(1.5)
+        clear(mut full)
+        append_bytes(mut full, v_f8)
+        cut_f8(full, mut part)
+
+        let v_m4: boolx4 = v_f4 > z4
+        clear(mut full)
+        append_bytes(mut full, v_m4)
+        cut_m4(full, mut part)
+
+        let v_m8: boolx8 = v_f8 > z8
+        clear(mut full)
+        append_bytes(mut full, v_m8)
+        cut_m8(full, mut part)
+
+        let v_dots: soa [2]Dot = zeroed()
+        clear(mut full)
+        append_bytes(mut full, v_dots)
+        cut_dots(full, mut part)
+
+        let v_vec: Vec3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
+        clear(mut full)
+        append_bytes(mut full, v_vec)
+        cut_vec(full, mut part)
+
+        let v_inner: Option[u16] = Some(9)
+        clear(mut full)
+        append_bytes(mut full, v_inner)
+        cut_inner(full, mut part)
+
+        // In the tag alone, with no payload behind it.
+        let v_none: Option[u16] = None
+        clear(mut full)
+        append_bytes(mut full, v_none)
+        cut_inner(full, mut part)
+
+        clear(mut full)
+        append_bytes(mut full, true)
+        cut_bool(full, mut part)
+    }
+}

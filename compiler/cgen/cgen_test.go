@@ -146,6 +146,9 @@ fn main() {}
 	for _, name := range []string{"wide", "over_limit"} {
 		checkConstantStorage(t, code, name, false, true)
 	}
+	if !strings.Contains(code, "(&chd_out->u.e1.e);") {
+		t.Error("missing the startup initializer for an array payload")
+	}
 }
 
 func TestCConstantInitializerByteLimit(t *testing.T) {

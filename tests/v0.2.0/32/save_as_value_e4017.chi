@@ -1,0 +1,13 @@
+// rule: 32.2, 7.4
+// expect: compile-error E4017 line 11 column 17
+struct World {
+    items: Pool[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{items: alloc_pool(mut a, 4)}
+        var saves: Saves[World] = alloc_saves(mut a, world, 2)
+        let x = save(mut saves, 0, world)
+    }
+}

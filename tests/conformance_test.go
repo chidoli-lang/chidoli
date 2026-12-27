@@ -20,8 +20,8 @@ import (
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []string{
-	"v0.0.7",
 	"v0.1.0",
+	"v0.2.0",
 }
 
 // currentVersion is the newest version in suiteVersions. The compiler may still
@@ -1202,7 +1202,7 @@ func asanCCFlags(kind ccKind, goos, goarch string) ([]string, error) {
 		}
 		flags = append(flags, "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000")
 	case ccGCC:
-		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf")
+		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize")
 	default:
 		return nil, fmt.Errorf("unknown C compiler kind %q for AddressSanitizer flags (14.9)", kind)
 	}

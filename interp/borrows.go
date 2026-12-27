@@ -45,6 +45,8 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return mapKeysBorrowRec(p.ref.(*mapObj), isMut)
 	case TyMapValues:
 		return mapValuesBorrowRec(p.ref.(*mapObj), isMut)
+	case TySaves:
+		return savesBorrowRec(p.ref.(*savesObj), isMut)
 	case TySoaColumn:
 		internalf("unexpected direct borrowRec for column place")
 		return borrowRec{}
@@ -258,6 +260,16 @@ func mapValuesBorrowRec(m *mapObj, isMut bool) borrowRec {
 	}
 }
 
+func savesBorrowRec(s *savesObj, isMut bool) borrowRec {
+	return borrowRec{
+		isMut: isMut,
+		obj:   s,
+		mem:   s.mem,
+		start: s.off,
+		end:   s.off + s.count*s.layout.placeSize,
+	}
+}
+
 func poolStructBorrowRec(ps *poolStructObj, isMut bool) borrowRec {
 	return borrowRec{
 		isMut:      isMut,
@@ -406,10 +418,10 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	committed = true
 }
 
-// makeTempSlice wraps a temporary array value as a sliceView for a ref []T
+// borrowTempSlice wraps a temporary array value as a sliceView for a ref []T
 // parameter, checking the element type as makeBorrow does.
-func makeTempSlice(pt, argTyp *Type, v Value) localSlot {
-	if argTyp == nil || argTyp.Kind != TyArray || !sameType(argTyp.Elem, pt.Elem) {
+func (ev *evaluator) borrowTempSlice(pt, argTyp *Type, v Value) localSlot {
+	if argTyp == nil || argTyp.Kind != TyArray || !ev.sameType(argTyp.Elem, pt.Elem) {
 		internalf("cannot borrow temporary as slice")
 	}
 	b, ok := v.ref.([]byte)
@@ -432,13 +444,13 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		internalf("cannot borrow read-only place as mut")
 	}
 	if pt.Kind == TySoaSlice {
-		if (p.typ.Kind != TySoaSlice && p.typ.Kind != TySoaArray) || !sameType(p.typ.Elem, pt.Elem) {
+		if (p.typ.Kind != TySoaSlice && p.typ.Kind != TySoaArray) || !ev.sameType(p.typ.Elem, pt.Elem) {
 			internalf("cannot borrow type kind %d as column slice", p.typ.Kind)
 		}
 		switch p.typ.Kind {
 		case TySoaSlice:
 			checkRef(TySoaSlice, p.ref)
-			checkRefType(pt, p.ref)
+			ev.checkRefType(pt, p.ref)
 			sv := p.ref.(*soaSliceView)
 			return localSlot{ref: sv}, soaSliceBorrowRec(sv, isMut)
 		case TySoaArray:
@@ -465,13 +477,13 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		}
 	}
 	if pt.Kind == TySlice {
-		if !sameType(p.typ.Elem, pt.Elem) {
+		if !ev.sameType(p.typ.Elem, pt.Elem) {
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 		}
 		switch p.typ.Kind {
 		case TySlice:
 			checkRef(TySlice, p.ref)
-			checkRefType(pt, p.ref)
+			ev.checkRefType(pt, p.ref)
 			sv := p.ref.(*sliceView)
 			if isMut && sv.readOnly {
 				internalf("cannot borrow read-only place as mut")
@@ -497,7 +509,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyList:
 			checkRef(TyList, p.ref)
 			lh := p.ref.(*listHeader)
-			if !sameType(lh.elemType, pt.Elem) {
+			if !ev.sameType(lh.elemType, pt.Elem) {
 				internalf("list element type mismatch")
 			}
 			sv := &sliceView{
@@ -511,7 +523,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyPoolRows:
 			checkRef(TyPoolRows, p.ref)
 			pool := p.ref.(*poolObj)
-			if !sameType(pool.elemType, pt.Elem) {
+			if !ev.sameType(pool.elemType, pt.Elem) {
 				internalf("pool element type mismatch")
 			}
 			sv := pool.rowsSlice()
@@ -519,7 +531,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyMapKeys:
 			checkRef(TyMapKeys, p.ref)
 			m := p.ref.(*mapObj)
-			if !sameType(m.keyType, pt.Elem) {
+			if !ev.sameType(m.keyType, pt.Elem) {
 				internalf("map key type mismatch")
 			}
 			sv := m.keysSlice()
@@ -527,7 +539,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyMapValues:
 			checkRef(TyMapValues, p.ref)
 			m := p.ref.(*mapObj)
-			if !sameType(m.valType, pt.Elem) {
+			if !ev.sameType(m.valType, pt.Elem) {
 				internalf("map value type mismatch")
 			}
 			sv := m.valsSlice()
@@ -580,18 +592,18 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			return localSlot{}, borrowRec{}
 		}
 	}
-	if !p.typ.Equal(pt) {
+	if !ev.sameType(p.typ, pt) {
 		internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
 	}
 	switch pt.Kind {
-	case TyList, TyPool, TyMap, TyStr, TyArena:
+	case TyList, TyPool, TyMap, TySaves, TyStr, TyArena:
 		checkRef(pt.Kind, p.ref)
-		checkRefType(pt, p.ref)
+		ev.checkRefType(pt, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
 			ev.checkRef(TyStruct, p.ref)
-			checkRefType(pt, p.ref)
+			ev.checkRefType(pt, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
 		p.checkBytePlace("access to", true)

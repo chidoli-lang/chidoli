@@ -1,0 +1,61 @@
+// rule: 33.1, 33.2, 33.3
+// expect: run
+// stdout:
+// 12
+// 250
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 192
+// 63
+// 250
+// 12
+// none
+// 12
+// none
+// -1
+// none
+// end
+struct Best {
+    score: i64
+    seconds: f32
+}
+
+fn show(data: ref []u8, at: mut i64) {
+    let loaded: Option[Best] = read_bytes(data, mut at)
+    match loaded {
+        Some(best) {
+            print(best.score)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    arena a(16) {
+        var data: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut data, Best{score: 250, seconds: 1.5})
+        print(data.len)
+        for i in 0..data.len {
+            print(data[i])
+        }
+        var at: i64 = 0
+        show(data, mut at)
+        print(at)
+        show(data, mut at)
+        print(at)
+        at = -1
+        show(data, mut at)
+        print(at)
+        at = 9223372036854775807
+        show(data, mut at)
+    }
+}

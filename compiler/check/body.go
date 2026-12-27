@@ -117,6 +117,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {
+			case savesKind:
+				help = "Write `var saves: Saves[T] = alloc_saves(mut a, world, n)`."
 			case mapKind:
 				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."
 			case sliceKind, listKind, poolKind, structKind:
@@ -337,7 +339,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return e
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
-			c.proofs.columnLoop.countValues(1)
+			c.proofs.columnLoop.countValues(columnSwizzleValues)
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
@@ -413,7 +415,10 @@ func (c *checker) assignment(n *ast.Assign) {
 	default:
 		panic("unexpected assignment operator")
 	}
-	c.planAssignment(n, left)
+	if left.known() && n.Op.Kind != "=" {
+		c.countColumnAssignment(n, left.typ)
+		c.planAssignment(n, left)
+	}
 }
 
 func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {

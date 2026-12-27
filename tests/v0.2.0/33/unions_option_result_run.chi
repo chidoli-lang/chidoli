@@ -1,0 +1,248 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 46
+// 0
+// 0
+// 0
+// 0
+// 1
+// 0
+// 0
+// 0
+// 9
+// 2
+// 0
+// 0
+// 0
+// 2
+// 1
+// 0
+// 0
+// 0
+// 0
+// 1
+// 0
+// 0
+// 0
+// 0
+// 0
+// 128
+// 63
+// 0
+// 0
+// 0
+// 64
+// 0
+// 0
+// 64
+// 64
+// 0
+// 0
+// 0
+// 0
+// 255
+// 127
+// 1
+// 0
+// 0
+// 0
+// 7
+// ok
+// end
+union Item {
+    Empty
+    Byte(u8)
+    Pair(u16)
+}
+
+struct WrapItem {
+    prefix: u8
+    item: Item
+}
+
+fn reject_tag(t: u32) {
+    arena a(32) {
+        var buf: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut buf, t)
+        append_bytes(mut buf, u16(0))
+        var at: i64 = 0
+        let r: Option[Item] = read_bytes(buf, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+
+        // Also deep in a struct.
+        var dbuf: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut dbuf, u8(5))
+        append_bytes(mut dbuf, t)
+        append_bytes(mut dbuf, u16(0))
+        var dat: i64 = 0
+        let dr: Option[WrapItem] = read_bytes(dbuf, mut dat)
+        match dr {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(dat == 0)
+    }
+}
+
+fn main() {
+    arena a(64) {
+        var out: List[u8] = alloc_list(mut a, 64)
+        append_bytes(mut out, Item.Empty)
+        append_bytes(mut out, Item.Byte(9))
+        append_bytes(mut out, Item.Pair(258))
+        let o0: Option[Vec3] = None
+        let o1: Option[Vec3] = Some(Vec3{x: 1.0, y: 2.0, z: 3.0})
+        append_bytes(mut out, o0)
+        append_bytes(mut out, o1)
+        let r0: Result[i16, u8] = Ok(32767)
+        let r1: Result[i16, u8] = Err(7)
+        append_bytes(mut out, r0)
+        append_bytes(mut out, r1)
+
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let i0: Option[Item] = read_bytes(out, mut at)
+        match i0 {
+            Some(v) {
+                match v {
+                    Item.Empty {}
+                    Item.Byte(x) {
+                        assert(false)
+                    }
+                    Item.Pair(x) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let i1: Option[Item] = read_bytes(out, mut at)
+        match i1 {
+            Some(v) {
+                match v {
+                    Item.Empty {
+                        assert(false)
+                    }
+                    Item.Byte(x) {
+                        assert(x == 9)
+                    }
+                    Item.Pair(x) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let i2: Option[Item] = read_bytes(out, mut at)
+        match i2 {
+            Some(v) {
+                match v {
+                    Item.Empty {
+                        assert(false)
+                    }
+                    Item.Byte(x) {
+                        assert(false)
+                    }
+                    Item.Pair(x) {
+                        assert(x == 258)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let ro0: Option[Option[Vec3]] = read_bytes(out, mut at)
+        match ro0 {
+            Some(v) {
+                match v {
+                    Some(p) {
+                        assert(false)
+                    }
+                    None {}
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let ro1: Option[Option[Vec3]] = read_bytes(out, mut at)
+        match ro1 {
+            Some(v) {
+                match v {
+                    Some(p) {
+                        assert(p.x == 1.0 and p.y == 2.0 and p.z == 3.0)
+                    }
+                    None {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rr0: Option[Result[i16, u8]] = read_bytes(out, mut at)
+        match rr0 {
+            Some(v) {
+                match v {
+                    Ok(x) {
+                        assert(x == 32767)
+                    }
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rr1: Option[Result[i16, u8]] = read_bytes(out, mut at)
+        match rr1 {
+            Some(v) {
+                match v {
+                    Ok(x) {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 7)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == out.len)
+
+        // Wrong case numbers: first invalid, around each byte boundary, and u32 max.
+        reject_tag(3)
+        reject_tag(255)
+        reject_tag(256)
+        reject_tag(65535)
+        reject_tag(65536)
+        reject_tag(16777215)
+        reject_tag(16777216)
+        reject_tag(4294967295)
+
+        print("ok")
+    }
+}

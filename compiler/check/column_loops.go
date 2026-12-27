@@ -42,6 +42,15 @@ func (r *columnRange) countValues(n int) {
 	}
 }
 
+func (c *checker) countColumnAssignment(n *ast.Assign, t *checkedType) {
+	if t.lanes() {
+		c.proofs.columnLoop.countValues(3)
+	}
+	if !c.wideIndex(n.Target) {
+		c.proofs.columnLoop.countValues(1)
+	}
+}
+
 // wideIndex reports whether the place has an index of 64 bits.
 func (c *checker) wideIndex(e ast.Expr) bool {
 	for {
@@ -68,8 +77,7 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 		return
 	}
 	name, named := ungroup(n.Base).(*ast.Name)
-	_, counter := ungroup(n.Index).(*ast.Name)
-	if !named || !counter {
+	if !named {
 		return
 	}
 	// A column slice cannot be assigned as a whole (21.4).
@@ -93,7 +101,10 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 // value and once more if its target has no 64-bit index. A 64-bit index
 // contributes more to the frame cost of 11.3. Loops that fit are selected in
 // source order.
-const maxColumnLoopValues = 16
+const (
+	maxColumnLoopValues = 16
+	columnSwizzleValues = 1
+)
 
 func (c *checker) finishColumnRange(r *columnRange) {
 	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
@@ -154,7 +165,7 @@ func (c *checker) plainColumnType(t *checkedType) bool {
 		}
 		c.typeCache.plainColumns[t] = true
 		return true
-	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
+	case unknownKind, arrayKind, stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected column element type")

@@ -153,7 +153,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 				c.error(n.Move, "E5017", "move in a short-circuit operand", "")
 			}
 			c.stmt.transfers.transfer(n.Move, true)
-			if !result.typ.owns() || !moveOperand.allowsResource(result.typ) {
+			if !result.typ.owns() {
 				c.placementError(moveOperand, n.Position())
 				return invalid()
 			}
@@ -265,7 +265,7 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 	if a.kind == b.kind && !(a.interned && b.interned) {
 		structural := a.generic != nil || b.generic != nil
 		switch a.kind {
-		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind, mapKind:
+		case arrayKind, sliceKind, listKind, savesKind, poolKind, handleKind, optionKind, resultKind, mapKind:
 			structural = true
 		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind, laneKind:
 		default:
@@ -346,7 +346,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 			case undetermined:
 				result = undetermined
 			}
-		case sliceKind, listKind, poolKind, handleKind, optionKind:
+		case sliceKind, listKind, savesKind, poolKind, handleKind, optionKind:
 		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind, laneKind:
 			if a == b {
 				return result
@@ -411,7 +411,7 @@ func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	if t.managed() {
 		help = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
 	}
-	if t.kind == mapKind {
+	if t.kind == mapKind || t.kind == savesKind {
 		help = "Pass it with `ref` or `mut`."
 	}
 	c.error(anchor(node), "E6003", "cannot copy this place", help)
@@ -454,7 +454,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 			return copyUnknown
 		}
 		return t.copyKind
-	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
+	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, savesKind, mapKind:
 		panic("valueOrUnknown accepted a non-value type")
 	case structKind:
 	default:

@@ -1,0 +1,138 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 0
+// 1
+// 42
+// 1
+// 0
+// 0
+// 192
+// 63
+// 1
+// 254
+// ok
+// end
+type Count = distinct u16
+
+type Meters = distinct f32
+
+type Flag = distinct bool
+
+struct DeepBool {
+    head: u8
+    flag: bool
+}
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        append_bytes(mut out, false)
+        append_bytes(mut out, true)
+        append_bytes(mut out, Count(298))
+        append_bytes(mut out, Meters(1.5))
+        append_bytes(mut out, Flag(true))
+
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let b0: Option[bool] = read_bytes(out, mut at)
+        match b0 {
+            Some(v) {
+                assert(not v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let b1: Option[bool] = read_bytes(out, mut at)
+        match b1 {
+            Some(v) {
+                assert(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let c: Option[Count] = read_bytes(out, mut at)
+        match c {
+            Some(v) {
+                assert(u16(v) == 298)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let m: Option[Meters] = read_bytes(out, mut at)
+        match m {
+            Some(v) {
+                assert(f32(v) == 1.5)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let fl: Option[Flag] = read_bytes(out, mut at)
+        match fl {
+            Some(v) {
+                assert(bool(v))
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == out.len)
+
+        // Every wrong bool byte 2..255 is rejected.
+        var rejected: i64 = 0
+        var buf: [1]u8 = [0]
+        for b in 2..256 {
+            buf[0] = u8(b)
+            var p: i64 = 0
+            let r: Option[bool] = read_bytes(buf, mut p)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {
+                    assert(p == 0)
+                    rejected += 1
+                }
+            }
+        }
+        print(rejected)
+
+        // Wrong bool deep in a struct, distinct bool, and array.
+        var p: i64 = 0
+        let d: Option[DeepBool] = read_bytes([9, 2], mut p)
+        match d {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(p == 0)
+
+        let df: Option[Flag] = read_bytes([255], mut p)
+        match df {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(p == 0)
+
+        let da: Option[[2]bool] = read_bytes([1, 2], mut p)
+        match copy(da) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(p == 0)
+
+        print("ok")
+    }
+}

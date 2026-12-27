@@ -38,6 +38,7 @@ const (
 	TyMap
 	TyMapKeys
 	TyMapValues
+	TySaves
 	TySoaColumn
 	TyResource
 	TyF32x4
@@ -98,8 +99,21 @@ type Type struct {
 
 var soaLayoutMu sync.Mutex
 
-// maxAlign is the largest alignment of any type (5.5); it is a power of two.
-const maxAlign = 8
+const (
+	maxAlign       = 8         // the largest alignment of any type (5.5), a power of two
+	maxArrayLen    = 1<<31 - 1 // 5.3
+	maxGlobalBytes = 64 << 20  // 12.6
+	maxTypeSize    = 16 << 20  // 5.6
+)
+
+// checkSize refuses a value type that is too large. Its parts passed the same
+// check and lengths are at most maxArrayLen, so size has not overflowed.
+func checkSize(size int64) int64 {
+	if size > maxTypeSize {
+		failf("E4012: type larger than %d bytes", maxTypeSize)
+	}
+	return size
+}
 
 // alignRem returns n modulo maxAlign for n > 0.
 func alignRem(n int64) int64 {
@@ -321,7 +335,7 @@ func NewArrayType(elem *Type, length int64) *Type {
 	if length == 1 {
 		inner = unwrapSingle(elem)
 	}
-	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: length * elem.Size, Align: elem.Align, singleInner: inner}
+	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: checkSize(length * elem.Size), Align: elem.Align, singleInner: inner}
 }
 
 func NewSliceType(elem *Type) *Type {
@@ -334,7 +348,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 			Kind:  TySoaArray,
 			Elem:  elem,
 			Len:   0,
-			Size:  int64(len(elem.Fields)),
+			Size:  checkSize(int64(len(elem.Fields))),
 			Align: 1,
 		}
 	}
@@ -344,7 +358,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 		Kind:  TySoaArray,
 		Elem:  elem,
 		Len:   length,
-		Size:  size,
+		Size:  checkSize(size),
 		Align: elem.Align,
 	}
 }
@@ -379,6 +393,10 @@ func NewMapKeysType(key *Type) *Type {
 
 func NewMapValuesType(val *Type) *Type {
 	return &Type{Kind: TyMapValues, Elem: val, Size: 0, Align: 1}
+}
+
+func NewSavesType(elem *Type) *Type {
+	return &Type{Kind: TySaves, Name: "Saves", Elem: elem, Size: 32, Align: 8}
 }
 
 func NewSoaColumnType(elem *Type) *Type {
@@ -427,7 +445,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	return &Type{
 		Kind:         TyStruct,
 		Name:         name,
-		Size:         roundUp(offset, align),
+		Size:         checkSize(roundUp(offset, align)),
 		Align:        align,
 		Fields:       laid,
 		IsPoolStruct: isPoolStruct,
@@ -469,7 +487,7 @@ func newTaggedType(kind TypeKind, name string, cases []UnionCase) *Type {
 	return &Type{
 		Kind:       kind,
 		Name:       name,
-		Size:       roundUp(size, align),
+		Size:       checkSize(roundUp(size, align)),
 		Align:      align,
 		Cases:      cases,
 		PayloadOff: off,
@@ -552,7 +570,7 @@ func (t *Type) storage() storage {
 		return storeBytes
 	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle, TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return storeBytes
-	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn:
+	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -579,7 +597,7 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
 		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return numNone
 	case TyDistinct:
@@ -598,6 +616,21 @@ func (t *Type) IsInt() bool {
 
 func (t *Type) IsFloat() bool { return t.numClass() == numFloat }
 
+// IsPrimitive reports whether t is a primitive type (5.1).
+func (t *Type) IsPrimitive() bool {
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool:
+		return true
+	case TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap,
+		TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
+}
+
 // IsNumeric includes a distinct type with a numeric base type (5.15).
 func (t *Type) IsNumeric() bool {
 	return t.IsInt() || t.IsFloat()
@@ -605,7 +638,7 @@ func (t *Type) IsNumeric() bool {
 
 func (t *Type) IsView() bool {
 	switch t.Kind {
-	case TySlice, TySoaSlice, TyList, TyStr, TyMap:
+	case TySlice, TySoaSlice, TyList, TyStr, TyMap, TySaves:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
 		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
@@ -634,7 +667,7 @@ func (t *Type) isIndexable() bool {
 	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySoaColumn, TyResource,
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySaves, TySoaColumn, TyResource,
 		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
@@ -650,6 +683,64 @@ func (t *Type) IsManaged() bool {
 // IsNoCopy reports a view, an arena, a managed type or a resource type (5.9, 9.6, 26.1).
 func (t *Type) IsNoCopy() bool {
 	return t.IsView() || t.Kind == TyArena || t.IsManaged() || t.IsResourceType()
+}
+
+// IsByteType reports whether t is a byte type (33.1): a value type in which,
+// at any depth, no handle type stands.
+func (t *Type) IsByteType() bool {
+	return t.isByteType(map[*Type]bool{})
+}
+
+// isByteType looks at each type once: seen holds those that are byte types.
+func (t *Type) isByteType(seen map[*Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if seen[t] {
+		return true
+	}
+	ok := t.partsHaveBytes(seen)
+	if ok {
+		seen[t] = true
+	}
+	return ok
+}
+
+func (t *Type) partsHaveBytes(seen map[*Type]bool) bool {
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		return true
+	case TyDistinct:
+		return t.Base.isByteType(seen)
+	case TyStruct:
+		if t.IsPoolStruct {
+			return false
+		}
+		for _, f := range t.Fields {
+			if !f.Type.isByteType(seen) {
+				return false
+			}
+		}
+		return true
+	case TyArray, TySoaArray:
+		return t.Elem.isByteType(seen)
+	case TyUnion, TyOption, TyResult:
+		if t.IsResourceType() {
+			return false
+		}
+		for _, c := range t.Cases {
+			if c.Payload != nil && !c.Payload.isByteType(seen) {
+				return false
+			}
+		}
+		return true
+	case TyHandle, TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows,
+		TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
 }
 
 // Equal reports whether t and other denote the same Chidoli type.
@@ -678,7 +769,7 @@ func (t *Type) Equal(other *Type) bool {
 		return false
 	case TyArray, TySoaArray:
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
-	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn:
+	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySaves, TySoaColumn:
 		return t.Elem.Equal(other.Elem)
 	case TyMap:
 		return t.Key.Equal(other.Key) && t.Elem.Equal(other.Elem)
@@ -695,7 +786,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
 		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return false
 	default:

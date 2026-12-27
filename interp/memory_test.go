@@ -220,7 +220,7 @@ func TestLoadUnreadableDirectory(t *testing.T) {
 // allocate per boolean, float or integer value.
 func TestCheckRecordNoValueAllocs(t *testing.T) {
 	var buf bytes.Buffer
-	buf.WriteString("chidoli-record v0.1.0\nprogram " + strings.Repeat("0", 64) + "\n")
+	buf.WriteString("chidoli-record v0.2.0\nprogram " + strings.Repeat("0", 64) + "\n")
 	for range 10000 {
 		buf.WriteString("call f true false 0x3f800000 0x3ff0000000000000 -42 18446744073709551615 #7 none = nan\n")
 	}
@@ -236,7 +236,7 @@ func TestCheckRecordNoValueAllocs(t *testing.T) {
 	}
 	// Verify invalid forms are still rejected.
 	for _, bad := range []string{"0x7fc00000", "0x3F800000", "0x7ff8000000000000", "-0", "#0", "#9223372036854775808", "18446744073709551616", "-9223372036854775809"} {
-		rec := "chidoli-record v0.1.0\nprogram " + strings.Repeat("0", 64) + "\ncall f " + bad + " =\n"
+		rec := "chidoli-record v0.2.0\nprogram " + strings.Repeat("0", 64) + "\ncall f " + bad + " =\n"
 		if _, err := checkRecord(strings.NewReader(rec)); err == nil {
 			t.Fatalf("checkRecord accepted invalid value %q", bad)
 		}
@@ -1385,6 +1385,71 @@ fn main() {
 	}
 	if out := runCheckedOutput(t, cp); out != "0\n" {
 		t.Fatalf("output = %q, want %q", out, "0\n")
+	}
+}
+
+// TestZeroLenFilledCopyNoAlloc checks that global arrays of length 0 filled
+// with copy(big) do not allocate discarded copies, while keeping stops in the
+// element expression (rule 10.1).
+func TestZeroLenFilledCopyNoAlloc(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("let big: [128][1024]i64 = zeroed()\n")
+	const count = 16
+	for i := range count {
+		fmt.Fprintf(&b, "let empty%d: [0][128][1024]i64 = filled(copy(big))\n", i)
+	}
+	b.WriteString("let nested: [0][2][128][1024]i64 = filled(filled(copy(big)))\n")
+	b.WriteString("fn main() {\n    print(empty0.len + nested.len)\n}\n")
+
+	toks, err := Lex([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var m1, m2 runtime.MemStats
+	runtime.ReadMemStats(&m1)
+	cp, err := Check(prog)
+	runtime.ReadMemStats(&m2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBytes := m2.TotalAlloc - m1.TotalAlloc
+	t.Logf("%d zero-len filled(copy(1MiB)): Check TotalAlloc delta = %d bytes (%.2f MiB)", count+1, gotBytes, float64(gotBytes)/(1024*1024))
+	const maxBytes = 8 << 20 // big is 1 MiB; 17 discarded copies would add 17 MiB
+	if gotBytes > maxBytes {
+		t.Fatalf("Check allocated %d bytes, want <= %d", gotBytes, maxBytes)
+	}
+	if out := runCheckedOutput(t, cp); out != "0\n" {
+		t.Fatalf("output = %q, want %q", out, "0\n")
+	}
+
+	// Rule 10.1: a stop inside copy(...) of a zero-length filled(...) must still stop.
+	const stopSrc = `fn main() {
+    let a: [2][2]i64 = zeroed()
+    let i: i64 = 5
+    let z: [0][2]i64 = filled(copy(a[i]))
+    print(z.len)
+}
+`
+	toks2, err := Lex([]byte(stopSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog2, err := Parse(toks2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp2, err := Check(prog2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := Run(cp2, RunOptions{})
+	if stop == nil || stop.Code != "R0201" {
+		t.Fatalf("stop = %+v, want R0201", stop)
 	}
 }
 

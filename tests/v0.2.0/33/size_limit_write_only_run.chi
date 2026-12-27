@@ -1,0 +1,19 @@
+// rule: 33.4, 5.6
+// expect: run
+// stdout:
+// 16777216
+// 7
+// 9
+// end
+fn main() {
+    arena a(33554432) {
+        var out: List[u8] = alloc_list(mut a, 16777216)
+        var buf: [][16777216]u8 = alloc_zeroed(mut a, 1)
+        buf[0][0] = 7
+        buf[0][16777215] = 9
+        append_bytes(mut out, buf[0])
+        print(out.len)
+        print(out[0])
+        print(out[16777215])
+    }
+}

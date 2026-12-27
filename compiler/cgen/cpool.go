@@ -37,7 +37,7 @@ func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args
 		panic("unexpected pool builtin")
 	}
 	r := g.storage(at, t, "")
-	payload := g.elementAddress(elem, cLvalue(r+".u.e1"), false)
+	payload := g.elementAddress(elem, cLvalue(r).member(g.taggedPayload(t, 1).access()), false)
 	call := fmt.Sprintf("%s_%s(%s, %s, %s%s)", pool, suffix, args[0], args[1], payload, extra)
 	g.emit(at, "%s", cLvalue(r+".tag").store(call))
 	return r

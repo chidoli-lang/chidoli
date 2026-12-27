@@ -39,6 +39,7 @@ type arenaObj struct {
 	// arena is open, while still clearing tables of live ones on close.
 	pools []weak.Pointer[poolObj]
 	maps  []weak.Pointer[mapObj]
+	saves []weak.Pointer[savesObj]
 }
 
 func checkArena(mem *memObj) {

@@ -1,0 +1,155 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 66
+// 7
+// 2
+// 1
+// 0
+// 0
+// 1
+// 0
+// 0
+// 128
+// 63
+// 0
+// 0
+// 0
+// 64
+// 0
+// 0
+// 64
+// 64
+// 0
+// 0
+// 128
+// 64
+// 0
+// 0
+// 160
+// 64
+// 0
+// 0
+// 192
+// 64
+// 0
+// 0
+// 224
+// 64
+// 0
+// 0
+// 0
+// 65
+// 0
+// 0
+// 16
+// 65
+// 0
+// 0
+// 128
+// 63
+// 0
+// 0
+// 0
+// 64
+// 0
+// 0
+// 64
+// 64
+// 0
+// 0
+// 128
+// 64
+// 0
+// 0
+// 160
+// 64
+// 0
+// 0
+// 192
+// 64
+// 7
+// 258
+// true
+// 9
+// 6
+// 66
+// end
+struct Padded {
+    a: u8
+    b: i32
+    c: bool
+}
+
+fn main() {
+    arena a(128) {
+        var out: List[u8] = alloc_list(mut a, 128)
+        let p = Padded{a: 7, b: 258, c: true}
+        let v2 = Vec2{x: 1.0, y: 2.0}
+        let v3 = Vec3{x: 3.0, y: 4.0, z: 5.0}
+        let v4 = Vec4{x: 6.0, y: 7.0, z: 8.0, w: 9.0}
+        let mat: [3][2]f32 = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
+
+        // Padded has size 12 in memory, but only 6 bytes in 33.1 (no padding).
+        append_bytes(mut out, p)
+        append_bytes(mut out, v2)
+        append_bytes(mut out, v3)
+        append_bytes(mut out, v4)
+        append_bytes(mut out, mat)
+
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let rp: Option[Padded] = read_bytes(out, mut at)
+        match rp {
+            Some(v) {
+                print(v.a)
+                print(v.b)
+                print(v.c)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rv2: Option[Vec2] = read_bytes(out, mut at)
+        match rv2 {
+            Some(v) {
+                assert(v.x == 1.0 and v.y == 2.0)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rv3: Option[Vec3] = read_bytes(out, mut at)
+        match rv3 {
+            Some(v) {
+                assert(v.x == 3.0 and v.y == 4.0 and v.z == 5.0)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rv4: Option[Vec4] = read_bytes(out, mut at)
+        match rv4 {
+            Some(v) {
+                print(v.w)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rmat: Option[[3][2]f32] = read_bytes(out, mut at)
+        match copy(rmat) {
+            Some(v) {
+                print(v[2][1])
+            }
+            None {
+                assert(false)
+            }
+        }
+        print(at)
+    }
+}

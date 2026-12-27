@@ -30,6 +30,7 @@ const (
 	ListKind     = listKind
 	PoolKind     = poolKind
 	MapKind      = mapKind
+	SavesKind    = savesKind
 	HandleKind   = handleKind
 	ArenaKind    = arenaKind
 	UnionKind    = unionKind
@@ -78,7 +79,7 @@ func (t Type) UseNumber() int {
 	return 0
 }
 func (t Type) NameToken() lexer.Token {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind mapKind handleKind parameterKind laneKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind savesKind mapKind handleKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		return t.t.union.Name
@@ -163,7 +164,7 @@ func (p *Program) Field(t Type, i int) (string, Type) {
 // ColumnOffsets walks the array layout without retaining per-array offsets.
 func (p *Program) ColumnOffsets(t Type) iter.Seq2[string, int64] {
 	return func(yield func(string, int64) bool) {
-		layout := columnLayout{length: t.Length(), align: 1}
+		layout := columnWalk{length: t.Length(), align: 1}
 		for i := range p.FieldCount(t.Elem()) {
 			name, field := p.Field(t.Elem(), i)
 			offset, _ := layout.add(field.t)
@@ -318,9 +319,17 @@ func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
 		return "mut", anyPoolOrMap
 	case builtin.MutListOrMap:
 		return "mut", anyListOrMap
+	case builtin.MutSaves:
+		return "mut", anySaves
+	case builtin.MutWorld:
+		return "mut", anyWorld
+	case builtin.RefExpected:
+		return "ref", nil
 	case builtin.MutMap:
 		return "mut", anyMap
-	case builtin.RefUTF8:
+	case builtin.MutIndex:
+		return "mut", primitives["i64"]
+	case builtin.RefUTF8, builtin.RefBytes:
 		return "ref", nil
 	case builtin.RefFloats:
 		return "ref", nil
@@ -335,13 +344,13 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 	param := b.Param(i)
 	mode, typ := builtinParam(param)
 	switch {
-	case param == builtin.RefUTF8:
+	case param == builtin.RefUTF8 || param == builtin.RefBytes:
 		return mode, Type{p.byteSlice}
 	case param == builtin.RefFloats || param == builtin.MutFloats:
 		return mode, Type{p.floatSlice}
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
+	case param == builtin.RefExpected || typ == anyWorld || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
 		return mode, arg
 	default:
 		return mode, Type{typ}
@@ -364,7 +373,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind savesKind mapKind handleKind resourceKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		if t.t.generic != nil {

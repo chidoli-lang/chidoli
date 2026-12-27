@@ -82,6 +82,7 @@ func (c *checker) collectUses() *Diagnostics {
 		// Early layout order can differ from origin order. The entire
 		// closure now fits and its generic members are already specialized.
 		for _, t := range types {
+			// Built-in types are shared by all checkers: never write to them.
 			if t.layoutLimited {
 				t.layoutLimited = false
 			}
@@ -296,6 +297,8 @@ func (t *checkedType) spellingPrefix() string {
 		return ast.ListName
 	case poolKind:
 		return ast.PoolName
+	case savesKind:
+		return ast.SavesName
 	case mapKind:
 		return ast.MapName
 	case arenaKind:

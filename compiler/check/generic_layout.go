@@ -94,19 +94,14 @@ walk:
 		}
 		if !f.incomplete && t.layoutError == "" {
 			at := lexer.Position{}
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind savesKind mapKind handleKind resourceKind parameterKind laneKind
 			switch t.kind {
 			case structKind, unionKind:
 				c.layoutRecord(t)
 			case arrayKind:
 				c.sizeArray(t, at)
 			case optionKind, resultKind:
-				var l taggedLayout
-				l.add(c, t.elem)
-				if t.errType != nil {
-					l.add(c, t.errType)
-				}
-				l.finish(c, t, at)
+				c.sizeTagged(t, at)
 			default:
 				panic("unexpected specialized storage type")
 			}

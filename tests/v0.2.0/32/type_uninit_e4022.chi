@@ -1,0 +1,9 @@
+// rule: 32.1, 7.1
+// expect: compile-error E4022 line 8 column 9
+struct World {
+    items: Pool[i64]
+}
+
+fn main() {
+    var saves: Saves[World]
+}

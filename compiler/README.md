@@ -5,7 +5,7 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
+Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 
 | Package | Rules |
 | --- | --- |
@@ -25,6 +25,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `check/arguments.go` | Argument modes, borrows, and whole columns and rows (§§6.20, 20.1, 21.10, 25.2, 26.2) |
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–28) |
+| `check/bytes.go` | Byte type eligibility and diagnostics (v0.2.0 §33) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
 | `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
@@ -73,6 +74,8 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `cgen/cpool.go` | Pool built-in calls (§20) |
 | `cgen/crecord.go` | External call tracing and resource values (§§18, 19.5, 27) |
 | `cgen/cruntime.go` | Embedded runtime, entry point and stop locations (§§11, 14.8, 14.12, 18, 23, 27.5) |
+| `cgen/csaves.go` | Saved pool layouts and built-in calls (v0.2.0 §32) |
+| `cgen/cbytes.go` | Byte sizing, writing and reading (v0.2.0 §33) |
 | `cgen/csymbols.go` | Runtime symbol tracking for stack reports (§§11.8, 14) |
 | `cgen/ctagged.go` | Tagged types, case values and match translation (§§5.13–5.14, 7.10, 14) |
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |

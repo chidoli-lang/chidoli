@@ -20,7 +20,7 @@ import (
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
 	Costs   map[string]int64
-	Columns map[string]bool
+	Columns map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
 	Runtime map[string]bool
 	// Inline has the functions that the first compilation of rule 11.8 always inlines.
 	Inline map[string]bool
@@ -49,6 +49,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
+		byteFrames:     frames.Columns,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -170,6 +171,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.sourceLine = 0
 		}
 		g.emitColumnHelpers(frames.Columns)
+		g.emitByteHelpers()
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
 		if pass.peak.mut != 0 {
@@ -241,14 +243,19 @@ type generator struct {
 	tempBase                                          int
 	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
+	payloadWrappers                                   map[check.Type]bool
 	arrayCount, viewCount, taggedCount                int
+	hasSaves                                          bool
 	poolCount                                         int
 	mapCount                                          int
 	columnSliceCount                                  int
 	columnHelpers                                     map[columnHelper]bool
 	columnTables                                      map[check.Type]bool
-	columnLayouts                                     map[check.Type][]columnLayout
+	columnPrefixes                                    map[check.Type][]check.ColumnPrefix
 	pendingColumns                                    []columnHelper
+	byteHelpers                                       map[check.Type]string
+	pendingBytes                                      strings.Builder
+	byteFrames                                        map[string]bool
 	traceResources                                    bool
 	traceLayouts                                      map[check.Type]string
 	traceTypes                                        strings.Builder
@@ -395,7 +402,7 @@ func (g *generator) cType(t check.Type) string {
 			if f.next < g.program.FieldCount(f.typ) {
 				_, child = g.program.Field(f.typ, f.next)
 			}
-		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind:
+		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind, check.SavesKind:
 			if f.next == 0 {
 				child = f.typ.Elem()
 			}
@@ -492,6 +499,9 @@ func (g *generator) nameType(t check.Type) string {
 		}
 		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
 		g.poolCount++
+	case check.SavesKind:
+		g.hasSaves = true
+		name = "chd_saves"
 	case check.MapKind:
 		if g.code != nil {
 			panic("missing C map typedef")
@@ -564,6 +574,9 @@ func (g *generator) emitType(t check.Type) {
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
 		g.emitRuntimeMacro("CHD_DEFINE_POOL", name, g.elementType(t.Elem()), g.typeNames[t.Elem()])
+	case check.SavesKind:
+		g.emitWorld(t.Elem())
+		return
 	case check.MapKind:
 		g.emitMapType(t, name)
 	case check.SliceKind, check.ListKind:
@@ -608,7 +621,7 @@ func (g *generator) emitType(t check.Type) {
 }
 
 func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind ResourceKind parameterKind
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
@@ -621,7 +634,7 @@ func scalarConstant(t check.Type) bool {
 
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		return g.scalar(t, v.IntegerBits())
@@ -636,7 +649,7 @@ func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string 
 
 func (g *generator) scalar(t check.Type, bits uint64) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
+	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		if t.Unsigned() {
@@ -752,7 +765,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 			return t.Depth() <= staticZeroPayloadDepth && entry(path, "{0}")
 		}
 		// Each child costs at least one entry, even when a fill shares it.
-		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind HandleKind ResourceKind parameterKind
+		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 		switch t.Kind() {
 		case check.LaneKind:
 			if t.Length() > int64(entries) {
@@ -816,7 +829,8 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				return false
 			}
 			if v.Len() != 0 {
-				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", tag), false)
+				payload := g.taggedPayload(t, v.Tag())
+				return walk(payload.typ, v.Element(0), extend(path, ".", payload.access()), false)
 			}
 		default:
 			panic("unexpected composite constant")
@@ -910,7 +924,8 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 				stack[i].body = body
 			}
 		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", v.Tag())), f.body)
+			payload := g.taggedPayload(t, v.Tag())
+			body := add(payload.typ, v.Element(0), cLvalue("chd_out->"+payload.access()), f.body)
 			stack[i].body = body
 		default:
 			panic("unexpected composite constant")
@@ -940,7 +955,7 @@ func pointerParam(mode lexer.Kind, t check.Type) bool {
 	switch t.Kind() {
 	case check.ResourceKind, check.SliceKind, check.StringKind:
 		return false
-	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind, check.LaneKind:
+	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind, check.SavesKind, check.LaneKind:
 		return mode != "" && mode != "move"
 	default:
 		panic("unexpected parameter type")
@@ -1109,7 +1124,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 				g.paramAccess[p.Name.Position] = member
 				continue
 			}
-		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind, check.MapKind:
+		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind, check.SavesKind, check.MapKind:
 		default:
 			panic("unexpected parameter type")
 		}

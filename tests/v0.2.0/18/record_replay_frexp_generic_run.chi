@@ -1,0 +1,20 @@
+// rule: 18.5, 24.3, 27.4
+// expect: run
+// stdout:
+// 0.5
+// 4
+// end
+extern "frexp" fn c_frexp(x: f64, exp: mut i32) -> f64
+
+fn wrap[T](x: f64, tag: T) -> T {
+    var e: i32 = 0
+    let m = c_frexp(x, mut e)
+    print(m)
+    print(e)
+    return copy(tag)
+}
+
+fn main() {
+    let r = wrap(8.0, true)
+    assert(r)
+}

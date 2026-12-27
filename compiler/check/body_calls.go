@@ -17,7 +17,10 @@ func (c *checker) sliceType(elem *checkedType) *checkedType {
 func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *checkedType, copyValue bool) expression {
 	arg, param := n.Args[i], b.Param(i)
 	mode, typ := builtinParam(param)
-	if param == builtin.RefUTF8 {
+	if param == builtin.RefExpected {
+		typ = want
+	}
+	if param == builtin.RefUTF8 || param == builtin.RefBytes {
 		typ = c.byteSliceType()
 	}
 	if param == builtin.RefFloats || param == builtin.MutFloats {
@@ -230,10 +233,55 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
-	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool, builtin.AllocateMap:
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool, builtin.AllocateMap, builtin.AllocateSaves:
 		return c.allocation(n, entry, want)
 	case builtin.PoolElement, builtin.Get, builtin.PoolSet, builtin.Remove, builtin.PoolIndex, builtin.MapPut:
 		return c.rowCall(n, entry)
+	case builtin.Save, builtin.Restore:
+		first := c.builtinArgument(n, entry, 0, nil, false)
+		expected := unknown
+		if entry.Op == builtin.Save {
+			if first.known() {
+				expected = first.typ.elem
+			}
+			c.indexArgument(n.Args[1])
+			c.builtinArgument(n, entry, 2, expected, false)
+		} else {
+			if first.known() {
+				expected = c.registerBodyComposite(c.internComposite(newSavesType(first.typ)))
+			}
+			c.builtinArgument(n, entry, 1, expected, false)
+			c.indexArgument(n.Args[2])
+		}
+		c.function.body.checks[n.Callee.Position] = boundsCheck
+	case builtin.AppendBytes:
+		list := c.builtinArgument(n, entry, 0, nil, false)
+		if list.known() && list.typ.elem != primitives["u8"] && list.typ.elem != unknown {
+			c.error(anchor(n.Args[0].Value), "E4001", "expected List[u8]", "")
+		}
+		arg := n.Args[1]
+		if c.argumentMode(arg, false) {
+			v := c.expr(arg.Value, nil)
+			c.recordBorrow(arg)
+			if v.known() && c.checkByteType(n, v.typ, true) {
+				c.borrowColumnElement(arg.Value, v, v.typ)
+			}
+		}
+	case builtin.ReadBytes:
+		if want == nil || want != unknown && want.kind != optionKind {
+			if want == nil {
+				c.error(n.Callee.Position, "E4009", "cannot determine read type", "Write the type: `let x: Option[T] = read_bytes(data, mut at)`.")
+			} else {
+				c.error(n.Callee.Position, "E4001", "read_bytes requires an Option result", "")
+			}
+			c.uncheckedArguments(n)
+			return invalid()
+		}
+		data := c.builtinArgument(n, entry, 0, nil, false)
+		at := c.builtinArgument(n, entry, 1, nil, false)
+		if want != unknown && c.checkByteType(n, want.elem, false) && data.known() && at.known() {
+			return expression{typ: want}
+		}
 	case builtin.Append, builtin.Clear:
 		list := c.builtinArgument(n, entry, 0, nil, false)
 		if entry.Op == builtin.Append {
@@ -306,6 +354,8 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 		kind = listKind
 	case builtin.AllocatePool:
 		kind = poolKind
+	case builtin.AllocateSaves:
+		kind = savesKind
 	case builtin.AllocateMap:
 		kind = mapKind
 	default:
@@ -321,8 +371,17 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 		return invalid()
 	}
 	arena := c.builtinArgument(n, b, 0, nil, false)
-	count := c.builtinArgument(n, b, 1, primitives["i64"], false)
-	valid := arena.known() && count.known()
+	valid := arena.known()
+	countIndex := 1
+	if b.Op == builtin.AllocateSaves {
+		world := unknown
+		if want != unknown {
+			world = want.elem
+		}
+		valid = c.builtinArgument(n, b, 1, world, false).known() && valid
+		countIndex = 2
+	}
+	valid = c.builtinArgument(n, b, countIndex, primitives["i64"], false).known() && valid
 	if b.Op == builtin.AllocateZeroed && want != unknown && c.storesParameter(want.elem) {
 		c.error(n.Callee.Position, "E4020", "allocation element has a type parameter", genericZeroHelp)
 		valid = false

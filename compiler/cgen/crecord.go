@@ -11,7 +11,7 @@ import (
 // Version is that of the specification, in the first line of a record (18.2)
 // and in stored result keys. It is not the version of the release: with another
 // value the interpreter, and compilers with the old value, refuse the record.
-const Version = "v0.1.0"
+const Version = "v0.2.0"
 
 // RecordHeader is the first line written by run --record and read by run --replay.
 const RecordHeader = "chidoli-record " + Version + "\n"
@@ -138,7 +138,7 @@ func (g *generator) traceLayout(t check.Type) string {
 	name := fmt.Sprintf("chd_value_%d", len(g.traceLayouts))
 	g.traceLayouts[t] = name
 	var layout string
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		layout = ".scalar = CHD_HEX_" + t.PrimitiveName()

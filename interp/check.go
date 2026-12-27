@@ -25,6 +25,8 @@ type checkStats struct {
 	typesMade     uint64
 	arrayLenEvals uint64
 	unifyVisits   uint64
+	fnInstKeys    uint64
+	floatParses   uint64
 }
 
 type handleFixup struct {
@@ -44,6 +46,11 @@ const (
 	globalVisiting
 	globalDone
 )
+
+type fnInstKey struct {
+	fn   *FnDecl
+	args [4]*Type
+}
 
 type checker struct {
 	prog               *Program
@@ -66,14 +73,20 @@ type checker struct {
 	structInsts  map[string]*Type
 	unionInsts   map[string]*Type
 	fnInsts      map[string]*FnDecl
+	fnInstCache  map[fnInstKey]*FnDecl
+	floatCache   map[floatCacheKey]floatCacheVal
 	arrayLens    map[Expr]int64
 	formalTypes  map[formalTypeKey]*formalTypeEntry
 	useTokens    int
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
 
-	curFn  *FnDecl
-	scopes []map[string]localVar
+	curFn     *FnDecl
+	scopes    []map[string]localVar
+	inConst   bool
+	loopDepth int
+
+	globalBytes int64 // the sizes of the global constants so far (12.6)
 }
 
 func qualModName(modName, name string) string {
@@ -135,6 +148,8 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		structInsts:        make(map[string]*Type),
 		unionInsts:         make(map[string]*Type),
 		fnInsts:            make(map[string]*FnDecl),
+		fnInstCache:        make(map[fnInstKey]*FnDecl),
+		floatCache:         make(map[floatCacheKey]floatCacheVal),
 		arrayLens:          make(map[Expr]int64),
 		formalTypes:        make(map[formalTypeKey]*formalTypeEntry),
 	}
@@ -253,12 +268,12 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	for _, m := range mods {
 		for _, f := range m.Prog.Funcs {
 			if len(f.TypeParams) == 0 {
-				f.code = lowerFunc(f, &c.stats.placeVisits)
+				f.code = lowerFunc(f, &c.stats, c.floatCache)
 			}
 		}
 	}
 	for _, f := range c.instFuncs {
-		f.code = lowerFunc(f, &c.stats.placeVisits)
+		f.code = lowerFunc(f, &c.stats, c.floatCache)
 	}
 	mainFn := mods[0].funcs["main"]
 	if mainFn == nil {
@@ -377,9 +392,12 @@ func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 	c.curMod, c.typeEnv = dd.Mod, nil
 	base := c.resolveType(dd.Base)
 	c.curMod, c.typeEnv = savedMod, savedEnv
+	delete(c.resolvingDistincts, dd)
+	if !base.IsPrimitive() {
+		failf("E4020: distinct type %q base must be a primitive type at %d:%d", dd.Name, dd.Pos.Line, dd.Pos.Col)
+	}
 	dd.Resolved = c.recordType(NewDistinctType(dd.Name, base))
 	dd.Resolved.ModName = dd.Mod.Name
-	delete(c.resolvingDistincts, dd)
 	return dd.Resolved
 }
 
@@ -388,17 +406,21 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 		return n
 	}
 	c.stats.arrayLenEvals++
-	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
-	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
-	c.checkExpr(lenExpr, nil)
-	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
+	savedFn, savedScopes, savedEnv, savedConst := c.curFn, c.scopes, c.typeEnv, c.inConst
+	c.curFn, c.scopes, c.typeEnv, c.inConst = nil, nil, nil, true
+	lenTyp := c.checkExpr(lenExpr, nil)
+	c.curFn, c.scopes, c.typeEnv, c.inConst = savedFn, savedScopes, savedEnv, savedConst
+	if lenTyp == nil || !lenTyp.IsPrimitive() || !lenTyp.IsInt() {
+		failf("E4010: array length must have an integer type at %d:%d", pos.Line, pos.Col)
+	}
 	v, stop := c.evalConst(lenExpr)
 	if stop != nil {
 		failf("const eval stop[%s] at %s:%d:%d: %s", stop.Code, c.curMod.Path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 	}
+	// A u64 from 2^63 on is negative here, so it is refused too.
 	n := int64(v.u)
-	if n < 0 {
-		failf("negative array length %d at %d:%d", n, pos.Line, pos.Col)
+	if n < 0 || n > maxArrayLen {
+		failf("E4010: negative array length, or one over 2^31 - 1, at %d:%d", pos.Line, pos.Col)
 	}
 	if c.arrayLens != nil {
 		c.arrayLens[lenExpr] = n
@@ -519,6 +541,12 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			failf("E4020: Pool element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewPoolType(elem))
+	case *SavesTypeExpr:
+		elem := c.resolveType(t.Elem)
+		if !elem.IsManaged() {
+			failf("E4020: Saves element must be a pool or pool struct at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return c.recordType(NewSavesType(elem))
 	case *MapTypeExpr:
 		key := c.resolveType(t.Key)
 		if !key.IsMapKey() {
@@ -542,15 +570,16 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	}
 }
 
-// collectDeps returns the unresolved global constants named in e (in source
-// order). Declared types need no walk: an array length is an integer, and an
+// collectDeps returns the unresolved global constants named in the initializer
+// of gl (in source order), which must be there (6.10). Declared types need no walk: an array length is an integer, and an
 // integer constant expression can only name primitive or distinct constants
 // (6.9), so resolveType inside evalGlobal can re-enter resolveGlobal at most
 // once.
-func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
-	if e == nil {
-		return nil
+func (c *checker) collectDeps(gl *LetDecl) []*LetDecl {
+	if gl.Init == nil {
+		failf("E7002: global constant %q needs an initializer at %d:%d", gl.Name, gl.Pos.Line, gl.Pos.Col)
 	}
+	mod, e := gl.Mod, gl.Init
 	var buf [16]Expr
 	work := append(buf[:0], e)
 	var deps []*LetDecl
@@ -612,7 +641,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 	case globalVisiting:
 		failf("E7003: cyclic global constant %q at %d:%d", root.Name, root.Pos.Line, root.Pos.Col)
 	}
-	deps := c.collectDeps(root.Mod, root.Init)
+	deps := c.collectDeps(root)
 	c.globalState[root.Slot] = globalVisiting
 	if len(deps) == 0 {
 		c.evalGlobal(root)
@@ -636,7 +665,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 				failf("E7003: cyclic global constant %q at %d:%d", dep.Name, dep.Pos.Line, dep.Pos.Col)
 			case globalUnvisited:
 				c.globalState[dep.Slot] = globalVisiting
-				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Mod, dep.Init)})
+				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep)})
 			}
 			continue
 		}
@@ -648,18 +677,25 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 }
 
 func (c *checker) evalGlobal(gl *LetDecl) {
-	savedFn, savedScopes, savedEnv, savedMod := c.curFn, c.scopes, c.typeEnv, c.curMod
-	c.curFn, c.scopes, c.typeEnv, c.curMod = nil, nil, nil, gl.Mod
+	savedFn, savedScopes, savedEnv, savedMod, savedConst := c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst
+	c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst = nil, nil, nil, gl.Mod, true
 	var expected *Type
 	if gl.Type != nil {
 		expected = c.resolveType(gl.Type)
 	}
 	initTyp := c.checkExpr(gl.Init, expected)
-	c.curFn, c.scopes, c.typeEnv, c.curMod = savedFn, savedScopes, savedEnv, savedMod
+	c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst = savedFn, savedScopes, savedEnv, savedMod, savedConst
 	if expected != nil {
+		if initTyp == nil || !initTyp.Equal(expected) {
+			pos := exprPos(gl.Init)
+			failf("E4001: global %q initializer type mismatch at %d:%d", gl.Name, pos.Line, pos.Col)
+		}
 		gl.ResolvedType = expected
 	} else {
 		gl.ResolvedType = initTyp
+	}
+	if c.globalBytes += gl.ResolvedType.Size; c.globalBytes > maxGlobalBytes {
+		failf("E9001: global constants exceed %d bytes at %d:%d", maxGlobalBytes, gl.Pos.Line, gl.Pos.Col)
 	}
 	v, stop := c.evalConst(gl.Init)
 	if stop != nil {
@@ -778,6 +814,10 @@ func (c *checker) checkStmt(st Stmt) {
 		s.Slot, s.IsBytes = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
 	case *AssignStmt:
 		tTyp := c.checkExpr(s.Target, nil)
+		if !isPlace(s.Target, &c.stats.placeVisits) {
+			pos := exprPos(s.Target)
+			failf("E5008: assignment target is not a place at %d:%d", pos.Line, pos.Col)
+		}
 		c.checkAssignTargetLocalMutable(s.Target, s.Op)
 		if s.Op == TokShlEq || s.Op == TokShrEq {
 			c.checkDefaultExpected(s.Value, TypeU32)
@@ -819,20 +859,31 @@ func (c *checker) checkStmt(st Stmt) {
 		s.IterType = c.checkPair(s.Start, s.End, nil)
 		c.pushScope()
 		s.Slot, _ = c.addLocal(s.VarName, s.IterType, false, false)
+		c.loopDepth++
 		c.checkBlock(s.Body)
+		c.loopDepth--
 		c.popScope()
 	case *ForCondStmt:
 		if s.Cond != nil {
 			c.checkDefaultExpected(s.Cond, TypeBool)
 		}
+		c.loopDepth++
 		c.checkBlock(s.Body)
+		c.loopDepth--
 	case *ArenaStmt:
 		c.checkExpr(s.Capacity, TypeI64)
 		c.pushScope()
 		s.Slot, _ = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
-	case *BreakStmt, *ContinueStmt:
+	case *BreakStmt:
+		if c.loopDepth == 0 {
+			failf("E5005: break outside loop at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
+	case *ContinueStmt:
+		if c.loopDepth == 0 {
+			failf("E5005: continue outside loop at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
 	case *ReturnStmt:
 		if s.Value != nil && c.curFn.ReturnType == nil {
 			failf("E4016: return with value in function without return type at %d:%d", s.Pos.Line, s.Pos.Col)
@@ -865,6 +916,9 @@ func (c *checker) checkStmt(st Stmt) {
 			}
 			c.pushScope()
 			if arm.Binding != "" {
+				if st.Cases[arm.CaseIdx].Payload == nil {
+					failf("E4007: case %q has no payload at %d:%d", arm.Case, arm.CasePos.Line, arm.CasePos.Col)
+				}
 				arm.PayloadType = st.Cases[arm.CaseIdx].Payload
 				arm.Slot, arm.IsBytes = c.addLocal(arm.Binding, arm.PayloadType, false, false)
 			}
@@ -1160,14 +1214,18 @@ func exprPos(e Expr) Pos {
 	}
 }
 
-func poolRowsPos(e Expr) Pos {
+func unparen(e Expr) Expr {
 	for {
-		if p, ok := e.(*ParenExpr); ok {
-			e = p.Inner
-			continue
+		p, ok := e.(*ParenExpr)
+		if !ok {
+			return e
 		}
-		break
+		e = p.Inner
 	}
+}
+
+func poolRowsPos(e Expr) Pos {
+	e = unparen(e)
 	if f, ok := e.(*FieldExpr); ok {
 		return f.Pos
 	}
@@ -1273,7 +1331,10 @@ doneSpine:
 				opExp = nil
 			}
 			if lt.IsVector() {
-				c.checkExpr(b.Right, TypeF32)
+				if c.checkExpr(b.Right, TypeF32) != TypeF32 {
+					pos := exprPos(b.Right)
+					failf("E4001: vector operator needs an f32 on its right at %d:%d", pos.Line, pos.Col)
+				}
 				b.Typ = lt
 			} else if c.isLiteralExpr(b.Right) {
 				c.checkExpr(b.Right, lt)
@@ -1288,6 +1349,9 @@ doneSpine:
 				}
 			}
 		case TokPlus, TokMinus, TokPercent, TokAmp, TokPipe, TokCaret:
+			if lt != nil && lt.Prim().Kind == TyBool {
+				failf("E4002: operator not defined on bool at %d:%d", b.OpPos.Line, b.OpPos.Col)
+			}
 			if c.isLiteralExpr(b.Right) {
 				c.checkExpr(b.Right, lt)
 			} else {
@@ -1449,6 +1513,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *QuestionExpr:
 		// e has no expected type (5.16); the type of e? is that of the payload
 		// of Some or Ok (7.11).
+		if c.inConst {
+			failf("E7002: ? is not allowed in a constant expression at %d:%d", x.Pos.Line, x.Pos.Col)
+		}
 		t := c.checkExpr(x.Operand, nil)
 		goesOn, _ := questionCases(t)
 		x.Typ = t.Cases[goesOn].Payload
@@ -1704,13 +1771,31 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 	return t
 }
 
+// validPrimConv reports whether from may be converted to primitive type to
+// (5.15, 6.14).
+func validPrimConv(from, to *Type) bool {
+	if from == nil {
+		return false
+	}
+	if from.Kind == TyDistinct {
+		return from.Base == to
+	}
+	if to.Kind == TyBool {
+		return false
+	}
+	return from.IsPrimitive() && from.IsNumeric() && from.Kind != to.Kind
+}
+
 func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if call.Module == "" {
 		if pt := PrimitiveType(call.Name); pt != nil {
 			requireArgs(call, 1)
 			checkArgMut(call, 0, false)
 			call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
-			c.checkExpr(call.Args[0], nil)
+			argTyp := c.checkExpr(call.Args[0], nil)
+			if !validPrimConv(argTyp, pt) {
+				failf("E4014: invalid conversion to %s at %d:%d", pt.Name, call.NamePos.Line, call.NamePos.Col)
+			}
 			return pt
 		}
 	}
@@ -1721,8 +1806,32 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		checkArgMut(call, 0, false)
 		dt := c.resolveDistinct(dd)
 		call.Kind, call.ConvType, call.Typ = CallConv, dt, dt
-		c.checkExpr(call.Args[0], dt.Base)
+		argTyp := c.checkExpr(call.Args[0], dt.Base)
+		if argTyp == nil || !argTyp.Equal(dt.Base) {
+			pos := exprPos(call.Args[0])
+			failf("E4001: cannot convert to %s at %d:%d", dt.Name, pos.Line, pos.Col)
+		}
 		return dt
+	}
+	if c.inConst {
+		if call.Module == "" {
+			if kind, ok := builtinByName[call.Name]; ok {
+				switch kind {
+				case CallCopy:
+					if len(call.Args) == 1 {
+						if _, named := unparen(call.Args[0]).(*IdentExpr); !named {
+							pos := exprPos(call.Args[0])
+							failf("E7002: copy in a constant expression needs the name of a global constant at %d:%d", pos.Line, pos.Col)
+						}
+					}
+					return c.checkBuiltin(call, kind, expected)
+				case CallZeroed, CallFilled:
+					return c.checkBuiltin(call, kind, expected)
+				}
+			}
+		}
+		failf("E7002: call to %q is not allowed in a constant expression at %d:%d",
+			qualModName(call.Module, call.Name), call.NamePos.Line, call.NamePos.Col)
 	}
 	if x, ok := m.externs[call.Name]; ok {
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
@@ -1793,7 +1902,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	}
 	call.Kind = kind
 	// Borrowed and copied arguments are typed by their mode; the cases below
-	// type the arguments passed as values.
+	// type value arguments and ref arguments whose expected type comes from
+	// the call (alloc_saves, save, restore).
 	for i, p := range info.params {
 		switch p.mode {
 		case argValue:
@@ -1806,6 +1916,9 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 				c.checkExpr(call.Args[i], p.typ)
 			}
 		case argRef:
+			if kind == CallAllocSaves || kind == CallSave || kind == CallRestore {
+				continue
+			}
 			if p.typ != nil && p.typ.Kind == TySlice {
 				c.checkSliceArg(call.Args[i], p.typ, true)
 			} else {
@@ -1840,6 +1953,10 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: select with mask requires matching lanes or mask operands at %d:%d", pos.Line, pos.Col)
 		}
 	case CallCopy:
+		if !isPlace(args[0], &c.stats.placeVisits) {
+			pos := exprPos(args[0])
+			failf("E6002: copy argument is not a place at %d:%d", pos.Line, pos.Col)
+		}
 		call.Typ = args[0].GetType()
 	case CallZeroed:
 		if expected == nil {
@@ -2009,6 +2126,52 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[1], mt.Key)
 		c.checkExpr(args[2], mt.Elem)
 		call.Typ = NewOptionType(mt.Elem)
+	case CallAllocSaves:
+		if expected == nil {
+			failf("E4009: alloc_saves() without expected saves type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TySaves {
+			failf("E4001: alloc_saves() with non-saves expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		wt := c.checkExpr(args[1], expected.Elem)
+		if wt == nil || !wt.Equal(expected.Elem) {
+			pos := exprPos(args[1])
+			failf("E4001: alloc_saves() world type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+		call.Typ = expected
+		c.checkExpr(args[2], TypeI64)
+	case CallSave:
+		st := args[0].GetType()
+		if st == nil || st.Kind != TySaves {
+			pos := exprPos(args[0])
+			failf("E4001: save() target is not a Saves at %d:%d", pos.Line, pos.Col)
+		}
+		it := c.checkDefaultExpected(args[1], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[1])
+			failf("E4001: save() index must be an integer at %d:%d", pos.Line, pos.Col)
+		}
+		wt := c.checkExpr(args[2], st.Elem)
+		if wt == nil || !wt.Equal(st.Elem) {
+			pos := exprPos(args[2])
+			failf("E4001: save() world type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+	case CallRestore:
+		wt := args[0].GetType()
+		if wt == nil || !wt.IsManaged() {
+			pos := exprPos(args[0])
+			failf("E4001: restore() target is not a pool or pool struct at %d:%d", pos.Line, pos.Col)
+		}
+		st := c.checkExpr(args[1], NewSavesType(wt))
+		if st == nil || st.Kind != TySaves || !st.Elem.Equal(wt) {
+			pos := exprPos(args[1])
+			failf("E4001: restore() saves type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+		it := c.checkDefaultExpected(args[2], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[2])
+			failf("E4001: restore() index must be an integer at %d:%d", pos.Line, pos.Col)
+		}
 	case CallLoad4, CallLoad8:
 		it := c.checkDefaultExpected(args[1], TypeI64)
 		if !it.IsInt() {
@@ -2045,6 +2208,31 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: count_of() requires a mask at %d:%d", pos.Line, pos.Col)
 		}
 		call.Typ = TypeI64
+	case CallAppendBytes:
+		lt := args[0].GetType()
+		if lt == nil || lt.Kind != TyList || lt.Elem.Kind != TyU8 {
+			pos := exprPos(args[0])
+			failf("E4001: append_bytes() target is not a List[u8] at %d:%d", pos.Line, pos.Col)
+		}
+		vt := args[1].GetType()
+		if vt == nil || vt.IsNoCopy() || vt.isRowsView() || vt.Kind == TySoaColumn {
+			pos := exprPos(args[1])
+			failf("E4001: append_bytes() value is not a value type at %d:%d", pos.Line, pos.Col)
+		}
+		if !vt.IsByteType() {
+			failf("E4020: append_bytes() value is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+	case CallReadBytes:
+		if expected == nil {
+			failf("E4009: read_bytes() without expected Option type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TyOption {
+			failf("E4001: read_bytes() with non-Option expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if !expected.Elem.IsByteType() {
+			failf("E4020: read_bytes() element type is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Typ = expected
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}

@@ -17,6 +17,7 @@ func TestFormat(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, want string
 	}{
+		{"16.2 saves", "fn f(s:ref Saves [ Pool [ u8 ] ]){}", "fn f(s: ref Saves[Pool[u8]]) {}\n"},
 		{"line endings", "\r\n\tfn main() {} \r\n\r\n", "fn main() {}\n"},
 		{"line endings after comments", "// a\r\nfn main() {}  // b\r\n", "// a\nfn main() {}  // b\n"},
 		{"missing final LF", "fn main() {}", "fn main() {}\n"},

@@ -215,20 +215,40 @@ type placeRef struct {
 	soaIndex int64      // element index i for an element ps[i], or field index for a column ps.field
 }
 
-func sameType(a, b *Type) bool {
-	return a != nil && (a == b || a.Equal(b))
+// sameType reports whether a and b are the same resolved type. It remembers
+// the pairs that agreed, so that deep types are compared once in a run.
+func (ev *evaluator) sameType(a, b *Type) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	pair := typePair{a, b}
+	if _, ok := ev.equalTypes[pair]; ok {
+		return true
+	}
+	ev.typeEqCalls++
+	if !a.Equal(b) {
+		return false
+	}
+	if ev.equalTypes == nil {
+		ev.equalTypes = make(map[typePair]struct{})
+	}
+	ev.equalTypes[pair] = struct{}{}
+	return true
 }
 
 // checkRefType checks that ref is a value of the reference-stored type typ,
 // with the same kind and element type (5.8).
-func checkRefType(typ *Type, ref any) {
+func (ev *evaluator) checkRefType(typ *Type, ref any) {
 	switch typ.Kind {
 	case TySlice:
 		sv, ok := ref.(*sliceView)
 		if !ok || sv == nil {
 			internalf("expected slice, got %T", ref)
 		}
-		if !sameType(sv.elemType, typ.Elem) {
+		if !ev.sameType(sv.elemType, typ.Elem) {
 			internalf("slice element type mismatch")
 		}
 	case TySoaSlice:
@@ -236,7 +256,7 @@ func checkRefType(typ *Type, ref any) {
 		if !ok || sv == nil {
 			internalf("expected column slice, got %T", ref)
 		}
-		if !sameType(sv.elemType, typ.Elem) {
+		if !ev.sameType(sv.elemType, typ.Elem) {
 			internalf("column slice element type mismatch")
 		}
 	case TyList:
@@ -244,7 +264,7 @@ func checkRefType(typ *Type, ref any) {
 		if !ok || lh == nil {
 			internalf("expected list, got %T", ref)
 		}
-		if !sameType(lh.elemType, typ.Elem) {
+		if !ev.sameType(lh.elemType, typ.Elem) {
 			internalf("list element type mismatch")
 		}
 	case TyStr:
@@ -262,7 +282,7 @@ func checkRefType(typ *Type, ref any) {
 		if !ok || p == nil {
 			internalf("expected pool, got %T", ref)
 		}
-		if !sameType(p.elemType, typ.Elem) {
+		if !ev.sameType(p.elemType, typ.Elem) {
 			internalf("pool element type mismatch")
 		}
 	case TyMap:
@@ -270,15 +290,23 @@ func checkRefType(typ *Type, ref any) {
 		if !ok || m == nil {
 			internalf("expected map, got %T", ref)
 		}
-		if !sameType(m.keyType, typ.Key) || !sameType(m.valType, typ.Elem) {
+		if !ev.sameType(m.keyType, typ.Key) || !ev.sameType(m.valType, typ.Elem) {
 			internalf("map type mismatch")
+		}
+	case TySaves:
+		s, ok := ref.(*savesObj)
+		if !ok || s == nil {
+			internalf("expected saves, got %T", ref)
+		}
+		if !ev.sameType(s.elemType, typ.Elem) {
+			internalf("saves element type mismatch")
 		}
 	case TyStruct:
 		ps, ok := ref.(*poolStructObj)
 		if !ok || ps == nil {
 			internalf("expected pool struct, got %T", ref)
 		}
-		if !sameType(ps.typ, typ) {
+		if !ev.sameType(ps.typ, typ) {
 			internalf("pool struct type mismatch")
 		}
 	default:
@@ -331,6 +359,9 @@ func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
 	case TyMap, TyMapKeys, TyMapValues:
 		m, _ := ref.(*mapObj)
 		checkMap(m)
+	case TySaves:
+		s, _ := ref.(*savesObj)
+		checkSaves(s)
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
 		checkPoolStruct(ps, poolVisits)
@@ -378,7 +409,7 @@ func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
 	switch typ.storage() {
 	case storeRef:
-		checkRefType(typ, v.ref)
+		ev.checkRefType(typ, v.ref)
 		return localSlot{ref: v.ref}
 	case storeScalar, storeBytes:
 		buf := make([]byte, typ.Size)

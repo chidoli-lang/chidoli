@@ -1,0 +1,11 @@
+// rule: 32.5, 8.3
+// expect: compile-error E5003 line 8 column 14
+struct World {
+    enemies: Pool[i64]
+}
+
+fn bad(saves: ref Saves[World], world: ref World) {
+    save(mut saves, 0, world)
+}
+
+fn main() {}
