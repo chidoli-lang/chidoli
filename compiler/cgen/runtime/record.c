@@ -1,7 +1,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
-// First extra file passed by execute in compiler/cmd/chidoli/build.go.
+// First extra file passed by execute in compiler/cmd/chidoli.
 enum { chd_record = 3 };
 static void chd_begin(void) {
     int chd_flags = fcntl(chd_record, F_GETFL);

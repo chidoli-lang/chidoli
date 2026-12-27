@@ -1387,3 +1387,160 @@ fn main() {
 		t.Fatalf("output = %q, want %q", out, "0\n")
 	}
 }
+
+// TestTryPlanArena checks tryPlanArena directly (rules 10.5, 10.10, 21.6, 25.4):
+// it reports capacity failure without stopping and leaves ar.used unchanged,
+// including when only the second or third range does not fit.
+func TestTryPlanArena(t *testing.T) {
+	t.Parallel()
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+
+	// 3 ranges (map-like): table (align 4, extra 32), keys (align 1, elem 1), vals (align 8, elem 8).
+	// From used=1 with n=3:
+	//   range 0: start=4, end=36
+	//   range 1: start=36, end=39
+	//   range 2: start=40, end=64
+	ranges := []arenaRange{
+		{align: 4, extra: 32},
+		{align: 1, elem: 1},
+		{align: 8, elem: 8},
+	}
+
+	t.Run("fits_without_modifying_arena", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 64, used: 1}
+		starts, newUsed, ok := ev.tryPlanArena(ar, 3, "neg", pos, ranges...)
+		if !ok {
+			t.Fatalf("expected ok=true for cap=64, got false")
+		}
+		if starts != ([3]int64{4, 36, 40}) || newUsed != 64 {
+			t.Fatalf("got starts=%v newUsed=%d, want [4 36 40] 64", starts, newUsed)
+		}
+		if ar.used != 1 {
+			t.Fatalf("tryPlanArena modified ar.used to %d, want 1", ar.used)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		cap  int64
+		used int64
+		n    int64
+		rngs []arenaRange
+	}{
+		{
+			name: "first_range_align_overflow",
+			cap:  3,
+			used: 1,
+			n:    0,
+			rngs: ranges,
+		},
+		{
+			name: "first_range_size_overflow",
+			cap:  35,
+			used: 1,
+			n:    3,
+			rngs: ranges[:1],
+		},
+		{
+			name: "only_second_range_align_overflow",
+			cap:  39,
+			used: 1,
+			n:    0,
+			rngs: []arenaRange{
+				{align: 4, extra: 32}, // 4..36 fits
+				{align: 8, elem: 8},   // roundUp(36, 8) = 40 > 39
+			},
+		},
+		{
+			name: "only_second_range_size_overflow",
+			cap:  38,
+			used: 1,
+			n:    3,
+			rngs: ranges[:2], // range 0: 4..36 fits; range 1: 36..39 > 38
+		},
+		{
+			name: "only_third_range_align_overflow",
+			cap:  39,
+			used: 1,
+			n:    3,
+			rngs: ranges, // range 0: 4..36 fits; range 1: 36..39 fits; range 2: roundUp(39, 8)=40 > 39
+		},
+		{
+			name: "only_third_range_size_overflow",
+			cap:  63,
+			used: 1,
+			n:    3,
+			rngs: ranges, // range 0: 4..36 fits; range 1: 36..39 fits; range 2: 40..64 > 63
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ar := &arenaObj{capacity: tc.cap, used: tc.used}
+			_, _, ok := ev.tryPlanArena(ar, tc.n, "neg", pos, tc.rngs...)
+			if ok {
+				t.Fatalf("expected ok=false, got true")
+			}
+			if ar.used != tc.used {
+				t.Fatalf("ar.used changed to %d on failure, want %d", ar.used, tc.used)
+			}
+		})
+	}
+
+	t.Run("negative_n_stops_r0501_before_capacity", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 1, used: 1}
+		gotStop := catchStop(func() { ev.tryPlanArena(ar, -1, "negative count", pos, ranges...) })
+		if gotStop == nil || gotStop.Code != "R0501" || gotStop.Msg != "negative count" {
+			t.Fatalf("got stop=%+v, want R0501", gotStop)
+		}
+		if ar.used != 1 {
+			t.Fatalf("ar.used changed to %d on R0501, want 1", ar.used)
+		}
+	})
+}
+
+// TestAllocArenaAndMapR0503LeavesUsedUnchanged checks that R0503 from allocArena
+// (plain/zeroed/list, rule 10.5) and allocMap (rule 25.4) leaves ar.used unchanged.
+func TestAllocArenaAndMapR0503LeavesUsedUnchanged(t *testing.T) {
+	t.Parallel()
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+
+	// allocArena: one more than fits (n=3 i64 from used=8 in cap=24) leaves used unchanged.
+	ar := &arenaObj{capacity: 24, used: 8, mem: &memObj{buf: make([]byte, 24)}}
+	if stop := catchStop(func() { ev.allocArena(ar, 3, 8, 8, pos) }); stop == nil || stop.Code != "R0503" {
+		t.Fatalf("allocArena overflow: got stop=%+v, want R0503", stop)
+	}
+	if ar.used != 8 {
+		t.Fatalf("allocArena R0503 changed ar.used to %d, want 8", ar.used)
+	}
+
+	// allocArena: n=0 in unaligned-full arena leaves used unchanged.
+	arFull := &arenaObj{capacity: 1, used: 1, mem: &memObj{buf: make([]byte, 1)}}
+	if stop := catchStop(func() { ev.allocArena(arFull, 0, 8, 8, pos) }); stop == nil || stop.Code != "R0503" {
+		t.Fatalf("allocArena n=0 unaligned-full: got stop=%+v, want R0503", stop)
+	}
+	if arFull.used != 1 {
+		t.Fatalf("allocArena n=0 R0503 changed ar.used to %d, want 1", arFull.used)
+	}
+
+	// allocMap: one more than fits (n=4 Map[u8, i64] in cap=64) leaves used unchanged.
+	arMap := &arenaObj{capacity: 64, used: 1, mem: &memObj{buf: make([]byte, 64)}}
+	if stop := catchStop(func() { ev.allocMap(arMap, 4, TypeU8, TypeI64, pos) }); stop == nil || stop.Code != "R0503" {
+		t.Fatalf("allocMap overflow: got stop=%+v, want R0503", stop)
+	}
+	if arMap.used != 1 {
+		t.Fatalf("allocMap R0503 changed ar.used to %d, want 1", arMap.used)
+	}
+
+	// allocMap: n=0 in unaligned-full arena leaves used unchanged.
+	arMapFull := &arenaObj{capacity: 1, used: 1, mem: &memObj{buf: make([]byte, 1)}}
+	if stop := catchStop(func() { ev.allocMap(arMapFull, 0, TypeU8, TypeI64, pos) }); stop == nil || stop.Code != "R0503" {
+		t.Fatalf("allocMap n=0 unaligned-full: got stop=%+v, want R0503", stop)
+	}
+	if arMapFull.used != 1 {
+		t.Fatalf("allocMap n=0 R0503 changed ar.used to %d, want 1", arMapFull.used)
+	}
+}

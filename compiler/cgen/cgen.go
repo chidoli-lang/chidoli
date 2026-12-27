@@ -963,39 +963,6 @@ func (g *generator) paramType(mode lexer.Kind, t check.Type) string {
 const functionPrefix = "static __attribute__((used)) "
 const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
-const inlinePrefix = functionPrefix + "__attribute__((always_inline)) inline "
-
-// StackRetryDefinition returns the symbol and non-inline definition for a
-// generated function, or an empty symbol if line is not a definition.
-// Declarations end with a semicolon. The caller never marks wrappers of
-// external functions.
-func StackRetryDefinition(line string) (string, string) {
-	name, tail := functionDefinition(line)
-	if name == "" {
-		return "", line
-	}
-	return name, noinlinePrefix + tail
-}
-
-// InlineDefinition is StackRetryDefinition for a definition that the C
-// compiler always inlines.
-func InlineDefinition(line string) (string, string) {
-	name, tail := functionDefinition(line)
-	if name == "" {
-		return "", line
-	}
-	return name, inlinePrefix + tail
-}
-
-func functionDefinition(line string) (name, tail string) {
-	tail, ok := strings.CutPrefix(line, functionPrefix)
-	if !ok || !strings.HasSuffix(tail, ") {\n") {
-		return "", ""
-	}
-	tail = strings.TrimPrefix(tail, noinlineAttribute)
-	head, _, _ := strings.Cut(tail, "(")
-	return head[strings.LastIndexByte(head, ' ')+1:], tail
-}
 
 func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames, external bool) string {
 	params := "void"

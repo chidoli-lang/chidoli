@@ -1621,4 +1621,93 @@ fn main() {
 			})
 		}
 	})
+
+	// Rule 21.6, 10.5, 11.2: largest fitting count (Tile: n=3 -> 28 bytes) and
+	// one more (n=4 -> 36 bytes) in arena(35), plus arena.used unchanged on R0503.
+	t.Run("largest_count_and_one_more_used_unchanged", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			stmt func(n string) string
+		}{
+			{"alloc_zeroed", func(n string) string { return "let tiles: soa []Tile = alloc_zeroed(mut a, " + n + ")" }},
+			{"alloc_filled", func(n string) string {
+				return "let tiles: soa []Tile = alloc_filled(mut a, " + n + ", Tile{kind: 1, height: 2.0, links: [3, 4]})"
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				mk := func(n string) string {
+					return `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(35) {
+        ` + tc.stmt(n) + `
+        print(tiles.len)
+    }
+}
+`
+				}
+				out, stop, _ := runCollect(t, mk("3"))
+				if stop != nil {
+					t.Fatalf("n=3 in arena(35): unexpected stop: %+v", stop)
+				}
+				if out != "3\n" {
+					t.Fatalf("n=3 in arena(35): got %q, want %q", out, "3\n")
+				}
+				_, stop, _ = runCollect(t, mk("4"))
+				if stop == nil || stop.IsInternal || stop.Code != "R0503" || stop.Pos.Line != 9 || stop.Pos.Col != 33 {
+					t.Fatalf("n=4 in arena(35): got stop=%+v, want R0503 at 9:33", stop)
+				}
+			})
+		}
+
+		// Direct check: R0503 leaves ar.used unchanged.
+		tile := ComputeStructLayout("Tile", []StructField{
+			{Name: "kind", Type: TypeU8},
+			{Name: "height", Type: TypeF32},
+			{Name: "links", Type: NewArrayType(TypeU16, 2)},
+		})
+		ar := &arenaObj{capacity: 35, used: 3, mem: &memObj{buf: make([]byte, 35)}}
+		ev := &evaluator{}
+		gotStop := catchStop(func() { ev.allocSoaArena(ar, 4, tile, Pos{Line: 9, Col: 33}) })
+		if gotStop == nil || gotStop.Code != "R0503" {
+			t.Fatalf("allocSoaArena(n=4): got stop=%+v, want R0503", gotStop)
+		}
+		if ar.used != 3 {
+			t.Fatalf("allocSoaArena R0503 changed ar.used to %d, want 3", ar.used)
+		}
+	})
+
+	// Rule 21.6: count 0 in an arena that is exactly full and unaligned takes no
+	// bytes (not even for alignment) and never stops.
+	t.Run("zero_in_full_unaligned_arena", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(3) {
+        let head: []u8 = alloc_filled(mut a, 3, 11)
+        let z: soa []Tile = alloc_zeroed(mut a, 0)
+        let f: soa []Tile = alloc_filled(mut a, 0, Tile{kind: 1, height: 2.0, links: [3, 4]})
+        print(head.len + z.len + f.len)
+    }
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("n=0 in full unaligned arena(3): unexpected stop: %+v", stop)
+		}
+		if out != "3\n" {
+			t.Fatalf("n=0 in full unaligned arena(3): got %q, want %q", out, "3\n")
+		}
+	})
 }
