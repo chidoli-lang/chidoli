@@ -27,7 +27,7 @@ func (r githubRepo) get(path string, list bool) ([]byte, error) {
 	args := []string{"-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh", "api"}
 	if number, graph := strings.CutPrefix(path, "graphql/"); graph {
 		owner, name, _ := strings.Cut(string(r), "/")
-		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt}}}"
+		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt closingIssuesReferences(first:100,excludeUserLinked:true){nodes{number repository{nameWithOwner}}}}}}"
 		args = append(args, "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+number)
 	} else {
 		if list {
@@ -454,6 +454,55 @@ func names(text string, n int) bool {
 	return regexp.MustCompile(fmt.Sprintf(`(^|[^\pL\pN_./-])#%d(?:$|[^\pL\pN_.]|\.(?:$|[^\pN]))`, n)).MatchString(text)
 }
 
+// closes reports whether text closes issue n of this repository with one of
+// GitHub's closing keywords, right before a token #n as names reads it.
+func closes(text string, n int) bool {
+	return regexp.MustCompile(fmt.Sprintf(`(?i)(?:^|[^\pL\pN_./-])(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#%d(?:$|[^\pL\pN_.]|\.(?:$|[^\pN]))`, n)).MatchString(text)
+}
+
+// onlyTests reports whether a file holds nothing but tests: the conformance
+// programs and their runner, the lists of the programs to run, Go tests
+// beside the code and their data.
+func onlyTests(file string) bool {
+	return strings.HasPrefix(file, "tests/") || file == "compiler/conformance.txt" || file == "interp/conformance.txt" ||
+		strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/")
+}
+
+// repairs reports whether p, a pull request on the record of the search for
+// holes, is the fix of its fault n all the same (#1077): its description
+// closes the fault, and it changes more than tests, unlike the pull requests
+// that keep the search's programs. GitHub must agree that it closes the
+// fault, as it does not for a keyword in code or in a comment, and the
+// description must not have been edited after the merge. A file moved into
+// the tests counts by its new name only.
+func (g *gate) repairs(p gatePull, n int) bool {
+	if !closes(p.Body, n) {
+		return false
+	}
+	mergedAt, edited, closing := g.edits(p.Number)
+	switch {
+	case mergedAt.IsZero():
+		return false // edits has failed.
+	case !mergedAt.Equal(p.MergedAt):
+		g.fail("#%d has two merge times", p.Number)
+		return false
+	case closing == nil:
+		g.fail("#%d has an invalid list of the issues it closes", p.Number)
+		return false
+	case edited.After(mergedAt) || !closing[n]:
+		return false
+	}
+	more := false
+	for _, f := range gateList[struct{ Filename string }](g, fmt.Sprintf("pulls/%d/files?per_page=100", p.Number)) {
+		if f.Filename == "" {
+			g.fail("#%d has a changed file without a name", p.Number)
+			return false
+		}
+		more = more || !onlyTests(f.Filename)
+	}
+	return more
+}
+
 var gateRepoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 var programsLine = regexp.MustCompile("^Programs tried: 0*[1-9][0-9]*$")
@@ -609,8 +658,12 @@ func (g *gate) checkFault(i gateIssue, search map[int]time.Time) {
 	for _, id := range g.links(n, fixes) {
 		p := g.pulls[id]
 		// A mention by anyone puts a pull request on the fault's timeline;
-		// only one whose own title or description names the fault counts.
-		if _, linked := search[id]; !linked && p.merged() && p.MergedAt.After(i.Created) && !fixes[id].After(p.MergedAt) && names(p.Title+"\n"+p.Body, n) {
+		// only one whose own title or description names the fault counts. One
+		// on the search's record must also show that it repairs the fault.
+		if !p.merged() || !p.MergedAt.After(i.Created) || fixes[id].After(p.MergedAt) || !names(p.Title+"\n"+p.Body, n) {
+			continue
+		}
+		if _, linked := search[id]; !linked || g.repairs(p, n) {
 			g.ok("#%d has a merged fix", n)
 			return
 		}
@@ -644,6 +697,14 @@ func (g *gate) previous(prev string, ids []int) map[int][]string {
 }
 
 func (g *gate) editTimes(n int) (time.Time, time.Time) {
+	mergedAt, edited, _ := g.edits(n)
+	return mergedAt, edited
+}
+
+// edits returns when pull request n was merged, when its description was last
+// edited (zero if never), and the issues of this repository that GitHub says
+// its description closes (nil if that list is missing or invalid).
+func (g *gate) edits(n int) (time.Time, time.Time, map[int]bool) {
 	var response struct {
 		Errors json.RawMessage
 		Data   struct {
@@ -652,21 +713,39 @@ func (g *gate) editTimes(n int) (time.Time, time.Time) {
 					Number       int
 					MergedAt     time.Time
 					LastEditedAt json.RawMessage
+					Closing      struct {
+						Nodes []struct {
+							Number     int
+							Repository struct{ NameWithOwner string }
+						}
+					} `json:"closingIssuesReferences"`
 				}
 			}
 		}
 	}
 	if !g.read(fmt.Sprintf("graphql/%d", n), &response) {
-		return time.Time{}, time.Time{}
+		return time.Time{}, time.Time{}, nil
 	}
 	p := response.Data.Repository.PullRequest
 	var edited time.Time
 	if response.Errors != nil || p.Number != n || p.MergedAt.IsZero() ||
 		(string(p.LastEditedAt) != "null" && (json.Unmarshal(p.LastEditedAt, &edited) != nil || edited.IsZero())) {
 		g.fail("#%d has invalid GraphQL edit data", n)
-		return time.Time{}, time.Time{}
+		return time.Time{}, time.Time{}, nil
 	}
-	return p.MergedAt, edited
+	if p.Closing.Nodes == nil {
+		return p.MergedAt, edited, nil
+	}
+	closing := map[int]bool{}
+	for _, i := range p.Closing.Nodes {
+		if i.Number <= 0 || !gateRepoName.MatchString(i.Repository.NameWithOwner) {
+			return p.MergedAt, edited, nil
+		}
+		if strings.EqualFold(i.Repository.NameWithOwner, g.repo) {
+			closing[i.Number] = true
+		}
+	}
+	return p.MergedAt, edited, closing
 }
 
 const gateTokenEnd = `(?:$|[^\pL\pN.]|\.(?:$|[^\pN]))`

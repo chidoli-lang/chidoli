@@ -38,11 +38,15 @@ records, not the work: running a real search stays the orchestrator's duty.
   `Programs tried: <n>` (at least 1) and `Faults: none` or
   `Faults: #<a>, #<b>`, and the issue is closed then. A fault issue is
   closed as completed once its fix is merged: a pull request that names it,
-  is not one of the search's and merged after the fault was opened; no pull
-  request that names it may be left open. One that turns out not to be a
-  fault goes to the maintainer; it passes only when closed as not planned
-  after the maintainer's comment beginning `Not a fault`. The codebase
-  review issue is opened only after the search ends.
+  is on its timeline by the merge and merged after the fault was opened; no
+  pull request that names it may be left open. One that the search's
+  timeline or closing comment names counts only if its description, not
+  edited after the merge, closes the fault (`Closes #<n>`) and it changes
+  more than tests: a file outside `tests/` and `testdata/` that is no
+  `_test.go`, `compiler/conformance.txt` or `interp/conformance.txt`. What
+  turns out not to be a fault goes to the maintainer; it passes only
+  when closed as not planned after the maintainer's comment beginning
+  `Not a fault`. The review's issue is opened only after the search ends.
 - **Deferred improvements.** The review opens each one in the next version's
   milestone. Once the acceptance pull request that lists it merges, the App
   adds the label `deferred` and a comment of its own whose first line is
@@ -59,7 +63,7 @@ records, not the work: running a real search stays the orchestrator's duty.
   or another merged pull request decided as above, whose section
   `## Deferred improvements` lists the issue on exactly one row that names
   no other issue and names that version and no other. The App adds that line as a new comment, after the decision
-  (after the comment, or after the merge), and moves the milestone. The
+  (the comment or the merge), and moves the milestone. The
   check reads every such line, not the milestone, and the acceptance pull
   request of the previous version, so a lost label does not drop an issue.
   An issue's first line cites a merged `acceptance` pull request that lists
@@ -73,13 +77,9 @@ records, not the work: running a real search stays the orchestrator's duty.
   each row, and one row's title names other versions. For the first line of
   each issue it lists, citing #389, to v0.0.4, the version is read from that
   prose (exactly one mention, outside the rows) instead of the row; nothing
-  else about the rules changes. This is a migration step, not an exception:
-  the check holds it to #389 and v0.0.4 (a test fails if it is widened),
-  and every later pull request names the version on each row.
-  It ends with v0.0.4: `--before-acceptance` of v0.0.4 fails while an issue
-  #389 defers is open, so each is done, closed or deferred again by a
-  decision of its own under the rules above. After that the check keeps it
-  only to read those fifteen past lines.
+  else changes. The check holds it to #389 and v0.0.4, and every later pull
+  request names the version on each row. It ended with v0.0.4 and is
+  kept only to read those past lines.
 
 ## Who reviews what
 
