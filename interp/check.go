@@ -46,20 +46,21 @@ const (
 )
 
 type checker struct {
-	prog             *Program
-	mods             []*Module
-	curMod           *Module
-	globalVals       []Value
-	globalState      []uint8
-	constEv          *evaluator
-	stats            checkStats
-	deferHandleDepth int
-	pendingHandles   []handleFixup
-	pendingTypeArgs  []typeArgFixup
-	draining         bool
-	resolvingStructs map[*StructDecl]bool
-	resolvingUnions  map[*UnionDecl]bool
-	resolvingInsts   map[string]bool
+	prog               *Program
+	mods               []*Module
+	curMod             *Module
+	globalVals         []Value
+	globalState        []uint8
+	constEv            *evaluator
+	stats              checkStats
+	deferHandleDepth   int
+	pendingHandles     []handleFixup
+	pendingTypeArgs    []typeArgFixup
+	draining           bool
+	resolvingStructs   map[*StructDecl]bool
+	resolvingUnions    map[*UnionDecl]bool
+	resolvingDistincts map[*DistinctDecl]bool
+	resolvingInsts     map[string]bool
 
 	typeEnv      map[string]*typeBinding
 	structInsts  map[string]*Type
@@ -121,20 +122,21 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		allGlobals = append(allGlobals, m.Prog.Globals...)
 	}
 	c := &checker{
-		prog:             prog,
-		mods:             mods,
-		curMod:           mods[0],
-		globalVals:       make([]Value, len(allGlobals)),
-		globalState:      make([]uint8, len(allGlobals)),
-		constEv:          newConstEvaluator(len(allGlobals)),
-		resolvingStructs: make(map[*StructDecl]bool),
-		resolvingUnions:  make(map[*UnionDecl]bool),
-		resolvingInsts:   make(map[string]bool),
-		structInsts:      make(map[string]*Type),
-		unionInsts:       make(map[string]*Type),
-		fnInsts:          make(map[string]*FnDecl),
-		arrayLens:        make(map[Expr]int64),
-		formalTypes:      make(map[formalTypeKey]*formalTypeEntry),
+		prog:               prog,
+		mods:               mods,
+		curMod:             mods[0],
+		globalVals:         make([]Value, len(allGlobals)),
+		globalState:        make([]uint8, len(allGlobals)),
+		constEv:            newConstEvaluator(len(allGlobals)),
+		resolvingStructs:   make(map[*StructDecl]bool),
+		resolvingUnions:    make(map[*UnionDecl]bool),
+		resolvingDistincts: make(map[*DistinctDecl]bool),
+		resolvingInsts:     make(map[string]bool),
+		structInsts:        make(map[string]*Type),
+		unionInsts:         make(map[string]*Type),
+		fnInsts:            make(map[string]*FnDecl),
+		arrayLens:          make(map[Expr]int64),
+		formalTypes:        make(map[formalTypeKey]*formalTypeEntry),
 	}
 	globalSlot := 0
 	for _, m := range mods {
@@ -364,14 +366,20 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 }
 
 func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
-	if dd.Resolved == nil {
-		savedMod, savedEnv := c.curMod, c.typeEnv
-		c.curMod, c.typeEnv = dd.Mod, nil
-		base := c.resolveType(dd.Base)
-		c.curMod, c.typeEnv = savedMod, savedEnv
-		dd.Resolved = c.recordType(NewDistinctType(dd.Name, base))
-		dd.Resolved.ModName = dd.Mod.Name
+	if dd.Resolved != nil {
+		return dd.Resolved
 	}
+	if c.resolvingDistincts[dd] {
+		failf("E4020: recursive distinct type %q at %d:%d", dd.Name, dd.Pos.Line, dd.Pos.Col)
+	}
+	c.resolvingDistincts[dd] = true
+	savedMod, savedEnv := c.curMod, c.typeEnv
+	c.curMod, c.typeEnv = dd.Mod, nil
+	base := c.resolveType(dd.Base)
+	c.curMod, c.typeEnv = savedMod, savedEnv
+	dd.Resolved = c.recordType(NewDistinctType(dd.Name, base))
+	dd.Resolved.ModName = dd.Mod.Name
+	delete(c.resolvingDistincts, dd)
 	return dd.Resolved
 }
 

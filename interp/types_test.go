@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"bytes"
 	"fmt"
 	"runtime"
 	"runtime/debug"
@@ -197,5 +198,155 @@ func TestParseTypeDeepPrefixChain(t *testing.T) {
 	s4, ok := s3.Elem.(*NamedTypeExpr)
 	if !ok || s4.Name != "u8" || s4.Pos.Col != 20 {
 		t.Fatalf("mixed[4] = %#v, want NamedTypeExpr u8 at col 20", s3.Elem)
+	}
+}
+
+// Rule 5.15: distinct types have a primitive base type; recursive distinct
+// declarations must fail cleanly rather than overflowing the stack, while
+// valid distinct types with primitive bases still resolve and run.
+func TestResolveDistinctRecursive(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		src     string
+		wantErr string
+		wantOut string
+	}{
+		{
+			name: "self",
+			src: `type A = distinct A
+
+fn main() {
+    let x: A = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			name: "two_ring",
+			src: `type A = distinct B
+type B = distinct A
+
+fn main() {
+    let x: A = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			name: "three_ring",
+			src: `type A = distinct B
+type B = distinct C
+type C = distinct A
+
+fn main() {
+    let x: A = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			name: "through_array",
+			src: `type A = distinct [2]A
+
+fn main() {
+    let x: A = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			name: "through_struct",
+			src: `struct S {
+    a: A
+}
+
+type A = distinct S
+
+fn main() {
+    let s: S = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4011: recursive type "S" at 1:8`,
+		},
+		{
+			name: "unused_ring",
+			src: `type A = distinct B
+type B = distinct A
+
+fn main() {
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			name: "valid_distinct_types",
+			src: `type Meters = distinct i32
+type Seconds = distinct i32
+
+fn add_meters(a: Meters, b: Meters) -> Meters {
+    return a + b
+}
+
+fn main() {
+    let d1: Meters = 10
+    let d2: Meters = Meters(5)
+    let total: Meters = add_meters(d1, d2)
+    let t1: Seconds = 3
+    let t2: Seconds = Seconds(4)
+    let elapsed: Seconds = t1 + t2
+    print(i32(total))
+    print(i32(elapsed))
+}
+`,
+			wantOut: "15\n7\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			toks, err := Lex([]byte(tc.src))
+			if err != nil {
+				t.Fatalf("Lex: %v", err)
+			}
+			prog, err := Parse(toks)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			cp, err := Check(prog)
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("Check succeeded, want error %q", tc.wantErr)
+				}
+				if got := err.Error(); got != tc.wantErr {
+					t.Fatalf("Check error = %q, want %q", got, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			var out bytes.Buffer
+			stop := Run(cp, RunOptions{
+				WriteLine: func(b []byte) error {
+					out.Write(b)
+					return nil
+				},
+			})
+			if stop != nil {
+				t.Fatalf("Run stopped: %v", stop)
+			}
+			if got := out.String(); got != tc.wantOut {
+				t.Fatalf("output = %q, want %q", got, tc.wantOut)
+			}
+		})
 	}
 }
