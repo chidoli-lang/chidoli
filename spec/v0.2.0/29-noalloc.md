@@ -29,7 +29,7 @@ fn main() {
 A function **reaches** a source if its body has one, or has a call of a function without a mark that reaches one. Every call that is written in the body counts, in whatever expression or statement it stands, the call of a `defer` included,
 and whether or not it can ever run. Each call names one declaration, in its module (23); a generic function is one declaration, whatever its uses are. For functions that call each other in a circle, this is the smallest set for which the sentence holds, so a circle reaches a source only if a function in it has one, or calls one outside the circle that reaches one.
 
-Everything else is allowed: so are `append`, `insert`, `put`, `set`, `remove`, `clear`, `save` and `restore`, which work in memory that is there already; `print`; a call that can stop (11); recursion; and an `Arena` as a parameter that is only passed on
+Everything else is allowed: so are `append`, `append_bytes`, `insert`, `put`, `set`, `remove`, `clear`, `save` and `restore`, which work in memory that is there already; `print`; a call that can stop (11); recursion; and an `Arena` as a parameter that is only passed on
 to functions that reach no source.
 
 **29.3** The check. In a function with a mark, each of these is error **E5018**:

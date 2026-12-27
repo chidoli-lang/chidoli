@@ -18,7 +18,7 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10, 25.4, 32.3) | `arena`, or the name of the built-in |
 | R0502 | Arena budget exceeded (11.6) | `arena` |
 | R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4, 32.3) | The name of the built-in |
-| R0504 | `append` to a full list (10.6) | The name `append` |
+| R0504 | `append` to a full list (10.6), or `append_bytes` to one without enough room (33.2) | The name `append` or `append_bytes` |
 | R0505 | Bytes that are not valid UTF-8 (10.7) | The name `copy_string` |
 | R0506 | `insert` into a pool with no free slot, or whose generations are used up (10.10, 32.4) | The name `insert` |
 | R0507 | No pool id left (10.10) | The name `alloc_pool` |
@@ -127,9 +127,9 @@ depend on the machine and are outside the agreement of 12.5.
 1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
    if there is a report with its name, each of its reports is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
    what a call uses outside the reported frame, such as the return address on x86-64, with 16-byte alignment.
-2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
+2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns, of the functions for bytes (33.6) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
-   are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails.
+   are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails. The same holds for each function for bytes.
 3. Every compilation of the C has the same flags. If there are Chidoli functions **to inline**, it is first compiled with these marked
    `inline __attribute__((always_inline))` as well. If the C compiler succeeds and gives no diagnostic, every Chidoli function passes, and all of 2 and
    19.2 holds, this is the result. If not, the build does not fail here, and nothing of this compilation is kept or reported.
@@ -152,7 +152,7 @@ A build that fails here exits with code 3, an internal error. That is a compiler
 
 So the budget is always reached before the real stack ends. At each moment, every frame of a report of 1 belongs to a call that has not returned and whose cost is in `used`: a call that is inlined has no
 frame of its own, and what it needs is in the reported frame around it. The frames of one call, several if the C compiler has taken pieces out of the function, are together at most the sum in 1, since a frame that comes again belongs to another call.
-So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the functions for columns, the C library and external functions have the 8 MiB of 14.7 beside it. A function for columns calls no Chidoli function, no external function and no other one for columns, so only one of them runs at a time, never during an external call, with at most 4 KiB for all its pieces. A function that is merged with
+So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the functions for columns, the C library and external functions have the 8 MiB of 14.7 beside it. A function for columns calls no Chidoli function, no external function and no other one for columns, so only one of them runs at a time, never during an external call, with at most 4 KiB for all its pieces. The functions for bytes of one call are at most 1,001 at a time (33.6), so they take less than 4 MiB, never during an external call or beside a function for columns. A function that is merged with
 an equal one would be measured with the wrong cost; the flags of 14.9 prevent that, and it would have no report of its own.
 Two more of these flags keep the C compiler from making other functions: `-fno-partial-inlining` for GCC, and `-mno-outline` for Clang, which for AArch64 would move equal pieces of several functions into functions with names of its own.
 With `-mllvm -hotcoldsplit-threshold=1000000` Apple's Clang should not make a piece of its own for each stop of a function. Each piece adds to the sum in 1, so many of them can make a function fail the first time. The check does not rely on this flag.

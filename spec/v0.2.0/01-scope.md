@@ -26,8 +26,9 @@ argument for a slice, the mark `@noalloc` for functions that take no memory,
 checks that the compiler proves needless (30), and byte literals, such as
 `'#'` for the `u8` 35 (31).
 
-New in v0.2.0: saves, which hold earlier states of pools and give them back (32).
-The names `Saves`, `alloc_saves`, `save` and `restore` are now predeclared (2.6).
+New in v0.2.0: saves, which hold earlier states of pools and give them back (32), and
+bytes from values, for files and networks (33).
+The names `Saves`, `alloc_saves`, `save`, `restore`, `append_bytes` and `read_bytes` are now predeclared (2.6).
 
 ## 1.2 Not included
 
@@ -39,7 +40,7 @@ errors.
 | --- | --- |
 | Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
 | A second pool as a copy of a first one, saving lists and maps with a pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
-| Built-ins that turn values into bytes | with the first sample that saves data |
+| Bytes of handles, lists, maps and pools, bytes that say which type and version they are from | not scheduled |
 | Pools and lists stored by column, a column in a variable, passing a whole element of such an array as `ref` or `mut` | not scheduled |
 | Matrices, quaternions, vectors of other types than `f32`, sine and cosine | not scheduled |
 | An alignment that the program chooses | reconsidered when a C library needs one or a measurement shows a gain |

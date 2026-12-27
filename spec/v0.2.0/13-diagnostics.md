@@ -164,7 +164,7 @@ Syntax: section 3. Others:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type that may not stand there, the `[` of the array literal (6.16), or the name `Some` or `ok_or` (5.14) |
+| E4020 | The first token of the type not allowed there, the `[` of the array literal (6.16), or the name of `Some` or of the built-in (5.14, 24.3, 33) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E4023 | The first token of the expression after `match` |
@@ -276,7 +276,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29, 31 and 32. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 33. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).
