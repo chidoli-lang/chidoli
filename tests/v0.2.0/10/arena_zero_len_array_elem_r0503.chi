@@ -1,0 +1,10 @@
+// rule: 10.5, 5.5, 11.2
+// expect: stop R0503 line 6 column 27
+fn main() {
+    arena mem(1) {
+        let pad: []u8 = alloc_filled(mut mem, 1, 7)
+        let z: [][0]i64 = alloc_zeroed(mut mem, 1)
+        print(pad[0])
+        print(z.len)
+    }
+}

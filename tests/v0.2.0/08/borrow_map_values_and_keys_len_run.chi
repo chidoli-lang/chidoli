@@ -1,0 +1,17 @@
+// rule: 8.7, 25.5
+// expect: run
+// stdout:
+// 11
+// end
+fn add_len(vs: mut []i64, n: i64) {
+    vs[0] += n
+}
+
+fn main() {
+    arena mem(256) {
+        var m: Map[u8, i64] = alloc_map(mut mem, 4)
+        let o = put(mut m, 1, 10)
+        add_len(mut m.values, m.keys.len)
+        print(m.values[0])
+    }
+}

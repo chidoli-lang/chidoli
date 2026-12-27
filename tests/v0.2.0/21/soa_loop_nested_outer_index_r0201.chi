@@ -1,0 +1,19 @@
+// rule: 21.9, 6.12
+// expect: stop R0201 line 10 column 25
+struct P {
+    a: i64
+}
+
+fn f(ps: mut soa []P, n: i64, k: i64) {
+    for j in 0..k {
+        for i in 0..n {
+            ps[i].a = ps[j].a
+        }
+    }
+}
+
+fn main() {
+    var ps: soa [4]P = zeroed()
+    f(mut ps, 4, 5)
+    print("unreachable")
+}

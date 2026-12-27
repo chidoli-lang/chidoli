@@ -161,10 +161,6 @@ var byteLitPool = []string{
 	"'0'", "'A'", "'z'", "' '", `'"'`, `'\''`, `'\\'`, `'\n'`, `'\t'`, `'('`, `'['`, `']'`, `'~'`,
 }
 
-func versionHasByteLiterals(version string) bool {
-	return version >= "v0.1.0"
-}
-
 // pickPrimLit picks a safe or edge literal for primitive type p.
 func pickPrimLit(r *splitMix64, p primInfo, edge bool) string {
 	return pickPrimLitFor(r, p, edge, false)
@@ -189,25 +185,15 @@ func generateRandomProgram(seed uint64, index int) string {
 	return src
 }
 
-func generateRandomProgramForVersion(seed uint64, index int, version string) string {
-	src, _ := generateRandomProgramWithStatsForVersion(seed, index, version)
-	return src
-}
-
 func generateRandomProgramWithStats(seed uint64, index int) (string, genStats) {
-	return generateRandomProgramWithStatsForVersion(seed, index, currentVersion())
-}
-
-func generateRandomProgramWithStatsForVersion(seed uint64, index int, version string) (string, genStats) {
 	r := newRNG(seed, index)
-	byteLits := versionHasByteLiterals(version)
 	if index%2 == 1 {
 		return generateViewsProgram(r), genStats{}
 	}
 	if index%8 == 0 {
-		return generateSkeletonProgramForVersion(r, byteLits), genStats{}
+		return generateSkeletonProgramForVersion(r, true), genStats{}
 	}
-	return generateStructuredProgramWithStatsForVersion(r, byteLits)
+	return generateStructuredProgramWithStatsForVersion(r, true)
 }
 
 func emitHazardSnippet(buf *strings.Builder, r *splitMix64, pInt, aInt primInfo, arrName, ind, vn string, hazard int) {
@@ -637,7 +623,7 @@ type structGen struct {
 }
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
-	return generateStructuredProgramWithStatsForVersion(r, versionHasByteLiterals(currentVersion()))
+	return generateStructuredProgramWithStatsForVersion(r, true)
 }
 
 func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool) (string, genStats) {

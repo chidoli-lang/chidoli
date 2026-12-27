@@ -1,0 +1,43 @@
+// rule: 24.2, 24.3
+// expect: run
+// stdout:
+// 10
+// 42
+// end
+struct Box[T] {
+    res: Result[i64, T]
+}
+
+fn make[T](ok: bool, n: i64, e: T) -> Box[T] {
+    var b: Box[T]
+    if ok {
+        b = Box{res: Ok(n)}
+    } else {
+        b = Box{res: Err(copy(e))}
+    }
+    let c = copy(b)
+    return copy(c)
+}
+
+fn main() {
+    let a = make(true, 10, true)
+    match a.res {
+        Ok(n) {
+            print(n)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+
+    let x: u8 = 42
+    let b = make(false, 0, x)
+    match b.res {
+        Ok(n) {
+            print(n)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
