@@ -1800,6 +1800,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		return func(p modProgram) bool { return re.MatchString(p.mainSrc) }
 	}
 	reGenArr, reGenSlice, reGenPool := regexp.MustCompile(`\[[0-9]+\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`\[\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`Pool\[([a-z_]+\.)?(Box|Choice|LBox|LChoice)[0-9]+\[`)
+	reMapRowWrite := regexp.MustCompile(`\bmp[0-9]+\.values\[[^\]]+\]\s*=[^=]`)
 	checks := []struct {
 		name  string
 		min   int
@@ -1827,7 +1828,8 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		{"map_bool_key", 25, reMatch(`Map\[bool, `)},
 		{"map_handle_key", 25, reMatch(`Map\[Handle\[i32\], `)},
 		{"map_cap_zero", 20, reMatch(`alloc_map\(mut [a-z0-9_]+, 0\)`)},
-		{"map_row_write", 80, func(p modProgram) bool { return p.stats.mapRowWrite }},
+		// Rule 25.2: writing a map row via m.values[i] = ...
+		{"map_row_write", 80, func(p modProgram) bool { return p.stats.mapRowWrite && reMapRowWrite.MatchString(p.mainSrc) }},
 		{"map_remove_moves_row", 60, func(p modProgram) bool { return p.stats.mapMovesRow }},
 		{"map_full_and_room_again", 30, func(p modProgram) bool { return p.stats.mapFullToRoom }},
 		{"large_map_hit_full", 15, func(p modProgram) bool { return p.stats.largeMapFull }},

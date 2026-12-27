@@ -1892,7 +1892,8 @@ func TestVecVarDeclRe(t *testing.T) {
 func poolSoaTarget(e interp.Expr, fn string) bool {
 	switch x := e.(type) {
 	case *interp.FieldExpr:
-		return x.IsRows || poolSoaTarget(x.Base, fn)
+		// Rule 21.10: a column view a.f passed as a mutable slice writes to column f.
+		return x.IsRows || isSoa(x.Base.GetType()) || poolSoaTarget(x.Base, fn)
 	case *interp.IndexExpr:
 		if isSoa(x.Base.GetType()) {
 			return true
@@ -1908,6 +1909,24 @@ func poolSoaTarget(e interp.Expr, fn string) bool {
 
 func isSoa(t *interp.Type) bool {
 	return t != nil && (t.Kind == interp.TySoaArray || t.Kind == interp.TySoaSlice)
+}
+
+// typeExprFor converts a checked handle or value type back into a TypeExpr so
+// `let h = insert(...)` can be replaced by `let h: Handle[E] = zeroed()`
+// (rules 5.17, 10.2, 10.10).
+func typeExprFor(t *interp.Type) interp.TypeExpr {
+	switch t.Kind {
+	case interp.TyHandle:
+		return &interp.HandleTypeExpr{Elem: typeExprFor(t.Elem)}
+	case interp.TyArray:
+		return &interp.ArrayTypeExpr{Len: &interp.IntLitExpr{Text: strconv.FormatInt(t.Len, 10)}, Elem: typeExprFor(t.Elem)}
+	case interp.TyOption:
+		return &interp.OptionTypeExpr{Elem: typeExprFor(t.Elem)}
+	case interp.TyResult:
+		return &interp.ResultTypeExpr{Ok: typeExprFor(t.Cases[0].Payload), Err: typeExprFor(t.Cases[1].Payload)}
+	default:
+		return &interp.NamedTypeExpr{Name: t.Name}
+	}
 }
 
 // writesPoolSoa reports whether the statement s of the function fn itself
@@ -1927,6 +1946,10 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 				return true
 			}
 		}
+	case *interp.LetDecl:
+		// Rule 10.10: `let h = insert(mut p, v)` writes an element into pool p.
+		c, ok := st.Init.(*interp.CallExpr)
+		return ok && c.Kind == interp.CallInsert
 	case *interp.MatchStmt:
 		c, ok := st.Subject.(*interp.CallExpr)
 		return ok && (c.Kind == interp.CallSet || c.Kind == interp.CallRemove)
@@ -2129,11 +2152,13 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // arms so output printed inside the match itself is not counted. For a user
 // call statement, prints inside the callee are stripped from both baseline and
 // mutated runs so deleting the call is not counted merely for its own prints.
+// For `let h = insert(...)`, the initializer is replaced by `zeroed()` with the
+// handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1410 of 1610 (87.58%).
+	// Measured: 1649 of 1868 (88.28%).
 	const programs, minPercent = 60, 80
-	total, seen := 0, 0
+	total, seen, colCallsSeen, letInsertsSeen := 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
 		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
@@ -2149,6 +2174,7 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		var kinds []string
 		var isMatch []bool
 		var callees []string
+		var insertTypes []*interp.Type
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
@@ -2160,6 +2186,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					callee = cs.Call.Name
 				}
 				callees = append(callees, callee)
+				var insType *interp.Type
+				if ld, ok := s.(*interp.LetDecl); ok {
+					insType = ld.ResolvedType
+				}
+				insertTypes = append(insertTypes, insType)
 			}
 			return false
 		})
@@ -2181,7 +2212,18 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				}
 			}
 			_, got := runObserved(t, src, func(p *interp.Program) {
-				walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+				if insertTypes[i] != nil {
+					walkStmts(p, func(n int, s interp.Stmt, _ string) bool {
+						if n == w {
+							ld := s.(*interp.LetDecl)
+							ld.Type = typeExprFor(insertTypes[i])
+							ld.Init = &interp.CallExpr{Name: "zeroed"}
+						}
+						return false
+					})
+				} else {
+					walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+				}
 				// Only now, since taking statements away changes the numbers.
 				if callees[i] != "" {
 					stripFnPrints(p, callees[i])
@@ -2195,14 +2237,26 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				unseen[kinds[i]]++
 			default:
 				seen++
+				if callees[i] == "soa_col_touch" {
+					colCallsSeen++
+				}
+				if insertTypes[i] != nil {
+					letInsertsSeen++
+				}
 			}
 		}
 	}
 	if total == 0 || seen*100 < total*minPercent {
 		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%); the others: %v",
-		seen, total, 100*float64(seen)/float64(total), unseen)
+	if colCallsSeen == 0 {
+		t.Fatal("no soa_col_touch column calls observed")
+	}
+	if letInsertsSeen == 0 {
+		t.Fatal("no let insert(...) pool writes observed")
+	}
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, soa_col_touch=%d, let_insert=%d); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), colCallsSeen, letInsertsSeen, unseen)
 }
 
 // TestRandomLanesStoresObserved deletes each call statement of store4 and

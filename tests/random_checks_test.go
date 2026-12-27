@@ -416,8 +416,13 @@ func elems(n int) string {
 	return "[" + strings.Join(s, ", ") + "]"
 }
 
-// relLabel names v relative to a length n.
+// relLabel names v relative to a length n, using "len0" for index 0 of a
+// zero-length sequence so zero-length arrays and slices get distinct keys from
+// length N > 0 (rules 21.1, 21.3, 30.2).
 func relLabel(v, n int) string {
+	if n == 0 && v == 0 {
+		return "len0"
+	}
 	switch {
 	case v < 0:
 		return fmt.Sprint(v)
@@ -1367,8 +1372,8 @@ func checksRequiredKeys() (stops, quiet []string) {
 		"2-other/a/true", "2-other/s/true", "2-list/clear", "2-list/defer", "2-list/wipe", "2-list/inner", "2-list/shrink",
 		"3/Dv//=/-1/min/dglobal", "3/Dv/%/0/min/dglobal", "3/Dv/%=/-1/min/lit", "3/Dv///0/min/paren",
 		"3/i32///-1/min/local", "3/i32/%=/0/min/local", "4/i32/<</W/local", "4/i32/<</W-1/lit",
-		"1-soa/read/N/lit", "1-soa/store/-1/global", "1-soa/store/N/local",
-		"1-soa-slice/read/N/lit", "1-soa-slice/store/N/global", "1-soa-slice/store/-1/paren",
+		"1-soa/read/N/lit", "1-soa/read/len0/lit", "1-soa/store/-1/global", "1-soa/store/N/local",
+		"1-soa-slice/read/N/lit", "1-soa-slice/read/len0/lit", "1-soa-slice/store/N/global", "1-soa-slice/store/-1/paren",
 		"2-soa/ca/k0/lit/N+1/lit", "2-soa/ca/k-1/global/len/lit",
 		"2-soa/cs/k0/lit/len+1/lit", "2-soa/cs/k0/lit/other>/lit",
 		"30/add/stop", "30/add/lo/stop", "30/sub/stop", "30/sub/hi/stop",

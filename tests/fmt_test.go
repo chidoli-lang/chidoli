@@ -426,12 +426,15 @@ func isPhase7ColumnLimitE9001(src []byte, line, col int) (bool, error) {
 
 // scanLexTokens counts tokens in src according to 12.6 (excluding NL and EOF,
 // and skipping E1001 bytes/characters other than '_'). When target > 0, it
-// stops at the target-th token (1-based) and returns its byte offset.
-func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
+// stops at the target-th token (1-based) and returns its byte offset. When
+// checkLimits is true, it also stops at the earliest 12.6 lexical limit
+// exceeded (an identifier over 255 bytes or the 257th open bracket).
+func scanLexTokens(src []byte, target int, checkLimits bool) (count, offset int, reached bool) {
 	n := len(src)
-	if target > 0 && n < target {
+	if !checkLimits && target > 0 && n < target {
 		return 0, 0, false
 	}
+	openBrackets := 0
 	for i := 0; i < n; {
 		b := src[i]
 		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
@@ -479,11 +482,14 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 		}
 		if isWordByte(b) {
 			count++
-			if target > 0 && count == target {
-				return count, tokStart, true
-			}
 			for i < n && isWordByte(src[i]) {
 				i++
+			}
+			if checkLimits && i-tokStart > maxIdentLimit {
+				return count, tokStart, true
+			}
+			if target > 0 && count == target {
+				return count, tokStart, true
 			}
 			continue
 		}
@@ -524,8 +530,27 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 			}
 		}
 		switch b {
+		case '(', '[', '{':
+			count++
+			if checkLimits {
+				openBrackets++
+				if openBrackets > limitBrackets {
+					return count, tokStart, true
+				}
+			}
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
+		case ')', ']', '}':
+			count++
+			if checkLimits && openBrackets > 0 {
+				openBrackets--
+			}
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
 		case '+', '-', '*', '/', '%', '&', '|', '^', '~', '<', '>', '=',
-			'(', ')', '[', ']', '{', '}', ',', ':', '.', '?',
+			',', ':', '.', '?',
 			// 2.10 error characters and 2.11 ";" (12.6 counts each as one token).
 			'!', ';', '@', '#', '$', '\\', '`':
 			count++
@@ -541,14 +566,22 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 // countLexTokens counts the tokens in src according to 12.6 (excluding NL and
 // EOF, and skipping E1001 bytes/characters other than '_').
 func countLexTokens(src []byte) int {
-	n, _, _ := scanLexTokens(src, 0)
+	n, _, _ := scanLexTokens(src, 0, false)
 	return n
 }
 
 // nthLexTokenOffset returns the byte offset of the 1-based n-th token in src
 // according to 12.6.
 func nthLexTokenOffset(src []byte, n int) (int, bool) {
-	_, off, ok := scanLexTokens(src, n)
+	_, off, ok := scanLexTokens(src, n, false)
+	return off, ok
+}
+
+// firstPhase1LexLimitOffset returns the byte offset of the earliest phase 1
+// lexical limit exceeded in src: 1,000,000 tokens, a 256-byte identifier, or
+// the 257th open bracket (12.6, 13.3).
+func firstPhase1LexLimitOffset(src []byte) (int, bool) {
+	_, off, ok := scanLexTokens(src, limitTokens+1, true)
 	return off, ok
 }
 
@@ -733,21 +766,33 @@ func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bo
 		}
 		return want, !isPhase5, nil
 	case want.code == "E9001":
-		// A file over the 4 MiB or 1,000,000-token limit itself is always a phase 1
+		// A file over the 4 MiB or a phase 1 lexical limit itself is always a phase 1
 		// error (12.6, 13.3); for an imported file, fmt sees only that file so the
-		// anchor is its own limit position rather than the program-total offset
-		// shifted by earlier modules (23.3, 23.14).
+		// anchor is its own earliest phase 1 limit position rather than a program-total
+		// offset shifted by earlier modules (23.3, 23.14).
 		if len(src) > limitFileSize {
 			if isMulti && fileName != "main.chi" {
 				want.line, want.column = lineColAt(src, limitFileSize)
 			}
 			return want, true, nil
 		}
-		if off, ok := nthLexTokenOffset(src, limitTokens+1); ok {
+		if off, ok := firstPhase1LexLimitOffset(src); ok {
 			if isMulti && fileName != "main.chi" {
 				want.line, want.column = lineColAt(src, off)
 			}
 			return want, true, nil
+		}
+		// Check program-total byte and token limits (12.6, 23.3) before anchorLine:
+		// the first byte over 4 MiB across modules may be a line feed, where no
+		// token starts.
+		if isMulti && testRelPath != "" {
+			isTotalLimit, err := isMultiModuleTotalLimitE9001(testRelPath, fileName, src)
+			if err != nil {
+				return expectedError{}, false, err
+			}
+			if isTotalLimit {
+				return expectedError{}, false, nil
+			}
 		}
 		isGlobalConst, err := isPhase4GlobalConstE9001(src, want.line, want.column)
 		if err != nil {
@@ -783,15 +828,6 @@ func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bo
 		}
 		if isGenBody {
 			return expectedError{}, false, nil
-		}
-		if isMulti && testRelPath != "" {
-			isTotalLimit, err := isMultiModuleTotalLimitE9001(testRelPath, fileName, src)
-			if err != nil {
-				return expectedError{}, false, err
-			}
-			if isTotalLimit {
-				return expectedError{}, false, nil
-			}
 		}
 		return want, true, nil
 	default:
@@ -831,7 +867,13 @@ func isPhase1To3ErrorForFileWithExtra(src []byte, testRelPath, fileRelPath strin
 			}
 		}
 		if matchesFile {
-			return classifyPhase1To3Error(src, testRelPath, fileName, isMulti, first)
+			// If the header's diagnostic on this file is not a phase 1-3 error
+			// of this file alone (e.g. a 23.3 program-total limit), fall through
+			// to extra so a standalone error of this file can still be given (23.14).
+			got, ok, err := classifyPhase1To3Error(src, testRelPath, fileName, isMulti, first)
+			if err != nil || ok {
+				return got, ok, err
+			}
 		}
 	}
 	if isMulti && len(extra) > 0 && fileRelPath != "" {
@@ -855,9 +897,9 @@ func isPhase1To3ErrorForFileWithExtra(src []byte, testRelPath, fileRelPath strin
 		return expectedError{file: f, code: "E9001", line: line, column: col}, true, nil
 	}
 	if isMulti {
-		if off, ok := nthLexTokenOffset(src, limitTokens+1); ok {
-			// An imported file that exceeds 1,000,000 tokens on its own fails `fmt`
-			// with E9001 at its own 1,000,001st token (12.6, 13.3, 23.14).
+		if off, ok := firstPhase1LexLimitOffset(src); ok {
+			// An imported file that exceeds a phase 1 lexical limit on its own
+			// fails `fmt` with E9001 at the earliest such limit (12.6, 13.3, 23.14).
 			line, col := lineColAt(src, off)
 			f := fileName
 			if fileName == "main.chi" {
@@ -2406,6 +2448,82 @@ func TestIsPhase1To3Error(t *testing.T) {
 		wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdrMainErr, nil)
 		if err2 != nil || !got2 || wantErr2.code != "E9001" || wantErr2.line != 2 || wantErr2.column != 9 {
 			t.Fatalf("over-tokens imported file with main.chi error = (%+v, %v, %v), want E9001 at 2:9", wantErr2, got2, err2)
+		}
+	})
+	// Rules 12.6, 23.3, 23.14: when the first byte over the 4 MiB program-total
+	// limit is a line feed, the classifier recognizes the total-bytes limit
+	// without failing in anchorLine.
+	t.Run("e9001_total_bytes_anchor_on_lf", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.7")
+		prefix := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 5\nimport b\n\nfn main() {}\n// "
+		mainSrc := prefix + strings.Repeat("a", limitFileSize-4-len(prefix)-1) + "\n"
+		bSrc := "// x\n"
+		writeFiles(t, root, map[string]string{
+			"23/total_lf/main.chi": mainSrc,
+			"23/total_lf/b.chi":    bSrc,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/total_lf/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/total_lf/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainSrc))
+		_, got, err := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdr, nil)
+		if err != nil || got {
+			t.Fatalf("isPhase1To3ErrorForFileWithExtra(total bytes LF) = (_, %v, %v), want (false, nil)", got, err)
+		}
+	})
+	// Rules 12.6, 13.3, 23.14: in an imported file of more than 1,000,000 tokens,
+	// an earlier phase 1 lexical limit (256-byte name or 257th open bracket)
+	// decides the anchor rather than token 1,000,001.
+	t.Run("e9001_imported_file_earlier_lex_limit_before_tokens", func(t *testing.T) {
+		t.Parallel()
+		millionPlus := strings.Repeat("+ ", limitTokens)
+		cases := []struct {
+			name    string
+			bSrc    string
+			wantCol int
+		}{
+			{"ident_256", strings.Repeat("a", maxIdentLimit+1) + " " + millionPlus + "\n", 1},
+			{"brackets_257", strings.Repeat("(", limitBrackets+1) + millionPlus + "\n", limitBrackets + 1},
+		}
+		for _, tc := range cases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				hdrB := testHeader{kind: expectCompileError, file: "b.chi", code: "E9001", line: 1, column: tc.wantCol}
+				wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.0.7/23/lex/"+tc.name+"/b.chi", true, hdrB, nil)
+				if err != nil || !got || wantErr.code != "E9001" || wantErr.line != 1 || wantErr.column != tc.wantCol {
+					t.Fatalf("hdr on b.chi = (%+v, %v, %v), want E9001 at 1:%d", wantErr, got, err, tc.wantCol)
+				}
+				hdrMain := testHeader{kind: expectCompileError, code: "E2001", line: 1, column: 1}
+				wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.0.7/23/lex/"+tc.name+"/b.chi", true, hdrMain, nil)
+				if err2 != nil || !got2 || wantErr2.code != "E9001" || wantErr2.line != 1 || wantErr2.column != tc.wantCol {
+					t.Fatalf("hdr on main.chi = (%+v, %v, %v), want E9001 at 1:%d", wantErr2, got2, err2, tc.wantCol)
+				}
+			})
+		}
+	})
+	// Rules 12.6, 23.3, 23.14: when the test header names a program-total limit
+	// on an imported file, the classifier falls through to fmtExtraModuleErrors
+	// for a standalone phase 1-3 error of that file.
+	t.Run("e9001_total_bytes_falls_through_to_extra", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.7")
+		prefix := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 4\nimport b\n\nfn main() {}\n// "
+		mainSrc := prefix + strings.Repeat("a", limitFileSize-5-len(prefix)-1) + "\n"
+		bSrc := ";\n// xy\n"
+		writeFiles(t, root, map[string]string{
+			"23/total_extra/main.chi": mainSrc,
+			"23/total_extra/b.chi":    bSrc,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/total_extra/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/total_extra/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainSrc))
+		extra := map[string]expectedError{
+			"23/total_extra/b.chi": {code: "E1005", line: 1, column: 1},
+		}
+		wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdr, extra)
+		if err != nil || !got || wantErr.file != "b.chi" || wantErr.code != "E1005" || wantErr.line != 1 || wantErr.column != 1 {
+			t.Fatalf("isPhase1To3ErrorForFileWithExtra(total bytes + extra) = (%+v, %v, %v), want E1005 at b.chi:1:1", wantErr, got, err)
 		}
 	})
 }
