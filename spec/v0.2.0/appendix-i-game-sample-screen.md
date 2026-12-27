@@ -223,7 +223,7 @@ static void save(struct draw_Screen *s) {
     }
     fclose(f);
 }
-// A script instead of a keyboard. It goes back twice, by 60 and by 25 frames, and leaves the game once, at frame 230.
+// A script instead of a keyboard. It goes back twice, by 60 and by 25 frames, and leaves the game once, at frame 277.
 int32_t screen_input(struct draw_Screen *s, int64_t frame, struct game_Input *in) {
     static const int8_t d[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}, {0, 1}};
     save(s);
