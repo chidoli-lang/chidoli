@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -236,7 +238,7 @@ func TestRun(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if r.NoProgram != 2 || r.Places != 7 || len(r.Stale) != 0 || r.CPUSeconds <= 0 || r.Seconds <= 0 || saved != 8 {
+	if r.NoProgram != 2 || r.Places != 7 || len(r.Stale) != 0 || r.CPUSeconds <= 0 || r.Seconds <= 0 || saved != 8 || (r.Memory > 0) != (runtime.GOOS == "linux") {
 		t.Errorf("%d saved, report %+v", saved, r)
 	}
 	text := r.markdown()
@@ -518,5 +520,118 @@ func TestSaveFails(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"seed": 1`) {
 		t.Errorf("error %v, the report before is now %q", err, data)
+	}
+}
+
+// linuxOnly skips a test of what is read from /proc.
+func linuxOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has /proc")
+	}
+}
+
+// A fault that takes memory without end is noticed at the limit, also in a
+// program that a test starts in a process group of its own, and nothing of it
+// is left. The run goes on after it.
+func TestMemoryWithoutEnd(t *testing.T) {
+	linuxOnly(t)
+	const grow = "package compiler\n\nimport \"time\"\n\nfunc Seen() (all [][]byte) {\n\tfor i := 0; i < 1; i += 1 {\n" +
+		"\t\tblock := make([]byte, 4<<20)\n\t\tfor k := range block {\n\t\t\tblock[k] = 1\n\t\t}\n" +
+		"\t\tall = append(all, block)\n\t\ttime.Sleep(time.Millisecond)\n\t}\n\treturn all\n}\n"
+	root := module(t, map[string]string{
+		"compiler/c.go":            grow,
+		"compiler/c_test.go":       strings.Replace(passing, "tests", "compiler", 1),
+		"compiler/cmd/main.go":     "package main\n\nimport \"example/compiler\"\n\nfunc main() { print(len(compiler.Seen())) }\n",
+		"compiler/sib/s_test.go":   "package sib\n",
+		"scripts/trials/equal.txt": "",
+		"tests/t_test.go": "package tests\n\nimport (\n\t\"os/exec\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nfunc TestBuilt(t *testing.T) {\n" +
+			"\tcmd := exec.Command(\"go\", \"run\", \"../compiler/cmd\")\n\tcmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}\n" +
+			"\tif out, err := cmd.CombinedOutput(); err != nil || string(out) != \"1\" {\n\t\tt.Fatal(string(out), err)\n\t}\n}\n",
+	})
+	const limit = 3 << 30
+	r, _ := trial(root, options{seed: 1, memory: limit})
+	if r.Error != "" || r.Memory <= 0 || r.Memory > limit {
+		t.Fatalf("report %+v", r)
+	}
+	by := make(map[string]string)
+	for _, res := range r.Results {
+		by[res.Fault.Change+": "+res.Fault.Text] = res.By
+	}
+	if got := by["statement left out: for i := 0; i < 1; i += 1 {"]; got != "the limit on memory" {
+		t.Errorf("noticed by %q; all: %q", got, by)
+	}
+	if len(by) < 4 {
+		t.Errorf("only %q tried", by)
+	}
+	if left := marked(fmt.Sprintf("%s=%d", marker, os.Getpid())); len(left) != 0 {
+		t.Errorf("processes %v are left", left)
+	}
+}
+
+// Only tests with a fault may reach the limit; elsewhere it ends the run, and
+// so does a system that cannot be watched. The end of the time goes first.
+func TestMemoryLimitElsewhere(t *testing.T) {
+	linuxOnly(t)
+	root := module(t, nil)
+	if r, _ := trial(root, options{seed: 1, memory: 1}); !strings.Contains(r.Error, "the limit on memory") || len(r.Results) != 0 {
+		t.Errorf("without a fault: report %+v", r)
+	}
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := &goCommand{ctx: context.Background(), root: root, overlay: overlay, memory: 1}
+	if _, _, err := g.build(); !errors.Is(err, errMemory) {
+		t.Errorf("a build with a fault: error %v", err)
+	}
+	if got, by, err := g.test(packages); got != failed || by != "the limit on memory" || err != nil {
+		t.Errorf("tests with a fault: %v, %q, error %v", got, by, err)
+	}
+	g.overlay = ""
+	if _, _, err := g.test(packages); !errors.Is(err, errMemory) {
+		t.Errorf("tests without a fault: error %v", err)
+	}
+	over, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+	g.ctx, g.overlay = over, overlay
+	if _, _, err := g.test(packages); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("after the end of the time: error %v", err)
+	}
+	proc = t.TempDir()
+	defer func() { proc = "/proc" }()
+	g = &goCommand{ctx: context.Background(), root: root, overlay: overlay}
+	if _, _, err := g.test(packages); err == nil || !strings.Contains(err.Error(), "the memory of a process") {
+		t.Errorf("without /proc: error %v", err)
+	}
+}
+
+// The numbers of pages are those of the system; a process that has ended
+// counts nothing, and what cannot be read is an error.
+func TestMemoryOf(t *testing.T) {
+	proc = t.TempDir()
+	defer func() { proc = "/proc" }()
+	write := func(pid int, text string) {
+		dir := filepath.Join(proc, strconv.Itoa(pid))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "statm"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := memoryOf(nil); err == nil {
+		t.Error("no error without this process")
+	}
+	write(os.Getpid(), "900 800 7 6 0 5 0\n")
+	write(1<<30, "100 20 7 6 0 5 0\n")
+	write(1<<30+1, "100 3 7 6 0 5 0\n")
+	page := int64(os.Getpagesize())
+	if got, err := memoryOf([]int{1 << 30, 1<<30 + 1, 1<<30 + 2}); got != 23*page || err != nil {
+		t.Errorf("%d, error %v; want %d", got, err, 23*page)
+	}
+	write(1<<30+1, "x\n")
+	if _, err := memoryOf([]int{1<<30 + 1}); err == nil {
+		t.Error("accepted a text that is no number")
 	}
 }

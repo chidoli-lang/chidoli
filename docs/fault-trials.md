@@ -26,6 +26,12 @@ that never holds or a statement left out, and runs the tests until one fails.
 - **Time.** A run ends after 40 minutes, the job after 60: the limit of ten
   minutes for one job does not hold here. A fault that was not tried to the
   end does not count, nor does one that does not compile.
+- **Memory.** The program ends a command that takes over 10 GiB of memory, with all it
+  started. A fault whose tests reach this limit counts as noticed. If a build
+  does, or tests without a fault, or if the memory cannot be read, the run fails.
+  The report has the most that was taken without a fault: the limit stays well
+  above that (2.8 GiB with four cores on 2026-12-28) and below what the machine
+  has (16 GB).
 - **Result.** The summary of the run and its artifact `trials` (kept for 90
   days) give the share of faults noticed, the time and the computing time. A
   fault that no test notices does not fail the run. The run fails if the

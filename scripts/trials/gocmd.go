@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +35,8 @@ type goCommand struct {
 	root    string
 	overlay string
 	cpu     time.Duration
+	memory  int64    // no command may take more, with all it starts (0: no limit)
+	peak    int64    // the most that a command took
 	ran     []string // packages with a test that passed without a fault
 }
 
@@ -185,6 +189,11 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 	if err == nil {
 		return passed, "", nil
 	}
+	// A fault can make a loop take memory without end, as one can make it
+	// run without end.
+	if errors.Is(err, errMemory) && g.overlay != "" {
+		return failed, errMemory.Error(), nil
+	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return passed, "", fmt.Errorf("go test: %w: %s", err, tail(stderr))
@@ -235,12 +244,18 @@ func tail(output []byte) string {
 	return string(output[max(0, len(output)-most):])
 }
 
+// proc has a directory for each process. Only a test changes it.
+var proc = "/proc"
+
 // marker is in the environment of every process that a command starts.
 const marker = "CHIDOLI_TRIALS_PID"
 
+// errMemory is the error of a command that was ended at the limit on memory.
+var errMemory = errors.New("the limit on memory")
+
 // run writes the output of the command to stdout. It returns an
-// *exec.ExitError if the command ended with a failure, and the error of the
-// context if the time is over.
+// *exec.ExitError if the command ended with a failure, the error of the
+// context if the time is over, and errMemory at the limit on memory.
 func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err error) {
 	cmd := exec.CommandContext(g.ctx, "go", args...)
 	cmd.Dir = g.root
@@ -260,15 +275,76 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
-	err = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	ended, watched := make(chan struct{}), make(chan error)
+	go func() { watched <- g.watch(mark, ended) }()
+	err = cmd.Wait()
+	close(ended)
+	stopped := <-watched
 	if s := cmd.ProcessState; s != nil {
 		g.cpu += s.UserTime() + s.SystemTime()
 	}
 	killMarked(mark)
+	if stopped != nil {
+		err = stopped
+	}
 	if g.ctx.Err() != nil {
 		err = g.ctx.Err()
 	}
 	return errOut.Bytes(), err
+}
+
+// watch looks ten times a second at how much memory the processes with the
+// mark take. It ends them all, and returns an error, at the limit or if it
+// cannot look: without a limit one fault could end the whole run (#1078).
+func (g *goCommand) watch(mark string, ended <-chan struct{}) error {
+	if runtime.GOOS != "linux" {
+		return nil // Only the tests of this package run there; main refuses.
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		used, err := memoryOf(marked(mark))
+		g.peak = max(g.peak, used)
+		if err == nil && g.memory > 0 && used > g.memory {
+			err = errMemory
+		}
+		if err != nil {
+			killMarked(mark)
+			return err
+		}
+		select {
+		case <-ended:
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// memoryOf adds up the memory of the processes, in bytes. What two of them
+// share counts twice, so the sum is never too low.
+func memoryOf(pids []int) (int64, error) {
+	var sum int64
+	// This process is there for certain, so if it cannot be read, none can.
+	for i, pid := range append([]int{os.Getpid()}, pids...) {
+		text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "statm"))
+		if i > 0 && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)) {
+			continue // It has ended.
+		}
+		if err != nil {
+			return 0, fmt.Errorf("the memory of a process: %w", err)
+		}
+		var size, resident int64
+		if _, err := fmt.Sscan(string(text), &size, &resident); err != nil {
+			return 0, fmt.Errorf("the memory of a process: %q: %w", text, err)
+		}
+		if i > 0 {
+			sum += resident * int64(os.Getpagesize())
+		}
+	}
+	return sum, nil
 }
 
 // killMarked ends what a command left running, also one that passed. The tests
@@ -292,7 +368,7 @@ func killMarked(mark string) {
 // looks in /proc, so main refuses to run on other systems.
 func marked(mark string) []int {
 	var pids []int
-	environments, _ := filepath.Glob("/proc/[0-9]*/environ")
+	environments, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "environ"))
 	for _, path := range environments {
 		environment, err := os.ReadFile(path)
 		if err != nil || !slices.Contains(strings.Split(string(environment), "\x00"), mark) {

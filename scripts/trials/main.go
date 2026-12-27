@@ -2,7 +2,7 @@
 // interpreter and looks whether a test notices it (docs/fault-trials.md). It
 // changes no file: the go command reads the changed source through -overlay.
 //
-//	go run ./scripts/trials -seed 1 -time 40m [-count n] [-json file]
+//	go run ./scripts/trials -seed 1 -time 40m [-count n] [-memory GiB] [-json file]
 //
 // The report, in Markdown, goes to standard output, also after an error. A
 // fault that no test notices is no error. The program fails if the tests fail
@@ -44,26 +44,33 @@ type report struct {
 	Results    []result `json:"results"`     // tried to the end
 	Seconds    float64  `json:"seconds"`     // time of the whole run
 	CPUSeconds float64  `json:"cpu_seconds"` // of all commands that ended
+	Memory     int64    `json:"memory"`      // the most the build and the tests took without a fault, in bytes
 	Stale      []string `json:"stale,omitempty"`
 	Error      string   `json:"error,omitempty"`
 }
 
 type options struct {
-	seed  uint64
-	limit time.Duration
-	count int                   // 0: only the time counts
-	save  func(r *report) error // after each fault, so that a killed run leaves a report
-	log   io.Writer
+	seed   uint64
+	limit  time.Duration
+	count  int                   // 0: only the time counts
+	memory int64                 // the limit for each command, in bytes; 0: none
+	save   func(r *report) error // after each fault, so that a killed run leaves a report
+	log    io.Writer
 }
 
 func main() {
 	seed := flag.Uint64("seed", 1, "the order of the faults")
 	limit := flag.Duration("time", 40*time.Minute, "the whole run ends after this time")
 	count := flag.Int("count", 0, "stop after this many faults (0: only the time counts)")
+	memory := flag.Int64("memory", 10, "end a command that takes more than this many GiB")
 	out := flag.String("json", "", "also write the report to this file")
 	flag.Parse()
 	if runtime.GOOS != "linux" {
 		fmt.Fprintln(os.Stderr, "trials: only on Linux: elsewhere it could not end what a stopped test leaves running")
+		os.Exit(1)
+	}
+	if *memory < 1 {
+		fmt.Fprintln(os.Stderr, "trials: -memory must be at least 1")
 		os.Exit(1)
 	}
 	save := func(r *report) error {
@@ -72,7 +79,7 @@ func main() {
 		}
 		return r.write(*out)
 	}
-	r := run(".", options{*seed, *limit, *count, save, os.Stderr})
+	r := run(".", options{*seed, *limit, *count, *memory << 30, save, os.Stderr})
 	fmt.Print(r.markdown())
 	if r.Error != "" {
 		fmt.Fprintln(os.Stderr, "trials:", r.Error)
@@ -85,7 +92,7 @@ func run(root string, o options) *report {
 	began := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), o.limit)
 	defer cancel()
-	g := &goCommand{ctx: ctx, root: root}
+	g := &goCommand{ctx: ctx, root: root, memory: o.memory}
 	update := func() { r.Seconds, r.CPUSeconds = time.Since(began).Seconds(), g.cpu.Seconds() }
 	if err := try(r, g, o, update); err != nil {
 		r.Error = err.Error()
@@ -138,6 +145,7 @@ func try(r *report, g *goCommand, o options, update func()) error {
 			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
 		}
 	}
+	r.Memory = g.peak
 	if name, err := g.untested([]string{"compiler", "interp", "tests"}); err != nil {
 		return err
 	} else if name != "" {
@@ -233,8 +241,8 @@ func (r *report) markdown() string {
 	if n := len(r.Results); n > 0 {
 		share = fmt.Sprintf("%d of %d noticed (%d %%)", noticed, n, 100*noticed/n)
 	}
-	fmt.Fprintf(&b, "## Trials of faults\n\n%s. Seed %d, %.0f minutes, %.0f minutes of computing time. %d places for a fault; %d drawn did not compile.\n",
-		share, r.Seed, r.Seconds/60, r.CPUSeconds/60, r.Places, r.NoProgram)
+	fmt.Fprintf(&b, "## Trials of faults\n\n%s. Seed %d, %.0f minutes, %.0f minutes of computing time. %d places for a fault; %d drawn did not compile. Without a fault the build and the tests took up to %.1f GiB of memory.\n",
+		share, r.Seed, r.Seconds/60, r.CPUSeconds/60, r.Places, r.NoProgram, float64(r.Memory)/(1<<30))
 	block := func(title string, lines []string) {
 		if len(lines) > 0 {
 			fmt.Fprintf(&b, "\n%s\n\n```text\n%s\n```\n", title, strings.Join(lines, "\n"))
