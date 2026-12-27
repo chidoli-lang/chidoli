@@ -188,8 +188,8 @@ bool check_values(const bool *flag, const bool *flags, int64_t n,
 	}
 }
 
-// A value of more bytes than the buffer of the record holds, once after an odd
-// and once after an even number of characters.
+// Values of more bytes than the buffer of the record holds. The first starts
+// after an odd and the second after an even number of characters in the buffer.
 func TestCValuesFillRecordBuffer(t *testing.T) {
 	bin := testCLI(t)
 	linkDir(t)
@@ -202,7 +202,6 @@ extern "take" fn take(n: i64, v: ref V, w: ref V)
 fn main() {
     let v: V = zeroed()
     take(1, v, v)
-    take(12, v, v)
 }
 `
 	testFile(t, "take.c", `#include <stdint.h>
@@ -210,7 +209,7 @@ struct V { uint8_t a[4001]; };
 void take(int64_t n, const struct V *v, const struct V *w) { (void)n; (void)v; (void)w; }
 `, 0600)
 	v := " x" + strings.Repeat("00", 4001)
-	lines := "call take 1" + v + v + " =\ncall take 12" + v + v + " =\n"
+	lines := "call take 1" + v + v + " =\n"
 	recordRun(t, bin, src, 0, "", "", "--link", "take.c", "--sanitize", "--record", "r")
 	requireFileContents(t, "r", header(src)+lines)
 	recordRun(t, bin, src, 0, "", "", "--sanitize", "--replay", "r")

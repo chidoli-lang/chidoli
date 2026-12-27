@@ -136,8 +136,8 @@ fn main() {}
 `, "E4012")
 }
 
-// 8.7 lets two allocations of one literal share an arena, but only the same
-// one: the capacity of the second may not read its own arena.
+// 8.7 lets the allocations of one literal share an arena. The first one from
+// another arena still conflicts with a use of that arena in its capacity.
 func TestPoolAllocationsFromTwoArenas(t *testing.T) {
 	for _, tc := range []struct{ first, capacity, code string }{
 		{"mut y", "2", ""},

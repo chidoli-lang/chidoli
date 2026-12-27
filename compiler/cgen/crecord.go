@@ -10,7 +10,7 @@ import (
 
 // Version is that of the specification, in the first line of a record (18.2)
 // and in stored result keys. It is not the version of the release: with another
-// value no reader accepts the record.
+// value the interpreter, and compilers with the old value, refuse the record.
 const Version = "v0.1.0"
 
 // RecordHeader is the first line written by run --record and read by run --replay.
