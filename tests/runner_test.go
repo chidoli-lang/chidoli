@@ -1823,22 +1823,24 @@ func TestRunnerOutputLate(t *testing.T) {
 	t.Parallel()
 	const ms = time.Millisecond
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	// The first process ends after 100 ms.
 	for _, tc := range []struct {
-		name                   string
-		ioEnd, delay, deadline time.Duration
-		timedOut, waitExpired  bool
+		name                            string
+		ioEnd, waitEnd, delay, deadline time.Duration
+		timedOut, waitExpired           bool
 	}{
-		{"in time, however late the runner looks", 300 * ms, 500 * ms, 1000 * ms, false, false},
-		{"at the end of the delay", 600 * ms, 500 * ms, 1000 * ms, false, false},
-		{"after the delay", 601 * ms, 500 * ms, 1000 * ms, false, true},
-		{"after the delay and the deadline", 1001 * ms, 500 * ms, 1000 * ms, false, true},
-		{"before the deadline", 249 * ms, 1000 * ms, 250 * ms, false, false},
-		{"at the deadline", 250 * ms, 1000 * ms, 250 * ms, true, false},
-		{"after the deadline and the delay", 2000 * ms, 1000 * ms, 250 * ms, true, false},
-		{"before the deadline equal to the delay", 599 * ms, 500 * ms, 600 * ms, false, false},
-		{"at the deadline equal to the delay", 600 * ms, 500 * ms, 600 * ms, true, false},
-		{"after the deadline equal to the delay", 601 * ms, 500 * ms, 600 * ms, true, false},
+		{"in time, however late the runner looks", 300 * ms, 100 * ms, 500 * ms, 1000 * ms, false, false},
+		{"at the end of the delay", 600 * ms, 100 * ms, 500 * ms, 1000 * ms, false, false},
+		{"after the delay", 601 * ms, 100 * ms, 500 * ms, 1000 * ms, false, true},
+		{"after the delay and the deadline", 1001 * ms, 100 * ms, 500 * ms, 1000 * ms, false, true},
+		{"before the deadline", 249 * ms, 100 * ms, 1000 * ms, 250 * ms, false, false},
+		{"at the deadline", 250 * ms, 100 * ms, 1000 * ms, 250 * ms, true, false},
+		{"after the deadline and the delay", 2000 * ms, 100 * ms, 1000 * ms, 250 * ms, true, false},
+		{"before the deadline equal to the delay", 599 * ms, 100 * ms, 500 * ms, 600 * ms, false, false},
+		{"at the deadline equal to the delay", 600 * ms, 100 * ms, 500 * ms, 600 * ms, true, false},
+		{"after the deadline equal to the delay", 601 * ms, 100 * ms, 500 * ms, 600 * ms, true, false},
+		{"output before deadline, process after deadline", 99 * ms, 101 * ms, 500 * ms, 100 * ms, true, false},
+		{"output before deadline, process at deadline", 99 * ms, 100 * ms, 500 * ms, 100 * ms, true, false},
+		{"output and process before deadline", 98 * ms, 99 * ms, 500 * ms, 100 * ms, false, false},
 	} {
 		// The pipes are closed and every limit has passed when the runner looks.
 		ctx, cancel := context.WithDeadline(context.Background(), start.Add(tc.deadline))
@@ -1847,7 +1849,7 @@ func TestRunnerOutputLate(t *testing.T) {
 		ioEnd := start.Add(tc.ioEnd)
 		// Which of the ended waits is seen first is random, so look repeatedly.
 		for range 20 {
-			timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(100*ms), tc.delay)
+			timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(tc.waitEnd), tc.delay)
 			if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
 				t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
 				break
