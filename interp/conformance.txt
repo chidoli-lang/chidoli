@@ -2591,7 +2591,10 @@ v0.1.0/21/soa_loop_break_continue_defer_try_run.chi
 v0.1.0/21/soa_loop_break_past_end_run.chi
 v0.1.0/21/soa_loop_carried_dep_run.chi
 v0.1.0/21/soa_loop_first_copy_plus_one_r0201.chi
+v0.1.0/21/soa_loop_nested_outer_index_r0201.chi
 v0.1.0/21/soa_loop_nonassoc_sum_run.chi
+v0.1.0/21/soa_loop_other_index_read_r0201.chi
+v0.1.0/21/soa_loop_other_index_write_r0201.chi
 v0.1.0/21/soa_loop_two_slices_first_shorter_r0201.chi
 v0.1.0/21/soa_loop_two_slices_second_shorter_r0201.chi
 v0.1.0/21/soa_making_passing_example_valid.chi

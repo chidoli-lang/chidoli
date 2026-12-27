@@ -12,8 +12,9 @@ import (
 
 // makeStackUsageCC writes a stand-in C compiler script in dir that invokes
 // realCC and then modifies any -fstack-usage (.su) report according to mode.
-// When -fstack-usage is passed and a .su file is found, it appends a line to
-// seenFile so the test can confirm the stand-in intercepted the report.
+// When -fstack-usage is passed and a .su file is found, it appends each
+// "<function>\t<size>" entry written to the report to seenFile so the test can
+// confirm both the function name and size it wrote.
 func makeStackUsageCC(t *testing.T, dir, realCC, mode, seenFile string) string {
 	t.Helper()
 	wrapper := filepath.Join(dir, "cc-wrapper.sh")
@@ -55,61 +56,63 @@ fi
 tab=$(printf '\t')
 for su in "$su_dir"/*.su; do
     [ -f "$su" ] || continue
-    printf '%%s\n' "$su" >> "$SEEN"
-    if [ "$MODE" = "pass" ]; then
-        continue
+    if [ "$MODE" != "pass" ]; then
+        tmp="$su.tmp.$$"
+        : > "$tmp"
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                *:chdu_main"$tab"*)
+                    prefix="${line%%%%"$tab"*}"
+                    case "$MODE" in
+                        at_limit)
+                            printf '%%s\t1040\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        over_limit)
+                            printf '%%s\t1041\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        copy_over_limit)
+                            printf '%%s\t512\tstatic\n' "$prefix" >> "$tmp"
+                            printf '%%s.part.0\t513\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        copy_without_exact)
+                            printf '%%s.part.0\t16\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        dynamic_bounded)
+                            printf '%%s\t64\tdynamic,bounded\n' "$prefix" >> "$tmp"
+                            ;;
+                        dynamic_unbounded)
+                            printf '%%s\t64\tdynamic\n' "$prefix" >> "$tmp"
+                            ;;
+                        missing_report)
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
+                *:chdu_main.*"$tab"*)
+                    case "$MODE" in
+                        at_limit|over_limit|copy_over_limit|copy_without_exact|dynamic_bounded|missing_report)
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
+                *)
+                    printf '%%s\n' "$line" >> "$tmp"
+                    ;;
+            esac
+        done < "$su"
+        if [ "$MODE" = "unknown_name" ]; then
+            printf 'fake.c:1:1:bogus_stack_fn\t16\tstatic\n' >> "$tmp"
+        fi
+        mv "$tmp" "$su"
     fi
-    tmp="$su.tmp.$$"
-    : > "$tmp"
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            *:chdu_main"$tab"*)
-                prefix="${line%%%%"$tab"*}"
-                case "$MODE" in
-                    at_limit)
-                        printf '%%s\t1040\tstatic\n' "$prefix" >> "$tmp"
-                        ;;
-                    over_limit)
-                        printf '%%s\t1041\tstatic\n' "$prefix" >> "$tmp"
-                        ;;
-                    copy_over_limit)
-                        printf '%%s\t512\tstatic\n' "$prefix" >> "$tmp"
-                        printf '%%s.part.0\t513\tstatic\n' "$prefix" >> "$tmp"
-                        ;;
-                    copy_without_exact)
-                        printf '%%s.part.0\t16\tstatic\n' "$prefix" >> "$tmp"
-                        ;;
-                    dynamic_bounded)
-                        printf '%%s\t64\tdynamic,bounded\n' "$prefix" >> "$tmp"
-                        ;;
-                    dynamic_unbounded)
-                        printf '%%s\t64\tdynamic\n' "$prefix" >> "$tmp"
-                        ;;
-                    missing_report)
-                        ;;
-                    *)
-                        printf '%%s\n' "$line" >> "$tmp"
-                        ;;
-                esac
-                ;;
-            *:chdu_main.*"$tab"*)
-                case "$MODE" in
-                    at_limit|over_limit|copy_over_limit|copy_without_exact|dynamic_bounded|missing_report)
-                        ;;
-                    *)
-                        printf '%%s\n' "$line" >> "$tmp"
-                        ;;
-                esac
-                ;;
-            *)
-                printf '%%s\n' "$line" >> "$tmp"
-                ;;
-        esac
+    while IFS="$tab" read -r loc size _ || [ -n "$loc" ]; do
+        fn="${loc##*:}"
+        printf '%%s\t%%s\n' "$fn" "$size" >> "$SEEN"
     done < "$su"
-    if [ "$MODE" = "unknown_name" ]; then
-        printf 'fake.c:1:1:bogus_stack_fn\t16\tstatic\n' >> "$tmp"
-    fi
-    mv "$tmp" "$su"
 done
 `, quote(realCC), quote(mode), quote(seenFile))
 
@@ -120,6 +123,46 @@ done
 		t.Fatalf("writing cc wrapper: %v", err)
 	}
 	return wrapper
+}
+
+// checkSeenStackReports checks that the stand-in CC wrote the expected
+// "<function>\t<size>" entries (or "<function>\t" prefix when size is not fixed)
+// and omitted any forbidden function names (rule 11.8).
+func checkSeenStackReports(t *testing.T, seenFile string, wantLines, wantAbsentFns []string) {
+	t.Helper()
+	raw, err := os.ReadFile(seenFile)
+	if err != nil {
+		t.Fatalf("stand-in CC did not observe any -fstack-usage (.su) report: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) == 0 || (len(lines) == 1 && lines[0] == "") {
+		t.Fatal("stand-in CC recorded no stack-usage entries")
+	}
+	for _, want := range wantLines {
+		found := false
+		for _, line := range lines {
+			if strings.HasSuffix(want, "\t") {
+				if strings.HasPrefix(line, want) && len(line) > len(want) {
+					found = true
+					break
+				}
+			} else if line == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("stand-in CC did not write %q (saw:\n%s)", want, string(raw))
+		}
+	}
+	for _, fn := range wantAbsentFns {
+		prefix := fn + "\t"
+		for _, line := range lines {
+			if strings.HasPrefix(line, prefix) {
+				t.Fatalf("stand-in CC unexpectedly wrote %q for %s (saw:\n%s)", line, fn, string(raw))
+			}
+		}
+	}
 }
 
 // TestCompilerStackUsageReports checks rule 11.8 (and 12.2, 12.3): the compiler
@@ -160,12 +203,13 @@ func TestCompilerStackUsageReports(t *testing.T) {
 
 	// Rule 11.8: valid -fstack-usage reports build and run.
 	for _, tc := range []struct {
-		name string
-		mode string
+		name      string
+		mode      string
+		wantLines []string
 	}{
-		{"rule_11_8/unchanged_builds_and_runs", "pass"},
-		{"rule_11_8/at_limit_builds_and_runs", "at_limit"},
-		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded"},
+		{"rule_11_8/unchanged_builds_and_runs", "pass", []string{"chdu_main\t"}},
+		{"rule_11_8/at_limit_builds_and_runs", "at_limit", []string{"chdu_main\t1040"}},
+		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", []string{"chdu_main\t64"}},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,9 +223,7 @@ func TestCompilerStackUsageReports(t *testing.T) {
 			if err := runner.checkBuildOK(res, "build", "app.chi"); err != nil {
 				t.Fatal(err)
 			}
-			if !fileExists(seen) {
-				t.Fatal("stand-in CC did not observe any -fstack-usage (.su) report")
-			}
+			checkSeenStackReports(t, seen, tc.wantLines, nil)
 			exePath := filepath.Join(dir, "app")
 			if !fileExists(exePath) {
 				t.Fatal("expected built executable to exist")
@@ -199,15 +241,17 @@ func TestCompilerStackUsageReports(t *testing.T) {
 	// Rule 11.8, 12.2, 12.3: invalid -fstack-usage reports fail with exit 3,
 	// empty stdout, non-empty stderr, and leave no output program behind.
 	for _, tc := range []struct {
-		name string
-		mode string
+		name          string
+		mode          string
+		wantLines     []string
+		wantAbsentFns []string
 	}{
-		{"rule_11_8/over_limit", "over_limit"},
-		{"rule_11_8/copy_over_limit", "copy_over_limit"},
-		{"rule_11_8/copy_without_exact", "copy_without_exact"},
-		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded"},
-		{"rule_11_8/missing_report", "missing_report"},
-		{"rule_11_8/unknown_name", "unknown_name"},
+		{"rule_11_8/over_limit", "over_limit", []string{"chdu_main\t1041"}, nil},
+		{"rule_11_8/copy_over_limit", "copy_over_limit", []string{"chdu_main\t512", "chdu_main.part.0\t513"}, nil},
+		{"rule_11_8/copy_without_exact", "copy_without_exact", []string{"chdu_main.part.0\t16"}, []string{"chdu_main"}},
+		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded", []string{"chdu_main\t64"}, nil},
+		{"rule_11_8/missing_report", "missing_report", nil, []string{"chdu_main"}},
+		{"rule_11_8/unknown_name", "unknown_name", []string{"bogus_stack_fn\t16"}, nil},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,9 +265,7 @@ func TestCompilerStackUsageReports(t *testing.T) {
 			if err := runner.checkExecOK(res, 3, "build", nil); err != nil {
 				t.Fatal(err)
 			}
-			if !fileExists(seen) {
-				t.Fatal("stand-in CC did not observe any -fstack-usage (.su) report")
-			}
+			checkSeenStackReports(t, seen, tc.wantLines, tc.wantAbsentFns)
 			if res.stdout != "" {
 				t.Fatalf("expected empty stdout on internal error, got %q", res.stdout)
 			}

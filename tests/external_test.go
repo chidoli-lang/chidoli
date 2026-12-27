@@ -211,7 +211,9 @@ func cutBeforeFirstCall(record string) (cut, name string) {
 }
 
 var (
-	externDeclRe = regexp.MustCompile(`(?m)^(?:pub )?extern "((?:[^"\\]|\\.)*)" fn ([a-z0-9_]+)\(`)
+	// 2.12 allows newlines and comments after pub, extern and fn, but not after
+	// the string literal or the function name.
+	externDeclRe = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?://[^\n]*\n|[ \t\r\n])+)?extern(?://[^\n]*\n|[ \t\r\n])*"((?:[^"\\]|\\.)*)"[ \t]*fn(?://[^\n]*\n|[ \t\r\n])+([a-z0-9_]+)[ \t]*\(`)
 	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)\(`)
 	modPrefixRe  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])([a-z][a-z0-9_]*)\.$`)
 )
@@ -1083,6 +1085,15 @@ func TestRecordHelpers(t *testing.T) {
 	escaped := []byte("extern \"\\u{61}b\\u{73}\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
 	if place, err := checkStopAtCall("stop[R0601] e.chi:4:11: no line left\n", "e.chi", escaped, "abs"); err != nil || place != "4:11" {
 		t.Errorf("checkStopAtCall with an escape in the name in C = (%q, %v), want 4:11", place, err)
+	}
+	// 2.12 allows a declaration to continue on the next line and have comments between tokens.
+	multiline := []byte("extern \"abs\" fn\n    absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
+	if place, err := checkStopAtCall("stop[R0601] m.chi:5:11: no line left\n", "m.chi", multiline, "abs"); err != nil || place != "5:11" {
+		t.Errorf("checkStopAtCall with a multi-line extern declaration = (%q, %v), want 5:11", place, err)
+	}
+	commented := []byte("pub // vis\nextern // link\n    \"abs\" fn // name\n    absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
+	if place, err := checkStopAtCall("stop[R0601] c.chi:7:11: no line left\n", "c.chi", commented, "abs"); err != nil || place != "7:11" {
+		t.Errorf("checkStopAtCall with comments in an extern declaration = (%q, %v), want 7:11", place, err)
 	}
 
 	for _, tc := range []struct{ body, wantCut, wantName string }{

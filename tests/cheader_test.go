@@ -467,10 +467,100 @@ func supportsC23(r testRunner, dir, ccPath string) bool {
 }
 
 type c23Mutation struct {
-	name string
-	old  string
-	new  string
-	path string
+	name  string
+	old   string
+	new   string
+	names []string // declaration or member names expected in the C compiler's error
+	path  string
+}
+
+// checkC23Rejection checks that the C compiler ended on its own with an error
+// diagnostic naming the changed declaration or member (27.6).
+func checkC23Rejection(ccName string, m c23Mutation, res execResult) error {
+	if res.startErr != nil || res.timedOut || res.exitCode <= 0 {
+		return fmt.Errorf("%s -std=c23 did not end on its own with a rejection for %s mismatch (exit=%d, timedOut=%v, startErr=%v)",
+			ccName, m.name, res.exitCode, res.timedOut, res.startErr)
+	}
+	for _, line := range strings.Split(res.stderr, "\n") {
+		_, msg, ok := strings.Cut(line, ": error:")
+		if !ok {
+			continue
+		}
+		for _, name := range m.names {
+			if containsWord([]byte(msg), name) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("%s -std=c23 failed on %s mismatch without an error naming %v (exit=%d, stderr=%q)",
+		ccName, m.name, m.names, res.exitCode, firstLines(res.stderr, 5))
+}
+
+func TestCheckC23Rejection(t *testing.T) {
+	t.Parallel()
+	fieldMut := c23Mutation{name: "field_type", names: []string{"struct_NULL", "errno_"}}
+	fnMut := c23Mutation{name: "param_type", names: []string{"ch_res_add", "delta"}}
+
+	for _, tc := range []struct {
+		name string
+		mut  c23Mutation
+		res  execResult
+		ok   bool
+	}{
+		{
+			name: "clang_struct_mismatch",
+			mut:  fieldMut,
+			res:  execResult{exitCode: 1, stderr: "a.c:3:8: error: type 'struct struct_NULL' has incompatible definitions\n"},
+			ok:   true,
+		},
+		{
+			name: "gcc_member_mismatch",
+			mut:  fieldMut,
+			res:  execResult{exitCode: 1, stderr: "a.c:3:20: error: field 'errno_' has incompatible type\n"},
+			ok:   true,
+		},
+		{
+			name: "conflicting_types",
+			mut:  fnMut,
+			res:  execResult{exitCode: 1, stderr: "a.c:4:9: error: conflicting types for 'ch_res_add'\n"},
+			ok:   true,
+		},
+		{
+			name: "unrelated_exit_42",
+			mut:  fnMut,
+			res:  execResult{exitCode: 42, stderr: "cc: unrelated failure\n"},
+			ok:   false,
+		},
+		{
+			name: "error_naming_other_symbol",
+			mut:  fnMut,
+			res:  execResult{exitCode: 1, stderr: "a.c:1:1: error: unknown type name 'other_fn'\n"},
+			ok:   false,
+		},
+		{
+			name: "accepted_exit_0",
+			mut:  fnMut,
+			res:  execResult{exitCode: 0},
+			ok:   false,
+		},
+		{
+			name: "killed_by_signal",
+			mut:  fnMut,
+			res:  execResult{exitCode: -1, stderr: "a.c:4:9: error: conflicting types for 'ch_res_add'\n"},
+			ok:   false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkC23Rejection("cc", tc.mut, tc.res)
+			if tc.ok && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !tc.ok && err == nil {
+				t.Fatalf("expected rejection for %+v", tc.res)
+			}
+		})
+	}
 }
 
 func checkStrictC11OptLevels(
@@ -567,8 +657,8 @@ func checkC23Compatibility(
 		}
 		for _, m := range muts {
 			badRes := r.execCmd(dir, cc.path, append(append([]string(nil), c23Flags...), m.path)...)
-			if badRes.startErr != nil || badRes.timedOut || badRes.exitCode == 0 {
-				checkCHeaderResult(t, r, listed, fmt.Errorf("%s -std=c23 unexpectedly accepted %s mismatch (exit=%d)", cc.name, m.name, badRes.exitCode))
+			if err := checkC23Rejection(cc.name, m, badRes); err != nil {
+				checkCHeaderResult(t, r, listed, err)
 			}
 		}
 	}
@@ -662,24 +752,28 @@ func TestCHeaderProgram(t *testing.T) {
 		t.Parallel()
 		mutations := []c23Mutation{
 			{
-				name: "field_type",
-				old:  "    int32_t errno_;\n",
-				new:  "    int64_t errno_;\n",
+				name:  "field_type",
+				old:   "    int32_t errno_;\n",
+				new:   "    int64_t errno_;\n",
+				names: []string{"struct_NULL", "errno_"},
 			},
 			{
-				name: "param_type",
-				old:  "int32_t delta",
-				new:  "int64_t delta",
+				name:  "param_type",
+				old:   "int32_t delta",
+				new:   "int64_t delta",
+				names: []string{"ch_res_add", "delta"},
 			},
 			{
-				name: "result_type",
-				old:  "int32_t ch_res_add(",
-				new:  "int64_t ch_res_add(",
+				name:  "result_type",
+				old:   "int32_t ch_res_add(",
+				new:   "int64_t ch_res_add(",
+				names: []string{"ch_res_add"},
 			},
 			{
-				name: "drop_const",
-				old:  "int32_t ch_res_get(const struct Res *r);",
-				new:  "int32_t ch_res_get(struct Res *r);",
+				name:  "drop_const",
+				old:   "int32_t ch_res_get(const struct Res *r);",
+				new:   "int32_t ch_res_get(struct Res *r);",
+				names: []string{"ch_res_get"},
 			},
 		}
 		checkC23Compatibility(t, r, listed, stage, cheaderWant, cheaderFuncNames, mutations)
