@@ -153,10 +153,12 @@ fn main() {}
 func TestExternalNoModeHelp(t *testing.T) {
 	for _, tc := range []struct{ typ, help string }{
 		{"List[i32]", "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."},
+		{"World", "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."},
+		{"mut World", "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."},
 		{"Item", "Pass it with `ref`: C gets a pointer."},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
-			source := "struct Item {\n    value: f32\n}\n\nextern \"send\" fn send(x: " + tc.typ + ")\n\nfn main() {}\n"
+			source := "struct Item {\n    value: f32\n}\n\nstruct World {\n    items: Pool[Item]\n    on: bool\n}\n\nextern \"send\" fn send(x: " + tc.typ + ")\n\nfn main() {}\n"
 			_, d := analyzeAll(parse(t, source))
 			if d == nil || d.Code != "E4020" || d.Help != tc.help || len(d.Rest) != 0 {
 				t.Fatalf("want only E4020 with help %q, got %+v", tc.help, d)
