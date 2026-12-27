@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -1171,5 +1172,139 @@ fn main() {
 			t.Fatalf("row %d (%s %s %s, %s): out=%q stop=%+v, want %q and nil stop",
 				i, r.typ, r.op, r.a, r.b, out, stop, wantOut)
 		}
+	}
+}
+
+// TestNestedCaseNoPerLevelCopy checks that nested Some and union cases build
+// directly in their destination instead of copying the payload at each level.
+func TestNestedCaseNoPerLevelCopy(t *testing.T) {
+	const levels = 64
+	const payloadBytes = 256 * 1024
+	typ := strings.Repeat("Option[", levels) + fmt.Sprintf("[%d]u8", payloadBytes) + strings.Repeat("]", levels)
+	expr := strings.Repeat("Some(", levels) + "zeroed()" + strings.Repeat(")", levels)
+	src := fmt.Sprintf("fn main() {\n    let x: %s = %s\n    match x {\n        Some(v) {\n            print(1)\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", typ, expr)
+
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	cp, err := Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+
+	var out strings.Builder
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := Run(cp, RunOptions{
+		WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		},
+	})
+	runtime.ReadMemStats(&after)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out.String() != "1\n" {
+		t.Fatalf("output = %q, want %q", out.String(), "1\n")
+	}
+	allocDelta := after.TotalAlloc - before.TotalAlloc
+	t.Logf("%d nested Some over %d KiB: Run TotalAlloc delta = %d bytes (%.2f MiB)", levels, payloadBytes/1024, allocDelta, float64(allocDelta)/(1024*1024))
+	const maxAlloc = 4 << 20 // 64 copies of 256 KiB would allocate >= 16 MiB
+	if allocDelta > maxAlloc {
+		t.Fatalf("Run allocated %d bytes (%.2f MiB), want <= %d bytes", allocDelta, float64(allocDelta)/(1024*1024), maxAlloc)
+	}
+}
+
+// TestNestedCaseEvalOrderAndTarget checks that building nested cases directly
+// preserves evaluation order when the payload reads, replaces, or stops on
+// the assignment target.
+func TestNestedCaseEvalOrderAndTarget(t *testing.T) {
+	t.Parallel()
+	const readSrc = `union Wrap {
+    Empty
+    Full(Option[i64])
+}
+
+fn read_old(w: ref Wrap) -> i64 {
+    match w {
+        Wrap.Empty {
+            return -1
+        }
+        Wrap.Full(o) {
+            match o {
+                Some(v) {
+                    return v + 10
+                }
+                None {
+                    return -2
+                }
+            }
+        }
+    }
+}
+
+fn replace_target(w: mut Wrap) -> i64 {
+    let old = read_old(w)
+    w = Wrap.Empty
+    return old + 100
+}
+
+fn main() {
+    var x: Wrap = Wrap.Full(Some(5))
+    x = Wrap.Full(Some(read_old(x)))
+    print(read_old(x))
+    x = Wrap.Full(Some(replace_target(mut x)))
+    print(read_old(x))
+}
+`
+	out, stop, _ := runCollect(t, readSrc)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	// Initial x = Full(Some(5)).
+	// After x = Full(Some(read_old(x))): x = Full(Some(15)), read_old(x) = 25.
+	// replace_target sees old=25, sets x=Empty, returns 125; outer assign sets x=Full(Some(125)), read_old(x)=135.
+	if out != "25\n135\n" {
+		t.Fatalf("output = %q, want %q", out, "25\n135\n")
+	}
+
+	const stopSrc = `fn fail_payload(x: ref Option[Option[i64]]) -> i64 {
+    match x {
+        Some(inner) {
+            match inner {
+                Some(v) {
+                    print(v)
+                }
+                None {
+                    print(-1)
+                }
+            }
+        }
+        None {
+            print(-2)
+        }
+    }
+    assert(false)
+    return 99
+}
+
+fn main() {
+    var x: Option[Option[i64]] = Some(Some(42))
+    x = Some(Some(fail_payload(x)))
+}
+`
+	out2, stop2, _ := runCollect(t, stopSrc)
+	if stop2 == nil || stop2.Code != "R0301" {
+		t.Fatalf("stop = %+v, want R0301", stop2)
+	}
+	if out2 != "42\n" {
+		t.Fatalf("output = %q, want %q", out2, "42\n")
 	}
 }

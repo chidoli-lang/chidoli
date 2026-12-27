@@ -1796,47 +1796,47 @@ func TestMakeTempSliceInternalErrors(t *testing.T) {
 	t.Run("wrong_element_type", func(t *testing.T) {
 		t.Parallel()
 		expectInternal(t, "wrong_element_type", "cannot borrow temporary as slice", func() {
-			makeTempSlice(sliceI64, arrI32x2, Value{ref: make([]byte, arrI32x2.Size)})
+			(&evaluator{}).borrowTempSlice(sliceI64, arrI32x2, Value{ref: make([]byte, arrI32x2.Size)})
 		})
 	})
 
 	t.Run("nil_arg_type", func(t *testing.T) {
 		t.Parallel()
 		expectInternal(t, "nil_arg_type", "cannot borrow temporary as slice", func() {
-			makeTempSlice(sliceI64, nil, Value{ref: make([]byte, 8)})
+			(&evaluator{}).borrowTempSlice(sliceI64, nil, Value{ref: make([]byte, 8)})
 		})
 	})
 
 	t.Run("non_array_arg_type", func(t *testing.T) {
 		t.Parallel()
 		expectInternal(t, "non_array_arg_type", "cannot borrow temporary as slice", func() {
-			makeTempSlice(sliceI64, TypeI64, Value{u: 1})
+			(&evaluator{}).borrowTempSlice(sliceI64, TypeI64, Value{u: 1})
 		})
 	})
 
 	t.Run("wrong_size", func(t *testing.T) {
 		t.Parallel()
 		expectInternal(t, "wrong_size", "temporary array size mismatch", func() {
-			makeTempSlice(sliceI64, arrI64x2, Value{ref: make([]byte, arrI64x2.Size-1)})
+			(&evaluator{}).borrowTempSlice(sliceI64, arrI64x2, Value{ref: make([]byte, arrI64x2.Size-1)})
 		})
 	})
 
 	t.Run("non_bytes_value", func(t *testing.T) {
 		t.Parallel()
 		expectInternal(t, "non_bytes_value", "temporary array size mismatch", func() {
-			makeTempSlice(sliceI64, arrI64x2, Value{u: 42})
+			(&evaluator{}).borrowTempSlice(sliceI64, arrI64x2, Value{u: 42})
 		})
 	})
 
 	t.Run("valid", func(t *testing.T) {
 		t.Parallel()
 		buf := make([]byte, arrI64x2.Size)
-		slot := makeTempSlice(sliceI64, arrI64x2, Value{ref: buf})
+		slot := (&evaluator{}).borrowTempSlice(sliceI64, arrI64x2, Value{ref: buf})
 		sv, ok := slot.ref.(*sliceView)
 		if !ok || sv == nil {
 			t.Fatalf("slot.ref = %T, want *sliceView", slot.ref)
 		}
-		if sv.length != arrI64x2.Len || !sameType(sv.elemType, sliceI64.Elem) || sv.off != 0 || len(sv.mem.buf) != len(buf) {
+		if sv.length != arrI64x2.Len || !sv.elemType.Equal(sliceI64.Elem) || sv.off != 0 || len(sv.mem.buf) != len(buf) {
 			t.Fatalf("unexpected sliceView: %+v", sv)
 		}
 	})
