@@ -11,13 +11,21 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.3 | Tagged unions, `match`, distinct types, built-in `Option` / `Result`, `?`, `defer`, checked and saturating arithmetic, minimal FFI (calling C functions that take only value types), and the [additions](additions-v0.0.3.md): several errors at once, reuse of builds, a list of checks, record and replay | Statements after a failing `?` do not run; missing `match` cases and mixed-up distinct types are rejected; a sample can draw to the screen |
 | v0.0.4 | Pools, handles, `get` and `set`, free lists, command buffers. [Checked index types](additions-v0.0.3.md#3-checked-index-types) are not included: they wait for a sample that passes indices of fixed-size arrays between functions (#276) | Old handles become stale after slot reuse; deleting parents and children can be written safely |
 | v0.0.5 | Structures of arrays (`soa [N]T`, `soa []T`), the vectors `Vec2`, `Vec3` and `Vec4` with `dot`, `cross` and `sqrt`, layout control by the order of fields, `soa` and `check --layout` ([syntax](syntax-v0.0.5.md)). Not included: an alignment chosen by the program (see v0.0.7); matrices and quaternions, which come when a sample needs them; SoA lists; SoA pools, until a sample or benchmark shows what they would gain; checked index types, which still wait for such a sample (#276, #584, #661) | The same computation can be compared in AoS and SoA |
-| v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659); without a sound argument for that safety nothing changes, and #659 is closed with the reason | One implementation is reused across pools of different types; use-after-free and double free are rejected |
+| v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659) | One implementation is reused across pools of different types; use-after-free and double free are rejected |
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
+| v0.2.0 | Saving and restoring state: whole pools copied and put back, values turned into bytes and back | The game goes back to an earlier frame and plays on exactly as before; the old handle of a removed element never finds another one |
+
+After v0.2.0, in this order and in versions not yet named: recovery from a stop
+(D7: a failed phase is discarded, and allocation can fail without a stop), then
+calling Chidoli functions from a C program. Parallelism and lanes of integers
+and `f64` come later; small conveniences a few per version, and only where a
+sample needs them (D14).
 
 Reasons for the order:
 
+- Saving comes before recovery, since recovery can put back a saved state.
 - `Option` and `Result` come before handles, which need them to report a
   failed lookup.
 - Moves wait for the same version as FFI. While arenas free in bulk, every
@@ -27,19 +35,10 @@ Reasons for the order:
   inside the type checker from the start, so nothing is rebuilt when generics
   arrive.
 
-v0.0.6 is split internally and verified in the order modules, generics,
-resource types and moves, FFI. A fixed-capacity built-in map comes with them.
-
-`List[T]` takes its type argument in v0.0.2 (D27).
-
-The formatter comes first in v0.0.2 so that agents write in one layout as
-early as possible; its rules were fixed in the v0.0.1 specification.
-
-Whole-pool duplication is not in v0.0.4: it waits for a design that keeps a
-removed element's old handle from finding a new element, planned no later than
-the version that needs rollback or save states. Value-to-bytes built-ins come
-with the first sample that saves data (D33), and generated read/write functions
-when data crosses versions.
+Copying whole pools was left out of v0.0.4 until a design keeps a removed
+element's old handle from finding a new one. Value-to-bytes built-ins come with
+the first sample that saves data (D33), and generated read/write functions when
+data crosses versions.
 After the game, samples move to subjects such as order matching and
 audio effects.
 
@@ -64,7 +63,6 @@ and type checking, initialization and borrows are checked on the syntax tree,
 with a table of facts beside it (D11). There is no separate intermediate
 representation for now:
 
-- Whether one is needed is judged again before moves are implemented in v0.0.6.
 - One may be proposed earlier if a concrete need is confirmed, such as safety
   checks that grow complicated or repeat work.
 - The design must not prevent introducing a separate representation or an LLVM
