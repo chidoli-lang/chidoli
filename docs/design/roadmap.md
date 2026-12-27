@@ -14,7 +14,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659); without a sound argument for that safety nothing changes, and #659 is closed with the reason | One implementation is reused across pools of different types; use-after-free and double free are rejected |
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
-| v0.1.1 | The seven improvements that the codebase review of v0.1.0 deferred (#975), and nothing else: the language is that of v0.1.0, and so is its [specification](../../spec/v0.1.0/README.md) | [Each is settled](../codebase-review.md#findings) |
+| v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
 
 Reasons for the order:
 
@@ -40,7 +40,7 @@ removed element's old handle from finding a new element, planned no later than
 the version that needs rollback or save states. Value-to-bytes built-ins come
 with the first sample that saves data (D33), and generated read/write functions
 when data crosses versions.
-After v0.1.0, samples move to non-game subjects such as order matching and
+After the game, samples move to subjects such as order matching and
 audio effects.
 
 ### Samples per version
@@ -54,7 +54,7 @@ audio effects.
 | v0.0.5 | AoS versus SoA performance | Same computation in both layouts |
 | v0.0.6 | Loading a level from a file | Three modules; one generic function removes rows from two pools |
 | v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
-| v0.1.0 | Top-down 2D action game | Draws into memory through FFI |
+| v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
 
 ## Compiler architecture
 

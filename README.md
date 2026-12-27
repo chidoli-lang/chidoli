@@ -5,8 +5,7 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.1.1 is accepted, with the language of
-> v0.1.0: programs of several
+> **Status:** early and experimental. v0.1.0 is accepted: programs of several
 > files, with numbers, booleans, vectors, lanes of 4 or 8 `f32` that are
 > computed together, with masks, loads and stores, structs, fixed-size arrays,
 > slices, structures of arrays, lists, maps, strings, bytes written as `'A'`,
