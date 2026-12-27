@@ -27,7 +27,7 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 	case builtin.ReadBytes:
 		fn := g.byteHelper(t.Elem())
 		r := g.storage(at, t, "")
-		dst := g.elementAddress(t.Elem(), cLvalue(r+".u.e1"), false)
+		dst := g.elementAddress(t.Elem(), cLvalue(r).member(g.taggedPayload(t, 1).access()), false)
 		g.emit(at, "{ chd_bytes b = {%s.p, 0, *%s, %s.len};", a, p, a)
 		g.emit(at, "%s.tag = b.pos >= 0 && b.pos <= b.len && %s(&b, 0, %s);", r, fn, dst)
 		g.emit(at, "if (%s.tag) *%s = b.pos; }", r, p)
@@ -114,13 +114,13 @@ func (g *generator) byteHelper(t check.Type) string {
 		line("} else { tag = s->tag; chd_put_bytes(b, 4, tag); }")
 		line("switch (tag) {")
 		for tag := range t.CaseCount() {
-			if p := g.program.Payload(t, tag); p != (check.Type{}) {
-				path := fmt.Sprintf(".u.e%d", tag)
-				if arrayStorage(p) {
+			if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) {
+				path := "." + p.access()
+				if arrayStorage(p.typ) {
 					path += ".e"
 				}
 				line("case %d:", tag)
-				child(p, path)
+				child(p.typ, path)
 				line("break;")
 			}
 		}

@@ -678,8 +678,10 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		tag := result.member("tag")
 		option := cLvalue(args[0])
 		g.emit(at, "%s", tag.store("!"+option.member("tag").load()))
-		g.emit(at, "if (%s) %s else %s", tag.load(), result.member("u.e1").store(args[1]),
-			result.member("u.e0").store(option.member("u.e1").load()))
+		ok, err := g.taggedPayload(t, 0), g.taggedPayload(t, 1)
+		some := g.taggedPayload(g.body.Expression(n.Args[0].Value).Type, 1)
+		g.emit(at, "if (%s) %s else %s", tag.load(), result.member(err.access()).store(args[1]),
+			result.member(ok.access()).store(option.member(some.access()).load()))
 		return r
 	case builtin.Checked:
 		return g.checkedOption(at, t, b.Operator, args[0], args[1])
@@ -999,7 +1001,7 @@ func (g *generator) checkedOption(at lexer.Position, option check.Type, op, a, b
 	default:
 		panic("unexpected checked operation")
 	}
-	g.emit(at, "if (%s) %s", tag.load(), cLvalue(r).member("u.e1").store(value))
+	g.emit(at, "if (%s) %s", tag.load(), cLvalue(r).member(g.taggedPayload(option, 1).access()).store(value))
 	return r
 }
 

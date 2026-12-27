@@ -243,6 +243,7 @@ type generator struct {
 	tempBase                                          int
 	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
+	payloadWrappers                                   map[check.Type]bool
 	arrayCount, viewCount, taggedCount                int
 	hasSaves                                          bool
 	poolCount                                         int
@@ -828,7 +829,8 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				return false
 			}
 			if v.Len() != 0 {
-				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", tag), false)
+				payload := g.taggedPayload(t, v.Tag())
+				return walk(payload.typ, v.Element(0), extend(path, ".", payload.access()), false)
 			}
 		default:
 			panic("unexpected composite constant")
@@ -922,7 +924,8 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 				stack[i].body = body
 			}
 		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", v.Tag())), f.body)
+			payload := g.taggedPayload(t, v.Tag())
+			body := add(payload.typ, v.Element(0), cLvalue("chd_out->"+payload.access()), f.body)
 			stack[i].body = body
 		default:
 			panic("unexpected composite constant")
