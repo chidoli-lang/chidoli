@@ -364,16 +364,21 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 
 	t.Run("real_clock_runs", func(t *testing.T) {
 		t.Parallel()
-		// Rule 10.4: default clock_ns() is monotonic and advances over time.
+		// Rule 10.4: default clock_ns() is monotonic, advances over time, and
+		// does not return the virtual clock sequence (n * 1000).
 		clockFile := filepath.Join(t.TempDir(), "clock.chi")
 		const clockSrc = `fn main() {
     let first = clock_ns()
     var prev = first
     var changed = false
-    for i in 0..200000 {
+    var not_virtual = first != 0
+    for i in 0..100000000 {
         let now = clock_ns()
         assert(now >= prev)
         prev = now
+        if now != (i + 1) * 1000 {
+            not_virtual = true
+        }
         if now > first {
             changed = true
         }
@@ -382,6 +387,7 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
         }
     }
     assert(changed)
+    assert(not_virtual)
     print(prev - first)
 }
 `
@@ -470,7 +476,7 @@ func TestCLIPartialStdoutWriteExits103(t *testing.T) {
 	t.Parallel()
 	bin := buildInterpBin(t)
 	dir := t.TempDir()
-	line := strings.Repeat("a", 5000)
+	line := strings.Repeat("0123456789", 500)
 	src := "fn main() {\n    print(\"" + line + "\")\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
@@ -489,8 +495,12 @@ func TestCLIPartialStdoutWriteExits103(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(written) == 0 || len(written) >= len(line)+1 {
-		t.Fatalf("out.txt length = %d, want partial write in (0, %d)", len(written), len(line)+1)
+	want := line + "\n"
+	if len(written) == 0 || len(written) >= len(want) {
+		t.Fatalf("out.txt length = %d, want partial write in (0, %d)", len(written), len(want))
+	}
+	if !strings.HasPrefix(want, string(written)) {
+		t.Fatalf("out.txt does not hold the start of expected output (12.4): got %q", written[:min(len(written), 32)])
 	}
 }
 

@@ -147,6 +147,7 @@ var knownCopySizes = map[string][]int{
 	"24/call_settle_open_no_none_before_none_run.chi":            {16, 8, 8, 8, 8, 8, 8},
 	"24/call_settle_slice_forms_run.chi":                         {8},
 	"24/generic_defer_try_early_return_run.chi":                  {16, 8},
+	"24/generic_result_field_copy_run.chi":                       {1, 16, 16},
 	"24/generic_self_recursive_swap_run.chi":                     {8, 8, 8, 8, 8, 8},
 	"24/generic_soa_inside_generic_run.chi":                      {8, 8, 1, 1},
 	"24/global_const_some_array_generic_run.chi":                 {16},

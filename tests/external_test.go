@@ -291,6 +291,17 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 	if called == nil || strings.HasSuffix(text[:column-1], "fn ") {
 		return "", fmt.Errorf("no call begins at %d:%d", line, column)
 	}
+	// Exclude the name in any extern declaration (2.12, 18.4), including
+	// declarations split across lines or with comments between tokens.
+	offset := column - 1
+	for i := 0; i < line-1; i++ {
+		offset += len(lines[i]) + 1
+	}
+	for _, loc := range externDeclRe.FindAllSubmatchIndex(mod.src, -1) {
+		if offset == loc[4] {
+			return "", fmt.Errorf("no call begins at %d:%d", line, column)
+		}
+	}
 	declSrc := mod.src
 	if m := modPrefixRe.FindStringSubmatch(text[:column-1]); m != nil {
 		targetName := m[1]
@@ -1091,9 +1102,24 @@ func TestRecordHelpers(t *testing.T) {
 	if place, err := checkStopAtCall("stop[R0601] m.chi:5:11: no line left\n", "m.chi", multiline, "abs"); err != nil || place != "5:11" {
 		t.Errorf("checkStopAtCall with a multi-line extern declaration = (%q, %v), want 5:11", place, err)
 	}
+	if _, err := checkStopAtCall("stop[R0601] m.chi:2:5: no line left\n", "m.chi", multiline, "abs"); err == nil {
+		t.Error("checkStopAtCall accepted the name of a multi-line extern declaration (2.12, 18.4)")
+	}
 	commented := []byte("pub // vis\nextern // link\n    \"abs\" fn // name\n    absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
 	if place, err := checkStopAtCall("stop[R0601] c.chi:7:11: no line left\n", "c.chi", commented, "abs"); err != nil || place != "7:11" {
 		t.Errorf("checkStopAtCall with comments in an extern declaration = (%q, %v), want 7:11", place, err)
+	}
+	if _, err := checkStopAtCall("stop[R0601] c.chi:4:5: no line left\n", "c.chi", commented, "abs"); err == nil {
+		t.Error("checkStopAtCall accepted the name of a commented extern declaration (2.12, 18.4)")
+	}
+	// 2.12 forbids a newline after the string literal or after the function's name.
+	nlAfterStr := []byte("extern \"abs\"\n    fn absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
+	if _, err := checkStopAtCall("stop[R0601] s.chi:5:11: no line left\n", "s.chi", nlAfterStr, "abs"); err == nil {
+		t.Error("checkStopAtCall accepted an extern declaration with a newline after the string literal (2.12)")
+	}
+	nlAfterName := []byte("extern \"abs\" fn absolute\n    (x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
+	if _, err := checkStopAtCall("stop[R0601] n.chi:5:11: no line left\n", "n.chi", nlAfterName, "abs"); err == nil {
+		t.Error("checkStopAtCall accepted an extern declaration with a newline after the function name (2.12)")
 	}
 
 	for _, tc := range []struct{ body, wantCut, wantName string }{
