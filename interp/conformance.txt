@@ -3247,8 +3247,8 @@ v0.2.0/31/constants_generics_and_ranges_run.chi
 v0.2.0/31/contexts_and_numbers_run.chi
 v0.2.0/31/delimiters_and_comments_run.chi
 v0.2.0/31/overflow_r0101.chi
+v0.2.0/32/alloc_count_overflow_r0503.chi
 v0.2.0/32/alloc_exact_pool_u8_run.chi
-v0.2.0/32/alloc_largest_count_r0503.chi
 v0.2.0/32/alloc_neg_count_r0501.chi
 v0.2.0/32/alloc_pool_u8_short_one_byte_r0503.chi
 v0.2.0/32/alloc_short_one_byte_r0503.chi
