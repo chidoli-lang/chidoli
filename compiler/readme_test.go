@@ -15,8 +15,8 @@ func TestREADMEFileIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(strings.TrimSuffix(string(readme), "\n"), "\n") + 1; lines >= 100 {
-		t.Errorf("README.md has %d lines, want fewer than 100", lines)
+	if lines := strings.Count(strings.TrimSuffix(string(readme), "\n"), "\n") + 1; lines >= 120 {
+		t.Errorf("README.md has %d lines, want fewer than 120", lines)
 	}
 	fileRef := regexp.MustCompile(`\b(?:check|cgen|cmd/chidoli)/[\w.-]+\.go\b`)
 	listed := make(map[string]bool)

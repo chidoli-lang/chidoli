@@ -2,10 +2,10 @@ package cgen
 
 import (
 	"bufio"
-	"errors"
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 )
@@ -109,19 +109,29 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 // WriteInline copies generated C with the selected functions marked for inlining.
 func WriteInline(in io.Reader, out io.Writer, functions map[string]bool) error {
 	return rewriteC(in, out, "", func(line string) string {
-		if name, definition := InlineDefinition(line); functions[name] {
+		if name, definition := inlineDefinition(line); functions[name] {
 			return definition
 		}
 		return line
 	})
 }
 
-// ErrMissingRetryDefinition reports a missing definition after a successful rewrite.
-var ErrMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
+const inlinePrefix = functionPrefix + "__attribute__((always_inline)) inline "
+
+// inlineDefinition returns the symbol and always-inline form of a definition.
+func inlineDefinition(line string) (string, string) {
+	name, tail := functionDefinition(line)
+	if name == "" {
+		return "", line
+	}
+	return name, inlinePrefix + tail
+}
 
 // WriteStackRetry copies generated C with inlining disabled for Chidoli
-// functions and optimization disabled for the marked functions.
-func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked map[string]bool) error {
+// functions and optimization disabled for the marked functions. A positive
+// cost identifies a Chidoli function with a stack frame that must have a C
+// definition. Missing reports an absent definition after a successful rewrite.
+func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked map[string]bool) (missing bool, err error) {
 	preamble := ""
 	if len(marked) != 0 {
 		// Clang also defines __GNUC__.
@@ -135,7 +145,7 @@ func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked
 `
 	}
 	seen := make(map[string]bool)
-	err := rewriteC(in, out, preamble, func(line string) string {
+	err = rewriteC(in, out, preamble, func(line string) string {
 		name, definition := stackRetryDefinition(line)
 		if costs[name] <= 0 {
 			return line
@@ -147,14 +157,35 @@ func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked
 		return definition
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	for name, cost := range costs {
 		if cost > 0 && !seen[name] {
-			return ErrMissingRetryDefinition
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
+}
+
+// stackRetryDefinition returns the symbol and non-inline form of a definition.
+func stackRetryDefinition(line string) (string, string) {
+	name, tail := functionDefinition(line)
+	if name == "" {
+		return "", line
+	}
+	return name, noinlinePrefix + tail
+}
+
+// functionDefinition returns an empty symbol for lines other than generated
+// function definitions. Declarations end with a semicolon.
+func functionDefinition(line string) (name, tail string) {
+	tail, ok := strings.CutPrefix(line, functionPrefix)
+	if !ok || !strings.HasSuffix(tail, ") {\n") {
+		return "", ""
+	}
+	tail = strings.TrimPrefix(tail, noinlineAttribute)
+	head, _, _ := strings.Cut(tail, "(")
+	return head[strings.LastIndexByte(head, ' ')+1:], tail
 }
 
 // rewriteC copies the C from in, after preamble, with each line changed by rewrite.

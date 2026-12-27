@@ -1,6 +1,7 @@
 # Compiler
 
-The Chidoli compiler is written in Go. It emits C and builds it with `CC` (Clang by default, or GCC) (§§12.2, 14.1).
+The Chidoli compiler, written in Go. It emits C and builds it with the
+C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
@@ -12,7 +13,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
 | `check` | Static semantics and diagnostics (§§4–14, 17, 19–31) |
 | `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30) |
-| `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–13, 16, 18, 23, 27) |
+| `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27) |
 | `format` | Canonical layout (§16) |
 | `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29) |
 | `internal/fuzzseed` | Seed inputs for compiler fuzz tests |
@@ -83,16 +84,16 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | --- | --- |
 | `cmd/chidoli/acl_darwin.go` | macOS ACL checks and cleanup for outputs, formatting and stored results (§§12.2, 12.9, 16, 18.1) |
 | `cmd/chidoli/acl_linux.go` | Linux ACL checks and cleanup for formatting and stored results (§§12.9, 16) |
-| `cmd/chidoli/cc.go` | C compiler selection, flags, link inputs and invocation (§§11.8, 12.2, 12.8, 14.1, 14.9–14.10, 27) |
-| `cmd/chidoli/diagnostics.go` | Usage errors and tracking C compiler diagnostics (§§11.8, 12.3, 12.9) |
+| `cmd/chidoli/cc.go` | C compiler selection, flags, link inputs and invocation (§§11.8, 12.2, 12.8, 14.1, 14.9–14.10, 19.4) |
+| `cmd/chidoli/diagnostics.go` | Usage errors and tracking C compiler diagnostics (§§12.3, 12.9) |
 | `cmd/chidoli/fileinfo.go` | File identity and timestamps for result keys and source replacement (§§12.9, 16) |
 | `cmd/chidoli/fmt.go` | Layout checking and source replacement (§16) |
 | `cmd/chidoli/inputs.go` | Stored-result keys for compiler, toolchain, environment and generated C (§12.9) |
 | `cmd/chidoli/main.go` | Command options and dispatch, translation, check reports and C headers (§§11.8, 12–13, 16, 18, 27.6) |
 | `cmd/chidoli/modules.go` | Source and module loading, input limits and record hashes (§§12.6, 18.2, 23) |
-| `cmd/chidoli/outputs.go` | Output path resolution, reservation, publication and cleanup (§§12.2, 12.9) |
+| `cmd/chidoli/outputs.go` | Output path resolution, reservation, publication and cleanup (§§12.2, 12.9, 16, 18.1) |
 | `cmd/chidoli/process.go` | Child execution, signal forwarding, exit status and record descriptors (§§11, 12.3, 18, 19.5) |
-| `cmd/chidoli/record.go` | Record output validation and replay input (§§12.9, 18) |
+| `cmd/chidoli/record.go` | Record output validation and replay input (§§12.9, 18, 27.4) |
 | `cmd/chidoli/results.go` | Stored-results directory and output conflicts (§12.9) |
 | `cmd/chidoli/stack.go` | Compilation attempts, stack usage reports and retry handling (§§11.8, 12.9, 19.2) |
 | `cmd/chidoli/store.go` | Stored-result reads, publication, locking and eviction (§12.9) |

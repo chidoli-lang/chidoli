@@ -15,6 +15,8 @@ import (
 	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
+var errMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
+
 func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags, linkFlags []string, stderr io.Writer,
 	frames cgen.StackFrames, translateSingle func(path string, functions map[string]bool) error, links ...string) (interrupted int, err, stackErr error) {
 	dir := filepath.Dir(source)
@@ -126,7 +128,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 			}
 		}
 		if err := writeStackRetry(unmarked, source, frames.Costs, marked); err != nil {
-			if errors.Is(err, cgen.ErrMissingRetryDefinition) {
+			if errors.Is(err, errMissingRetryDefinition) {
 				return 0, nil, err
 			}
 			return 0, err, nil
@@ -144,11 +146,19 @@ func writeInline(source, marked string, functions map[string]bool) error {
 }
 
 func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) error {
-	return rewriteCFile(source, retry, func(in io.Reader, out io.Writer) error {
-		return cgen.WriteStackRetry(in, out, costs, marked)
+	var missing bool
+	err := rewriteCFile(source, retry, func(in io.Reader, out io.Writer) error {
+		var err error
+		missing, err = cgen.WriteStackRetry(in, out, costs, marked)
+		return err
 	})
+	if err == nil && missing {
+		return errMissingRetryDefinition
+	}
+	return err
 }
 
+// rewriteCFile opens source and creates target for rewrite, then checks the output close.
 func rewriteCFile(source, target string, rewrite func(io.Reader, io.Writer) error) (err error) {
 	in, err := os.Open(source)
 	if err != nil {
@@ -159,17 +169,7 @@ func rewriteCFile(source, target string, rewrite func(io.Reader, io.Writer) erro
 	if err != nil {
 		return err
 	}
-	defer func() {
-		closeErr := out.Close()
-		if err == cgen.ErrMissingRetryDefinition {
-			if closeErr == nil {
-				return
-			}
-			// Report a missing definition only after all file I/O succeeds.
-			err = nil
-		}
-		err = errors.Join(err, closeErr)
-	}()
+	defer func() { err = errors.Join(err, out.Close()) }()
 	return rewrite(in, out)
 }
 
