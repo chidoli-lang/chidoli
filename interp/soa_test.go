@@ -1674,19 +1674,7 @@ fn main() {
 		})
 		ar := &arenaObj{capacity: 35, used: 3, mem: &memObj{buf: make([]byte, 35)}}
 		ev := &evaluator{}
-		var gotStop *StopError
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if se, ok := r.(*StopError); ok {
-						gotStop = se
-						return
-					}
-					panic(r)
-				}
-			}()
-			ev.allocSoaArena(ar, 4, tile, Pos{Line: 9, Col: 33})
-		}()
+		gotStop := catchStop(func() { ev.allocSoaArena(ar, 4, tile, Pos{Line: 9, Col: 33}) })
 		if gotStop == nil || gotStop.Code != "R0503" {
 			t.Fatalf("allocSoaArena(n=4): got stop=%+v, want R0503", gotStop)
 		}

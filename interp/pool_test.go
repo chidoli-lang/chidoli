@@ -116,19 +116,7 @@ func TestPoolAllocCheckOrderBeforeR0507(t *testing.T) {
 	// 10.10: when R0507 fires, arena.used must not have advanced.
 	ar := &arenaObj{capacity: 128, used: 7, mem: &memObj{buf: make([]byte, 128)}}
 	ev := &evaluator{poolsMade: math.MaxUint32}
-	var gotStop *StopError
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if se, ok := r.(*StopError); ok {
-					gotStop = se
-					return
-				}
-				panic(r)
-			}
-		}()
-		ev.allocPool(ar, 2, TypeI64, Pos{Line: 1, Col: 1})
-	}()
+	gotStop := catchStop(func() { ev.allocPool(ar, 2, TypeI64, Pos{Line: 1, Col: 1}) })
 	if gotStop == nil || gotStop.Code != "R0507" {
 		t.Fatalf("got stop %v, want R0507", gotStop)
 	}
@@ -168,19 +156,7 @@ func TestPoolAllocBounds(t *testing.T) {
 		// Direct check: R0503 leaves ar.used unchanged (even when first range fits).
 		ar := &arenaObj{capacity: 88, used: 3, mem: &memObj{buf: make([]byte, 88)}}
 		ev := &evaluator{}
-		var gotStop *StopError
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if se, ok := r.(*StopError); ok {
-						gotStop = se
-						return
-					}
-					panic(r)
-				}
-			}()
-			ev.allocPool(ar, 5, TypeI64, Pos{Line: 3, Col: 28})
-		}()
+		gotStop := catchStop(func() { ev.allocPool(ar, 5, TypeI64, Pos{Line: 3, Col: 28}) })
 		if gotStop == nil || gotStop.Code != "R0503" {
 			t.Fatalf("allocPool(n=5): got stop=%+v, want R0503", gotStop)
 		}
@@ -251,19 +227,7 @@ func TestPoolAllocBounds(t *testing.T) {
 
 		ar := &arenaObj{capacity: 1, used: 1, mem: &memObj{buf: make([]byte, 1)}}
 		ev := &evaluator{}
-		var gotStop *StopError
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if se, ok := r.(*StopError); ok {
-						gotStop = se
-						return
-					}
-					panic(r)
-				}
-			}()
-			ev.allocPool(ar, 0, TypeI64, Pos{Line: 4, Col: 28})
-		}()
+		gotStop := catchStop(func() { ev.allocPool(ar, 0, TypeI64, Pos{Line: 4, Col: 28}) })
 		if gotStop == nil || gotStop.Code != "R0503" {
 			t.Fatalf("allocPool(n=0) unaligned-full: got stop=%+v, want R0503", gotStop)
 		}

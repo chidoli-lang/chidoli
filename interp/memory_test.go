@@ -1441,7 +1441,7 @@ func TestTryPlanArena(t *testing.T) {
 			cap:  35,
 			used: 1,
 			n:    3,
-			rngs: ranges,
+			rngs: ranges[:1],
 		},
 		{
 			name: "only_second_range_align_overflow",
@@ -1458,7 +1458,7 @@ func TestTryPlanArena(t *testing.T) {
 			cap:  38,
 			used: 1,
 			n:    3,
-			rngs: ranges, // range 0: 4..36 fits; range 1: 36..39 > 38
+			rngs: ranges[:2], // range 0: 4..36 fits; range 1: 36..39 > 38
 		},
 		{
 			name: "only_third_range_align_overflow",
@@ -1491,19 +1491,7 @@ func TestTryPlanArena(t *testing.T) {
 	t.Run("negative_n_stops_r0501_before_capacity", func(t *testing.T) {
 		t.Parallel()
 		ar := &arenaObj{capacity: 1, used: 1}
-		var gotStop *StopError
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if se, ok := r.(*StopError); ok {
-						gotStop = se
-						return
-					}
-					panic(r)
-				}
-			}()
-			ev.tryPlanArena(ar, -1, "negative count", pos, ranges...)
-		}()
+		gotStop := catchStop(func() { ev.tryPlanArena(ar, -1, "negative count", pos, ranges...) })
 		if gotStop == nil || gotStop.Code != "R0501" || gotStop.Msg != "negative count" {
 			t.Fatalf("got stop=%+v, want R0501", gotStop)
 		}
@@ -1520,21 +1508,7 @@ func TestAllocArenaAndMapR0503LeavesUsedUnchanged(t *testing.T) {
 	ev := &evaluator{}
 	pos := Pos{Line: 1, Col: 1}
 
-	catchStop := func(fn func()) (got *StopError) {
-		defer func() {
-			if r := recover(); r != nil {
-				if se, ok := r.(*StopError); ok {
-					got = se
-					return
-				}
-				panic(r)
-			}
-		}()
-		fn()
-		return nil
-	}
-
-	// allocArena: one more than fits (n=4 i64 in cap=24) leaves used unchanged.
+	// allocArena: one more than fits (n=3 i64 from used=8 in cap=24) leaves used unchanged.
 	ar := &arenaObj{capacity: 24, used: 8, mem: &memObj{buf: make([]byte, 24)}}
 	if stop := catchStop(func() { ev.allocArena(ar, 3, 8, 8, pos) }); stop == nil || stop.Code != "R0503" {
 		t.Fatalf("allocArena overflow: got stop=%+v, want R0503", stop)
