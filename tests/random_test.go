@@ -2242,6 +2242,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					stripFnPrints(p, callees[i])
 				}
 			})
+			// Every write but column calls and inserts, which joined the sample later.
+			// A threshold of their own keeps the larger sample from hiding a loss here.
 			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i]
 			total++
 			if older {
@@ -2273,7 +2275,7 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
 	if olderTotal == 0 || olderSeen*100 < olderTotal*minPercent {
-		t.Fatalf("%d of %d older writes to pools and columns show in the output, want at least %d%%; the others: %v", olderSeen, olderTotal, minPercent, unseen)
+		t.Fatalf("%d of %d older writes to pools and columns show in the output, want at least %d%%; all unseen writes: %v", olderSeen, olderTotal, minPercent, unseen)
 	}
 	if colCallsSeen == 0 {
 		t.Fatal("no soa_col_touch column calls observed")
