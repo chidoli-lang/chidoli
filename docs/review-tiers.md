@@ -44,7 +44,7 @@ has started or the rounds have ended, only for a remaining disagreement or a
 design question from Copilot, keeps the tier: it adds the decision review
 and no other.
 
-Copilot reviews every pull request once, in every tier. The freeze review
+Copilot is asked for one review in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
 models.
 
