@@ -227,6 +227,7 @@ fn main() {
 		{
 			name: "two_ring",
 			src: `type A = distinct B
+
 type B = distinct A
 
 fn main() {
@@ -239,7 +240,9 @@ fn main() {
 		{
 			name: "three_ring",
 			src: `type A = distinct B
+
 type B = distinct C
+
 type C = distinct A
 
 fn main() {
@@ -261,6 +264,18 @@ fn main() {
 			wantErr: `E4020: recursive distinct type "A" at 1:6`,
 		},
 		{
+			name: "through_option",
+			src: `type A = distinct Option[A]
+
+fn main() {
+    let x: A = zeroed()
+    print(1)
+}
+`,
+			wantErr: `E4020: recursive distinct type "A" at 1:6`,
+		},
+		{
+			// Ended by the older struct recursion mark (resolvingStructs), not resolvingDistincts.
 			name: "through_struct",
 			src: `struct S {
     a: A
@@ -278,6 +293,7 @@ fn main() {
 		{
 			name: "unused_ring",
 			src: `type A = distinct B
+
 type B = distinct A
 
 fn main() {
@@ -289,6 +305,7 @@ fn main() {
 		{
 			name: "valid_distinct_types",
 			src: `type Meters = distinct i32
+
 type Seconds = distinct i32
 
 fn add_meters(a: Meters, b: Meters) -> Meters {
