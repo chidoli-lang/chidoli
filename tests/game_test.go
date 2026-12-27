@@ -146,6 +146,9 @@ fn main() {
         let h1 = insert(mut world.enemies, game.Enemy{at: Vec2{x: 48.0, y: 56.0}, mood: game.Mood.Stunned(5), health: 1})
         let s0 = insert(mut world.shots, game.Shot{at: Vec2{x: 20.0, y: 20.0}, speed: Vec2{x: 3.0, y: 0.0}, life: 10, target: Some(h1)})
         let s1 = insert(mut world.shots, game.Shot{at: Vec2{x: 22.0, y: 20.0}, speed: Vec2{x: 0.0, y: 3.0}, life: 12, target: None})
+        let h2 = insert(mut world.enemies, game.Enemy{at: Vec2{x: 64.0, y: 40.0}, mood: game.Mood.Hunt, health: 1})
+        let s2 = insert(mut world.shots, game.Shot{at: Vec2{x: 24.0, y: 20.0}, speed: Vec2{x: 3.0, y: 0.0}, life: 14, target: Some(h2)})
+        let gone = remove(mut world.enemies, h2)
 
         var rows: Map[Handle[game.Enemy], i64] = alloc_map(mut mem, game.max_enemies)
         var data: List[u8] = alloc_list(mut mem, 1024)
@@ -179,12 +182,14 @@ fn main() {
                         print("no target")
                     }
                 }
-                match loaded.shots.rows[1].target {
-                    Some(h) {
-                        print("unexpected")
-                    }
-                    None {
-                        print("none")
+                for i in 1..3 {
+                    match loaded.shots.rows[i].target {
+                        Some(h) {
+                            print("unexpected")
+                        }
+                        None {
+                            print("none")
+                        }
                     }
                 }
                 var again: List[u8] = alloc_list(mut mem, 1024)
@@ -196,8 +201,13 @@ fn main() {
             }
         }
 
+        check_i64(data, off_version, 1)
         check_i64(data, off_version, 2)
+        check_i64(data, off_frame, 0)
         check_i64(data, off_frame, -1)
+        check_i64(data, off_shot0_target, -1)
+        check_i64(data, off_shot0_target, 0)
+        check_i64(data, off_shot0_target, 1)
         check_i64(data, off_shot0_target, -2)
         check_i64(data, off_shot0_target, 2)
         check_short(data)
@@ -215,12 +225,16 @@ fn main() {
 `
 
 	// Expected stdout of v020RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
-	// 188 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
-	// shot 1 target -1 reads as None, re-written bytes match, then 6 refused cases.
+	// 220 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
+	// the target None of shot 1 and the gone enemy of shot 2 are read as None, and the
+	// re-written bytes match. Then the version, the frame and the target of shot 0, each
+	// with accepted values beside the refused ones, and a byte too few and too many.
 	// Then the counts at both sides of their limits: 0 and 0 (76 bytes), -1 of each,
 	// 64 enemies (76 + 64 * 28 = 1868) and 65, 128 shots (76 + 28 + 128 * 32 = 4200) and 129.
-	v020RefusedBytesWant = "188\n188\n1\ntrue\nnone\ntrue\n" +
-		"none\nnone\nnone\nnone\nnone\nnone\n" +
+	v020RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
+		"220\nnone\n220\nnone\n" +
+		"220\n220\n220\nnone\nnone\n" +
+		"none\nnone\n" +
 		"76\nnone\nnone\n1868\nnone\n4200\nnone\n"
 )
 
@@ -584,6 +598,8 @@ func TestGameSample(t *testing.T) {
 
 			// Appendix J: going back by exactly kept (40 at frame 40) works (40 + 25 = 65
 			// replayed), while one more (41 at frame 40) changes nothing (25 replayed).
+			// Only the last 60 frames are kept (Appendix H), and going back uses them up:
+			// after 60 at frame 150, nothing is kept at frame 90 (60 replayed).
 			t.Run("back_at_kept_limit", func(t *testing.T) {
 				t.Parallel()
 				cases := []struct {
@@ -600,6 +616,16 @@ func TestGameSample(t *testing.T) {
 						name:    "one_more_41",
 						newLine: `    if ((frame == 40 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 41 : 25; s->backs++; }`,
 						stdout:  "4\n277\n25\n25\n792\n1200\n960\n11\n24\n301222018\n",
+					},
+					{
+						name:    "past_the_60_kept",
+						newLine: `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 61 : 25; s->backs++; }`,
+						stdout:  "4\n277\n25\n25\n792\n1200\n960\n11\n24\n301222018\n",
+					},
+					{
+						name:    "nothing_kept_after_60",
+						newLine: `    if ((frame == 150 && s->backs == 0) || (frame == 90 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 1; s->backs++; }`,
+						stdout:  "4\n277\n60\n60\n792\n1200\n960\n11\n24\n301222018\n",
 					},
 				}
 				for _, tc := range cases {
