@@ -17,7 +17,7 @@ Every value of a byte type has one row of **bytes**, the same on every machine:
 | `f32x4`, `f32x8`, `boolx4`, `boolx8` | Those of its lanes in order, each an `f32` or a `bool` |
 
 There is nothing between them and nothing around them: no padding, no length, no name of the type. The number of bytes can depend on the value, since the cases of a union can differ. It is never more than the size of the type (5.5).
-Two values have the same bytes only if they are the same value, where `-0.0` and `0.0` differ and every NaN counts as the same one.
+Two values of the same byte type have the same bytes only if they are the same value, where `-0.0` and `0.0` differ and every NaN counts as the same one.
 
 Accepted as byte types: `i64`, `[3][2]f32`, `Option[Vec3]`, a union with a case that has no payload. Not byte types: `Handle[Enemy]`, `Option[Handle[Enemy]]`, `[0]Handle[Enemy]`, a struct with such a field, and `T` and `[4]T` in a function with the type parameter `T`.
 
@@ -25,7 +25,7 @@ Accepted as byte types: `i64`, `[3][2]f32`, `Option[Vec3]`, a union with a case 
 
 - `v` is taken as an argument for a parameter with `ref` (6.20, 21.4) of its own type: a place is not copied, so it is never E6001, and any other expression is evaluated and kept until the call returns. It has no expected type, so `1` is an `i64` and has 8 bytes.
 - If `l` is not a `List[u8]`, that is E4001 at it. If the type of `v` is no value type, that is E4001 at `v`, and nothing else is wrong with it then (no E6003 and no E6006). If it is a value type but no byte type, that is error **E4020**, at the name `append_bytes`.
-- The place `l` is evaluated, then `v`. Last comes the check: if the list has less room than `v` has bytes, it stops with **R0504**, at the name `append_bytes`, and the list is as it was, with none of the bytes. A value without bytes always fits.
+- The place `l` is evaluated, then `v`. Last comes the check: if the list has less room than `v` has bytes, it stops with **R0504** (example in 33.3), at the name `append_bytes`, and the list is as it was, with none of the bytes. A value without bytes always fits.
 - It has no result. It is a call statement, also after `defer`, and E4017 as a value (7.4).
 
 Accepted, with `var out: List[u8] = alloc_list(mut a, 64)`: `append_bytes(mut out, 'x')` (1 byte), `append_bytes(mut out, u16(258))` (the bytes 2 and 1), `append_bytes(mut out, true)`, `append_bytes(mut out, table)` with `table: [4]i32` (16 bytes, without `copy`).
@@ -105,7 +105,7 @@ Handles have no bytes, since what they hold means something in one run only (5.1
 
 **33.5** `append_bytes` and `read_bytes` take no memory for `@noalloc` (29.2). The list of `append_bytes` is a `mut` argument, so item 7 of 30.2 keeps the checks for it.
 
-**33.6** Translation to C. Both evaluate their arguments into temporaries in order, the list and `at` to pointers and `data` to a slice (14.14).
+**33.6** Translation to C. Both evaluate their arguments in order: the list and `at` to pointers, `v` as an argument for a parameter with `ref`, so to a pointer to its place or to the temporary that holds a value that is in no place, and `data` to a slice, all as in 14.14. So no `T` that is in a place is copied to the stack.
 
 - `append_bytes` finds the number of bytes first, compares it with `l->cap - l->len` (R0504), and only then writes. It takes numbers apart with shifts of unsigned types, or copies them with `memcpy`, and tests for a NaN before it writes the bits of a float.
 - `read_bytes` first tests `p < 0 || p > len`, and before it reads `k` bytes whether `k` is at most the number that is left, so that nothing overflows. It builds the value in the temporary for its result, where a `bool` and a tag are written only after their bytes have been checked, so that no C object ever holds a value that its type does not have, and writes to `at`
