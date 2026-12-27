@@ -4,7 +4,7 @@
 # scripts/as-app.sh and scripts/human-gate.sh (with stub gh) and
 # scripts/check-inbox.sh in a
 # throw-away repository, and runs scripts/test-nightly-history.sh and
-# scripts/test-file-lists.sh. Run by
+# scripts/test-file-lists.sh and scripts/test-failed-runs.sh. Run by
 # scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -1464,6 +1464,7 @@ fi
 
 "$src/test-nightly-history.sh" || failed=1
 "$src/test-file-lists.sh" || failed=1
+"$src/test-failed-runs.sh" || failed=1
 
 [ "$failed" -eq 0 ] && echo "All script tests pass."
 exit $failed

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Tests scripts/failed-runs.sh with a stub gh. Run by
+# scripts/test-scripts.sh.
+# Usage: scripts/test-failed-runs.sh
+set -euo pipefail
+
+src="$(cd "$(dirname "$0")" && pwd)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+# The stub answers from files with the JSON of GitHub, through the real
+# filter; a missing file is an error of GitHub.
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+file=""
+case "$1 $2" in
+  "run list") file=runs ;;
+  "api --paginate")
+    case "$3" in
+      repos/o/r/actions/runs/*/jobs\?filter=all\&*) file=${3#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
+      repos/o/r/check-runs/*/annotations\?*) file=${3#repos/o/r/check-runs/}; file=notes-${file%%/*} ;;
+    esac ;;
+esac
+[ -n "$file" ] && [ -f "$STUB_DIR/$file" ] || { echo "HTTP 500: $*" >&2; exit 1; }
+while [ "$1" != --jq ]; do shift; done
+jq -r "$2" < "$STUB_DIR/$file"
+STUB
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp" CHIDOLI_REPO=o/r
+
+failed=0
+# expect <name> <status> <wanted ids, joined by ;>
+expect() {
+  local st=0 got
+  got=$("$src/failed-runs.sh" 2>/dev/null | paste -sd ';' -) || st=$?
+  if [ "$st" -eq "$2" ] && { [ "$st" -ne 0 ] || [ "$got" = "$3" ]; }; then echo "ok   failed runs: $1"
+  else echo "FAIL failed runs: $1 (exit $st, got \"$got\", want $2 \"$3\")"; failed=1; fi
+}
+run() { printf '{"databaseId":%s,"status":"%s","conclusion":"%s"}' "$1" "$2" "$3"; }
+over='The job has exceeded the maximum execution time of 10m0s'
+
+echo '[]' > "$tmp/runs"
+expect "none" 0 ""
+echo "[$(run 9 completed success),$(run 8 completed failure),$(run 7 in_progress ""),$(run 6 completed skipped),$(run 5 completed neutral),$(run 4 completed timed_out),$(run 3 completed startup_failure)]" > "$tmp/runs"
+expect "by their conclusion" 0 "8;4;3"
+echo "[$(run 2 completed cancelled),$(run 1 completed failure)]" > "$tmp/runs"
+expect "jobs that cannot be read are an error" 1 ""
+echo '{"jobs":[{"id":20,"conclusion":"success"},{"id":21,"conclusion":"cancelled"},{"id":22,"conclusion":"cancelled"}]}' > "$tmp/jobs-2"
+expect "notes that cannot be read are an error" 1 ""
+echo '[{"message":"The run was canceled by a user."}]' > "$tmp/notes-21"
+echo '[]' > "$tmp/notes-22"
+expect "cancelled by hand does not count" 0 "1"
+echo "[{\"message\":\"Node.js is deprecated\"},{\"message\":\"$over\"}]" > "$tmp/notes-22"
+expect "a job over its time limit counts" 0 "2;1"
+echo '{"jobs":[{"id":20,"conclusion":"success"}]}' > "$tmp/jobs-2"
+expect "cancelled before a job began does not count" 0 "1"
+
+[ "$failed" -eq 0 ] && echo "All tests of the failed runs pass."
+exit $failed
