@@ -15,12 +15,12 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
-| v0.2.0 | Saving and restoring state: pools copied and put back, values turned into bytes and back | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
+| v0.2.0 | Saving and restoring the whole state, in memory and as bytes ([levels 1 and 2](runtime.md#saving-and-converting-state)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 
-After it, in order: recovery from a stop (D7: a failed phase is discarded,
-and allocation can fail without a stop), then calling Chidoli functions from a C
-program. Parallelism and lanes of integers and `f64` come later; small
-conveniences a few per version, only where a sample needs them (D14).
+After it, in order: recovery from a stop (D7: a failed phase is discarded, and
+allocation can fail without a stop), then calling Chidoli functions from a C
+program. Parallelism and lanes of integers and `f64` come later, and a few small
+conveniences per version where a sample shows the need (D14).
 
 Reasons for the order:
 
@@ -34,11 +34,8 @@ Reasons for the order:
   inside the type checker from the start, so nothing is rebuilt when generics
   arrive.
 
-Copying whole pools was left out of v0.0.4 until a design keeps a removed
-element's old handle from finding a new one. Value-to-bytes built-ins come with
-the first sample that saves data (D33), and generated read/write functions when
-data crosses versions.
-After the game, samples move to subjects such as order matching and
+Generated read and write functions (level 3) come when data crosses versions.
+After recovery, samples move to subjects such as order matching and
 audio effects.
 
 ### Samples per version
@@ -62,7 +59,7 @@ and type checking, initialization and borrows are checked on the syntax tree,
 with a table of facts beside it (D11). There is no separate intermediate
 representation for now:
 
-- One may be proposed earlier if a concrete need is confirmed, such as safety
+- One may be proposed if a concrete need is confirmed, such as safety
   checks that grow complicated or repeat work.
 - The design must not prevent introducing a separate representation or an LLVM
   backend later.
