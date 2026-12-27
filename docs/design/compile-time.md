@@ -16,9 +16,10 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
 - A third generator writes Lanes 1,000, with what v0.0.7 added: lanes,
   masks, columns as arguments and `@noalloc`. It is used for (3) and (4);
   its build time is recorded with no target.
-- SliceLoops 125 and 250 are one function with that number of loops over a
-  slice, one after the other. They are used for (3) and (4); their build
-  times are recorded with no target ("Very long functions").
+- SliceLoops 125 and 250 each have a worker function with that number of
+  loops over a slice, one after the other. They are used for (3), nightly
+  and with `bench` only, and for (4), its size and its linearity; their
+  build times are recorded with no target ("Very long functions").
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
@@ -28,7 +29,7 @@ pull request that adds the part it needs.
 
 | Measurement | Starts with | Pull requests that change Go code | Nightly and `bench` |
 | --- | --- | --- | --- |
-| (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | Every workload, and linearity |
+| (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | The programs of 1,000 to 50,000 lines and the long functions, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
 | (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000 and Lanes 1,000 |
@@ -88,9 +89,21 @@ Pass rules:
   `switch` after the arms and has each arm jump backward to a shared
   label: two forward jumps per `match`, 6.5 s for the same program (#350).
 - **Very long functions.** Clang's time grows faster than the source when
-  one function has very many loops over a slice: the build takes about 0.2 s
-  of processor time with 125 loops, 0.5 s with 250 and 5 s with 500, while
-  the C grows in step with the source. At 500 loops about 85% of it is
-  Clang's pass that removes conditions already known to hold, which also
-  removes bounds checks. So the pass stays on. Such a program builds faster
-  when the function is split (#985).
+  one function has very many loops over a slice. SliceLoops, built with
+  `--no-cache` on the reference machine (Clang 21, 2026-12-27, processor
+  time, the median of three runs):
+
+  | Loops in one function | Source | C | Build |
+  | --- | --- | --- | --- |
+  | 125 | 21 kB | 105 kB | 0.14 s |
+  | 250 | 42 kB | 193 kB | 0.48 s |
+  | 500 | 84 kB | 368 kB | 3.8 s |
+  | 500, in four functions of 125 | 84 kB | 371 kB | 0.46 s |
+
+  At 500 loops Clang takes 3.7 s, and 0.5 s without its pass
+  `ConstraintEliminationPass`, which removes conditions that follow from
+  earlier ones. The machine code of these programs is the same without it;
+  of 127 other programs (the run-time benchmarks and tests) only the
+  benchmark `maps` changes, by one branch. The pass stays on all the same:
+  only an internal option of Clang turns it off, and a function of this
+  length is rare and can be split (#985).
