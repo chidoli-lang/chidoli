@@ -244,7 +244,8 @@ func TestExtractRatiosUsesFigure(t *testing.T) {
 	// Every version has distinct mean, overall median, and figure, so using
 	// mean or median for any single version or all versions changes a ratio.
 	res := workloadResult{
-		spec: workloadSpec{name: "distinct"},
+		spec:     workloadSpec{name: "distinct"},
+		checksum: "42",
 		stats: [3]versionStats{
 			{mean: 325, median: 200, figure: 225, placeMedians: [numPlaces]float64{100, 100, 200, 500}},
 			{mean: 280, median: 160, figure: 200, placeMedians: [numPlaces]float64{80, 80, 160, 480}},

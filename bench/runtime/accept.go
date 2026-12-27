@@ -45,6 +45,7 @@ type placeMedians struct {
 
 type workloadRatio struct {
 	Name      string       `json:"name"`
+	Checksum  string       `json:"checksum"`
 	Checked   float64      `json:"checked"`
 	Unchecked float64      `json:"unchecked"`
 	Places    placeMedians `json:"places"`
@@ -135,6 +136,9 @@ func extractRatios(results []workloadResult) (runRatios, error) {
 		if !isValidRatio(chiFig) || !isValidRatio(chkFig) || !isValidRatio(uncFig) {
 			return runRatios{}, fmt.Errorf("%s: non-positive figure (chidoli=%v, checked=%v, unchecked=%v)", r.spec.name, chiFig, chkFig, uncFig)
 		}
+		if r.checksum == "" {
+			return runRatios{}, fmt.Errorf("%s: missing checksum", r.spec.name)
+		}
 		for v := 0; v < 3; v++ {
 			if err := validatePlaceMedians(r.stats[v].placeMedians); err != nil {
 				return runRatios{}, fmt.Errorf("%s (%s): %w", r.spec.name, versionNames[v], err)
@@ -142,6 +146,7 @@ func extractRatios(results []workloadResult) (runRatios, error) {
 		}
 		out.Workloads = append(out.Workloads, workloadRatio{
 			Name:      r.spec.name,
+			Checksum:  r.checksum,
 			Checked:   chiFig / chkFig,
 			Unchecked: chiFig / uncFig,
 			Places: placeMedians{
@@ -170,6 +175,11 @@ func readRatiosFile(path string) (runRatios, error) {
 	var ratios runRatios
 	if err := json.Unmarshal(data, &ratios); err != nil {
 		return runRatios{}, fmt.Errorf("decode ratios file: %w", err)
+	}
+	for _, wr := range ratios.Workloads {
+		if wr.Checksum == "" {
+			return runRatios{}, fmt.Errorf("decode ratios file: %q: missing checksum", wr.Name)
+		}
 	}
 	return ratios, nil
 }
@@ -211,10 +221,21 @@ func evaluateAccept(specs []workloadSpec, runs []runRatios) (acceptResult, error
 	for _, spec := range specs {
 		var chkRatios, uncRatios [acceptRuns]float64
 		var chkPlaceRatios, uncPlaceRatios [numPlaces][acceptRuns]float64
+		var wantChecksum string
 		for i := 0; i < acceptRuns; i++ {
 			wr, ok := byRun[i][spec.name]
 			if !ok {
 				return acceptResult{}, fmt.Errorf("run %d: missing workload %q", i+1, spec.name)
+			}
+			// Every acceptance run must produce the same checksum for a workload
+			// (bench/README.md: checksum mismatch is exit code 2).
+			if wr.Checksum == "" {
+				return acceptResult{}, fmt.Errorf("run %d: %q: missing checksum", i+1, spec.name)
+			}
+			if i == 0 {
+				wantChecksum = wr.Checksum
+			} else if wr.Checksum != wantChecksum {
+				return acceptResult{}, fmt.Errorf("run %d: %q: checksum mismatch (%s != %s)", i+1, spec.name, wr.Checksum, wantChecksum)
 			}
 			if !isValidRatio(wr.Checked) || !isValidRatio(wr.Unchecked) {
 				return acceptResult{}, fmt.Errorf("run %d: invalid ratio for %q (checked=%v, unchecked=%v)",

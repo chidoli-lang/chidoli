@@ -790,7 +790,10 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("chidoli build Appendices H and I failed: %v\n%s", err, out)
 		}
-		out, err := exec.Command(exePath).CombinedOutput()
+		// Appendix I writes every tenth picture to CHIDOLI_FRAMES when set.
+		runCmd := exec.Command(exePath)
+		runCmd.Env = append(os.Environ(), "CHIDOLI_FRAMES=")
+		out, err := runCmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("running appendix_h failed: %v\n%s", err, out)
 		}

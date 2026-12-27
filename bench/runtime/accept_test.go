@@ -49,6 +49,7 @@ func makeWorkloadRatio(name string, checked, unchecked float64) workloadRatio {
 	unc := chi / unchecked
 	return workloadRatio{
 		Name:      name,
+		Checksum:  "42",
 		Checked:   checked,
 		Unchecked: unchecked,
 		Places: placeMedians{
@@ -63,6 +64,7 @@ func makeWorkloadRatioFromPlaces(name string, p placeMedians) workloadRatio {
 	chiMean := meanPlaces(p.Chidoli)
 	return workloadRatio{
 		Name:      name,
+		Checksum:  "42",
 		Checked:   chiMean / meanPlaces(p.Checked),
 		Unchecked: chiMean / meanPlaces(p.Unchecked),
 		Places:    p,
@@ -332,6 +334,7 @@ func TestRatiosFileRoundTrip(t *testing.T) {
 		Workloads: []workloadRatio{
 			{
 				Name:      "particles_aos",
+				Checksum:  "123456789",
 				Checked:   math.Nextafter(1.05, 2.0),
 				Unchecked: 1.1000001,
 				Places: placeMedians{
@@ -352,6 +355,20 @@ func TestRatiosFileRoundTrip(t *testing.T) {
 	if len(got.Workloads) != 1 || got.Workloads[0] != want.Workloads[0] {
 		t.Fatalf("round-trip mismatch: got %+v, want %+v", got, want)
 	}
+
+	// Missing checksum must be rejected when the ratios file is read (bench/README.md).
+	missingPath := filepath.Join(t.TempDir(), "missing_checksum.json")
+	noSum := want
+	noSum.Workloads = []workloadRatio{want.Workloads[0]}
+	noSum.Workloads[0].Checksum = ""
+	if err := writeRatiosFile(missingPath, noSum); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readRatiosFile(missingPath); err == nil {
+		t.Fatal("readRatiosFile accepted missing checksum, want error")
+	} else if !strings.Contains(err.Error(), "missing checksum") {
+		t.Fatalf("readRatiosFile error = %q, want missing checksum", err)
+	}
 }
 
 func TestExtractRatios(t *testing.T) {
@@ -360,7 +377,8 @@ func TestExtractRatios(t *testing.T) {
 	unc := [numPlaces]float64{81.5, 82.5, 83.5, 84.5}
 	res := []workloadResult{
 		{
-			spec: workloadSpec{name: "particles_aos"},
+			spec:     workloadSpec{name: "particles_aos"},
+			checksum: "987654321",
 			stats: [3]versionStats{
 				{figure: meanPlaces(chi), placeMedians: chi},
 				{figure: meanPlaces(chk), placeMedians: chk},
@@ -379,6 +397,9 @@ func TestExtractRatios(t *testing.T) {
 	w := got.Workloads[0]
 	if w.Name != "particles_aos" {
 		t.Fatalf("Name = %q, want particles_aos", w.Name)
+	}
+	if w.Checksum != "987654321" {
+		t.Fatalf("Checksum = %q, want 987654321", w.Checksum)
 	}
 	if w.Places.Chidoli != chi {
 		t.Fatalf("Chidoli places = %v, want %v", w.Places.Chidoli, chi)
@@ -546,6 +567,7 @@ func TestEvaluateAcceptPlaceRefusals(t *testing.T) {
 		for i := 0; i < acceptRuns; i++ {
 			missRuns = append(missRuns, runRatios{Workloads: []workloadRatio{{
 				Name:      "particles_aos",
+				Checksum:  "42",
 				Checked:   1.05,
 				Unchecked: 1.10,
 				Places: placeMedians{
@@ -572,6 +594,7 @@ func TestEvaluateAcceptPlaceRefusals(t *testing.T) {
 		for i := 0; i < acceptRuns; i++ {
 			metRuns = append(metRuns, runRatios{Workloads: []workloadRatio{{
 				Name:      "particles_aos",
+				Checksum:  "42",
 				Checked:   1.05 * (1 + 5e-10),
 				Unchecked: 1.10 * (1 + 5e-10),
 				Places: placeMedians{
@@ -733,6 +756,34 @@ func TestEvaluateAcceptInputRefusals(t *testing.T) {
 		}
 	})
 
+	// Checksum mismatch across acceptance runs fails as a measurement failure
+	// (bench/README.md: exit code 2).
+	t.Run("checksum mismatch across five runs", func(t *testing.T) {
+		runs := validFive()
+		runs[3].Workloads[1].Checksum = "99"
+		_, err := evaluateAccept(specs, runs)
+		if err == nil {
+			t.Fatal("evaluateAccept succeeded with checksum mismatch, want error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "run 4") || !strings.Contains(msg, "checksum mismatch") || !strings.Contains(msg, "integers") {
+			t.Fatalf("error %q must name run 4, checksum mismatch, and workload integers", msg)
+		}
+	})
+
+	t.Run("missing checksum in one run", func(t *testing.T) {
+		runs := validFive()
+		runs[2].Workloads[1].Checksum = ""
+		_, err := evaluateAccept(specs, runs)
+		if err == nil {
+			t.Fatal("evaluateAccept succeeded with missing checksum, want error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "run 3") || !strings.Contains(msg, "missing checksum") || !strings.Contains(msg, "integers") {
+			t.Fatalf("error %q must name run 3, missing checksum, and workload integers", msg)
+		}
+	})
+
 	badValues := []struct {
 		name string
 		val  float64
@@ -784,7 +835,8 @@ func TestExtractRatiosRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			res := []workloadResult{
 				{
-					spec: workloadSpec{name: "particles_aos"},
+					spec:     workloadSpec{name: "particles_aos"},
+					checksum: "42",
 					stats: [3]versionStats{
 						{figure: tc.chidoli, placeMedians: validPlaces},
 						{figure: tc.checked, placeMedians: validPlaces},
@@ -814,7 +866,8 @@ func TestExtractRatiosRefusals(t *testing.T) {
 			t.Run(versionNames[v]+" place median "+bad.name, func(t *testing.T) {
 				res := []workloadResult{
 					{
-						spec: workloadSpec{name: "particles_aos"},
+						spec:     workloadSpec{name: "particles_aos"},
+						checksum: "42",
 						stats: [3]versionStats{
 							{figure: 100, placeMedians: validPlaces},
 							{figure: 100, placeMedians: validPlaces},
@@ -955,6 +1008,16 @@ func TestRunAccept(t *testing.T) {
 			name:    "missing workload refused by evaluateAccept on run 4",
 			mode:    "omit-workload-run-4",
 			wantSub: []string{"run 4", defaultWorkloads[0].name},
+		},
+		{
+			name:    "checksum mismatch across five runs on run 4",
+			mode:    "checksum-mismatch-run-4",
+			wantSub: []string{"run 4", "checksum mismatch", defaultWorkloads[0].name},
+		},
+		{
+			name:    "missing checksum refused when reading ratios file on run 4",
+			mode:    "missing-checksum-run-4",
+			wantSub: []string{"run 4/5", "missing checksum", defaultWorkloads[0].name},
 		},
 	}
 	for _, tc := range errCases {
