@@ -1320,13 +1320,14 @@ func (r testRunner) runCompiledExe(workDir, exePath string) execResult {
 }
 
 // outputLate tells from the times alone, not from the moment the runner looks,
-// whether the output pipes closed too late: after the deadline of the whole run,
-// or longer than delay after the first process ended. The limit that ended first
-// counts; when both end at the same moment, the deadline counts.
+// whether the run ended too late: the first process or the output pipes finished
+// at or after the deadline of the whole run, or the output pipes closed longer
+// than delay after the first process ended. The limit that ended first counts;
+// when both end at the same moment, the deadline counts.
 func outputLate(ioEnd, waitEnd time.Time, delay time.Duration, deadline time.Time) (timedOut, waitExpired bool) {
 	limit := waitEnd.Add(delay)
 	if !deadline.IsZero() && !deadline.After(limit) {
-		return !ioEnd.Before(deadline), false
+		return !ioEnd.Before(deadline) || !waitEnd.Before(deadline), false
 	}
 	return false, ioEnd.After(limit)
 }

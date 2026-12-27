@@ -2161,9 +2161,9 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1703 of 1922 (88.61%).
+	// Measured: 1703 of 1922 (88.61%), older 1412 of 1616 (87.38%).
 	const programs, minPercent = 60, 80
-	total, seen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0
+	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
 		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
@@ -2242,7 +2242,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					stripFnPrints(p, callees[i])
 				}
 			})
+			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i]
 			total++
+			if older {
+				olderTotal++
+			}
 			switch got {
 			case "rejected":
 				t.Fatalf("program %d without statement %d (%s) is rejected", idx, w, kinds[i])
@@ -2250,6 +2254,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				unseen[kinds[i]]++
 			default:
 				seen++
+				if older {
+					olderSeen++
+				}
 				if callees[i] == "soa_col_touch" {
 					colCallsSeen++
 				}
@@ -2265,6 +2272,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if total == 0 || seen*100 < total*minPercent {
 		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
+	if olderTotal == 0 || olderSeen*100 < olderTotal*minPercent {
+		t.Fatalf("%d of %d older writes to pools and columns show in the output, want at least %d%%; the others: %v", olderSeen, olderTotal, minPercent, unseen)
+	}
 	if colCallsSeen == 0 {
 		t.Fatal("no soa_col_touch column calls observed")
 	}
@@ -2274,8 +2284,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if assignInsertsSeen == 0 {
 		t.Fatal("no assign insert(...) pool writes observed")
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d); the others: %v",
-		seen, total, 100*float64(seen)/float64(total), colCallsSeen, letInsertsSeen, assignInsertsSeen, unseen)
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, older=%d/%d %.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), olderSeen, olderTotal, 100*float64(olderSeen)/float64(olderTotal), colCallsSeen, letInsertsSeen, assignInsertsSeen, unseen)
 }
 
 // TestRandomLanesStoresObserved deletes each call statement of store4 and
