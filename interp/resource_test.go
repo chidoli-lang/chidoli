@@ -517,7 +517,7 @@ func TestResourceRecordSyntaxValidation(t *testing.T) {
 		"call f # =\n",
 		"call f #-1 =\n",
 	}
-	for _, ver := range []string{"v0.0.7", "v0.1.0"} {
+	for _, ver := range []string{"v0.1.0", "v0.2.0"} {
 		for _, line := range goodLines {
 			rec := "chidoli-record " + ver + "\nprogram " + hash + "\n" + line
 			if _, err := checkRecordVersion(strings.NewReader(rec), ver); err != nil {

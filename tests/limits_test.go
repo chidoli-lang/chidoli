@@ -2018,29 +2018,13 @@ func TestCompilerTypeDepthLimitsV4(t *testing.T) {
 // TestCompilerByteLiteralBracketsLimit checks that nothing inside a byte
 // literal counts as a bracket (rule 31.1, 12.6): a valid program with more
 // '(' byte literals than limitBrackets, far from limitTokens, is accepted.
-// Skipped while compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi.
 func TestCompilerByteLiteralBracketsLimit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated 31.1/12.6 byte literal bracket limit test in -short mode")
 	}
 
-	const (
-		cmdDir   = "../compiler/cmd/chidoli"
-		listFile = "../compiler/conformance.txt"
-	)
+	const cmdDir = "../compiler/cmd/chidoli"
 	requireImplDir(t, "compiler", cmdDir)
-
-	all, err := discoverTests(suiteVersions...)
-	if err != nil {
-		t.Fatalf("discovering tests: %v", err)
-	}
-	listed, err := loadConformanceListMode(listFile, all, true)
-	if err != nil {
-		t.Fatalf("%s: %v", listFile, err)
-	}
-	if !listed["v0.1.0/31/all_bytes_run.chi"] {
-		t.Skipf("%s does not list v0.1.0/31/all_bytes_run.chi", listFile)
-	}
 
 	var buf bytes.Buffer
 	buf.WriteString("// rule: 31.1, 12.6\n")

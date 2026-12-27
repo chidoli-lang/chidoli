@@ -184,7 +184,6 @@ func TestRandomDifferential(t *testing.T) {
 	interpBin := buildImpl(t, interpDir, "interp")
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: cfg.sanitize}
 	interpRunner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
-	ver := compilerVersion(t)
 
 	indices := []int{cfg.only}
 	if !cfg.hasOnly {
@@ -228,7 +227,7 @@ func TestRandomDifferential(t *testing.T) {
 					src, fileName := generateChecksProgram(cfg.seed, idx), fmt.Sprintf("checks_%d.chi", idx)
 					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 				default:
-					src, fileName := generateRandomProgramForVersion(cfg.seed, idx, ver), fmt.Sprintf("rand_%d.chi", idx)
+					src, fileName := generateRandomProgram(cfg.seed, idx), fmt.Sprintf("rand_%d.chi", idx)
 					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 				}
 			})
@@ -2609,38 +2608,27 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 	}
 }
 
-func TestRandomByteLiteralsVersion(t *testing.T) {
+func TestRandomByteLiterals(t *testing.T) {
 	t.Parallel()
 	var sawConst, sawGlobal, sawIndex bool // sawConst: a local one that is no index and fills no array
 	for i := 0; i < 60; i++ {
 		if i%2 == 1 {
 			continue // views generator
 		}
-		oldSrc := generateRandomProgramForVersion(1, i, "v0.0.7")
-		toks, err := interp.Lex([]byte(oldSrc))
+		src := generateRandomProgram(1, i)
+		toks, err := interp.Lex([]byte(src))
 		if err != nil {
-			t.Fatalf("v0.0.7 index %d lex: %v", i, err)
-		}
-		for _, tok := range toks {
-			if tok.Kind == interp.TokByte {
-				t.Fatalf("v0.0.7 index %d emitted byte literal %q", i, tok.Text)
-			}
-		}
-
-		src := generateRandomProgramForVersion(1, i, "v0.1.0")
-		toks, err = interp.Lex([]byte(src))
-		if err != nil {
-			t.Fatalf("v0.1.0 index %d lex: %v\n%s", i, err, src)
+			t.Fatalf("index %d lex: %v\n%s", i, err, src)
 		}
 		prog, err := interp.Parse(toks)
 		if err != nil {
-			t.Fatalf("v0.1.0 index %d parse: %v\n%s", i, err, src)
+			t.Fatalf("index %d parse: %v\n%s", i, err, src)
 		}
 		if _, err := interp.Check(prog); err != nil {
-			t.Fatalf("v0.1.0 index %d check: %v\n%s", i, err, src)
+			t.Fatalf("index %d check: %v\n%s", i, err, src)
 		}
 		if _, err := predictChecks(src, fmt.Sprintf("rand_%d.chi", i)); err != nil {
-			t.Fatalf("v0.1.0 index %d predictChecks: %v\n%s", i, err, src)
+			t.Fatalf("index %d predictChecks: %v\n%s", i, err, src)
 		}
 		for _, g := range prog.Globals {
 			if _, ok := g.Init.(*interp.ByteLitExpr); ok {
@@ -2710,6 +2698,6 @@ func TestRandomByteLiteralsVersion(t *testing.T) {
 		})
 	}
 	if !sawConst || !sawGlobal || !sawIndex {
-		t.Fatalf("v0.1.0 random generator missing byte literals: const=%v global=%v index=%v", sawConst, sawGlobal, sawIndex)
+		t.Fatalf("random generator missing byte literals: const=%v global=%v index=%v", sawConst, sawGlobal, sawIndex)
 	}
 }
