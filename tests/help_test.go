@@ -1309,6 +1309,8 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"28-lanes.md", "**28.7**"},
 		{"29-noalloc.md", "**29.6**"},
 		{"31-byte-literals.md", "**31.4**"},
+		{"32-saves.md", "**32.8**"},
+		{"33-bytes.md", "**33.7**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {

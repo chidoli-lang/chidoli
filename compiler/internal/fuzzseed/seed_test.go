@@ -17,12 +17,12 @@ func TestCollect(t *testing.T) {
 			{"v0.0.10/modules/lib.chi/source.chi", "nested"},
 			{"v0.0.10/a.chi", "shared"},
 			{"v0.0.10/a.out", "ignored extension"},
-			{"testdata/v0.0.7/a.chi", "outside a version"},
+			{"testdata/v0.1.0/a.chi", "outside a version"},
 			{"root.chi", "root file"},
-			{"0.0.7/a.chi", "missing v"},
-			{"prefix-v0.0.7/a.chi", "extra prefix"},
-			{"v0.0.7-extra/a.chi", "extra suffix"},
-			{"v0x0x7/a.chi", "wrong separators"},
+			{"0.1.0/a.chi", "missing v"},
+			{"prefix-v0.1.0/a.chi", "extra prefix"},
+			{"v0.1.0-extra/a.chi", "extra suffix"},
+			{"v0x1x0/a.chi", "wrong separators"},
 			{"v0.0.x/a.chi", "nondecimal component"},
 		}
 		for _, file := range files {
@@ -59,7 +59,7 @@ func TestCollect(t *testing.T) {
 
 	t.Run("no_versions", func(t *testing.T) {
 		root := t.TempDir()
-		if err := os.WriteFile(filepath.Join(root, "v0.0.7"), []byte("version-shaped file"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "v0.1.0"), []byte("version-shaped file"), 0644); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := collect(root, []string{".chi"}); err == nil {
