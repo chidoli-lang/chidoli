@@ -329,3 +329,45 @@ fn main() {
 }
 `, "16777216\n16777212\n", "", "--sanitize")
 }
+
+// Rules 11.8, 12.6 and 33.6. The frame must not grow with the columns.
+func TestBytesWideColumns(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("struct Wide {\n")
+	const columns = 1000
+	for i := range columns {
+		fmt.Fprintf(&src, "    f%d: %s\n", i, []string{"f32", "u8", "[3]u8", "i64"}[i%4])
+	}
+	src.WriteString(`}
+
+fn main() {
+    arena a(16000) {
+        var out: List[u8] = alloc_list(mut a, 8000)
+        var x: soa [2]Wide = zeroed()
+        x[1].f0 = 1.5
+        x[0].f999 = -2
+        x[1].f999 = 7
+        append_bytes(mut out, x)
+        assert(out.len == 8000)
+        assert(out[3992] == 254)
+        var at = 0
+        let read: Option[soa [2]Wide] = read_bytes(out, mut at)
+        assert(at == 8000)
+        match copy(read) {
+            Some(v) {
+                assert(v[1].f0 == 1.5)
+                assert(v[0].f999 == -2)
+                assert(v[1].f999 == 7)
+            }
+            None {
+                assert(false)
+            }
+        }
+        at = 1
+        let short: Option[soa [2]Wide] = read_bytes(out, mut at)
+        assert(at == 1)
+    }
+}
+`)
+	runProgram(t, src.String(), "", "", "--sanitize")
+}

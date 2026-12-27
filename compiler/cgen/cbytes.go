@@ -79,6 +79,16 @@ func (g *generator) byteHelper(t check.Type) string {
 		}
 	}
 	storage := g.elementType(t)
+	columns := t.Kind() == check.ArrayKind && t.Length() != 0 && t.Columns()
+	if columns {
+		// A loop here would let the C compiler keep an address for each
+		// column, which has no limit. The row is a level of its own (5.6),
+		// so the depth of the calls stays that of the type (33.6).
+		g.byteFrames[name+"_row"] = true
+		line(noinlinePrefix+"bool %s_row(chd_bytes *b, const %s *s, %s *d, int64_t i) {", name, storage, storage)
+		fields(t.Elem(), "[i]")
+		line("return true; }")
+	}
 	line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {", name, storage, storage)
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
@@ -87,8 +97,8 @@ func (g *generator) byteHelper(t check.Type) string {
 	case check.ArrayKind:
 		if t.Length() != 0 {
 			line("for (int64_t i = 0; i < %d; ++i) {", t.Length())
-			if t.Columns() {
-				fields(t.Elem(), "[i]")
+			if columns {
+				line("if (!%s_row(b, s, d, i)) return false;", name)
 			} else {
 				child(t.Elem(), "[i]")
 			}
