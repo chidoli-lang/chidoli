@@ -816,6 +816,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		rec.badCall(pos, x.CName)
 	}
 	var res Value
+	nextRes := rec.nextRes
 	if x.ReturnType != nil {
 		if !rec.matchByte(' ') {
 			rec.badCall(pos, x.CName)
@@ -832,8 +833,8 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if x.ReturnType.Kind == TyOption && x.ReturnType.Elem.Kind == TyResource {
 			if word == "none" {
 				res = makeCase(x.ReturnType, 0, Value{})
-			} else if next := rec.nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
-				rec.nextRes = next
+			} else if next := nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
+				nextRes = next
 				res = makeCase(x.ReturnType, 1, Value{u: next})
 			} else {
 				rec.badCall(pos, x.CName)
@@ -845,6 +846,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			}
 		}
 		if !hasMut {
+			rec.nextRes = nextRes
 			return res
 		}
 	} else if !hasMut {
@@ -878,6 +880,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 				if _, err := rec.lines.Discard(lf + 1); err != nil {
 					panic(&StopError{IsReadErr: true})
 				}
+				rec.nextRes = nextRes
 				return res
 			}
 		}
@@ -896,6 +899,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			rec.badCall(pos, x.CName)
 		}
 	}
+	rec.nextRes = nextRes
 	return res
 }
 
