@@ -1,0 +1,7 @@
+// rule: 33.3, 8.7
+// expect: compile-error E5009 line 6 column 46
+fn main() {
+    let rows: [2][2]u8 = [[2, 1], [0, 1]]
+    var at: i64 = 0
+    let r: Option[u8] = read_bytes(rows[at], mut at)
+}

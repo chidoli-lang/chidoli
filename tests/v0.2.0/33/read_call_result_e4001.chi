@@ -1,0 +1,10 @@
+// rule: 33.3, 6.20
+// expect: compile-error E4001 line 9 column 37
+fn make_data() -> [2]u8 {
+    return [2, 1]
+}
+
+fn main() {
+    var at: i64 = 0
+    let r: Option[u16] = read_bytes(make_data(), mut at)
+}

@@ -2,7 +2,7 @@
 // expect: run
 // stdout:
 // make_val
-// make_data
+// low
 // pick_at
 // 258
 // 2
@@ -12,9 +12,9 @@ fn make_val() -> u16 {
     return 258
 }
 
-fn make_data() -> [2]u8 {
-    print("make_data")
-    return [2, 1]
+fn low() -> u8 {
+    print("low")
+    return 2
 }
 
 fn pick_at() -> i64 {
@@ -28,7 +28,7 @@ fn main() {
         append_bytes(mut out, make_val())
 
         var ats: [2]i64 = [99, 0]
-        let r: Option[u16] = read_bytes(make_data(), mut ats[pick_at()])
+        let r: Option[u16] = read_bytes([low(), 1], mut ats[pick_at()])
         match r {
             Some(v) {
                 print(v)

@@ -65,7 +65,7 @@
 // ok
 // end
 fn main() {
-    arena a(128) {
+    arena a(160) {
         var out: List[u8] = alloc_list(mut a, 128)
         let z: f32 = 0.0
         let inf32: f32 = 1.0 / z
@@ -150,6 +150,32 @@ fn main() {
         // Wrong bool byte in lane 2 of boolx4 is rejected.
         let bad_m4: Option[boolx4] = read_bytes([1, 0, 2, 1], mut bad_at)
         match bad_m4 {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(bad_at == 0)
+
+        // The same in the last lane of eight.
+        var last: List[u8] = alloc_list(mut a, 32)
+        for i in 0..28 {
+            append(mut last, 0)
+        }
+        append(mut last, 1)
+        append(mut last, 0)
+        append(mut last, 192)
+        append(mut last, 127)
+        let bad_f8: Option[f32x8] = read_bytes(last, mut bad_at)
+        match bad_f8 {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(bad_at == 0)
+        let bad_m8: Option[boolx8] = read_bytes([1, 0, 1, 1, 0, 0, 1, 2], mut bad_at)
+        match bad_m8 {
             Some(v) {
                 assert(false)
             }

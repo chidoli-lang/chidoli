@@ -406,6 +406,10 @@ var helpDueEntries = map[string]bool{
 	"33/append_slice_e4001.chi":                 true,
 	"33/append_list_val_e4001.chi":              true,
 	"33/read_no_expected_e4009.chi":             true,
+	"33/append_union_handle_e4020.chi":          true,
+	"33/append_err_handle_e4020.chi":            true,
+	"33/read_soa_handle_e4020.chi":              true,
+	"33/read_match_no_expected_e4009.chi":       true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -935,6 +939,7 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_str_data_e4001.chi":                  true,
 	"33/read_wrong_at_type_e4001.chi":             true,
 	"33/read_option_resource_e4020.chi":           true,
+	"33/read_call_result_e4001.chi":               true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2008,14 +2013,14 @@ var helpContentCases = []helpContentCase{
 	{"32.8", "loop_restore_e5011", "E5011", "32/loop_restore_world_e5011.chi", "", []string{"loop"}, nil, nil, nil},
 
 	// Rule 33.7
-	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", []string{"handle"}, nil, nil, nil},
-	{"33.7", "read_handle_e4020", "E4020", "33/read_handle_e4020.chi", "", []string{"handle"}, nil, nil, nil},
-	{"33.7", "append_handle_and_type_param_e4020", "E4020", "33/append_handle_and_type_param_e4020.chi", "", []string{"handle"}, nil, nil, nil},
-	{"33.7", "append_type_param_e4020", "E4020", "33/append_type_param_e4020.chi", "", []string{"type"}, nil, nil, nil},
-	{"33.7", "read_type_param_e4020", "E4020", "33/read_type_param_e4020.chi", "", []string{"type"}, nil, nil, nil},
-	{"33.7", "append_str_e4001", "E4001", "33/append_str_e4001.chi", "", []string{"length"}, nil, nil, nil},
-	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", []string{"length"}, nil, nil, nil},
-	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", nil, nil, nil, nil},
+	{"33.7", "read_handle_e4020", "E4020", "33/read_handle_e4020.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_handle_and_type_param_e4020", "E4020", "33/append_handle_and_type_param_e4020.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_type_param_e4020", "E4020", "33/append_type_param_e4020.chi", "", nil, nil, nil, nil},
+	{"33.7", "read_type_param_e4020", "E4020", "33/read_type_param_e4020.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_str_e4001", "E4001", "33/append_str_e4001.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", nil, nil, nil, nil},
 	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
 }
 

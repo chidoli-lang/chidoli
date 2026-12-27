@@ -660,33 +660,49 @@ func (t *Type) IsNoCopy() bool {
 // IsByteType reports whether t is a byte type (33.1): a value type in which,
 // at any depth, no handle type stands.
 func (t *Type) IsByteType() bool {
+	return t.isByteType(map[*Type]bool{})
+}
+
+// isByteType looks at each type once: seen holds those that are byte types.
+func (t *Type) isByteType(seen map[*Type]bool) bool {
 	if t == nil {
 		return false
 	}
+	if seen[t] {
+		return true
+	}
+	ok := t.partsHaveBytes(seen)
+	if ok {
+		seen[t] = true
+	}
+	return ok
+}
+
+func (t *Type) partsHaveBytes(seen map[*Type]bool) bool {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return true
 	case TyDistinct:
-		return t.Base.IsByteType()
+		return t.Base.isByteType(seen)
 	case TyStruct:
 		if t.IsPoolStruct {
 			return false
 		}
 		for _, f := range t.Fields {
-			if !f.Type.IsByteType() {
+			if !f.Type.isByteType(seen) {
 				return false
 			}
 		}
 		return true
 	case TyArray, TySoaArray:
-		return t.Elem.IsByteType()
+		return t.Elem.isByteType(seen)
 	case TyUnion, TyOption, TyResult:
 		if t.IsResourceType() {
 			return false
 		}
 		for _, c := range t.Cases {
-			if c.Payload != nil && !c.Payload.IsByteType() {
+			if c.Payload != nil && !c.Payload.isByteType(seen) {
 				return false
 			}
 		}

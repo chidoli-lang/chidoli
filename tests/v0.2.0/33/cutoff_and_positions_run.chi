@@ -46,6 +46,16 @@ fn main() {
             check_none(prefix, 0)
         }
 
+        // The same after another byte: at goes back to 1, not to 0.
+        for cut in 0..full.len {
+            clear(mut prefix)
+            append(mut prefix, 200)
+            for i in 0..cut {
+                append(mut prefix, full[i])
+            }
+            check_none(prefix, 1)
+        }
+
         // Positions: i64 min, -1, data.len - 1, data.len, data.len + 1, i64 max.
         check_none(full, -9223372036854775808)
         check_none(full, -1)
