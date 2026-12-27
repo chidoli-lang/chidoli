@@ -108,3 +108,29 @@ Pass rules:
   benchmark `maps` changes, by one branch. The pass stays on all the same:
   only an internal option of Clang turns it off, and a function of this
   length is rare and can be split (#985).
+
+  Build time also grows faster than the source for loops over no slice.
+  `fn f(n: i64) -> i64` adds up `k` in many loops `for k in 0..n { s += k }`,
+  and `main` prints `f(3)`, or the sum of the four functions' results,
+  measured the same way:
+
+  | Loops | Source | Build |
+  | --- | --- | --- |
+  | 125 in one function | 5 kB | 0.21 s |
+  | 250 in one function | 10 kB | 0.69 s |
+  | 500 in one function | 21 kB | 4.5 s |
+  | 125 in each of four functions | 21 kB | 0.72 s |
+
+  With `0..10` in place of `0..n`, 500 loops take 2.2 s in one function and
+  0.59 s in four. There the time is not in `ConstraintEliminationPass` but
+  mostly in the passes that unroll loops, remove repeated values and thread
+  jumps (#1018).
+- **Many instances of generic functions.** The ceiling of 12.6 on time and
+  memory leaves out the C compiler. In this program `f0` returns 1, each of
+  `f1` to `f13` adds the results of two calls of the function before it, with
+  an array of one and an array of two copies of its argument, and `main`
+  prints `f13(1)`. Its 1 kB of source becomes 21 MB of C. `check` takes 0.06 s,
+  the build 49 s of processor time (one run, with the same machine, Clang and
+  options), and its largest process has a maximum resident set of 0.7 GB. Up
+  to `f12` the build takes 9.7 s, up to `f11` 2.8 s. `check` still accepts
+  `f14`, and `f15` exceeds a limit of 24.6 (E9001) (#1018).
