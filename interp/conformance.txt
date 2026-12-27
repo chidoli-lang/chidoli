@@ -3308,7 +3308,6 @@ v0.2.0/33/noalloc_run.chi
 v0.2.0/33/numbers_every_byte_run.chi
 v0.2.0/33/read_eval_order_at_stop_r0201.chi
 v0.2.0/33/read_sources_run.chi
-v0.2.0/33/shared_payloads_run.chi
 v0.2.0/33/short_large_case_r0504.chi
 v0.2.0/33/short_one_byte_r0504.chi
 v0.2.0/33/short_small_case_r0504.chi

@@ -165,6 +165,20 @@ func TestIsByteType(t *testing.T) {
 	}
 }
 
+// Each type carries the one before twice, so a walk that forgets what it has
+// seen would need 2^50 steps.
+func TestIsByteTypeLooksOnceAtSharedTypes(t *testing.T) {
+	t.Parallel()
+
+	typ := TypeU8
+	for range 50 {
+		typ = NewResultType(typ, typ)
+	}
+	if !typ.IsByteType() {
+		t.Error("a chain of results of u8 is a byte type")
+	}
+}
+
 func TestBytesFrameCost(t *testing.T) {
 	t.Parallel()
 
