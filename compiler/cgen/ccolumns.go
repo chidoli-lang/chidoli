@@ -152,49 +152,27 @@ func (g *generator) columnMember(p cPlace, index int) cPlace {
 	return g.columnEntry(p, field, ft, offset)
 }
 
-type columnLayout struct {
-	prefix  int64
-	padding [check.MaxAlignment]int64
-}
-
-func (g *generator) columnLayout(t check.Type, index int) columnLayout {
-	layouts := g.columnLayouts[t]
-	if layouts == nil {
-		if g.columnLayouts == nil {
-			g.columnLayouts = make(map[check.Type][]columnLayout)
+func (g *generator) columnPrefix(t check.Type, index int) check.ColumnPrefix {
+	prefixes := g.columnPrefixes[t]
+	if prefixes == nil {
+		if g.columnPrefixes == nil {
+			g.columnPrefixes = make(map[check.Type][]check.ColumnPrefix)
 		}
-		layouts = make([]columnLayout, g.program.FieldCount(t))
-		var prefix int64
-		var padding [check.MaxAlignment]int64
-		for i := range layouts {
-			_, ft := g.program.Field(t, i)
-			mask := ft.Align() - 1
-			// Adding check.MaxAlignment rows increases the prefix byte count
-			// by a multiple of every field alignment, so padding repeats.
-			for n := range padding {
-				padding[n] += -(int64(n)*prefix + padding[n]) & mask
-			}
-			layouts[i] = columnLayout{prefix, padding}
-			prefix += ft.Size()
-		}
-		g.columnLayouts[t] = layouts
+		prefixes = g.program.ColumnPrefixes(t)
+		g.columnPrefixes[t] = prefixes
 	}
-	return layouts[index]
+	return prefixes[index]
 }
 
 func (g *generator) columnAccessOffset(t check.Type, length string, index int, align int64) string {
-	layout := g.columnLayout(t.Elem(), index)
+	prefix := g.columnPrefix(t.Elem(), index)
 	// The prefix is bounded by the row size (2^24) and the length by
 	// 2^30 (21.8). Padding adds at most check.MaxAlignment-1 bytes per field.
-	bytes := fmt.Sprintf("%s * %d", length, layout.prefix)
-	if layout.padding == ([check.MaxAlignment]int64{}) {
+	bytes := fmt.Sprintf("%s * %d", length, prefix.BytesPerRow)
+	if prefix.Padding == ([check.MaxAlignment]int64{}) {
 		return bytes
 	}
-	var finalPadding [check.MaxAlignment]int64
-	for n := range finalPadding {
-		finalPadding[n] = -(int64(n) * layout.prefix) & (align - 1)
-	}
-	if layout.padding == finalPadding {
+	if prefix.AlignsTo(align) {
 		// A call at -O0 can spill the index and base pointer for each
 		// access. The alignment is constant here, so emit the arithmetic.
 		return fmt.Sprintf("((%s + %d) & -%d)", bytes, align-1, align)
@@ -347,7 +325,7 @@ func (g *generator) emitColumnHelpers(symbols map[string]bool) {
 		symbol := helper.symbol(name)
 		if helper.op == columnPadding {
 			fmt.Fprintf(g.code, "static const int32_t %s[%d] = {", symbol, check.MaxAlignment)
-			for _, padding := range g.columnLayout(t.Elem(), helper.field).padding {
+			for _, padding := range g.columnPrefix(t.Elem(), helper.field).Padding {
 				fmt.Fprintf(g.code, " %d,", padding)
 			}
 			fmt.Fprintln(g.code, " };")
