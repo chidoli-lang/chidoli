@@ -203,14 +203,13 @@ stack pointer outside its reported frame (14.7). On AArch64 macOS, a
 function that calls no other may use up to 128 bytes below the stack
 pointer, which fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
 is added for the linker, except with AddressSanitizer.
-On Linux,
-`-fstack-clash-protection` is added.
+On Linux, `-fstack-clash-protection`.
 
-GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, and Clang for AArch64 `-mno-outline` (11.8).
+GCC also gets `-fno-partial-inlining`, `-fno-ipa-icf` and `-fno-devirtualize`, and Clang for AArch64 `-mno-outline` (11.8).
 Clang also gets, for the generated C but not for the files of `--link`, `-mllvm -inline-threshold=25` and
 `-mllvm -hotcoldsplit-threshold=1000000` (11.8).
 
-No fast-math flags are ever used.
+No fast-math flag is used.
 
 **14.10** Sanitizers. `--sanitize` adds
 `-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`, and the
