@@ -272,6 +272,8 @@ func TestGateSearch(t *testing.T) {
 // counts only if it closes the fault and changes more than tests.
 func TestGateSearchFix(t *testing.T) {
 	const filesPath = "pulls/4/files?per_page=100"
+	const editsPath = "graphql/4"
+	const edits = `{"data":{"repository":{"pullRequest":{"number":4,"mergedAt":"2026-01-05T00:00:00Z","lastEditedAt":null,"closingIssuesReferences":{"nodes":[{"number":3,"repository":{"nameWithOwner":"a/b"}}]}}}}}`
 	files := func(names ...string) string {
 		var list []string
 		for _, name := range names {
@@ -293,6 +295,7 @@ func TestGateSearchFix(t *testing.T) {
 				f := newGateFixture()
 				way.link(f)
 				f["pulls/4"] = fixturePull(4, body)
+				f[editsPath] = edits
 				f[filesPath] = changed
 				f.check(t, true, status, want)
 			})
@@ -322,6 +325,7 @@ func TestGateSearchFix(t *testing.T) {
 		f := newGateFixture()
 		f.add(holeTimeline, fixtureCross(4))
 		f["pulls/4"] = fixturePull(4, "Closes #3.")
+		f[editsPath] = edits
 		f[filesPath] = `[{"filename":"tests/a.go","status":"renamed","previous_filename":"interp/a.go"}]`
 		f.check(t, true, 1, missing)
 	})
@@ -342,9 +346,21 @@ func TestGateSearchFix(t *testing.T) {
 		f := newGateFixture()
 		f.add(holeTimeline, fixtureCross(4))
 		f.replace("pulls/4", `"body":"Fixes the fault of #3."`, `"title":"Fixes #3","body":""`)
+		f[editsPath] = edits
 		f[filesPath] = files("interp/check.go")
 		f.check(t, true, 1, missing)
 	})
+	// GitHub finds no closing keyword in code or in a comment.
+	for _, body := range []string{"Write `Closes #3`.", "```text\nCloses #3\n```", "<!-- Closes #3 -->"} {
+		t.Run("not closed for GitHub: "+body, func(t *testing.T) {
+			f := newGateFixture()
+			f.add(holeTimeline, fixtureCross(4))
+			f["pulls/4"] = fixturePull(4, body)
+			f[editsPath] = strings.Replace(edits, `{"number":3,"repository":{"nameWithOwner":"a/b"}}`, "", 1)
+			f[filesPath] = files("interp/check.go")
+			f.check(t, true, 1, missing)
+		})
+	}
 
 	// A fault in the tests is fixed by a pull request that only changes tests.
 	// It counts as before when it is not on the search's record.
@@ -362,6 +378,11 @@ func TestGateSearchFix(t *testing.T) {
 		{"mentioned after the merge", faultTimeline, "01-02", "01-06", missing},
 		{"not on the fault's timeline", faultTimeline, fixtureCross(4), "", missing},
 		{"fault still open", inventory, `"closed","comments":0,"state_reason"`, `"open","comments":0,"state_reason"`, "#3 fault is not completed"},
+		{"closes another issue for GitHub", editsPath, `"number":3`, `"number":31`, missing},
+		{"closes another repository's issue for GitHub", editsPath, "a/b", "a/c", missing},
+		{"description edited after the merge", editsPath, "null", `"2026-01-06T00:00:00Z"`, missing},
+		{"edit data invalid", editsPath, `"lastEditedAt":null,`, "", "FAIL #4 has invalid GraphQL edit data"},
+		{"edit data unreadable", editsPath, "{", "[", "FAIL cannot read " + editsPath},
 		{"files unreadable", filesPath, "[", "{", "FAIL cannot read " + filesPath},
 		{"file without a name", filesPath, "interp/check.go", "", "FAIL #4 has a changed file without a name"},
 	} {
@@ -369,6 +390,7 @@ func TestGateSearchFix(t *testing.T) {
 			f := newGateFixture()
 			f.add(holeTimeline, fixtureCross(4))
 			f["pulls/4"] = fixturePull(4, "Closes #3.")
+			f[editsPath] = edits
 			f[filesPath] = files("interp/check.go")
 			f.check(t, true, 0, fixed)
 			f.replace(tc.path, tc.old, tc.new)
@@ -376,17 +398,49 @@ func TestGateSearchFix(t *testing.T) {
 		})
 	}
 
-	// #8 is on the search's record and only keeps programs. It does not hide
-	// the real fix, #4, and does not stand in for it.
-	t.Run("beside a fix of its own", func(t *testing.T) {
+	t.Run("description edited before the merge", func(t *testing.T) {
 		f := newGateFixture()
-		f.add(faultTimeline, fixtureCross(8))
-		f["pulls/8"] = fixturePull(8, "Closes #3.")
-		f["pulls/8/files?per_page=100"] = files("tests/v1/a.chi")
+		f.add(holeTimeline, fixtureCross(4))
+		f["pulls/4"] = fixturePull(4, "Closes #3.")
+		f[editsPath] = strings.Replace(edits, "null", `"2026-01-05T00:00:00Z"`, 1)
+		f[filesPath] = files("interp/check.go")
 		f.check(t, true, 0, fixed)
-		f.replace(faultTimeline, fixtureCross(4), "")
+	})
+
+	// #4 is on the search's record and is read first; #8 is a fix of its own.
+	both := func() gateFixture {
+		f := newGateFixture()
+		f.add(holeTimeline, fixtureCross(4))
+		f.replace(donePath, "#8", "")
+		f.add(faultTimeline, fixtureCross(8))
+		f["pulls/4"] = fixturePull(4, "Closes #3.")
+		f["pulls/8"] = fixturePull(8, "Fixes #3.")
+		f[editsPath] = edits
+		f[filesPath] = files("tests/v1/a.chi")
+		return f
+	}
+	t.Run("only tests, before a fix of its own", func(t *testing.T) {
+		f := both()
+		f.check(t, true, 0, fixed)
+		f.replace(faultTimeline, fixtureCross(8), "")
 		f.check(t, true, 1, missing)
 	})
+	// An error stays a failure, whatever else would do.
+	for _, tc := range []struct{ name, path, value, want string }{
+		{"files unreadable", filesPath, "", "FAIL invalid page from " + filesPath},
+		{"file without a name on a later page", filesPath, files("interp/check.go") + files(""), "FAIL #4 has a changed file without a name"},
+		{"edit data invalid", editsPath, "{}", "FAIL #4 has invalid GraphQL edit data"},
+	} {
+		t.Run(tc.name+", before a fix of its own", func(t *testing.T) {
+			f := both()
+			f[tc.path] = tc.value
+			if tc.value == "" {
+				f[tc.path] = "!"
+			}
+			f.check(t, true, 1, tc.want)
+			f.check(t, true, 1, fixed)
+		})
+	}
 }
 
 // addOffer adds #n, an open pull request that offers v1.11.0, linked to the
@@ -966,6 +1020,12 @@ func TestGateCommands(t *testing.T) {
 	g.editTimes(6)
 	if g.failures != 0 {
 		t.Fatal(out.String())
+	}
+	// The query asks for all that edits reads.
+	write("gh", "#!/bin/sh\necho \"$*\" >&2\nexit 1\n")
+	_, err := g.src.get("graphql/6", false)
+	if err == nil || !strings.Contains(err.Error(), "{number mergedAt lastEditedAt closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}}}}") {
+		t.Fatal(err)
 	}
 
 	wrapper, err := os.ReadFile("../check-version.sh")

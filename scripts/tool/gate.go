@@ -27,7 +27,7 @@ func (r githubRepo) get(path string, list bool) ([]byte, error) {
 	args := []string{"-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh", "api"}
 	if number, graph := strings.CutPrefix(path, "graphql/"); graph {
 		owner, name, _ := strings.Cut(string(r), "/")
-		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt}}}"
+		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}}}}}}"
 		args = append(args, "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+number)
 	} else {
 		if list {
@@ -471,10 +471,16 @@ func onlyTests(file string) bool {
 // repairs reports whether p, a pull request on the record of the search for
 // holes, is the fix of its fault n all the same (#1077): its description
 // closes the fault, and it changes more than tests, unlike the pull requests
-// that keep the search's programs. A file moved into the tests counts by its
-// new name only.
+// that keep the search's programs. GitHub must agree that it closes the
+// fault, as it does not for a keyword in code or in a comment, and the
+// description must not have been edited after the merge. A file moved into
+// the tests counts by its new name only.
 func (g *gate) repairs(p gatePull, n int) bool {
 	if !closes(p.Body, n) {
+		return false
+	}
+	mergedAt, edited, closing := g.edits(p.Number)
+	if edited.After(mergedAt) || !closing[n] {
 		return false
 	}
 	more := false
@@ -682,6 +688,14 @@ func (g *gate) previous(prev string, ids []int) map[int][]string {
 }
 
 func (g *gate) editTimes(n int) (time.Time, time.Time) {
+	mergedAt, edited, _ := g.edits(n)
+	return mergedAt, edited
+}
+
+// edits returns when pull request n was merged, when its description was last
+// edited (zero if never), and the issues of this repository that GitHub says
+// it closes.
+func (g *gate) edits(n int) (time.Time, time.Time, map[int]bool) {
 	var response struct {
 		Errors json.RawMessage
 		Data   struct {
@@ -690,21 +704,33 @@ func (g *gate) editTimes(n int) (time.Time, time.Time) {
 					Number       int
 					MergedAt     time.Time
 					LastEditedAt json.RawMessage
+					Closing      struct {
+						Nodes []struct {
+							Number     int
+							Repository struct{ NameWithOwner string }
+						}
+					} `json:"closingIssuesReferences"`
 				}
 			}
 		}
 	}
 	if !g.read(fmt.Sprintf("graphql/%d", n), &response) {
-		return time.Time{}, time.Time{}
+		return time.Time{}, time.Time{}, nil
 	}
 	p := response.Data.Repository.PullRequest
 	var edited time.Time
 	if response.Errors != nil || p.Number != n || p.MergedAt.IsZero() ||
 		(string(p.LastEditedAt) != "null" && (json.Unmarshal(p.LastEditedAt, &edited) != nil || edited.IsZero())) {
 		g.fail("#%d has invalid GraphQL edit data", n)
-		return time.Time{}, time.Time{}
+		return time.Time{}, time.Time{}, nil
 	}
-	return p.MergedAt, edited
+	closing := map[int]bool{}
+	for _, i := range p.Closing.Nodes {
+		if strings.EqualFold(i.Repository.NameWithOwner, g.repo) {
+			closing[i.Number] = true
+		}
+	}
+	return p.MergedAt, edited, closing
 }
 
 const gateTokenEnd = `(?:$|[^\pL\pN.]|\.(?:$|[^\pN]))`
