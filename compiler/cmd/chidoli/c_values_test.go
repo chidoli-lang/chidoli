@@ -188,8 +188,8 @@ bool check_values(const bool *flag, const bool *flags, int64_t n,
 	}
 }
 
-// Values of more bytes than the buffer of the record holds. The first starts
-// after an odd and the second after an even number of characters in the buffer.
+// Values that take more characters than the buffer of the record holds. The
+// first starts after an odd and the second after an even number of characters.
 func TestCValuesFillRecordBuffer(t *testing.T) {
 	bin := testCLI(t)
 	linkDir(t)
