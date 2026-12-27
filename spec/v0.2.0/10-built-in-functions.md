@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
@@ -41,10 +41,10 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)` or `alloc_map(...)`
+unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)` or `alloc_saves(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is neither an array, a column array (21.5) nor a lanes or mask type (28.1) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
-functions whose expected type is not the kind of view, pool or map it gives. These are wrong
+functions whose expected type is not the kind of view, pool, map or saves it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type, of type `Arena` or of a managed type among the operands of `select` is E6003 where its type fits
 (9.6), also when the other operand has an error: `select(true, nope, s)` with `s: ref []i64` has E3001 at `nope` and E6003 at `s`, of which one is reported (13.3). An operand that is no place has no error for its view type: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
@@ -267,7 +267,8 @@ this order:
 5. sets `used` to the end and makes the pool: its pool id is one more than
    that of the pool made before it in this run, or 1 for the first one; its
    capacity is `n`; it has no rows; and each of its `n` slots, numbered from
-   0, is free and was never used, with the generation 1.
+   0, is free and was never used, with the generation 1. Its lowest generation
+   (32.4) is 1.
 
 The numbers of step 2 are exact, as in 10.5. Pool ids are never used again,
 also after the arena closes. A pool lives as long as the arena it was taken
@@ -275,8 +276,10 @@ from, and nothing else takes space from it.
 
 `insert(mut p, v)` evaluates the place `p`, then `v`, and then takes a slot:
 the free slot freed most recently, if there is one, otherwise the free slot
-with the lowest number that was never used. If no slot is free, it stops with
-**R0506** and changes nothing. Otherwise the slot holds `v` as the new last
+with the lowest number that was never used. If no slot is free, or if the
+lowest generation of `p` is 4,294,967,295 (32.4), it stops with **R0506** and
+changes nothing. Otherwise the generation of the slot, if it is less than the
+lowest generation of `p`, becomes that one, and the slot holds `v` as the new last
 row, at the row `p.rows.len` before the call, and the result is the handle
 with the pool id of `p`, the number of the slot and its generation.
 
@@ -291,8 +294,8 @@ and reads the slot of `h` only if they are equal. If `h` is stale for `p`
 - `remove` gives `Some` of the element and removes it. If its row `r` was not
   the last one, the element of the last row moves to row `r` and keeps its
   slot. The generation of the removed element's slot goes up by 1. If it is now 4,294,967,295,
-  the slot is **retired**: it is never free again, and no handle finds
-  anything in it. Otherwise the slot is freed.
+  the slot is **retired**: it is not free, and no handle finds
+  anything in it, for as long as no `restore` gives back an earlier state (32.4). Otherwise the slot is freed.
 
 `handle_at(p, i)` evaluates `p`, then `i`, stops with **R0201** if `i < 0`
 or `i >= p.rows.len`, and otherwise gives the handle of the element at row

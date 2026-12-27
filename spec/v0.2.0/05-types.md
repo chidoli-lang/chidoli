@@ -144,11 +144,11 @@ are in section 9.
 
 **5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types, resources; 23.9) with the same type arguments (24.2), have the same name
 (primitives, lanes and mask types, `str`, `Arena` and the type parameters of one declaration), are both arrays with the same length and the same element
-type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
+type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option`, both `Result` or both saves with
 the same types in the brackets. There are no implicit conversions between any two types.
 
 **5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), lanes and mask types (28.1), `Handle[T]`, and `Option[T]` and `Result[T, E]` with value types in the brackets, are **value
-types**. Slices, lists, maps and `str` are **view types**: a value of one refers to
+types**. Slices, lists, maps, saves and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).
 
@@ -157,6 +157,7 @@ a call, in an array (6.20).
   Its elements are the first ones, as many as its length.
 
 - `Map[K, V]` is a map: a fixed capacity, and from 0 to that many values, each found by a key (25).
+- `Saves[T]` holds saves: a fixed number of places for earlier states of a `T` (32).
 - `soa []T` is a column slice: a slice whose elements are stored by column (21.1).
 - `str` is a string: a fixed number of bytes that are always valid UTF-8
   (5.12) and never change.
@@ -179,11 +180,12 @@ statement (7.9) and is passed on as `mut`.
 | --- | --- |
 | Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
 | Struct field | Value types and pools |
+| `T` in `Saves[T]` | Managed types |
 | After `distinct` | Primitive types |
 | Parameter or result of an external function | See 27.1 |
 | `let` or `var` in a function | Value types, view types and managed types |
 | Parameter with `ref` | Value types, view types and managed types |
-| Parameter with `mut` | Value types, slices, lists, maps, `Arena` and managed types |
+| Parameter with `mut` | Value types, slices, lists, maps, saves, `Arena` and managed types |
 
 Any other type written there is error **E4020**, reported at the first token of
 that type. An array literal whose type is not written is checked in 6.16.
@@ -204,7 +206,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `var o: Option[World]` at `World`.
 
 **5.11** A view type and a managed type have a size of their own, used by 11.3 and 14.3
-only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 40 for
+only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 32 for `Saves[T]`, 40 for
 `Pool[T]` and `Map[K, V]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
 elements are not part of it.
@@ -345,7 +347,7 @@ Accepted: `let start: Option[i64] = None`, `let unit = Meters(1.0)` and
 `let item = Some(1)` at top level. Rejected there: `let r: Result[i64, i64] = ok_or(start, 1)`
 (E7002 at `ok_or`).
 
-**5.17** Pools and handles. A pool has a **pool id**, a capacity and as many
+**5.17** Pools and handles. A pool has a **pool id**, a capacity, a lowest generation (32.4) and as many
 **slots** as its capacity, numbered from 0. Its elements are its **rows**, numbered
 from 0 in row order; each element is held by one slot. Each slot has a
 **generation**, a `u32` from 1 on. A `Handle[T]` holds a pool id, the number

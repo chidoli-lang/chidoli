@@ -107,7 +107,7 @@ initializer; any `op=` on a `let`; assigning to a field or element of a
 parameter that is not `mut`, loop variable, payload name, global constant or `let` (so the
 elements of a slice or list declared with `let` never change); passing such a
 parameter, loop variable, payload name, global constant or `let`, or a field or element of
-one, as `mut` (6.20). Assigning to a slice, list, map, string, arena, pool, pool struct or resource type as a whole, or
+one, as `mut` (6.20). Assigning to a slice, list, map, saves, string, arena, pool, pool struct or resource type as a whole, or
 to an element of a `str`, is E5003 too (7.3), whatever it is rooted in.
 
 Accepted: `x = 1` where `x` is a `var`, or a `let x: i32` not yet assigned.
@@ -294,7 +294,7 @@ in its whole body: its block, with the blocks, arms and `defer` calls nested
 in it. Where it holds them, these are error **E5011**, reported at the `mut`:
 
 - `insert` or `remove` whose pool argument has the path of `b`;
-- a `mut` argument, in a call of a function declared in the program, whose
+- a `mut` argument, in a call of `restore` (32.5) or of a function declared in the program, whose
   path is the name of `b` followed by none, some or all of the steps of the
   path of `b`, in order and nothing else: while `world.enemies` is held,
   `mut world` and `mut world.enemies` are errors, `mut world.enemies.rows`

@@ -64,7 +64,7 @@ of its slot table, `cap` entries of the struct `chd_slot` of 12 bytes and
 alignment 4, which the runtime uses, with `free` and `fresh`, to keep the
 generation of each slot, whether it holds an element and in which row, the
 slot of each row, which slots are free in the order of 10.10, and which are
-retired. Pools never share entries, and the generated code reads none of them
+retired; `low` is its lowest generation (32.4). Pools never share entries, and the generated code reads none of them
 itself.
 
 - `alloc_pool(mut a, n)`: evaluate the arguments into temporaries; check that
@@ -76,7 +76,7 @@ itself.
   less than 4,294,967,295 (R0507). Only then set `a->used` to
   `r + n * sizeof(T)`, add 1 to the number of pools made, and give the pool
   `{(T *)(a->base + r), (chd_slot *)(a->base + s), 0, n, number, ...}` with
-  every slot free, never used and of the generation 1. Because of the checks,
+  every slot free, never used and of the generation 1, and `low` 1. Because of the checks,
   nothing here overflows, and since an arena has at most 1 GiB (11.6), `n` and
   every slot and row number fit in a `uint32_t`.
 - `insert`, `get`, `set`, `remove` and `handle_at` evaluate their arguments
