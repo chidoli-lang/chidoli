@@ -81,9 +81,10 @@ type checker struct {
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
 
-	curFn   *FnDecl
-	scopes  []map[string]localVar
-	inConst bool
+	curFn     *FnDecl
+	scopes    []map[string]localVar
+	inConst   bool
+	loopDepth int
 }
 
 func qualModName(modName, name string) string {
@@ -405,15 +406,19 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 	c.stats.arrayLenEvals++
 	savedFn, savedScopes, savedEnv, savedConst := c.curFn, c.scopes, c.typeEnv, c.inConst
 	c.curFn, c.scopes, c.typeEnv, c.inConst = nil, nil, nil, true
-	c.checkExpr(lenExpr, nil)
+	lenTyp := c.checkExpr(lenExpr, nil)
 	c.curFn, c.scopes, c.typeEnv, c.inConst = savedFn, savedScopes, savedEnv, savedConst
+	if lenTyp == nil || !lenTyp.IsPrimitive() || !lenTyp.IsInt() {
+		failf("E4010: array length must have an integer type at %d:%d", pos.Line, pos.Col)
+	}
 	v, stop := c.evalConst(lenExpr)
 	if stop != nil {
 		failf("const eval stop[%s] at %s:%d:%d: %s", stop.Code, c.curMod.Path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 	}
+	// A u64 from 2^63 on is negative here, so it is refused too.
 	n := int64(v.u)
-	if n < 0 {
-		failf("negative array length %d at %d:%d", n, pos.Line, pos.Col)
+	if n < 0 || n > maxArrayLen {
+		failf("E4010: negative or too large array length at %d:%d", pos.Line, pos.Col)
 	}
 	if c.arrayLens != nil {
 		c.arrayLens[lenExpr] = n
@@ -679,6 +684,10 @@ func (c *checker) evalGlobal(gl *LetDecl) {
 	initTyp := c.checkExpr(gl.Init, expected)
 	c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst = savedFn, savedScopes, savedEnv, savedMod, savedConst
 	if expected != nil {
+		if initTyp == nil || !initTyp.Equal(expected) {
+			pos := exprPos(gl.Init)
+			failf("E4001: global %q initializer type mismatch at %d:%d", gl.Name, pos.Line, pos.Col)
+		}
 		gl.ResolvedType = expected
 	} else {
 		gl.ResolvedType = initTyp
@@ -800,6 +809,10 @@ func (c *checker) checkStmt(st Stmt) {
 		s.Slot, s.IsBytes = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
 	case *AssignStmt:
 		tTyp := c.checkExpr(s.Target, nil)
+		if !isPlace(s.Target, &c.stats.placeVisits) {
+			pos := exprPos(s.Target)
+			failf("E5008: assignment target is not a place at %d:%d", pos.Line, pos.Col)
+		}
 		c.checkAssignTargetLocalMutable(s.Target, s.Op)
 		if s.Op == TokShlEq || s.Op == TokShrEq {
 			c.checkDefaultExpected(s.Value, TypeU32)
@@ -841,20 +854,31 @@ func (c *checker) checkStmt(st Stmt) {
 		s.IterType = c.checkPair(s.Start, s.End, nil)
 		c.pushScope()
 		s.Slot, _ = c.addLocal(s.VarName, s.IterType, false, false)
+		c.loopDepth++
 		c.checkBlock(s.Body)
+		c.loopDepth--
 		c.popScope()
 	case *ForCondStmt:
 		if s.Cond != nil {
 			c.checkDefaultExpected(s.Cond, TypeBool)
 		}
+		c.loopDepth++
 		c.checkBlock(s.Body)
+		c.loopDepth--
 	case *ArenaStmt:
 		c.checkExpr(s.Capacity, TypeI64)
 		c.pushScope()
 		s.Slot, _ = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
-	case *BreakStmt, *ContinueStmt:
+	case *BreakStmt:
+		if c.loopDepth == 0 {
+			failf("E5005: break outside loop at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
+	case *ContinueStmt:
+		if c.loopDepth == 0 {
+			failf("E5005: continue outside loop at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
 	case *ReturnStmt:
 		if s.Value != nil && c.curFn.ReturnType == nil {
 			failf("E4016: return with value in function without return type at %d:%d", s.Pos.Line, s.Pos.Col)
@@ -887,6 +911,9 @@ func (c *checker) checkStmt(st Stmt) {
 			}
 			c.pushScope()
 			if arm.Binding != "" {
+				if st.Cases[arm.CaseIdx].Payload == nil {
+					failf("E4007: case %q has no payload at %d:%d", arm.Case, arm.CasePos.Line, arm.CasePos.Col)
+				}
 				arm.PayloadType = st.Cases[arm.CaseIdx].Payload
 				arm.Slot, arm.IsBytes = c.addLocal(arm.Binding, arm.PayloadType, false, false)
 			}
@@ -1299,7 +1326,10 @@ doneSpine:
 				opExp = nil
 			}
 			if lt.IsVector() {
-				c.checkExpr(b.Right, TypeF32)
+				rt := c.checkExpr(b.Right, TypeF32)
+				if rt == nil || rt != TypeF32 {
+					failf("E4002: vector binary op requires f32 right operand at %d:%d", b.OpPos.Line, b.OpPos.Col)
+				}
 				b.Typ = lt
 			} else if c.isLiteralExpr(b.Right) {
 				c.checkExpr(b.Right, lt)
@@ -1314,6 +1344,9 @@ doneSpine:
 				}
 			}
 		case TokPlus, TokMinus, TokPercent, TokAmp, TokPipe, TokCaret:
+			if lt != nil && lt.Prim().Kind == TyBool {
+				failf("E4002: operator not defined on bool at %d:%d", b.OpPos.Line, b.OpPos.Col)
+			}
 			if c.isLiteralExpr(b.Right) {
 				c.checkExpr(b.Right, lt)
 			} else {
@@ -1733,13 +1766,31 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 	return t
 }
 
+// validPrimConv reports whether from may be converted to primitive type to
+// (5.15, 6.14).
+func validPrimConv(from, to *Type) bool {
+	if from == nil {
+		return false
+	}
+	if from.Kind == TyDistinct {
+		return from.Base == to
+	}
+	if to.Kind == TyBool {
+		return false
+	}
+	return from.IsPrimitive() && from.IsNumeric() && from.Kind != to.Kind
+}
+
 func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if call.Module == "" {
 		if pt := PrimitiveType(call.Name); pt != nil {
 			requireArgs(call, 1)
 			checkArgMut(call, 0, false)
 			call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
-			c.checkExpr(call.Args[0], nil)
+			argTyp := c.checkExpr(call.Args[0], nil)
+			if !validPrimConv(argTyp, pt) {
+				failf("E4014: invalid conversion to %s at %d:%d", pt.Name, call.NamePos.Line, call.NamePos.Col)
+			}
 			return pt
 		}
 	}
@@ -1750,7 +1801,11 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		checkArgMut(call, 0, false)
 		dt := c.resolveDistinct(dd)
 		call.Kind, call.ConvType, call.Typ = CallConv, dt, dt
-		c.checkExpr(call.Args[0], dt.Base)
+		argTyp := c.checkExpr(call.Args[0], dt.Base)
+		if argTyp == nil || !argTyp.Equal(dt.Base) {
+			pos := exprPos(call.Args[0])
+			failf("E4001: cannot convert to %s at %d:%d", dt.Name, pos.Line, pos.Col)
+		}
 		return dt
 	}
 	if c.inConst {
@@ -1889,6 +1944,10 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: select with mask requires matching lanes or mask operands at %d:%d", pos.Line, pos.Col)
 		}
 	case CallCopy:
+		if !isPlace(args[0], &c.stats.placeVisits) {
+			pos := exprPos(args[0])
+			failf("E6002: copy argument is not a place at %d:%d", pos.Line, pos.Col)
+		}
 		call.Typ = args[0].GetType()
 	case CallZeroed:
 		if expected == nil {

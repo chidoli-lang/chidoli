@@ -444,7 +444,7 @@ extern "local_ext" fn ext(x: i64) -> i64
 			return fmt.Sprintf("let n = %s\n\nfn main() {}\n", c)
 		}},
 		{"global_let_after_its_length", func(c string) string {
-			return fmt.Sprintf("let arr: [i64(1) + 1]i64 = [%s, 2]\n\nfn main() {}\n", c)
+			return fmt.Sprintf("let arr: [i32(1) + 1]i64 = [%s, 2]\n\nfn main() {}\n", c)
 		}},
 		{"global_let_array_len", func(c string) string {
 			return fmt.Sprintf("let arr: [%s]i32 = zeroed()\n\nfn main() {}\n", c)
@@ -722,10 +722,10 @@ fn main() {
 	}
 }
 
-// TestRefusedConstantsDoNotCrash runs the check on every program of the
-// conformance tests that the compiler refuses with E7002. The interpreter may
-// accept one (D23), but not crash.
-func TestRefusedConstantsDoNotCrash(t *testing.T) {
+// TestRefusedProgramsDoNotCrash runs the check on every program of the
+// conformance tests that the compiler refuses (expect: compile-error). The
+// interpreter may accept one (D23), but not crash.
+func TestRefusedProgramsDoNotCrash(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("../tests/v*/*/*.chi")
 	if err != nil {
@@ -753,13 +753,358 @@ func TestRefusedConstantsDoNotCrash(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(src, []byte("// expect: compile-error E7002")) {
+		if !bytes.Contains(src, []byte("// expect: compile-error")) {
 			continue
 		}
 		n++
 		check(file)
 	}
-	if n < 80 {
-		t.Fatalf("only %d programs with E7002 found", n)
+	if n < 1000 {
+		t.Fatalf("only %d compile-error programs found", n)
+	}
+}
+
+// TestArrayLenSizeAndConversions checks array length rules (5.3, E4010), type
+// size limits (5.6, E4012), and conversion rules (6.14, 5.15, 28.1, E4014),
+// including the four programs of issue 1061 and accepted programs next to them.
+func TestArrayLenSizeAndConversions(t *testing.T) {
+	t.Parallel()
+
+	const otherSrc = `let limit: i64 = 3
+type Meters = distinct f32
+`
+
+	type testCase struct {
+		name     string
+		src      string
+		wantCode string // non-empty => Check must fail with this code
+		wantOut  string // checked when wantCode == ""
+	}
+
+	cases := []testCase{
+		// Issue 1061 direct cases.
+		{
+			name:     "issue1061/float_array_len",
+			src:      "fn main() {\n    let x: [1.5]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "issue1061/conv_bool_to_i64",
+			src:      "fn main() {\n    let x = i64(true)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "issue1061/conv_array_to_i64",
+			src:      "fn main() {\n    let g: [2]i32 = [1, 2]\n    let x = i64(g)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "issue1061/huge_array_len",
+			src:      "fn main() {\n    let x: [9000000000000]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+
+		// Wrong array lengths (5.3, E4010).
+		{
+			name:     "len/float_const",
+			src:      "let n: f32 = 2.0\n\nfn main() {\n    let x: [n]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/bool_lit",
+			src:      "fn main() {\n    let x: [true]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/string_lit",
+			src:      "fn main() {\n    let x: [\"4\"]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/struct_const",
+			src:      "struct S {\n    a: i32\n}\n\nlet s: S = S{a: 1}\n\nfn main() {\n    let x: [s]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/distinct_int",
+			src:      "type Count = distinct u8\n\nlet n: Count = 3\n\nfn main() {\n    let x: [n]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/negative_i8",
+			src:      "let n: i8 = -1\n\nfn main() {\n    let x: [n]i32 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/u64_over_max",
+			src:      "let n: u64 = 2147483648\n\nfn main() {\n    let x: [n]u8 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+		{
+			name:     "len/u64_high_bit",
+			src:      "let n: u64 = 18446744073709551615\n\nfn main() {\n    let x: [n]u8 = zeroed()\n}\n",
+			wantCode: "E4010",
+		},
+
+		// Type size limits (5.6, E4012) without overflow.
+		{
+			name:     "size/array_over_16mib",
+			src:      "fn main() {\n    var x: [16777217]u8\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/nested_array_overflow",
+			src:      "fn main() {\n    var x: [256][16777216]u8\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/max_len_i64_overflow",
+			src:      "fn main() {\n    var x: [2147483647]i64\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/struct_over_16mib",
+			src:      "struct Big {\n    a: [8388609]u8\n    b: [8388608]u8\n}\n\nfn main() {}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/struct_padding_over_16mib",
+			src:      "struct Big {\n    a: i64\n    b: [16777209]u8\n}\n\nfn main() {}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/pool_struct_over_16mib",
+			src:      "struct BigWorld {\n    pad: [16777177]u8\n    p: Pool[i64]\n}\n\nfn main() {}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/union_over_16mib",
+			src:      "union Big {\n    A([16777213]u8)\n}\n\nfn main() {}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/option_over_16mib",
+			src:      "fn main() {\n    var o: Option[[16777213]u8]\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/result_over_16mib",
+			src:      "fn main() {\n    var r: Result[i32, [16777213]u8]\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			// 27 bytes for each element are 10 less than the limit, the padding 18.
+			name:     "size/soa_padding_over_16mib",
+			src:      "struct Tile {\n    a: u8\n    b: f64\n    c: u8\n    d: f64\n    e: u8\n    f: f64\n}\n\nfn main() {\n    var t: soa [621378]Tile\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/soa_over_16mib",
+			src:      "struct Tile {\n    kind: u8\n    height: f32\n    links: [2]u16\n}\n\nfn main() {\n    var t: soa [1864136]Tile\n}\n",
+			wantCode: "E4012",
+		},
+		{
+			name:     "size/lanes_array_over_16mib",
+			src:      "fn main() {\n    var x: [1048577]f32x4\n}\n",
+			wantCode: "E4012",
+		},
+
+		// Wrong conversions (6.14, 5.15, 28.1).
+		{
+			name:     "conv/bool_from_int",
+			src:      "fn main() {\n    let x = bool(1)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/bool_from_bool",
+			src:      "fn main() {\n    let x = bool(true)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/struct_to_i64",
+			src:      "struct S {\n    a: i64\n}\n\nfn main() {\n    let s = S{a: 1}\n    let x = i64(s)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/string_to_i64",
+			src:      "fn main() {\n    let x = i64(\"1\")\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/union_to_i64",
+			src:      "union U {\n    A(i64)\n}\n\nfn main() {\n    let u = U.A(1)\n    let x = i64(u)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/slice_to_i64",
+			src:      "fn f(s: ref []i32) {\n    let x = i64(s)\n}\n\nfn main() {}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/void_call_to_i64",
+			src:      "fn nop() {}\n\nfn main() {\n    let x = i64(nop())\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/lanes_to_f32",
+			src:      "fn main() {\n    let v: f32x4 = zeroed()\n    let x = f32(v)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/mask_to_bool",
+			src:      "fn main() {\n    let m: boolx4 = zeroed()\n    let x = bool(m)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/same_type_literal",
+			src:      "fn main() {\n    let x = i64(1)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/distinct_to_other_prim",
+			src:      "type Meters = distinct f32\n\nfn main() {\n    let m: Meters = 1.0\n    let x = f64(m)\n}\n",
+			wantCode: "E4014",
+		},
+		{
+			name:     "conv/bool_to_numeric_distinct",
+			src:      "type Meters = distinct f32\n\nfn main() {\n    let m = Meters(true)\n}\n",
+			wantCode: "E4001",
+		},
+		{
+			name:     "conv/other_distinct_to_distinct",
+			src:      "type Meters = distinct f32\ntype Pixels = distinct f32\n\nfn main() {\n    let p: Pixels = 1.0\n    let m = Meters(p)\n}\n",
+			wantCode: "E4001",
+		},
+		{
+			name:     "conv/void_call_to_distinct",
+			src:      "type Meters = distinct f32\n\nfn nop() {}\n\nfn main() {\n    let m = Meters(nop())\n}\n",
+			wantCode: "E4001",
+		},
+
+		// Accepted lengths, exact 16 MiB types, and conversions.
+		{
+			name: "accepted/lengths_and_conversions",
+			src: `import other
+
+type Meters = distinct f32
+type Flag = distinct bool
+
+let c_i8: i8 = 1
+let c_i16: i16 = 2
+let c_i32: i32 = 3
+let c_i64: i64 = 4
+let c_u8: u8 = 1
+let c_u16: u16 = 2
+let c_u32: u32 = 3
+let c_u64: u64 = 4
+
+struct Buf[T] {
+    data: [c_u8 + 1]T
+}
+
+fn make_buf[T](x: T) -> [other.limit]T {
+    return filled(copy(x))
+}
+
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+struct ExactWorld {
+    pad: [16777176]u8
+    p: Pool[i64]
+}
+
+fn check_exact_sizes(
+    a: ref [16777216]u8,
+    b: ref Option[[16777212]u8],
+    c: ref soa [1864135]Tile,
+    d: ref [1048576]f32x4,
+    w: ref ExactWorld,
+) -> i64 {
+    return a.len + c.len + d.len
+}
+
+fn main() {
+    let a0: [0]i32 = zeroed()
+    let a1: [c_i8]i32 = zeroed()
+    let a2: [c_i16]i32 = zeroed()
+    let a3: [c_i32]i32 = zeroed()
+    let a4: [c_i64]i32 = zeroed()
+    let a5: [c_u8]i32 = zeroed()
+    let a6: [c_u16]i32 = zeroed()
+    let a7: [c_u32]i32 = zeroed()
+    let a8: [c_u64]i32 = zeroed()
+    let b: Buf[i32] = zeroed()
+    let g = make_buf(i32(7))
+    let lanes: [2]f32x4 = [filled(1.5), filled(2.5)]
+    let masks: [2]boolx8 = zeroed()
+    let m = Meters(3.5)
+    let om = other.Meters(4.5)
+    let fl = Flag(true)
+    print(a0.len + a1.len + a2.len + a3.len + a4.len + a5.len + a6.len + a7.len + a8.len)
+    print(b.data.len + g.len + lanes.len + masks.len)
+    print(f64(lanes[0][0]) + f64(f32(m)) + f64(f32(om)))
+    print(bool(fl))
+    print(i32(2.5) + i32(c_u8) + i32(i64(c_i8)))
+}
+`,
+			wantOut: "20\n9\n9.5\ntrue\n4\n",
+		},
+	}
+
+	parseProg := func(t *testing.T, src string) *Program {
+		t.Helper()
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		return prog
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mainProg := parseProg(t, tc.src)
+			if len(mainProg.Imports) > 0 {
+				otherProg := parseProg(t, otherSrc)
+				mainProg.Modules = []*Module{
+					{Name: "", Path: "main.chi", Prog: mainProg},
+					{Name: "other", Path: "other.chi", Prog: otherProg},
+				}
+			}
+			cp, err := Check(mainProg)
+			if tc.wantCode != "" {
+				if err == nil {
+					t.Fatalf("Check succeeded, want error with %s", tc.wantCode)
+				}
+				if !strings.Contains(err.Error(), tc.wantCode) {
+					t.Fatalf("Check error = %q, want %s", err.Error(), tc.wantCode)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			var out bytes.Buffer
+			stop := Run(cp, RunOptions{
+				WriteLine: func(b []byte) error {
+					out.Write(b)
+					return nil
+				},
+			})
+			if stop != nil {
+				t.Fatalf("Run stopped: %+v", stop)
+			}
+			if got := out.String(); got != tc.wantOut {
+				t.Fatalf("output = %q, want %q", got, tc.wantOut)
+			}
+		})
 	}
 }
