@@ -364,14 +364,42 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 
 	t.Run("real_clock_runs", func(t *testing.T) {
 		t.Parallel()
+		// Rule 10.4: default clock_ns() is monotonic and advances over time.
+		clockFile := filepath.Join(t.TempDir(), "clock.chi")
+		const clockSrc = `fn main() {
+    let first = clock_ns()
+    var prev = first
+    var changed = false
+    for i in 0..200000 {
+        let now = clock_ns()
+        assert(now >= prev)
+        prev = now
+        if now > first {
+            changed = true
+        }
+        if changed and i >= 5 {
+            break
+        }
+    }
+    assert(changed)
+    print(prev - first)
+}
+`
+		if err := os.WriteFile(clockFile, []byte(clockSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		var stdout, stderr bytes.Buffer
-		cmd := exec.Command(bin, okFile)
+		cmd := exec.Command(bin, clockFile)
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
-			t.Fatalf("unexpected error: %v (stderr=%q)", err, stderr.String())
+			t.Fatalf("unexpected error: %v (stdout=%q stderr=%q)", err, stdout.String(), stderr.String())
 		}
-		if stdout.Len() == 0 || stderr.String() != "" {
-			t.Fatalf("got stdout=%q stderr=%q", stdout.String(), stderr.String())
+		if stderr.String() != "" {
+			t.Fatalf("got stderr=%q, want empty", stderr.String())
+		}
+		s := strings.TrimSuffix(stdout.String(), "\n")
+		if len(s) == 0 || s == "0" || s[0] == '-' {
+			t.Fatalf("got stdout=%q, want positive elapsed nanoseconds", stdout.String())
 		}
 	})
 
@@ -432,6 +460,37 @@ func TestCLIReplayCopyFails(t *testing.T) {
 			strings.HasPrefix(stderr.String(), "usage error") != (tc.code == 2) {
 			t.Errorf("limit %s: exit code %d, stdout %q, stderr %q, want %d, %q", tc.limit, code, stdout.String(), stderr.String(), tc.code, tc.stdout)
 		}
+	}
+}
+
+// TestCLIPartialStdoutWriteExits103 checks 12.4: when stdout accepts only part
+// of a line before hitting the file-size limit, the retry fails and the program
+// exits with code 103.
+func TestCLIPartialStdoutWriteExits103(t *testing.T) {
+	t.Parallel()
+	bin := buildInterpBin(t)
+	dir := t.TempDir()
+	line := strings.Repeat("a", 5000)
+	src := "fn main() {\n    print(\"" + line + "\")\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd := exec.Command("sh", "-c", `ulimit -f 1 && exec "$0" a.chi --virtual-clock > out.txt`, bin)
+	cmd.Dir, cmd.Stderr = dir, &stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 103 {
+		t.Fatalf("partial stdout write: exit code %d, want 103 (stderr=%q)", code, stderr.String())
+	}
+	written, err := os.ReadFile(filepath.Join(dir, "out.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(written) == 0 || len(written) >= len(line)+1 {
+		t.Fatalf("out.txt length = %d, want partial write in (0, %d)", len(written), len(line)+1)
 	}
 }
 

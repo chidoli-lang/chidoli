@@ -1941,10 +1941,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
-		// Quadratic traversal would do ~1e10 visits; memoized is <= 6*terms.
-		const maxVisits = 10 * terms
-		if stats.litVisits > maxVisits {
-			t.Fatalf("litVisits = %d, want <= %d", stats.litVisits, maxVisits)
+		// Quadratic traversal would do ~1e10 visits; memoized is ~5*terms (rule 6.1).
+		const minVisits, maxVisits = terms, 10 * terms
+		if stats.litVisits < minVisits || stats.litVisits > maxVisits {
+			t.Fatalf("litVisits = %d, want in [%d, %d]", stats.litVisits, minVisits, maxVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{
@@ -2009,10 +2009,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if cp.Main.FrameCost != wantFrameCost {
 			t.Fatalf("main FrameCost = %d, want %d", cp.Main.FrameCost, wantFrameCost)
 		}
-		// Quadratic traversal would do ~5e7 visits; memoized is O(depth).
-		const maxPlaceVisits = 20 * depth
-		if stats.placeVisits > maxPlaceVisits {
-			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)
+		// Quadratic traversal would do ~5e7 visits; memoized is ~5*depth (rule 9.3).
+		const minPlaceVisits, maxPlaceVisits = 2 * depth, 20 * depth
+		if stats.placeVisits < minPlaceVisits || stats.placeVisits > maxPlaceVisits {
+			t.Fatalf("placeVisits = %d, want in [%d, %d]", stats.placeVisits, minPlaceVisits, maxPlaceVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{
@@ -2055,9 +2055,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
-		const maxVisits = 10 * depth
-		if stats.litVisits > maxVisits {
-			t.Fatalf("litVisits = %d, want <= %d", stats.litVisits, maxVisits)
+		// Memoized is ~depth (rule 6.1).
+		const minVisits, maxVisits = depth / 2, 10 * depth
+		if stats.litVisits < minVisits || stats.litVisits > maxVisits {
+			t.Fatalf("litVisits = %d, want in [%d, %d]", stats.litVisits, minVisits, maxVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{
@@ -2100,9 +2101,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
-		const maxVisits = 10 * depth
-		if stats.litVisits > maxVisits {
-			t.Fatalf("litVisits = %d, want <= %d", stats.litVisits, maxVisits)
+		// Memoized is ~2*depth (rule 6.1).
+		const minVisits, maxVisits = depth, 10 * depth
+		if stats.litVisits < minVisits || stats.litVisits > maxVisits {
+			t.Fatalf("litVisits = %d, want in [%d, %d]", stats.litVisits, minVisits, maxVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{
@@ -2160,10 +2162,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
-		// With ParenExpr.placeState memoized: 7*depth - 1 visits; without it: 10*depth - 2.
-		const maxPlaceVisits = 8 * depth
-		if stats.placeVisits > maxPlaceVisits {
-			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)
+		// With ParenExpr.placeState memoized: 7*depth - 1 visits; without it: 10*depth - 2 (rule 9.3).
+		const minPlaceVisits, maxPlaceVisits = 2 * depth, 8 * depth
+		if stats.placeVisits < minPlaceVisits || stats.placeVisits > maxPlaceVisits {
+			t.Fatalf("placeVisits = %d, want in [%d, %d]", stats.placeVisits, minPlaceVisits, maxPlaceVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{
@@ -2228,9 +2230,10 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
-		const maxPlaceVisits = 20 * depth
-		if stats.placeVisits > maxPlaceVisits {
-			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)
+		// Memoized is ~5*depth (rule 9.3).
+		const minPlaceVisits, maxPlaceVisits = 2 * depth, 20 * depth
+		if stats.placeVisits < minPlaceVisits || stats.placeVisits > maxPlaceVisits {
+			t.Fatalf("placeVisits = %d, want in [%d, %d]", stats.placeVisits, minPlaceVisits, maxPlaceVisits)
 		}
 		var out bytes.Buffer
 		stop := Run(cp, RunOptions{

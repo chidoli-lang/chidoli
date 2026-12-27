@@ -2679,6 +2679,7 @@ v0.1.0/24/generic_defer_try_early_return_run.chi
 v0.1.0/24/generic_in_containers_run.chi
 v0.1.0/24/generic_phantom_union_zeroed_run.chi
 v0.1.0/24/generic_pool_struct_two_pools_run.chi
+v0.1.0/24/generic_result_field_copy_run.chi
 v0.1.0/24/generic_self_recursive_swap_run.chi
 v0.1.0/24/generic_soa_inside_generic_run.chi
 v0.1.0/24/generic_zero_length_array_containers_run.chi

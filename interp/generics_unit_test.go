@@ -92,11 +92,11 @@ fn main() {
 		t.Fatalf("1,000,002 tokens: got err=%v, want E9001", err)
 	}
 
-	// Exact 1,000,001 via checkUseLimit: 1,000,000 accepted, +1 stops with E9001.
+	// Rule 24.6: exact 1,000,001 via checkUseLimit: 1,000,000 accepted, +1 stops with E9001.
 	c := &checker{}
-	c.checkUseLimit("A[u8]", maxGenericUseTokens, Pos{Line: 1, Col: 1})
-	if c.useTokens != maxGenericUseTokens {
-		t.Fatalf("useTokens = %d, want %d", c.useTokens, maxGenericUseTokens)
+	c.checkUseLimit("A[u8]", 1_000_000, Pos{Line: 1, Col: 1})
+	if c.useTokens != 1_000_000 {
+		t.Fatalf("useTokens = %d, want %d", c.useTokens, 1_000_000)
 	}
 	var gotErr error
 	func() {

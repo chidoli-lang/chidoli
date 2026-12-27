@@ -601,6 +601,33 @@ func TestSpanTree(t *testing.T) {
 		}
 	})
 
+	t.Run("overlap_seen_only_in_right_child_of_left_subtree", func(t *testing.T) {
+		t.Parallel()
+		// Rule 8.7: maxEnd of left child [2,3) must include its right child [5,20).
+		var steps, checks uint64
+		var root *spanNode
+		for _, s := range [][2]int64{{8, 9}, {2, 3}, {10, 11}, {5, 20}} {
+			root = spanInsert(root, s[0], s[1], &steps)
+		}
+		if !spanOverlaps(root, 15, 16, &checks) {
+			t.Fatalf("[15,16) does not overlap, want overlap with [5,20)")
+		}
+	})
+
+	t.Run("remove_root_after_rebalance_keeps_left_child", func(t *testing.T) {
+		t.Parallel()
+		// Rule 8.7: removing [1,2) after inserting [0,1), [2,3), [1,2) leaves [0,1) reachable.
+		var steps, checks uint64
+		var root *spanNode
+		for _, s := range [][2]int64{{0, 1}, {2, 3}, {1, 2}} {
+			root = spanInsert(root, s[0], s[1], &steps)
+		}
+		root = spanRemove(root, 1, 2, &steps)
+		if !spanOverlaps(root, 0, 1, &checks) {
+			t.Fatalf("[0,1) does not overlap, want overlap with [0,1)")
+		}
+	})
+
 	t.Run("height_stays_logarithmic", func(t *testing.T) {
 		t.Parallel()
 		// An AVL tree of n nodes is at most 1.44 log2(n+2) high: 25 for
