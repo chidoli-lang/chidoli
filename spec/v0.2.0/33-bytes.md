@@ -1,6 +1,7 @@
 # 33. Bytes from values
 
 **33.1** Types with bytes. A **byte type** is a value type (5.9) in which, at any depth, no handle type and no type parameter (24.2) stands: not as a field, a payload, an element or a type in `Option` and `Result`.
+A generic struct or union is looked at with its type arguments in the place of its type parameters (24.2), so an argument of which it holds nothing does not count: with `struct Tag[T] {` and only the field `number: i64`, `Tag[Handle[Enemy]]` is a byte type.
 Every value of a byte type has one row of **bytes**, the same on every machine:
 
 | Type | Bytes |
@@ -22,15 +23,15 @@ Accepted as byte types: `i64`, `[3][2]f32`, `Option[Vec3]`, a union with a case 
 
 **33.2** Writing. `append_bytes(mut l, v)`, with `l: mut List[u8]`, adds the bytes of `v` after the last element of `l`, in order.
 
-- `v` is taken as an argument for a parameter with `ref` (6.20) of its own type: a place is not copied, so it is never E6001, and any other expression is evaluated and kept until the call returns. It has no expected type, so `1` is an `i64` and has 8 bytes.
-- If `l` is not a `List[u8]`, that is E4001 at it. If the type of `v` is no value type, that is E4001 at `v`. If it is a value type but no byte type, that is error **E4020**, at the name `append_bytes`.
+- `v` is taken as an argument for a parameter with `ref` (6.20, 21.4) of its own type: a place is not copied, so it is never E6001, and any other expression is evaluated and kept until the call returns. It has no expected type, so `1` is an `i64` and has 8 bytes.
+- If `l` is not a `List[u8]`, that is E4001 at it. If the type of `v` is no value type, that is E4001 at `v`, and nothing else is wrong with it then (no E6003 and no E6006). If it is a value type but no byte type, that is error **E4020**, at the name `append_bytes`.
 - The place `l` is evaluated, then `v`. Last comes the check: if the list has less room than `v` has bytes, it stops with **R0504**, at the name `append_bytes`, and the list is as it was, with none of the bytes. A value without bytes always fits.
 - It has no result. It is a call statement, also after `defer`, and E4017 as a value (7.4).
 
 Accepted, with `var out: List[u8] = alloc_list(mut a, 64)`: `append_bytes(mut out, 'x')` (1 byte), `append_bytes(mut out, u16(258))` (the bytes 2 and 1), `append_bytes(mut out, true)`, `append_bytes(mut out, table)` with `table: [4]i32` (16 bytes, without `copy`).
 With `var o: Option[u8] = None`, `append_bytes(mut out, o)` writes 4 bytes, all 0; with `o = Some(7)` it writes 5: 1, 0, 0, 0 and 7.
 Rejected: `append_bytes(out, 1)` (E4021), `append_bytes(mut out, None)` (E4009), `append_bytes(mut numbers, 1)` with `numbers: List[i32]` (E4001 at `numbers`), `append_bytes(mut out, "x")` and `append_bytes(mut out, xs)` with `xs: ref []u8` (E4001 at the second
-argument), `append_bytes(mut out, h)` with `h: Handle[Enemy]` (E4020 at `append_bytes`), `append_bytes(mut out, out[0])` (E5009).
+argument), `append_bytes(mut out, h)` with `h: Handle[Enemy]` (E4020 at `append_bytes`), `append_bytes(mut out, out[0])` (E5009), `append_bytes(mut out, ps[0])` with `ps: soa [2]Dot` (E5012 at `ps`; a whole column array has bytes, and so has `ps[0].x`).
 
 **33.3** Reading. `read_bytes(data, mut at)`, with `data: ref []u8` and `at: mut i64`, reads one value of a byte type `T` from the elements of `data` that begin at the index `at`. Its result is an `Option[T]`, which is the expected type:
 
@@ -109,7 +110,7 @@ Handles have no bytes, since what they hold means something in one run only (5.1
 - `append_bytes` finds the number of bytes first, compares it with `l->cap - l->len` (R0504), and only then writes. It takes numbers apart with shifts of unsigned types, or copies them with `memcpy`, and tests for a NaN before it writes the bits of a float.
 - `read_bytes` first tests `p < 0 || p > len`, and before it reads `k` bytes whether `k` is at most the number that is left, so that nothing overflows. It builds the value in the temporary for its result, where a `bool` and a tag are written only after their bytes have been checked, so that no C object ever holds a value that its type does not have, and writes to `at`
   only for `Some`. The padding of the value has no meaning, as everywhere.
-- The functions that the compiler makes for a type are **functions for bytes** (11.8). Each calls only functions of the runtime and those for the types of its own fields, payloads and elements, never itself. A type is at most 1,000 deep (5.6), so at most 1,001 of them run at a time.
+- The functions that the compiler makes for a type are **functions for bytes** (11.8). Each calls only functions of the runtime and those for the types of its own fields, payloads and elements, never itself. An element of a column array is not in memory as a whole (21.8), so the function for a `soa [N]T` calls those for the types of the fields of `T` instead, and makes no `T`. Each is marked `__attribute__((noinline))` in every compilation of 11.8, so that no frame holds those of others. A type is at most 1,000 deep (5.6), so at most 1,001 of them run at a time.
 
 The examples of 33.2 and 33.3 apply to this translation.
 
