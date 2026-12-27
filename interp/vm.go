@@ -113,6 +113,12 @@ func (ev *evaluator) closeLastArena() {
 		}
 	}
 	ar.maps = nil
+	for _, ws := range ar.saves {
+		if s := ws.Value(); s != nil {
+			s.places = nil
+		}
+	}
+	ar.saves = nil
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
 		ar.mem.buf = nil
@@ -1189,6 +1195,25 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		k := ev.popOp()
 		m := ev.popArg().ref.(*mapObj)
 		ev.pushOp(m.put(k, v, ins.typ, ins.extra.pos))
+
+	case CallAllocSaves:
+		n := int64(ev.popOp().u)
+		worldSlot := ev.popArg()
+		arenaSlot := ev.popArg()
+		s := ev.allocSaves(arenaSlot.ref.(*arenaObj), ins.typ.Elem, worldSlot.ref, n, ins.extra.pos)
+		ev.pushOp(Value{ref: s})
+
+	case CallSave:
+		iv := ev.popOp()
+		worldSlot := ev.popArg()
+		savesSlot := ev.popArg()
+		ev.saveWorld(savesSlot.ref.(*savesObj), iv, ins.flag, worldSlot.ref, ins.extra.pos)
+
+	case CallRestore:
+		iv := ev.popOp()
+		savesSlot := ev.popArg()
+		worldSlot := ev.popArg()
+		ev.restoreWorld(worldSlot.ref, savesSlot.ref.(*savesObj), iv, ins.flag, ins.extra.pos)
 
 	case CallLoad4, CallLoad8:
 		iv := ev.popOp()

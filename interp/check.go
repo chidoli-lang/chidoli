@@ -519,6 +519,12 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			failf("E4020: Pool element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewPoolType(elem))
+	case *SavesTypeExpr:
+		elem := c.resolveType(t.Elem)
+		if !elem.IsManaged() {
+			failf("E4020: Saves element must be a pool or pool struct at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return c.recordType(NewSavesType(elem))
 	case *MapTypeExpr:
 		key := c.resolveType(t.Key)
 		if !key.IsMapKey() {
@@ -2009,6 +2015,52 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[1], mt.Key)
 		c.checkExpr(args[2], mt.Elem)
 		call.Typ = NewOptionType(mt.Elem)
+	case CallAllocSaves:
+		if expected == nil {
+			failf("E4009: alloc_saves() without expected saves type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TySaves {
+			failf("E4001: alloc_saves() with non-saves expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		wt := args[1].GetType()
+		if wt == nil || !wt.Equal(expected.Elem) {
+			pos := exprPos(args[1])
+			failf("E4001: alloc_saves() world type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+		call.Typ = expected
+		c.checkExpr(args[2], TypeI64)
+	case CallSave:
+		st := args[0].GetType()
+		if st == nil || st.Kind != TySaves {
+			pos := exprPos(args[0])
+			failf("E4001: save() target is not a Saves at %d:%d", pos.Line, pos.Col)
+		}
+		it := c.checkDefaultExpected(args[1], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[1])
+			failf("E4001: save() index must be an integer at %d:%d", pos.Line, pos.Col)
+		}
+		wt := args[2].GetType()
+		if wt == nil || !wt.Equal(st.Elem) {
+			pos := exprPos(args[2])
+			failf("E4001: save() world type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+	case CallRestore:
+		wt := args[0].GetType()
+		if wt == nil || !wt.IsManaged() {
+			pos := exprPos(args[0])
+			failf("E4001: restore() target is not a pool or pool struct at %d:%d", pos.Line, pos.Col)
+		}
+		st := args[1].GetType()
+		if st == nil || st.Kind != TySaves || !st.Elem.Equal(wt) {
+			pos := exprPos(args[1])
+			failf("E4001: restore() saves type mismatch at %d:%d", pos.Line, pos.Col)
+		}
+		it := c.checkDefaultExpected(args[2], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[2])
+			failf("E4001: restore() index must be an integer at %d:%d", pos.Line, pos.Col)
+		}
 	case CallLoad4, CallLoad8:
 		it := c.checkDefaultExpected(args[1], TypeI64)
 		if !it.IsInt() {
