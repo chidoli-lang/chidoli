@@ -9,6 +9,13 @@ _Static_assert(sizeof(chd_slot) == 12 && _Alignof(chd_slot) == 4, "layout of chd
 #define CHD_POOL_UNUSED UINT32_C(0x80000000)
 #define CHD_POOL_END (CHD_POOL_UNUSED - 1)
 
+/* CHD_POOL_DECLARATIONS */
+
+static void *chd_pool_alloc(chd_arena *, int64_t, int64_t, chd_slot **, uint32_t *, int, int);
+static inline uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
+static inline uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
+static inline void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
+/* CHD_POOL_DEFINITIONS */
 static uint32_t chd_pools_made;
 
 static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
@@ -66,6 +73,7 @@ static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
     }
 }
 
+/* CHD_POOL_TYPED */
 // Instantiate the typed header and operations. Element arguments and
 // results use pointers to caller temporaries, even for large value types.
 #define CHD_DEFINE_POOL(P, T, W) \

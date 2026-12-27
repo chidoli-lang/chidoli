@@ -771,7 +771,7 @@ func TestCFunctionLineBoundaries(t *testing.T) {
 	if !strings.Contains(code, "__builtin_unreachable(); }") {
 		t.Error("expected the unreachable statement and closing brace on the same C line")
 	}
-	functions, _, found := strings.Cut(code, cStart)
+	functions, _, found := strings.Cut(code, cABIEnd)
 	if !found || !strings.HasSuffix(functions, "}\n") {
 		t.Error("expected the last function to end with a newline before the runtime")
 	}

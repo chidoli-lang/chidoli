@@ -12,6 +12,11 @@ static inline uint32_t chd_map_places(int64_t cap) {
     return cap == 0 ? 0 : (UINT32_MAX >> chd_map_shift(cap)) + 1;
 }
 
+/* CHD_MAP_DECLARATIONS */
+
+static void chd_map_alloc(chd_arena *, int64_t, int64_t, int64_t, int64_t, int64_t,
+                          uint32_t **, void **, void **, int, int);
+/* CHD_MAP_DEFINITIONS */
 static void chd_map_alloc(chd_arena *arena, int64_t n,
                           int64_t key_size, int64_t key_align,
                           int64_t value_size, int64_t value_align,
@@ -38,6 +43,7 @@ static void chd_map_alloc(chd_arena *arena, int64_t n,
     }
 }
 
+/* CHD_MAP_TYPED */
 static inline uint32_t chd_map_mix(uint32_t x) {
     x = (uint32_t)((uint64_t)(x ^ (x >> 16)) * UINT32_C(0x85ebca6b));
     x = (uint32_t)((uint64_t)(x ^ (x >> 13)) * UINT32_C(0xc2b2ae35));
