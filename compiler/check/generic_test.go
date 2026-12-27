@@ -298,12 +298,22 @@ fn main() {}
 }
 
 func branchingTypes(depth int) string {
+	return branchingTypesWithLeaf(depth, "u8")
+}
+
+func branchingTypesWithLeaf(depth int, leaf string) string {
 	var source strings.Builder
 	for i := range depth {
 		fmt.Fprintf(&source, "union S%d[T] {\n    A(S%d[[1]T])\n    B(S%d[[0]T])\n}\n\n", i, i+1, i+1)
 	}
-	fmt.Fprintf(&source, "struct S%d[T] {\n    n: u8\n}\n\n", depth)
+	fmt.Fprintf(&source, "struct S%d[T] {\n    n: %s\n}\n\n", depth, leaf)
 	return source.String()
+}
+
+func branchingTypesPastUseBudget() string {
+	// A 1,001-token leaf still occupies one byte. The checker reaches the
+	// full use-token budget after expanding about half of the 2,048 leaves.
+	return branchingTypesWithLeaf(11, "[1"+strings.Repeat(" + 0", 494)+"]u8")
 }
 
 func instanceCount(c *checker) int {
@@ -319,7 +329,8 @@ func instanceCount(c *checker) int {
 }
 
 func TestGenericLayoutBudget(t *testing.T) {
-	const limit = 85_000
+	const limit = 2_500
+	types := branchingTypesPastUseBudget()
 	for _, test := range []struct{ name, use string }{
 		{"external origin", "fn f(x: ref @S0[u8]) {}\n"},
 		{"unused declaration", "struct Un[T] {\n    h: Handle[@S0[u8]]\n}\n"},
@@ -334,7 +345,7 @@ func TestGenericLayoutBudget(t *testing.T) {
 			"fn supply() -> [1]S0[u8] {\n    return zeroed()\n}\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			before, after, _ := strings.Cut(branchingTypes(16)+test.use+"\nfn main() {}\n", "@")
+			before, after, _ := strings.Cut(types+test.use+"\nfn main() {}\n", "@")
 			tree := parse(t, before+after)
 			c, ds := analyzeAll(tree)
 			want := lexer.Position{Line: int32(strings.Count(before, "\n") + 1), Column: int32(len(before) - strings.LastIndexByte(before, '\n'))}

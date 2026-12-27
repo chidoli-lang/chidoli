@@ -17,6 +17,9 @@ func TestDeterminism(t *testing.T) {
 	if !bytes.Equal(LongFunction(300), LongFunction(300)) {
 		t.Fatal("LongFunction(300) is not deterministic")
 	}
+	if !bytes.Equal(SliceLoops(125), SliceLoops(125)) {
+		t.Fatal("SliceLoops(125) is not deterministic")
+	}
 	if !bytes.Equal(LateError(1000), LateError(1000)) {
 		t.Fatal("LateError(1000) is not deterministic")
 	}
@@ -57,6 +60,15 @@ func TestLineCountsAndLimits(t *testing.T) {
 		if maxLen != n {
 			t.Errorf("LongFunction(%d): largest function has %d lines, want %d", n, maxLen, n)
 		}
+	}
+
+	for _, n := range []int{0, 1, 125, 250} {
+		src := SliceLoops(n)
+		st := Measure(src)
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("SliceLoops(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("SliceLoops(%d)", n), src)
 	}
 
 	for _, n := range []int{4, 100, 1000, 10000} {
@@ -329,6 +341,39 @@ func TestLateError4KeepsTotalDecl(t *testing.T) {
 	}
 }
 
+func TestSliceLoopsCount(t *testing.T) {
+	for _, n := range []int{0, 1, 12, 125, 250} {
+		src := string(SliceLoops(n))
+		inWorker := false
+		workerFound := false
+		loops := 0
+		for _, line := range strings.Split(src, "\n") {
+			if strings.HasPrefix(line, "fn slice_loops(") {
+				inWorker = true
+				workerFound = true
+				continue
+			}
+			if inWorker {
+				if line == "}" {
+					inWorker = false
+					continue
+				}
+				if line == "    for i in 0..xs.len {" {
+					loops++
+				} else if strings.HasPrefix(strings.TrimSpace(line), "for ") {
+					t.Fatalf("SliceLoops(%d): unexpected loop in slice_loops: %q", n, line)
+				}
+			}
+		}
+		if !workerFound {
+			t.Fatalf("SliceLoops(%d): worker function slice_loops not found", n)
+		}
+		if loops != n {
+			t.Errorf("SliceLoops(%d): slice_loops has %d loops, want %d", n, loops, n)
+		}
+	}
+}
+
 // fencedBlocks returns the contents of the fenced code blocks of a
 // specification file, each ending with a newline.
 func fencedBlocks(t *testing.T, path string) [][]byte {
@@ -538,6 +583,8 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		{"p10k.chi", Program(10000), "284697\n"},
 		{"lf300.chi", LongFunction(300), "9406\n"},
 		{"lf3000.chi", LongFunction(3000), "94609\n"},
+		{"sl125.chi", SliceLoops(125), "8865623203529502397\n"},
+		{"sl250.chi", SliceLoops(250), "445622377857533883\n"},
 	}
 
 	for _, tc := range valid {

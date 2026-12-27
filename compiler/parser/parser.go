@@ -54,7 +54,8 @@ type parser struct {
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
 
-// Parse expects the tokens from a successful lexer.Scan, including EOF.
+// Parse is used only by tests. It expects the tokens from a successful
+// lexer.Scan, including EOF.
 // Checks run in anchor order. The expression checks that use an earlier
 // anchor run as soon as the whole expression or target is known.
 func Parse(tokens []lexer.Token) (*ast.Program, *lexer.Diagnostic) {
@@ -165,7 +166,6 @@ func (p *parser) expectInside(kind lexer.Kind) lexer.Token {
 
 func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Program {
 	program := &ast.Program{At: ast.At(p.peek().Position), Modules: []ast.Module{{}}}
-	p.accept(lexer.NL)
 	for p.peek().Kind == "import" {
 		p.mark(p.next, Declaration)
 		start := p.take()
@@ -258,11 +258,8 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 	return program
 }
 
-func (p *parser) qualify(name lexer.Token, inside bool) ast.Reference {
+func (p *parser) qualify(name lexer.Token) ast.Reference {
 	if p.imports[name.Text] && p.accept(".") {
-		if inside {
-			p.inside()
-		}
 		member := p.expect(lexer.Identifier)
 		return ast.Reference{Text: member.Text, Qualifier: name.Text, Position: member.Position}
 	}
@@ -353,9 +350,9 @@ func (p *parser) typeParams() []lexer.Token {
 		return nil
 	}
 	p.mark(p.next-1, TightBefore)
-	names := []lexer.Token{p.expectInside(lexer.Identifier)}
+	names := []lexer.Token{p.expect(lexer.Identifier)}
 	for p.accept(",") {
-		name := p.expectInside(lexer.Identifier)
+		name := p.expect(lexer.Identifier)
 		if len(names) == maxTypeParams {
 			fail(name, "E9001", "more than 64 type parameters", "")
 		}
@@ -459,7 +456,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	ref := p.qualify(name, inside)
+	ref := p.qualify(name)
 	arity := builtin.Types[ref.Unqualified()].Arity
 	if arity == 0 {
 		if !p.accept("[") {
@@ -508,9 +505,9 @@ func (p *parser) binding(local bool) *ast.Binding {
 	}
 	if p.accept("=") {
 		if local {
-			b.Value = p.moveExpression(false, false)
+			b.Value = p.moveExpression(false)
 		} else {
-			b.Value = p.expression(false, false)
+			b.Value = p.expression(false)
 		}
 	}
 	return b
@@ -523,7 +520,6 @@ func list[T any](p *parser, open lexer.Token, close lexer.Kind, limit int, eleme
 	trailingComma := false
 	for p.peek().Kind != close {
 		p.mark(p.next, Element)
-		p.inside()
 		next := p.peek()
 		if limit != 0 && (next.Kind == lexer.Identifier || open.Kind == "[" && startsExpr(next.Kind)) {
 			what := "parameters"

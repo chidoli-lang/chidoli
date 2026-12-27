@@ -211,14 +211,23 @@ fn main() {
 			if strings.Contains(code, "always_inline)) inline void chdu_") {
 				t.Error("the translation has a mark for inlining")
 			}
+			var marked bytes.Buffer
+			if err := cgen.WriteInline(strings.NewReader(code), &marked, frames.Inline); err != nil {
+				t.Fatal(err)
+			}
+			originalLines := strings.Split(code, "\n")
+			markedLines := strings.Split(marked.String(), "\n")
+			if len(markedLines) != len(originalLines) {
+				t.Fatalf("inlining changed the line count from %d to %d", len(originalLines), len(markedLines))
+			}
 			definitions := 0
-			for _, line := range strings.SplitAfter(code, "\n") {
-				if name, _ := cgen.InlineDefinition(line); frames.Inline[name] {
+			for i, line := range markedLines {
+				if line != originalLines[i] {
 					definitions++
 				}
 			}
 			if definitions != len(frames.Inline) {
-				t.Errorf("found %d definitions to mark, want %d", definitions, len(frames.Inline))
+				t.Errorf("marked %d definitions, want %d", definitions, len(frames.Inline))
 			}
 		})
 	}

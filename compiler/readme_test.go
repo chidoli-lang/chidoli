@@ -15,15 +15,15 @@ func TestREADMEFileIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(strings.TrimSuffix(string(readme), "\n"), "\n") + 1; lines >= 80 {
-		t.Errorf("README.md has %d lines, want fewer than 80", lines)
+	if lines := strings.Count(strings.TrimSuffix(string(readme), "\n"), "\n") + 1; lines >= 120 {
+		t.Errorf("README.md has %d lines, want fewer than 120", lines)
 	}
-	fileRef := regexp.MustCompile(`\b(?:check|cgen)/[\w.-]+\.go\b`)
+	fileRef := regexp.MustCompile(`\b(?:check|cgen|cmd/chidoli)/[\w.-]+\.go\b`)
 	listed := make(map[string]bool)
 	for _, name := range fileRef.FindAllString(string(readme), -1) {
 		listed[name] = true
 	}
-	for _, dir := range []string{"check", "cgen"} {
+	for _, dir := range []string{"check", "cgen", "cmd/chidoli"} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)

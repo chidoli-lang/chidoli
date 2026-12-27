@@ -211,18 +211,14 @@ func TestUnusedGenericCallsDoNotLeadToBodies(t *testing.T) {
 }
 
 func TestUnusedGenericCallsCountGivenTypes(t *testing.T) {
-	var types strings.Builder
-	for i := range 20 {
-		fmt.Fprintf(&types, "union S%d[T] {\n    A(S%d[[1]T])\n    B(S%d[[0]T])\n}\n\n", i, i+1, i+1)
-	}
-	types.WriteString("struct S20[T] {\n    value: u8\n}\n\n")
+	types := branchingTypesPastUseBudget()
 	for _, test := range []struct{ name, callee, call string }{
 		{"result", "fn give[T](n: ref T) -> Handle[S0[T]] {\n    return zeroed()\n}\n", "let h = @give(n)"},
 		{"parameter", "fn take[T](n: ref T, h: ref Handle[S0[T]]) {}\n", "@take(n, zeroed())"},
 		{"partly open result", "fn give[T, U](n: ref T, v: ref U) -> Result[Handle[S0[T]], U] {\n    for {}\n}\n", "let h = @give(n, v)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			genericError(t, types.String()+test.callee+"\nfn unused[T](v: ref T) {\n    let n: u8 = 0\n    "+test.call+"\n}\n\nfn main() {}\n", "E9001")
+			genericError(t, types+test.callee+"\nfn unused[T](v: ref T) {\n    let n: u8 = 0\n    "+test.call+"\n}\n\nfn main() {}\n", "E9001")
 		})
 	}
 }

@@ -65,10 +65,10 @@ type arenaRange struct {
 	extra uint64
 }
 
-// planArena checks the arena state, n >= 0 (R0501), and arena capacity (R0503),
-// returning the starting offset of each range and the resulting ar.used without
-// modifying ar.
-func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) (starts [3]int64, newUsed int64) {
+// tryPlanArena checks the arena state and n >= 0 (R0501), then plans one or
+// more aligned ranges in ar for n elements without modifying ar. It returns
+// ok == false when the ranges do not fit in ar.capacity.
+func (ev *evaluator) tryPlanArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) (starts [3]int64, newUsed int64, ok bool) {
 	checkArenaObj(ar)
 	if n < 0 {
 		stopf("R0501", pos, negMsg)
@@ -77,17 +77,28 @@ func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ra
 	for i, r := range ranges {
 		start := roundUp(cur, r.align)
 		if start > ar.capacity {
-			stopf("R0503", pos, "arena out of space")
+			return [3]int64{}, 0, false
 		}
 		avail := uint64(ar.capacity - start)
 		hi, lo := bits.Mul64(uint64(n), uint64(r.elem))
 		if hi != 0 || lo > avail || r.extra > avail-lo {
-			stopf("R0503", pos, "arena out of space")
+			return [3]int64{}, 0, false
 		}
 		starts[i] = start
 		cur = start + int64(lo+r.extra)
 	}
-	return starts, cur
+	return starts, cur, true
+}
+
+// planArena checks the arena state, n >= 0 (R0501), and arena capacity (R0503),
+// returning the starting offset of each range and the resulting ar.used without
+// modifying ar.
+func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) (starts [3]int64, newUsed int64) {
+	starts, newUsed, ok := ev.tryPlanArena(ar, n, negMsg, pos, ranges...)
+	if !ok {
+		stopf("R0503", pos, "arena out of space")
+	}
+	return starts, newUsed
 }
 
 // reserveArena reserves one or more aligned ranges in ar for n elements,

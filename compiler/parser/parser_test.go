@@ -48,6 +48,7 @@ func rejected(t *testing.T, marked, code, help string) {
 }
 
 func TestSyntaxDiagnostics(t *testing.T) {
+	const listHelp = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 	for _, tc := range []struct{ name, source, code, help string }{
 		{"return type colon", "fn add(a: i32)@: i32 {}", "E2001", "Write the result type after `->`: `fn f() -> T`."},
 		{"missing name across newline", "fn f\n// comment\n@(x: i32) {}", "E2001", ""},
@@ -99,6 +100,16 @@ func TestSyntaxDiagnostics(t *testing.T) {
 		{"unary operator beats expression statement", "fn main() {\n    @-a\n}", "E2007", "Break the line after the operator, not before it."},
 		{"operator at statement start", "fn main() {\n    let x = 1\n    @.field\n}", "E2007", "Break the line after the operator, not before it."},
 		{"newline after parameter name", "fn f(a\n@: i32) {}", "E2007", "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."},
+		{"newline after slice dimension in parameter", "fn f(a: []\n@i32) {}", "E2007", listHelp},
+		{"newline before built-in type arguments", "fn f(a: List\n@[i32]) {}", "E2007", listHelp},
+		{"newline after slice dimension outside delimiters", "let x: []\n@i32", "E2001", ""},
+		{"newline before field initializer colon", "let x = S{a\n@: 1}", "E2007", listHelp},
+		{"newline before union payload close", "union U {\n    C(i32\n@)\n}", "E2007", listHelp},
+		{"newline before pattern close", "fn f() {\n    match x {\n        Some(a\n@) {}\n    }\n}", "E2007", listHelp},
+		{"newline before type parameter close", "struct S[T\n@] {}", "E2007", listHelp},
+		{"newline before user type argument close", "let x: S[i32\n@]", "E2007", listHelp},
+		{"newline before built-in type argument close", "let x: List[i32\n@]", "E2007", listHelp},
+		{"newline before built-in type argument comma", "let x: Map[i32\n@, i32]", "E2007", listHelp},
 		{"newline after nonfinal argument", "let x = sum(\n    a\n    @, b,\n)", "E2007", "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."},
 		{"newline after final argument", "let x = sum(\n    a,\n    b\n// comment\n@)", "E2007", "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."},
 		{"newline inside group", "let x = (1\n    @+ 2)", "E2007", "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."},
@@ -166,6 +177,7 @@ func TestAcceptedExamples(t *testing.T) {
 		"fn main() {\n    for cond { }\n    for {\n        // Empty\n    }\n}",
 		"let x = select(c, 1, 2)\nlet y = ((a))\nlet z = (a)[0]",
 		"let x = [1, 2,]\nlet y = P{x: 1,}\nlet z = f(1,)",
+		"let x = Z.Last()",
 		"struct P {\n    x: [1][2]i32\n}\nfn f(\n    a: P,\n) -> P {}",
 		"fn main() {\n    if P {}\n    if (P{x: 1}).x == 1 {}\n    if f(P{x: 1}) {}\n    for i in 0..a[P{x: 1}.x] {}\n}",
 		"fn main() {\n    a.len = 3\n    var y\n    return\n}",
