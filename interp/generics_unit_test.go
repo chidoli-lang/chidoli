@@ -698,3 +698,86 @@ func TestGenericStringLitShared(t *testing.T) {
 		t.Fatalf("stdout = %q, want %q", out.String(), want)
 	}
 }
+
+func TestGenericFuncInstKeyCached(t *testing.T) {
+	t.Parallel()
+	const depth = 64
+	const calls = 500
+	typ := strings.Repeat("[1]", depth) + "i64"
+	var b strings.Builder
+	b.WriteString("fn touch[T](x: ref T) -> i64 {\n    return 1\n}\n\nfn main() {\n    let x: ")
+	b.WriteString(typ)
+	b.WriteString(" = zeroed()\n    var total: i64 = 0\n")
+	for range calls {
+		b.WriteString("    total += touch(x)\n")
+	}
+	b.WriteString("    print(total)\n}\n")
+
+	cp, stats := checkSrcWithStats(t, b.String())
+	t.Logf("%d calls to generic fn with %d-level array: fnInstKeys = %d", calls, depth, stats.fnInstKeys)
+	const maxKeys = 5
+	if stats.fnInstKeys > maxKeys {
+		t.Fatalf("fnInstKeys = %d, want <= %d", stats.fnInstKeys, maxKeys)
+	}
+	var out bytes.Buffer
+	if stop := Run(cp, RunOptions{WriteLine: func(line []byte) error { out.Write(line); return nil }}); stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if want := fmt.Sprintf("%d\n", calls); out.String() != want {
+		t.Fatalf("stdout = %q, want %q", out.String(), want)
+	}
+}
+
+func TestGenericFloatLitParsedOnce(t *testing.T) {
+	t.Parallel()
+	const uses = 64
+	longLit := "1." + strings.Repeat("25", 10000)
+
+	var b strings.Builder
+	for i := range uses {
+		fmt.Fprintf(&b, "type T%d = distinct i64\n", i)
+	}
+	fmt.Fprintf(&b, "fn val64[T](x: T) -> f64 {\n    return %s\n}\n", longLit)
+	fmt.Fprintf(&b, "fn val32[T](x: T) -> f32 {\n    return %s\n}\n\nfn main() {\n    var sum: f64 = 0.0\n", longLit)
+	for i := range uses {
+		fmt.Fprintf(&b, "    let v%d: T%d = T%d(0)\n    sum += val64(v%d)\n", i, i, i, i)
+	}
+	b.WriteString("    let a: f32 = val32(T0(0))\n    let b: f32 = val32(T1(0))\n    assert(a == b)\n    print(sum > 64.0)\n}\n")
+
+	cp, stats := checkSrcWithStats(t, b.String())
+	t.Logf("%d uses of long float literal: floatParses = %d", uses, stats.floatParses)
+	const maxParses = 5 // 1 for f64, 1 for f32, plus 0.0 and 64.0 in main
+	if stats.floatParses > maxParses {
+		t.Fatalf("floatParses = %d, want <= %d", stats.floatParses, maxParses)
+	}
+	var out bytes.Buffer
+	if stop := Run(cp, RunOptions{WriteLine: func(line []byte) error { out.Write(line); return nil }}); stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out.String() != "true\n" {
+		t.Fatalf("stdout = %q, want %q", out.String(), "true\n")
+	}
+}
+
+// TestSameFloatTextKeepsTypeAndSign has one text as f32, f64, positive and
+// negative: the literals must not share their remembered bits.
+func TestSameFloatTextKeepsTypeAndSign(t *testing.T) {
+	t.Parallel()
+	out, stop, _ := runCollect(t, `fn main() {
+    let a: f64 = 0.1
+    let b: f32 = 0.1
+    let c: f64 = -0.1
+    let d: f32 = -0.1
+    print(a == f64(b))
+    print(a + c)
+    print(f64(b) + f64(d))
+    print(a > c)
+}
+`)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if want := "false\n0\n0\ntrue\n"; out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}

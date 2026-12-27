@@ -409,8 +409,21 @@ func (c *checker) resolveGenericSignature(fn *FnDecl, settled map[string]*Type) 
 }
 
 func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
+	var fastKey fnInstKey
+	useFast := len(args) <= len(fastKey.args)
+	if useFast {
+		fastKey.fn = fn
+		copy(fastKey.args[:], args)
+		if inst, ok := c.fnInstCache[fastKey]; ok {
+			return inst
+		}
+	}
+	c.stats.fnInstKeys++
 	key := instKey(qualModName(fn.Mod.Name, fn.Name), args)
 	if inst, ok := c.fnInsts[key]; ok {
+		if useFast {
+			c.fnInstCache[fastKey] = inst
+		}
 		return inst
 	}
 	c.checkUseLimit(key, fn.TokenCount, fn.Pos)
@@ -422,6 +435,9 @@ func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
 	inst := cloneFnDecl(fn)
 	inst.ParamTypes, inst.ReturnType = c.resolveGenericSignature(fn, settled)
 	c.fnInsts[key] = inst
+	if useFast {
+		c.fnInstCache[fastKey] = inst
+	}
 	c.pendingFuncs = append(c.pendingFuncs, pendingFunc{fn: inst, env: env})
 	return inst
 }

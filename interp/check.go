@@ -25,6 +25,8 @@ type checkStats struct {
 	typesMade     uint64
 	arrayLenEvals uint64
 	unifyVisits   uint64
+	fnInstKeys    uint64
+	floatParses   uint64
 }
 
 type handleFixup struct {
@@ -44,6 +46,11 @@ const (
 	globalVisiting
 	globalDone
 )
+
+type fnInstKey struct {
+	fn   *FnDecl
+	args [4]*Type
+}
 
 type checker struct {
 	prog               *Program
@@ -66,6 +73,8 @@ type checker struct {
 	structInsts  map[string]*Type
 	unionInsts   map[string]*Type
 	fnInsts      map[string]*FnDecl
+	fnInstCache  map[fnInstKey]*FnDecl
+	floatCache   map[floatCacheKey]floatCacheVal
 	arrayLens    map[Expr]int64
 	formalTypes  map[formalTypeKey]*formalTypeEntry
 	useTokens    int
@@ -136,6 +145,8 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		structInsts:        make(map[string]*Type),
 		unionInsts:         make(map[string]*Type),
 		fnInsts:            make(map[string]*FnDecl),
+		fnInstCache:        make(map[fnInstKey]*FnDecl),
+		floatCache:         make(map[floatCacheKey]floatCacheVal),
 		arrayLens:          make(map[Expr]int64),
 		formalTypes:        make(map[formalTypeKey]*formalTypeEntry),
 	}
@@ -254,12 +265,12 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	for _, m := range mods {
 		for _, f := range m.Prog.Funcs {
 			if len(f.TypeParams) == 0 {
-				f.code = lowerFunc(f, &c.stats.placeVisits)
+				f.code = lowerFunc(f, &c.stats, c.floatCache)
 			}
 		}
 	}
 	for _, f := range c.instFuncs {
-		f.code = lowerFunc(f, &c.stats.placeVisits)
+		f.code = lowerFunc(f, &c.stats, c.floatCache)
 	}
 	mainFn := mods[0].funcs["main"]
 	if mainFn == nil {

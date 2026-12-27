@@ -60,6 +60,10 @@ type frame struct {
 	borrowBase int
 }
 
+type typePair struct {
+	a, b *Type
+}
+
 type evaluator struct {
 	globals         []localSlot
 	frames          []frame
@@ -81,6 +85,8 @@ type evaluator struct {
 	borrowChecks    uint64
 	indexSteps      uint64 // tree nodes visited adding and removing borrows
 	poolFieldVisits uint64 // pool struct fields visited checking and lending
+	typeEqCalls     uint64 // Type.Equal calls made by the evaluator
+	equalTypes      map[typePair]struct{}
 	writeLine       func([]byte) error
 	printBuf        []byte
 	allocArenaMem   func(int64) ([]byte, error)
@@ -112,6 +118,7 @@ type runStats struct {
 	borrowChecks    uint64
 	indexSteps      uint64
 	poolFieldVisits uint64
+	typeEqCalls     uint64
 }
 
 func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st runStats) {
@@ -143,7 +150,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		freeArenaMem:   freeFn,
 	}
 	defer func() {
-		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits}
+		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits, typeEqCalls: ev.typeEqCalls}
 		// A stop runs no registered call (7.12); the memory goes back.
 		for len(ev.openArenas) > 0 {
 			ev.closeLastArena()
@@ -177,7 +184,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 	if ev.replay != nil {
 		ev.replay.finish(cp.Main.Pos)
 	}
-	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits}
+	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits, typeEqCalls: ev.typeEqCalls}
 }
 
 func newConstEvaluator(numGlobals int) *evaluator {

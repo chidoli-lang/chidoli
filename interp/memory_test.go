@@ -1388,6 +1388,71 @@ fn main() {
 	}
 }
 
+// TestZeroLenFilledCopyNoAlloc checks that global arrays of length 0 filled
+// with copy(big) do not allocate discarded copies, while keeping stops in the
+// element expression (rule 10.1).
+func TestZeroLenFilledCopyNoAlloc(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("let big: [128][1024]i64 = zeroed()\n")
+	const count = 16
+	for i := range count {
+		fmt.Fprintf(&b, "let empty%d: [0][128][1024]i64 = filled(copy(big))\n", i)
+	}
+	b.WriteString("let nested: [0][2][128][1024]i64 = filled(filled(copy(big)))\n")
+	b.WriteString("fn main() {\n    print(empty0.len + nested.len)\n}\n")
+
+	toks, err := Lex([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var m1, m2 runtime.MemStats
+	runtime.ReadMemStats(&m1)
+	cp, err := Check(prog)
+	runtime.ReadMemStats(&m2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBytes := m2.TotalAlloc - m1.TotalAlloc
+	t.Logf("%d zero-len filled(copy(1MiB)): Check TotalAlloc delta = %d bytes (%.2f MiB)", count+1, gotBytes, float64(gotBytes)/(1024*1024))
+	const maxBytes = 8 << 20 // big is 1 MiB; 17 discarded copies would add 17 MiB
+	if gotBytes > maxBytes {
+		t.Fatalf("Check allocated %d bytes, want <= %d", gotBytes, maxBytes)
+	}
+	if out := runCheckedOutput(t, cp); out != "0\n" {
+		t.Fatalf("output = %q, want %q", out, "0\n")
+	}
+
+	// Rule 10.1: a stop inside copy(...) of a zero-length filled(...) must still stop.
+	const stopSrc = `fn main() {
+    let a: [2][2]i64 = zeroed()
+    let i: i64 = 5
+    let z: [0][2]i64 = filled(copy(a[i]))
+    print(z.len)
+}
+`
+	toks2, err := Lex([]byte(stopSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog2, err := Parse(toks2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp2, err := Check(prog2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := Run(cp2, RunOptions{})
+	if stop == nil || stop.Code != "R0201" {
+		t.Fatalf("stop = %+v, want R0201", stop)
+	}
+}
+
 // TestTryPlanArena checks tryPlanArena directly (rules 10.5, 10.10, 21.6, 25.4):
 // it reports capacity failure without stopping and leaves ar.used unchanged,
 // including when only the second or third range does not fit.
