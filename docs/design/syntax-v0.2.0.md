@@ -2,7 +2,7 @@
 
 v0.2.0 saves and restores the state of a program
 ([`runtime.md`](runtime.md#saving-and-converting-state), levels 1 and 2). This
-page proposes two additions: **saves**, which hold earlier states of the pools
+page brings two additions, as confirmed in [#1038](https://github.com/tkakkie/chidoli/pull/1038): **saves**, which hold earlier states of the pools
 in memory, and **bytes from values**, for files and networks. Error codes belong
 to the specification.
 
@@ -131,7 +131,7 @@ state of the pool holds it, and never another one.** So after a restore
   later `restore` brings back a state that holds that element.
 
 D34 says that an old handle never becomes valid again. Here the handle of a
-removed element does, together with the element itself. That is an exception for the maintainer to confirm.
+removed element does, together with the element itself. D35 confirms that exception.
 
 If the old slots were simply copied back, a slot would give out the same
 generation a second time: in the program above, `third` would be the same handle

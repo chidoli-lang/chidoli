@@ -200,7 +200,7 @@ Data contains no pointers, so values can be written out as bytes and read
 back. Handles are the exception: pool ids and generations mean something in one
 run only. In memory, simply copying back the state of a pool (its slot
 generations) could let an old handle find a new element.
-[`syntax-v0.2.0.md`](syntax-v0.2.0.md) proposes the forms of levels 1 and 2 and
+[`syntax-v0.2.0.md`](syntax-v0.2.0.md) has the forms of levels 1 and 2 and
 a rule that prevents this. There are three levels:
 
 | Level | Use | Method | Language addition |

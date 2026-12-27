@@ -31,7 +31,7 @@ forms that v0.0.2 to v0.1.0 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
 [`syntax-v0.0.3.md`](syntax-v0.0.3.md), [`syntax-v0.0.4.md`](syntax-v0.0.4.md),
 [`syntax-v0.0.5.md`](syntax-v0.0.5.md), [`syntax-v0.0.6.md`](syntax-v0.0.6.md),
 [`syntax-v0.0.7.md`](syntax-v0.0.7.md) and [`syntax-v0.1.0.md`](syntax-v0.1.0.md);
-[`syntax-v0.2.0.md`](syntax-v0.2.0.md) proposes those of v0.2.0.
+[`syntax-v0.2.0.md`](syntax-v0.2.0.md) has those of v0.2.0.
 
 The maintainer confirmed the syntax on this page on 2026-12-13 (decision D24). The
 priorities are: easy for AI to write, fix and review; easy for people to
