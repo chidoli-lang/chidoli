@@ -153,7 +153,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 				c.error(n.Move, "E5017", "move in a short-circuit operand", "")
 			}
 			c.stmt.transfers.transfer(n.Move, true)
-			if !result.typ.owns() || !moveOperand.allowsResource(result.typ) {
+			if !result.typ.owns() {
 				c.placementError(moveOperand, n.Position())
 				return invalid()
 			}

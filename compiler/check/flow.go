@@ -117,13 +117,11 @@ type exitInfo struct{ hasDefer, propagates bool }
 
 type flowCheck struct {
 	*Body
-	first        *lexer.Diagnostic
-	countedBytes int64 // Frame bytes charged during flow checking.
-	exitInfo
+	first           *lexer.Diagnostic
 	ownerDepth, top int
 	slots           map[*lexer.Token]int
 	pins            []int
-	pinned          map[int]bool
+	pinned          map[int]struct{}
 	deferring       bool
 	setDepth        int
 	localDepth      []int
@@ -156,29 +154,27 @@ func (c *checker) checkFlow(program *ast.Program) {
 		case *ast.Function:
 			body := c.bodies[n]
 			f := flowCheck{
-				Body:         body,
-				countedBytes: 256,
-				ownerDepth:   bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
-				setDepth:     bits.Len(uint(body.bindingCount)),
-				localDepth:   make([]int, body.bindingCount),
+				Body:       body,
+				ownerDepth: bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
+				setDepth:   bits.Len(uint(body.bindingCount)),
+				localDepth: make([]int, body.bindingCount),
 			}
+			f.frameCost = 256
 			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind == "ref" || p.Mode.Kind == "mut" {
-					f.countedBytes += 16
+					f.frameCost += 16
 				} else {
 					c.layout(f.types[p.Type])
 					f.addStorage(f.types[p.Type])
 				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
-			f.frameCost = f.countedBytes
-			f.exits = f.exitInfo
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}
-			if len(n.TypeParams) == 0 && f.countedBytes > stackBudget {
+			if len(n.TypeParams) == 0 && f.frameCost > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
 			if f.first != nil {
@@ -198,7 +194,7 @@ func (f *flowCheck) addStorage(t *checkedType) {
 	if len(f.fn.TypeParams) != 0 {
 		f.frameTypes = append(f.frameTypes, t)
 	} else {
-		f.countedBytes += t.size
+		f.frameCost += t.size
 	}
 }
 
@@ -298,7 +294,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return f.meet(n.Position(), ends)
 	case *ast.Defer:
-		f.hasDefer = true
+		f.exits.hasDefer = true
 		f.deferring = true
 		f.arguments(n.Call, &path)
 		f.deferring = false
@@ -404,7 +400,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		return flowPath{}
 	case *ast.Arena:
 		// The room for alignment in the arena region follows from this (14.13).
-		f.countedBytes += 24
+		f.frameCost += 24
 		f.expr(n.Capacity, &path, true, true)
 		return f.block(n.Body, path, loop)
 	default:
@@ -455,7 +451,7 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
-			f.countedBytes += 16
+			f.frameCost += 16
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
@@ -498,7 +494,7 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 		// exhaustiveness: omit *Group
 		switch n := node.(type) {
 		case *ast.Propagate:
-			f.propagates = true
+			f.exits.propagates = true
 			f.expr(n.Value, path, true, true)
 			f.leave(*path, 0, n.Question)
 			if path.reachable {

@@ -339,7 +339,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return e
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
-			c.proofs.columnLoop.countValues(1)
+			c.proofs.columnLoop.countValues(columnSwizzleValues)
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
@@ -415,7 +415,10 @@ func (c *checker) assignment(n *ast.Assign) {
 	default:
 		panic("unexpected assignment operator")
 	}
-	c.planAssignment(n, left)
+	if left.known() && n.Op.Kind != "=" {
+		c.countColumnAssignment(n, left.typ)
+		c.planAssignment(n, left)
+	}
 }
 
 func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {
