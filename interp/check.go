@@ -81,8 +81,9 @@ type checker struct {
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
 
-	curFn  *FnDecl
-	scopes []map[string]localVar
+	curFn   *FnDecl
+	scopes  []map[string]localVar
+	inConst bool
 }
 
 func qualModName(modName, name string) string {
@@ -388,9 +389,12 @@ func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 	c.curMod, c.typeEnv = dd.Mod, nil
 	base := c.resolveType(dd.Base)
 	c.curMod, c.typeEnv = savedMod, savedEnv
+	delete(c.resolvingDistincts, dd)
+	if !base.IsPrimitive() {
+		failf("E4020: distinct type %q base must be a primitive type at %d:%d", dd.Name, dd.Pos.Line, dd.Pos.Col)
+	}
 	dd.Resolved = c.recordType(NewDistinctType(dd.Name, base))
 	dd.Resolved.ModName = dd.Mod.Name
-	delete(c.resolvingDistincts, dd)
 	return dd.Resolved
 }
 
@@ -399,10 +403,10 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 		return n
 	}
 	c.stats.arrayLenEvals++
-	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
-	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
+	savedFn, savedScopes, savedEnv, savedConst := c.curFn, c.scopes, c.typeEnv, c.inConst
+	c.curFn, c.scopes, c.typeEnv, c.inConst = nil, nil, nil, true
 	c.checkExpr(lenExpr, nil)
-	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
+	c.curFn, c.scopes, c.typeEnv, c.inConst = savedFn, savedScopes, savedEnv, savedConst
 	v, stop := c.evalConst(lenExpr)
 	if stop != nil {
 		failf("const eval stop[%s] at %s:%d:%d: %s", stop.Code, c.curMod.Path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
@@ -559,15 +563,16 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	}
 }
 
-// collectDeps returns the unresolved global constants named in e (in source
-// order). Declared types need no walk: an array length is an integer, and an
+// collectDeps returns the unresolved global constants named in the initializer
+// of gl (in source order), which must be there (6.10). Declared types need no walk: an array length is an integer, and an
 // integer constant expression can only name primitive or distinct constants
 // (6.9), so resolveType inside evalGlobal can re-enter resolveGlobal at most
 // once.
-func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
-	if e == nil {
-		return nil
+func (c *checker) collectDeps(gl *LetDecl) []*LetDecl {
+	if gl.Init == nil {
+		failf("E7002: global constant %q needs an initializer at %d:%d", gl.Name, gl.Pos.Line, gl.Pos.Col)
 	}
+	mod, e := gl.Mod, gl.Init
 	var buf [16]Expr
 	work := append(buf[:0], e)
 	var deps []*LetDecl
@@ -629,7 +634,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 	case globalVisiting:
 		failf("E7003: cyclic global constant %q at %d:%d", root.Name, root.Pos.Line, root.Pos.Col)
 	}
-	deps := c.collectDeps(root.Mod, root.Init)
+	deps := c.collectDeps(root)
 	c.globalState[root.Slot] = globalVisiting
 	if len(deps) == 0 {
 		c.evalGlobal(root)
@@ -653,7 +658,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 				failf("E7003: cyclic global constant %q at %d:%d", dep.Name, dep.Pos.Line, dep.Pos.Col)
 			case globalUnvisited:
 				c.globalState[dep.Slot] = globalVisiting
-				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Mod, dep.Init)})
+				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep)})
 			}
 			continue
 		}
@@ -665,14 +670,14 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 }
 
 func (c *checker) evalGlobal(gl *LetDecl) {
-	savedFn, savedScopes, savedEnv, savedMod := c.curFn, c.scopes, c.typeEnv, c.curMod
-	c.curFn, c.scopes, c.typeEnv, c.curMod = nil, nil, nil, gl.Mod
+	savedFn, savedScopes, savedEnv, savedMod, savedConst := c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst
+	c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst = nil, nil, nil, gl.Mod, true
 	var expected *Type
 	if gl.Type != nil {
 		expected = c.resolveType(gl.Type)
 	}
 	initTyp := c.checkExpr(gl.Init, expected)
-	c.curFn, c.scopes, c.typeEnv, c.curMod = savedFn, savedScopes, savedEnv, savedMod
+	c.curFn, c.scopes, c.typeEnv, c.curMod, c.inConst = savedFn, savedScopes, savedEnv, savedMod, savedConst
 	if expected != nil {
 		gl.ResolvedType = expected
 	} else {
@@ -1177,14 +1182,18 @@ func exprPos(e Expr) Pos {
 	}
 }
 
-func poolRowsPos(e Expr) Pos {
+func unparen(e Expr) Expr {
 	for {
-		if p, ok := e.(*ParenExpr); ok {
-			e = p.Inner
-			continue
+		p, ok := e.(*ParenExpr)
+		if !ok {
+			return e
 		}
-		break
+		e = p.Inner
 	}
+}
+
+func poolRowsPos(e Expr) Pos {
+	e = unparen(e)
 	if f, ok := e.(*FieldExpr); ok {
 		return f.Pos
 	}
@@ -1466,6 +1475,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *QuestionExpr:
 		// e has no expected type (5.16); the type of e? is that of the payload
 		// of Some or Ok (7.11).
+		if c.inConst {
+			failf("E7002: ? is not allowed in a constant expression at %d:%d", x.Pos.Line, x.Pos.Col)
+		}
 		t := c.checkExpr(x.Operand, nil)
 		goesOn, _ := questionCases(t)
 		x.Typ = t.Cases[goesOn].Payload
@@ -1740,6 +1752,26 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		call.Kind, call.ConvType, call.Typ = CallConv, dt, dt
 		c.checkExpr(call.Args[0], dt.Base)
 		return dt
+	}
+	if c.inConst {
+		if call.Module == "" {
+			if kind, ok := builtinByName[call.Name]; ok {
+				switch kind {
+				case CallCopy:
+					if len(call.Args) == 1 {
+						if _, named := unparen(call.Args[0]).(*IdentExpr); !named {
+							pos := exprPos(call.Args[0])
+							failf("E7002: copy in a constant expression needs the name of a global constant at %d:%d", pos.Line, pos.Col)
+						}
+					}
+					return c.checkBuiltin(call, kind, expected)
+				case CallZeroed, CallFilled:
+					return c.checkBuiltin(call, kind, expected)
+				}
+			}
+		}
+		failf("E7002: call to %q is not allowed in a constant expression at %d:%d",
+			qualModName(call.Module, call.Name), call.NamePos.Line, call.NamePos.Col)
 	}
 	if x, ok := m.externs[call.Name]; ok {
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType

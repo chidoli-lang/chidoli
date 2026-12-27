@@ -60,7 +60,7 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	t := base.typ
 	length := fixedIndexLength(t)
 	var proof *rangeProof
-	if _, named := ungroup(n.Index).(*ast.Name); named && index.local != nil {
+	if index.local != nil {
 		proof = index.local.rangeProof
 	}
 	if length > 0 {

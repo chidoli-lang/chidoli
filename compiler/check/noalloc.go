@@ -60,11 +60,12 @@ func (g memoryGraph) call(fn *ast.Function, name ast.Reference, target CallTarge
 }
 
 // Walking backwards from the sources visits each reachable function once.
+// Marked sources have no callers in the graph.
 // Equal distances can change the chosen call site, but never the queue.
 func (g memoryGraph) reachSources() {
 	var queue []*memoryFunction
 	for _, node := range g {
-		if node.distance == 1 && !node.fn.NoAlloc {
+		if node.distance == 1 {
 			queue = append(queue, node)
 		}
 	}

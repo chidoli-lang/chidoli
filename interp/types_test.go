@@ -3,8 +3,11 @@ package interp
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -365,5 +368,398 @@ fn main() {
 				t.Fatalf("output = %q, want %q", got, tc.wantOut)
 			}
 		})
+	}
+}
+
+// Rules 5.3, 5.10, 5.15, 5.16, 6.9, 23.4, 28.1:
+//   - Function calls (plain, generic, cross-module, external, disallowed
+//     built-ins) are refused with E7002 in every constant context (global
+//     initializers and array/column-array lengths in every type position)
+//     before resolving the callee's signature.
+//   - Distinct types whose base is not a primitive type are refused with E4020.
+//   - Allowed constant expressions (primitive/distinct conversions, zeroed,
+//     filled, copy, union/Option/Result constructors, literals, operators,
+//     global constants) and primitive distinct bases are accepted and run.
+func TestConstCallsAndDistinctBases(t *testing.T) {
+	t.Parallel()
+
+	const otherSrc = `pub type Meters = distinct f32
+
+pub let limit: i64 = 2
+
+pub fn f(x: i64) -> i64 {
+    return x
+}
+
+pub fn gf[T](x: T) -> i64 {
+    return 1
+}
+
+pub extern "other_ext" fn ext(x: i64) -> i64
+`
+
+	const decls = `import other
+
+struct Elem {
+    x: i32
+}
+
+union Kind {
+    One(i32)
+}
+
+resource Res
+
+type BaseDist = distinct i32
+
+fn f(x: i64) -> i64 {
+    return x
+}
+
+fn gf[T](x: T) -> i64 {
+    return 1
+}
+
+extern "local_ext" fn ext(x: i64) -> i64
+`
+
+	type testCase struct {
+		name     string
+		src      string
+		wantCode string // non-empty => Check must fail with this code (no panic / internal)
+		wantOut  string // checked when wantCode == ""
+	}
+
+	var cases []testCase
+
+	// 1. Constant contexts x disallowed call kinds.
+	constContexts := []struct {
+		name string
+		wrap func(call string) string
+	}{
+		{"global_let_typed", func(c string) string {
+			return fmt.Sprintf("let n: i64 = %s\n\nfn main() {}\n", c)
+		}},
+		{"global_let_inferred", func(c string) string {
+			return fmt.Sprintf("let n = %s\n\nfn main() {}\n", c)
+		}},
+		{"global_let_after_its_length", func(c string) string {
+			return fmt.Sprintf("let arr: [i64(1) + 1]i64 = [%s, 2]\n\nfn main() {}\n", c)
+		}},
+		{"global_let_array_len", func(c string) string {
+			return fmt.Sprintf("let arr: [%s]i32 = zeroed()\n\nfn main() {}\n", c)
+		}},
+		{"fn_param_array_len", func(c string) string {
+			return fmt.Sprintf("fn h(x: [%s]i32) -> i64 {\n    return 1\n}\n\nfn main() {}\n", c)
+		}},
+		{"fn_ret_array_len", func(c string) string {
+			return fmt.Sprintf("fn h() -> [%s]i32 {\n    return zeroed()\n}\n\nfn main() {}\n", c)
+		}},
+		{"gen_fn_param_array_len", func(c string) string {
+			return fmt.Sprintf("let a: [1]i32 = [0]\n\nfn h[T](x: [%s]T) -> i64 {\n    return 1\n}\n\nfn main() {\n    let n = h(a)\n}\n", c)
+		}},
+		{"gen_fn_ret_array_len", func(c string) string {
+			return fmt.Sprintf("fn h[T](x: T) -> [%s]T {\n    return filled(copy(x))\n}\n\nfn main() {\n    let x = h(1)\n}\n", c)
+		}},
+		{"struct_field_array_len", func(c string) string {
+			return fmt.Sprintf("struct S {\n    a: [%s]i32\n}\n\nfn main() {}\n", c)
+		}},
+		{"gen_struct_field_array_len", func(c string) string {
+			return fmt.Sprintf("struct Box[T] {\n    a: [%s]T\n}\n\nfn main() {\n    let b: Box[i32] = zeroed()\n}\n", c)
+		}},
+		{"union_payload_array_len", func(c string) string {
+			return fmt.Sprintf("union U {\n    A([%s]i32)\n}\n\nfn main() {}\n", c)
+		}},
+		{"local_let_array_len", func(c string) string {
+			return fmt.Sprintf("fn main() {\n    let x: [%s]i32 = zeroed()\n}\n", c)
+		}},
+		{"soa_array_len", func(c string) string {
+			return fmt.Sprintf("fn main() {\n    let x: soa [%s]Elem = zeroed()\n}\n", c)
+		}},
+		{"option_array_len", func(c string) string {
+			return fmt.Sprintf("fn main() {\n    let x: Option[[%s]i32] = None\n}\n", c)
+		}},
+		{"extern_param_array_len", func(c string) string {
+			return fmt.Sprintf("extern \"c_h\" fn c_h(x: ref [%s]i32)\n\nfn main() {}\n", c)
+		}},
+	}
+
+	callKinds := []struct {
+		name string
+		expr string
+	}{
+		{"plain", "f(1)"},
+		{"generic", "gf(1)"},
+		{"other_mod", "other.f(1)"},
+		{"other_mod_generic", "other.gf(1)"},
+		{"extern", "ext(1)"},
+		{"other_mod_extern", "other.ext(1)"},
+		{"builtin_clock_ns", "clock_ns()"},
+		{"builtin_ok_or", "ok_or(None, 1)"},
+		{"builtin_wrong_arguments", "clock_ns(1)"},
+		{"undefined", "missing()"},
+		{"other_mod_undefined", "other.missing()"},
+		{"copy_of_a_literal", "copy(1)"},
+		{"copy_of_a_copy", "copy((copy(1)))"},
+		{"question", "Some(1)?"},
+	}
+
+	for _, ctx := range constContexts {
+		for _, ck := range callKinds {
+			cases = append(cases, testCase{
+				name:     "const/" + ctx.name + "/" + ck.name,
+				src:      decls + "\n" + ctx.wrap(ck.expr),
+				wantCode: "E7002",
+			})
+		}
+	}
+
+	// Self-referential crash cases from issue 1033.
+	cases = append(cases,
+		testCase{
+			name: "const/self_ref_param",
+			src: `fn f(x: [f(zeroed())]i32) -> i64 {
+    return 1
+}
+
+fn main() {}
+`,
+			wantCode: "E7002",
+		},
+		testCase{
+			name: "const/self_ref_generic_param",
+			src: `let a: [1]i32 = [0]
+
+fn f[T](x: [f(a)]T) -> i64 {
+    return 1
+}
+
+fn main() {
+    let n = f(a)
+}
+`,
+			wantCode: "E7002",
+		},
+		testCase{name: "const/no_initializer", src: "let g\n\nfn main() {}\n", wantCode: "E7002"},
+		testCase{name: "const/no_initializer_typed", src: "let g: i64\n\nfn main() {}\n", wantCode: "E7002"},
+		testCase{name: "const/no_initializer_through_a_name", src: "let a = g\n\nlet g: i64\n\nfn main() {}\n", wantCode: "E7002"},
+	)
+
+	// 2. Non-primitive distinct bases (5.15, 5.10).
+	badDistinctBases := []struct {
+		name string
+		base string
+		body string
+	}{
+		{"array_conv", "[2]i32", "    let h: [2]i32 = [1, 2]\n    let x: A = A(copy(h))\n"},
+		{"soa_array", "soa [2]Elem", ""},
+		{"slice", "[]i32", ""},
+		{"struct", "Elem", ""},
+		{"vector", "Vec2", ""},
+		{"union", "Kind", ""},
+		{"option", "Option[i32]", ""},
+		{"result", "Result[i32, i32]", ""},
+		{"distinct_local", "BaseDist", ""},
+		{"distinct_other_mod", "other.Meters", ""},
+		{"lanes", "f32x4", ""},
+		{"mask", "boolx4", ""},
+		{"str", "str", ""},
+		{"list", "List[i32]", ""},
+		{"pool", "Pool[i32]", ""},
+		{"handle", "Handle[i32]", ""},
+		{"map", "Map[i32, i32]", ""},
+		{"saves", "Saves[Pool[i32]]", ""},
+		{"arena", "Arena", ""},
+		{"resource", "Res", ""},
+	}
+	for _, bd := range badDistinctBases {
+		cases = append(cases, testCase{
+			name:     "distinct_bad/" + bd.name,
+			src:      fmt.Sprintf("%s\ntype A = distinct %s\n\nfn main() {\n%s}\n", decls, bd.base, bd.body),
+			wantCode: "E4020",
+		})
+	}
+
+	// 3. Allowed constant expressions and primitive distinct bases.
+	cases = append(cases, testCase{
+		name: "allowed_const_exprs_and_distincts",
+		src: `import other
+
+type D8 = distinct i8
+type D16 = distinct i16
+type D32 = distinct i32
+type D64 = distinct i64
+type DU8 = distinct u8
+type DU16 = distinct u16
+type DU32 = distinct u32
+type DU64 = distinct u64
+type DF32 = distinct f32
+type DF64 = distinct f64
+type DBool = distinct bool
+
+struct Pair {
+    a: i32
+    b: i32
+}
+
+union Shape {
+    Nothing
+    Circle(f32)
+}
+
+let c_conv: i32 = i32(3) + i32(1.0)
+let c_dist: D32 = D32(5)
+let c_mod_dist: other.Meters = other.Meters(2.5)
+let c_flag: DBool = DBool(true)
+let c_zero: [2]i32 = zeroed()
+let c_fill: [i32(2) + 1]i32 = filled(7)
+let c_copy: [3]i32 = copy(c_fill)
+let c_lanes: f32x4 = filled(0.5)
+let c_soa: soa [other.limit]Pair = filled(Pair{a: 1, b: 2})
+let c_opt_some: Option[i64] = Some(9)
+let c_opt_none: Option[i64] = None
+let c_res_ok: Result[i64, i32] = Ok(4)
+let c_res_err: Result[i64, i32] = Err(6)
+let c_union_a: Shape = Shape.Circle(1.5)
+let c_union_b: Shape = Shape.Nothing
+let c_vec: Vec2 = Vec2{x: 1.0, y: 2.0} + Vec2{x: 3.0, y: 4.0}
+let c_lit: [2]i64 = [10, 20]
+
+struct Row[T] {
+    a: [i64(D64(1)) + 1]T
+}
+
+fn sized[T](x: T) -> i64 {
+    let a: [i64(D64(2)) + 1]T = filled(copy(x))
+    let r: Row[T] = Row{a: filled(copy(x))}
+    return other.f(a.len + r.a.len)
+}
+
+fn main() {
+    let d8: D8 = 1
+    let d16: D16 = 2
+    let d64: D64 = 3
+    let du8: DU8 = 4
+    let du16: DU16 = 5
+    let du32: DU32 = 6
+    let du64: DU64 = 7
+    let df32: DF32 = 1.0
+    let df64: DF64 = 2.0
+    print(c_conv)
+    print(i32(c_dist))
+    print(f32(c_mod_dist))
+    print(bool(c_flag))
+    print(c_copy[2])
+    print(c_soa[1].b)
+    print(c_lit[1])
+    print(i64(i8(d8)) + i64(i16(d16)))
+    print(i64(d64) + i64(u8(du8)) + i64(u16(du16)) + i64(u32(du32)) + i64(u64(du64)))
+    print(f32(df32) + f32(f64(df64)))
+    // After a constant length in a body, calls are allowed again.
+    let local: [other.limit + 1]i64 = filled(8)
+    print(other.f(local[2]))
+    print(sized(true))
+}
+`,
+		wantOut: "4\n5\n2.5\ntrue\n7\n2\n20\n3\n25\n3\n8\n5\n",
+	})
+
+	parseProg := func(t *testing.T, src string) *Program {
+		t.Helper()
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		return prog
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mainProg := parseProg(t, tc.src)
+			if len(mainProg.Imports) > 0 {
+				otherProg := parseProg(t, otherSrc)
+				mainProg.Modules = []*Module{
+					{Name: "", Path: "main.chi", Prog: mainProg},
+					{Name: "other", Path: "other.chi", Prog: otherProg},
+				}
+			}
+			cp, err := Check(mainProg)
+			if tc.wantCode != "" {
+				if err == nil {
+					t.Fatalf("Check succeeded, want error with %s", tc.wantCode)
+				}
+				msg := err.Error()
+				if strings.Contains(msg, "internal") {
+					t.Fatalf("Check returned internal error %q, want ordinary %s error", msg, tc.wantCode)
+				}
+				if !strings.Contains(msg, tc.wantCode) {
+					t.Fatalf("Check error = %q, want %s", msg, tc.wantCode)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			var out bytes.Buffer
+			stop := Run(cp, RunOptions{
+				WriteLine: func(b []byte) error {
+					out.Write(b)
+					return nil
+				},
+			})
+			if stop != nil {
+				t.Fatalf("Run stopped: %+v", stop)
+			}
+			if got := out.String(); got != tc.wantOut {
+				t.Fatalf("output = %q, want %q", got, tc.wantOut)
+			}
+		})
+	}
+}
+
+// TestRefusedConstantsDoNotCrash runs the check on every program of the
+// conformance tests that the compiler refuses with E7002. The interpreter may
+// accept one (D23), but not crash.
+func TestRefusedConstantsDoNotCrash(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("../tests/v*/*/*.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mains, err := filepath.Glob("../tests/v*/*/*/main.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, mains...)
+	check := func(file string) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: %v", file, r)
+			}
+		}()
+		// An ordinary refusal is an error, a crash a panic.
+		if prog, err := LoadProgram(file); err == nil {
+			_, _ = Check(prog)
+		}
+	}
+	n := 0
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(src, []byte("// expect: compile-error E7002")) {
+			continue
+		}
+		n++
+		check(file)
+	}
+	if n < 80 {
+		t.Fatalf("only %d programs with E7002 found", n)
 	}
 }
