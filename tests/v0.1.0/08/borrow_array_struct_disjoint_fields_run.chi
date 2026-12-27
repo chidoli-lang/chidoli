@@ -1,0 +1,19 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 15
+// end
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn add_to(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    var pts: [2]Point = [Point{x: 10, y: 2}, Point{x: 3, y: 5}]
+    add_to(mut pts[0].x, pts[1].y)
+    print(pts[0].x)
+}
