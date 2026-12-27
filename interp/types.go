@@ -657,6 +657,48 @@ func (t *Type) IsNoCopy() bool {
 	return t.IsView() || t.Kind == TyArena || t.IsManaged() || t.IsResourceType()
 }
 
+// IsByteType reports whether t is a byte type (33.1): a value type in which,
+// at any depth, no handle type stands.
+func (t *Type) IsByteType() bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		return true
+	case TyDistinct:
+		return t.Base.IsByteType()
+	case TyStruct:
+		if t.IsPoolStruct {
+			return false
+		}
+		for _, f := range t.Fields {
+			if !f.Type.IsByteType() {
+				return false
+			}
+		}
+		return true
+	case TyArray, TySoaArray:
+		return t.Elem.IsByteType()
+	case TyUnion, TyOption, TyResult:
+		if t.IsResourceType() {
+			return false
+		}
+		for _, c := range t.Cases {
+			if c.Payload != nil && !c.Payload.IsByteType() {
+				return false
+			}
+		}
+		return true
+	case TyHandle, TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows,
+		TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
+}
+
 // Equal reports whether t and other denote the same Chidoli type.
 func (t *Type) Equal(other *Type) bool {
 	if t == other {

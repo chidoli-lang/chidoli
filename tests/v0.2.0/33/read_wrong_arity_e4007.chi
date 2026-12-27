@@ -1,0 +1,6 @@
+// rule: 33.3, 10.1
+// expect: compile-error E4007 line 5 column 27
+fn main() {
+    let data: [2]u8 = [0, 1]
+    let b: Option[bool] = read_bytes(data)
+}

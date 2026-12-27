@@ -1,0 +1,6 @@
+// rule: 33.3
+// expect: compile-error E4001 line 5 column 38
+fn main() {
+    var at: i64 = 0
+    let b: Option[bool] = read_bytes("ab", mut at)
+}

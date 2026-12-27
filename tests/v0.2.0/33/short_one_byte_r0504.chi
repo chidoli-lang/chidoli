@@ -1,0 +1,14 @@
+// rule: 33.2, 11.2
+// expect: stop R0504 line 12 column 9
+// stdout:
+// 1
+// end
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 4)
+        append(mut out, 7)
+        print(out.len)
+        // 3 bytes of room left, i32 needs 4 bytes (short by 1 byte).
+        append_bytes(mut out, i32(258))
+    }
+}

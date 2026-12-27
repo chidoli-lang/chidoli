@@ -1,0 +1,37 @@
+// rule: 33.1, 33.2, 33.3, 23.1
+// expect: run
+// stdout:
+// 9
+// 500
+// true
+// end
+import types
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        let p = types.Packet.Data(types.Entry{score: types.Score(500), ok: true})
+        append_bytes(mut out, p)
+        print(out.len)
+
+        var at: i64 = 0
+        let loaded: Option[types.Packet] = read_bytes(out, mut at)
+        match loaded {
+            Some(pkt) {
+                match pkt {
+                    types.Packet.Ping {
+                        assert(false)
+                    }
+                    types.Packet.Data(e) {
+                        print(i32(e.score))
+                        print(e.ok)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 9)
+    }
+}

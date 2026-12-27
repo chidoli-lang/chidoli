@@ -670,5 +670,8 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
 	}
+	if call.Kind == CallAppendBytes {
+		argTyp = call.Args[1].GetType()
+	}
 	l.emit(instr{op: opBuiltin, typ: call.Typ, extra: &instrExtra{callKind: call.Kind, typ2: argTyp, pos: call.NamePos}, arg: borrows, flag: flag})
 }

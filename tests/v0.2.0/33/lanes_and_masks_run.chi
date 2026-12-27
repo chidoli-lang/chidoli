@@ -1,0 +1,162 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 60
+// 0
+// 0
+// 128
+// 63
+// 0
+// 0
+// 0
+// 128
+// 0
+// 0
+// 128
+// 127
+// 0
+// 0
+// 192
+// 127
+// 0
+// 0
+// 128
+// 63
+// 0
+// 0
+// 0
+// 64
+// 0
+// 0
+// 64
+// 64
+// 0
+// 0
+// 128
+// 64
+// 0
+// 0
+// 160
+// 64
+// 0
+// 0
+// 192
+// 64
+// 0
+// 0
+// 224
+// 64
+// 0
+// 0
+// 0
+// 65
+// 1
+// 0
+// 1
+// 0
+// 1
+// 0
+// 0
+// 1
+// 0
+// 1
+// 1
+// 0
+// ok
+// end
+fn main() {
+    arena a(128) {
+        var out: List[u8] = alloc_list(mut a, 128)
+        let z: f32 = 0.0
+        let inf32: f32 = 1.0 / z
+        let nan32: f32 = -(z / z)
+        let v4 = load4([1.0, -0.0, inf32, nan32], 0)
+        let v8 = load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0)
+        let half4: f32x4 = filled(0.5)
+        let half8: f32x8 = filled(0.5)
+        let m4 = load4([1.0, 0.0, 1.0, 0.0], 0) > half4
+        let m8 = load8([1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0], 0) > half8
+
+        append_bytes(mut out, v4)
+        append_bytes(mut out, v8)
+        append_bytes(mut out, m4)
+        append_bytes(mut out, m8)
+
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let rv4: Option[f32x4] = read_bytes(out, mut at)
+        match rv4 {
+            Some(v) {
+                assert(v[0] == 1.0)
+                assert(1.0 / v[1] == -inf32)
+                assert(v[2] == inf32)
+                assert(v[3] != v[3])
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rv8: Option[f32x8] = read_bytes(out, mut at)
+        match rv8 {
+            Some(v) {
+                assert(v[0] == 1.0 and v[7] == 8.0)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rm4: Option[boolx4] = read_bytes(out, mut at)
+        match rm4 {
+            Some(v) {
+                assert(v[0] and not v[1] and v[2] and not v[3])
+                assert(count_of(v) == 2)
+                assert(count_of(~v) == 2)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rm8: Option[boolx8] = read_bytes(out, mut at)
+        match rm8 {
+            Some(v) {
+                assert(v[0] and not v[1] and not v[2] and v[3])
+                assert(not v[4] and v[5] and v[6] and not v[7])
+                assert(count_of(v) == 4)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == out.len)
+
+        // Non-canonical NaN in lane 3 of f32x4 is rejected.
+        var bad_at: i64 = 0
+        let bad_f4: Option[f32x4] = read_bytes(
+            [0, 0, 128, 63, 0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 192, 255],
+            mut bad_at,
+        )
+        match bad_f4 {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(bad_at == 0)
+
+        // Wrong bool byte in lane 2 of boolx4 is rejected.
+        let bad_m4: Option[boolx4] = read_bytes([1, 0, 2, 1], mut bad_at)
+        match bad_m4 {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(bad_at == 0)
+
+        print("ok")
+    }
+}

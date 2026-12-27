@@ -44,6 +44,7 @@ func values(n int) []builtinParam {
 var (
 	mutArena = builtinParam{mode: argMut, typ: TypeArena}
 	mutOwn   = builtinParam{mode: argMut}
+	mutI64   = builtinParam{mode: argMut, typ: TypeI64}
 	refOwn   = builtinParam{mode: argRef}
 	refBytes = builtinParam{mode: argRef, typ: sliceU8Type}
 	refF32s  = builtinParam{mode: argRef, typ: sliceF32Type}
@@ -102,6 +103,8 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallAnyOf:         {name: "any_of", params: values(1)},
 	CallAllOf:         {name: "all_of", params: values(1)},
 	CallCountOf:       {name: "count_of", params: values(1)},
+	CallAppendBytes:   {name: "append_bytes", params: []builtinParam{mutOwn, refOwn}},
+	CallReadBytes:     {name: "read_bytes", params: []builtinParam{refBytes, mutI64}},
 }
 
 var builtinByName = func() map[string]CallKind {

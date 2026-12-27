@@ -391,6 +391,21 @@ var helpDueEntries = map[string]bool{
 	"32/loop_restore_world_e5011.chi":       true,
 	"32/loop_defer_restore_world_e5011.chi": true,
 	"32/loop_restore_pool_e5011.chi":        true,
+
+	// Rule 33.7: Bytes
+	"33/append_handle_e4020.chi":                true,
+	"33/append_option_handle_e4020.chi":         true,
+	"33/append_zero_array_handle_e4020.chi":     true,
+	"33/append_struct_handle_e4020.chi":         true,
+	"33/append_handle_and_type_param_e4020.chi": true,
+	"33/read_handle_e4020.chi":                  true,
+	"33/append_type_param_e4020.chi":            true,
+	"33/append_array_type_param_e4020.chi":      true,
+	"33/read_type_param_e4020.chi":              true,
+	"33/append_str_e4001.chi":                   true,
+	"33/append_slice_e4001.chi":                 true,
+	"33/append_list_val_e4001.chi":              true,
+	"33/read_no_expected_e4009.chi":             true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -908,6 +923,18 @@ var helpNotDueEntries = map[string]bool{
 	"32/save_index_float_e4001.chi":           true,
 	"32/save_index_bool_e4001.chi":            true,
 	"32/restore_index_bool_e4001.chi":         true,
+
+	// Rule 33: no row in 13.5 or 33.7
+	"33/append_none_e4009.chi":                    true,
+	"33/append_list_i32_e4001.chi":                true,
+	"33/append_not_list_e4001.chi":                true,
+	"33/append_resource_e4001.chi":                true,
+	"33/read_non_option_expected_e4001.chi":       true,
+	"33/read_wrong_shape_ignores_args_e4001.chi":  true,
+	"33/read_inside_filled_no_expected_e4009.chi": true,
+	"33/read_str_data_e4001.chi":                  true,
+	"33/read_wrong_at_type_e4001.chi":             true,
+	"33/read_option_resource_e4020.chi":           true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -1979,6 +2006,17 @@ var helpContentCases = []helpContentCase{
 	{"32.8", "saves_uninit_e4022", "E4022", "32/type_uninit_e4022.chi", "", []string{"alloc_saves"}, nil, nil, nil},
 	{"32.8", "restore_own_index_e5009", "E5009", "32/restore_own_index_e5009.chi", "", []string{"let"}, nil, nil, nil},
 	{"32.8", "loop_restore_e5011", "E5011", "32/loop_restore_world_e5011.chi", "", []string{"loop"}, nil, nil, nil},
+
+	// Rule 33.7
+	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", []string{"handle"}, nil, nil, nil},
+	{"33.7", "read_handle_e4020", "E4020", "33/read_handle_e4020.chi", "", []string{"handle"}, nil, nil, nil},
+	{"33.7", "append_handle_and_type_param_e4020", "E4020", "33/append_handle_and_type_param_e4020.chi", "", []string{"handle"}, nil, nil, nil},
+	{"33.7", "append_type_param_e4020", "E4020", "33/append_type_param_e4020.chi", "", []string{"type"}, nil, nil, nil},
+	{"33.7", "read_type_param_e4020", "E4020", "33/read_type_param_e4020.chi", "", []string{"type"}, nil, nil, nil},
+	{"33.7", "append_str_e4001", "E4001", "33/append_str_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the

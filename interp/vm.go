@@ -1275,6 +1275,16 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		}
 		ev.pushOp(Value{u: count})
 
+	case CallAppendBytes:
+		vSlot := ev.popArg()
+		lSlot := ev.popArg()
+		appendBytes(lSlot.ref.(*listHeader), ins.extra.typ2, vSlot.mem, vSlot.off, ins.extra.pos)
+
+	case CallReadBytes:
+		atSlot := ev.popArg()
+		dataSlot := ev.popArg()
+		ev.pushOp(readBytes(ins.typ, dataSlot.ref.(*sliceView), atSlot.mem, atSlot.off))
+
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.extra.callKind))
 	}
