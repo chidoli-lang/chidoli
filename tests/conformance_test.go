@@ -1202,7 +1202,7 @@ func asanCCFlags(kind ccKind, goos, goarch string) ([]string, error) {
 		}
 		flags = append(flags, "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000")
 	case ccGCC:
-		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf")
+		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize")
 	default:
 		return nil, fmt.Errorf("unknown C compiler kind %q for AddressSanitizer flags (14.9)", kind)
 	}
