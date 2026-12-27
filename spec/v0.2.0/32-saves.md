@@ -22,7 +22,8 @@ Rejected: `Saves[i64]` and `Saves[List[i64]]` (E4020 at the type in the brackets
 - The type of `alloc_saves` is the expected one, as for `alloc_list` (10.2): E4009 without one, E4001 if it is not a `Saves`, both at the name; `world` then has an unknown expected type (13.3), otherwise the expected type `T`.
   `n` expects `i64`.
 - The first argument of `save` has no expected type; if it is not a `Saves[T]`, that is E4001 at it, and `world` has an unknown expected type, otherwise `T`. The first argument of `restore` has none either;
-  if its type `T` is neither a pool nor a pool struct, that is E4001 at it, and `saves` has an unknown expected type, otherwise `Saves[T]`. `i` is an index, as in `handle_at` (6.2, 6.12).
+  if its type `T` is neither a pool nor a pool struct, that is E4001 at it, and `saves` has an unknown expected type, otherwise `Saves[T]`.
+- For `i`, `i64` is only a default, as for the `i` of `handle_at` (6.2): `i + 1` with `i: u8` is accepted. If its type is no integer type, that is E4001 at it, as for `load4` (28.4).
 - `save` and `restore` have no result. They are call statements, also after `defer`, and E4017 as a value (7.4). `alloc_saves` as a statement is E4017.
 
 The arguments are evaluated from left to right. Then `save` and `restore` check, in this order, and change nothing if they stop:
@@ -86,7 +87,7 @@ fn main() {
 Put at the end of the `arena` block, each of these stops the program: `restore(mut world, saves, 1)` (R0509), `restore(mut world, saves, 2)` and `save(mut saves, -1, world)` (R0201), and, with
 `arena storage(736) {` and `var other = World{enemies: alloc_pool(mut storage, 8), frame: 0}` before it, `restore(mut other, saves, 0)`, `restore(mut other, saves, 1)` and `save(mut saves, 0, other)` (R0510).
 Rejected there: `save(saves, 0, world)` and `restore(world, saves, 0)` (E4021), `save(mut n, 0, world)` with `var n: i64 = 0` (E4001 at `n`), `save(mut saves, 0, world.enemies)` (E4001 at `world`),
-`restore(mut n, saves, 0)` (E4001 at `n`), `save(mut saves, 0.5, world)` (E4006 at `0.5`), `let x = save(mut saves, 0, world)` (E4017), `let s = alloc_saves(mut storage, world, 2)` (E4009),
+`restore(mut n, saves, 0)` (E4001 at `n`), `save(mut saves, 0.5, world)` (E4001 at `0.5`), `save(mut saves, true, world)` (E4001 at `true`), `let x = save(mut saves, 0, world)` (E4017), `let s = alloc_saves(mut storage, world, 2)` (E4009),
 and `restore(mut world, saves, 0)` after `let world = World{...}` (E5003).
 
 **32.3** Allocation. `alloc_saves(mut a, world, n)` evaluates its arguments and then, in this order:
@@ -116,8 +117,8 @@ Each pool also has a **lowest generation**, 1 when it is made. It is no part of 
 It follows, for every program and any order of calls:
 
 1. **Handles.** No two calls of `insert` give equal handles. A handle finds the element of its own `insert` whenever the present state of the pool holds that element, and never another one. So an element that was there at the `save` is there after the `restore` with the value it had, and its
-   handles find it, also those kept outside `world`, and also if it was removed in between. A handle given after the `save` finds nothing after the `restore`, until another `restore` brings back a state that holds its element.
-2. **The same again.** After a `restore`, the same calls with the same values give the same rows in the same order, and give the same results as they did after the `save`, except that the handles from `insert` are new ones. A program can tell
+   handles find it, also those kept outside `world`, and also if it was removed in between. The handle of an element inserted after the `save` finds nothing after the `restore`, until another `restore` brings back a state that holds its element.
+2. **The same again.** After a `restore`, the same calls with the same values give the same rows in the same order, and give the same results as they did after the `save`, except that each `insert` gives a new handle, which then stands wherever the handle of the same `insert` stood the first time, in rows, values and results. A program can tell
    the two apart only by a handle from the first time that it kept outside `world`, by what is not saved, or, close to the end of the generations, by an R0506 that did not come the first time: the generations are higher now, so slots may be retired earlier (10.10), or point 3 applies. Generations cannot be seen otherwise: a handle has no fields (5.17).
 3. **The end of the generations.** The highest generation that `insert` gives is 4,294,967,294, as without saves (10.10). When a pool has given it and is restored after that, its lowest generation is 4,294,967,295, and from then on every `insert` into this pool stops with R0506; no `restore`
    changes that. Everything else goes on: `save`, `restore`, `get`, `set`, `remove`, `handle_at` and the rows work as before, and so do other pools, also those of the same world. Without a `restore` after it, only the one slot is retired, when its element is removed (10.10).
@@ -144,9 +145,9 @@ A pool of a pool struct may be saved alone, in a `Saves[Pool[Enemy]]` made with 
 
 - `alloc_saves` computes 32.3 in `int64_t` and divides before it multiplies, as 20.4 does: with `s` the start and `p` the size of a place, which is at least 40, it stops with R0503 if `s > a->cap` or `n > (a->cap - s) / p`. `p` cannot overflow, since every pool of `T` stands in an arena of at most 1 GiB (11.6)
   and a struct has at most 65,536 fields (12.6). It marks each place as empty, for example with the pool id 0, which no pool has, and writes nothing else.
-- `save` copies the value of `T` and, of each pool, the rows and the entries of the slot table with `memcpy`; what no slot in use needs may be left out. `restore` copies them back. The addresses, the capacity and the id of a pool do not change.
+- `save` copies the value of `T` and, of each pool, the rows and the entries of the slot table with `memcpy`. It may leave out only the room after the last row and the entries of slots that were never used: which slots are free, in what order, their generations and which are retired are part of the state (32.4), also if the pool is empty. `restore` copies them back. The addresses, the capacity and the id of a pool do not change.
 - The lowest generation is the member `low` of a pool (14.3). `restore` keeps it out of what it copies. It can find the new one before it copies, without a count in `insert`: it is the largest of `low` and, for each slot that has been used in the state that ends, its generation, plus 1 if it holds an element.
-- `save` and `restore` evaluate their arguments into temporaries in order, the first one to a pointer. They call a function of the runtime, or one that is written for each `T`. A `Saves` with a mode is a parameter as a list is (14.14).
+- `save` and `restore` evaluate their arguments into temporaries in order, the first one to a pointer. They call functions of the runtime (11.8), the same ones for every `T`, which are given where in a `T` its pools are and how large their elements. A `Saves` with a mode is a parameter as a list is (14.14).
 
 The examples of 32.2 to 32.5 apply to this translation.
 
