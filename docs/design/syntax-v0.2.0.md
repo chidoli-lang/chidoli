@@ -18,13 +18,14 @@ frame 321, taken back to 200 and played again.
   numbers.
 - **Every handle is lost.** The handle of an enemy taken before the save is
   stale after the restore, since each element was inserted anew. A shot that
-  follows an enemy would lose it. The program would have to find and replace
-  every handle it holds.
+  follows an enemy would lose it (in this game none does yet). The program would
+  have to find and replace every handle it holds.
 - **Every field is written three times**: in the struct, in the save and in the
   restore, 45 lines in all. A field added later and forgotten there gives a game that is
   almost right.
-- **Floats cannot be written as bytes.** An integer can, with shifts. Nothing
-  gives the bits of an `f32`.
+
+Writing values into bytes by hand was looked at too. An integer can be taken apart with shifts,
+but nothing gives the bits of an `f32`, so the place of the player cannot be saved exactly.
 
 ## The main forms in one program
 
@@ -115,33 +116,42 @@ fn main() {
   `insert` is (8.8 of v0.1.0).
 - `save` and `restore` take no memory, so `@noalloc` allows them.
 - Not saved: what stands outside `world`, such as lists, maps, a file, and what C keeps.
-  The game's list of commands is empty between two frames. A program can copy a list or a
-  map itself, since these have no handles to lose.
+  The game clears its list of commands at the start of each update, so nothing is lost there. A
+  program can copy a list or a map itself, since that makes no new handles.
 
 ### What a handle finds after a restore
 
-This is the point that kept the feature out of v0.0.4. A handle names one
-inserted element for the whole run:
+This is the point that kept the feature out of v0.0.4. Each `insert` gives a handle
+of its own, and the rule is: **a handle finds the element of its own `insert` whenever the present
+state of the pool holds it, and never another one.** So after a restore
 
-- An element that was there at the `save` is there again, as it was then, and
-  its old handles find it, also those kept outside `world`.
-- The handle of an element inserted after the `save` finds nothing, now and for the rest of the run.
+- an element that was there at the `save` is there again, as it was then, and its
+  handles find it, also those kept outside `world` and also if it was removed after the `save`;
+- the handle of an element inserted after the `save` finds nothing, unless a
+  later `restore` brings back a state that holds that element.
+
+D34 says that an old handle never becomes valid again. Here the handle of a
+removed element does, together with the element itself. That is an exception for the maintainer to confirm.
 
 If the old slots were simply copied back, a slot would give out the same
 generation a second time: in the program above, `third` would be the same handle
-as `second`, which would find the new enemy with the health 5. So a pool remembers the highest generation it ever
-gave out, and after a restore each `insert` gives out a higher one. That
-takes one number for each pool, no more room in the slots and one
-comparison in `insert`.
+as `second`, which would find the new enemy with the health 5. So each pool gets a
+**lowest generation**, 1 at first. `restore` raises it above every generation the
+pool has given out, and never lowers it; `insert` gives a slot at least that generation and otherwise
+counts for each slot alone, as today. This takes one number for each pool, no more room
+in the slots and one comparison in `insert`.
 
-A random model of this rule (six slots at most, 80 steps, 20,000 runs) found no
-handle that finds another element; with slots simply copied back, 19,595 of the
-runs had one. In 20,000 more runs the same steps after a restore gave the same
-rows and the same answers for every handle.
+A random model of this rule (up to 6 slots, 80 steps, 20,000 runs, some with very few
+generations) found no handle that breaks the rule in bold; with slots simply copied back, 19,595
+of 20,000 runs had one that found another element. In 20,000 more runs the same steps after a restore gave
+the same rows, and the k-th handle of the second play found what the k-th of the
+first had found. A program can tell two plays apart only by keeping a handle from
+the first one outside `world`.
 
-The limit: the generations of a pool are used up after about 4.29 billion
-restores with an `insert` after each, over two years at 60 a second. `insert` then stops the
-program as in a full pool. No handle becomes valid again.
+The limit: when the lowest generation reaches the last one, 4,294,967,295, no slot of the pool can
+be used again, and `insert` stops the program as in a full pool. A `restore` with nothing
+inserted since the last one does not raise it, and otherwise it follows the slot used
+most often. One restore and one reuse of that slot, 60 times a second, take more than a year.
 
 ### What it costs
 
@@ -155,20 +165,22 @@ pools show whether it can be measured.
 
 | Written as | Meaning |
 | --- | --- |
-| `append_bytes(mut list, v)` | Appends the bytes of `v` to a `List[u8]`; stops if they do not fit, as `append` does |
+| `append_bytes(mut list, v)` | Appends the bytes of `v` to a `List[u8]`; stops if they do not fit, as `append` does. `v` is only read, as for a `ref` parameter, so an array needs no `copy` |
 | `read_bytes(data, mut at)` | Reads a value from a `ref []u8`, beginning at `at`; the type is the expected one, an `Option[T]`. `Some` moves `at` past it, `None` leaves it |
 
 - **One value, one row of bytes.** Fields and elements in order, without padding,
   the lowest byte of a number first, `bool` as 0 or 1, every NaN as the same one: as records
   already do (27.4 of v0.1.0). A union, `Option` or `Result` is the number of its case in 4 bytes
-  and then the payload of that case. So `Best` above has 12 bytes on every machine.
+  and then the payload of that case. Lanes and masks are their 4 or 8 numbers or `bool`s, and a `soa [N]T` is
+  written element by element, as a `[N]T` is. So `Best` above has 12 bytes on every machine.
 - **Reading checks everything**: too few bytes, a `bool` that is neither 0 nor 1, a
   case that does not exist or another NaN give `None`. What was read is always a
   valid value, whoever wrote the file.
 - **No handles.** `T` is any value type without a handle at any depth; with one it is a compile error. Pool ids and generations mean
   something in one run only, and a file could otherwise make up a handle that
   finds a wrong element. A program that saves a pool to a file writes the rows, and for a
-  handle the number of the row, which a `Map[Handle[Enemy], i64]` gives.
+  handle the number of the row, which a `Map[Handle[Enemy], i64]` gives; a handle that is stale by
+  then has no row, and the program decides what it writes.
 - **The same version of the program.** The bytes do not say which type they are.
   A program puts a number of its own in front if it may change; functions that
   read older versions are level 3 and not part of this.
@@ -196,4 +208,5 @@ with the world; going on after a stop, which comes next and can use saves.
 The game of v0.1.0 goes on. Its script now also asks to rewind: the world goes back
 up to 60 frames and is played again, and the checksums of the pictures show that it is the same
 game. At the end the world is written into bytes, read into a new world and
-played on, with the shots that follow an enemy still following it.
+played on. Some shots now follow an enemy; one whose enemy is gone flies straight on, and is
+written without a target.
