@@ -96,10 +96,31 @@ type Function struct {
 	Lanes         uint8
 }
 
+const (
+	NoneCase = "None"
+	SomeCase = "Some"
+	OkCase   = "Ok"
+	ErrCase  = "Err"
+)
+
+// CaseNames lists the predeclared cases in tag order.
+func CaseNames(option bool) [2]string {
+	if option {
+		return [2]string{NoneCase, SomeCase}
+	}
+	return [2]string{OkCase, ErrCase}
+}
+
+// ForwardsResource reports whether the result can carry the resource
+// from the first argument (26.2 and 26.4).
+func (f Function) ForwardsResource() bool {
+	return f.Op == OptionOr || f.Op == Tagged && f.Arity != 0 && (f.Option || f.Tag == 0)
+}
+
 var functions = map[string]Function{
-	"Some":           {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Option: true, Tag: 1},
-	"Ok":             {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true},
-	"Err":            {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Tag: 1},
+	SomeCase:         {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Option: true, Tag: 1},
+	OkCase:           {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true},
+	ErrCase:          {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Tag: 1},
 	"ok_or":          {Allocation: NoAllocation, Op: OptionOr, Arity: 2},
 	"checked_add":    {Allocation: NoAllocation, Op: Checked, Arity: 2, Operator: "add"},
 	"checked_sub":    {Allocation: NoAllocation, Op: Checked, Arity: 2, Operator: "sub"},
@@ -198,5 +219,5 @@ var Types = map[string]Type{
 
 func Predeclared(name string) bool {
 	_, isType := Types[name]
-	return isType || name == "None" || Lookup(name).Op != Unknown
+	return isType || name == NoneCase || Lookup(name).Op != Unknown
 }

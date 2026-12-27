@@ -106,7 +106,8 @@ collect:
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			steps = append(steps, placeStep{field: n.Name.Text})
-			if len(steps) == 1 && f.expression(n).place == ColumnPlace {
+			// A whole-column argument has the same path as an element field (21.10).
+			if f.expression(n).place == ColumnPlace {
 				steps = append(steps, placeStep{})
 			}
 			node = n.Base
@@ -122,8 +123,10 @@ collect:
 	}
 	for i := len(steps) - 1; i >= 0; i-- {
 		f.borrowSteps++
+		// A shorter place overlaps a query, but insertion must still
+		// record longer paths for other queries (8.7).
 		if !insert && t.end {
-			return true // Another place ends at a proper prefix.
+			return true
 		}
 		step := steps[i]
 		child := t.children[step]

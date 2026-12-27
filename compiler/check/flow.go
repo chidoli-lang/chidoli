@@ -116,8 +116,8 @@ type exitInfo struct{ hasDefer, propagates bool }
 
 type flowCheck struct {
 	*Body
-	first     *lexer.Diagnostic
-	frameCost int64
+	first        *lexer.Diagnostic
+	countedBytes int64 // Frame bytes charged during flow checking.
 	exitInfo
 	ownerDepth, top int
 	slots           map[*lexer.Token]int
@@ -149,45 +149,38 @@ type flowLoop struct {
 }
 
 func (c *checker) checkFlow(program *ast.Program) {
-	var f flowCheck
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
-			f.Body = c.bodies[n]
-			f.ownerDepth = bits.Len(uint(f.bindingCount + len(n.Params) + len(f.arms)))
-			f.slots = nil
-			count := f.bindingCount
-			f.setDepth = bits.Len(uint(count))
-			if cap(f.localDepth) < count {
-				f.localDepth = make([]int, count, max(count, 2*cap(f.localDepth)))
-			} else {
-				f.localDepth = f.localDepth[:count]
-				clear(f.localDepth)
+			body := c.bodies[n]
+			f := flowCheck{
+				Body:         body,
+				countedBytes: 256,
+				ownerDepth:   bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
+				setDepth:     bits.Len(uint(body.bindingCount)),
+				localDepth:   make([]int, body.bindingCount),
 			}
-			f.exitInfo = exitInfo{}
-			f.frameCost = 256
 			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind == "ref" || p.Mode.Kind == "mut" {
-					f.frameCost += 16
+					f.countedBytes += 16
 				} else {
 					c.layout(f.types[p.Type])
 					f.addStorage(f.types[p.Type])
 				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
-			f.Body.frameCost = f.frameCost
+			f.frameCost = f.countedBytes
 			f.exits = f.exitInfo
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}
-			if len(n.TypeParams) == 0 && f.frameCost > stackBudget {
+			if len(n.TypeParams) == 0 && f.countedBytes > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
 			if f.first != nil {
 				c.problems[n] = *f.first
-				f.first = nil
 			}
 		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Import:
 		default:
@@ -203,7 +196,7 @@ func (f *flowCheck) addStorage(t *checkedType) {
 	if len(f.fn.TypeParams) != 0 {
 		f.frameTypes = append(f.frameTypes, t)
 	} else {
-		f.frameCost += t.size
+		f.countedBytes += t.size
 	}
 }
 
@@ -409,7 +402,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		return flowPath{}
 	case *ast.Arena:
 		// The room for alignment in the arena region follows from this (14.13).
-		f.frameCost += 24
+		f.countedBytes += 24
 		f.expr(n.Capacity, &path, true, true)
 		return f.block(n.Body, path, loop)
 	default:
@@ -460,7 +453,7 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
-			f.frameCost += 16
+			f.countedBytes += 16
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)

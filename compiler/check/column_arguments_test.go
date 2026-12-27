@@ -57,6 +57,7 @@ fn probe(rows: mut soa []Pair, g: mut Grid, grids: mut [2]Grid) {
 		{"swap same column", "swap(@mut rows.x, mut rows.x)", true},
 		{"same element field", "change(@mut rows.x) + rows[1].x", true},
 		{"whole element", "change(@mut rows.x) + value(rows[1])", true},
+		{"shorter place recorded first", "value(rows[1]) + change(@mut rows.x)", true},
 		{"whole array", "change(@mut g.cells.x) + whole(g.cells)", true},
 		{"containing struct", "change(@mut g.cells.x) + weigh(g)", true},
 		{"length", "change(@mut rows.x) + rows.len", true},

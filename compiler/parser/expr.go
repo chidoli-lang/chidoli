@@ -258,7 +258,7 @@ func (p *parser) moveExpression(header, inside bool) ast.Expr {
 	start := p.peek()
 	e := p.expression(header, inside)
 	name, ok := e.(*ast.Name)
-	if !ok || name.Ref.Text == "None" || name.Ref.Qualifier != "" {
+	if !ok || name.Ref.Text == builtin.NoneCase || name.Ref.Qualifier != "" {
 		fail(start, "E5008", "move needs a variable name", "")
 	}
 	name.Move = at

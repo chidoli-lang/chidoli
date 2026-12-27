@@ -402,7 +402,8 @@ func TestGenericLayoutUnsizedDeclaration(t *testing.T) {
 }
 
 func TestGenericLayoutStopsOnStorageError(t *testing.T) {
-	source := branchingTypes(16) + "struct Top[T] {\n    bad: [2]T\n    other: S0[T]\n}\n\n" +
+	source := "struct Ordinary {\n    value: u8\n}\n\n" +
+		branchingTypes(16) + "struct Top[T] {\n    bad: [2]T\n    other: S0[T]\n}\n\n" +
 		"fn f(x: ref Top[[9000000]u8]) {}\n\nfn main() {}\n"
 	c, ds := analyzeAll(parse(t, source))
 	if ds == nil || ds.Code != "E4012" || len(ds.Rest) != 0 {

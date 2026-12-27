@@ -2,6 +2,7 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -24,7 +25,7 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 			panic("unexpected literal token")
 		}
 	case *ast.Name:
-		if n.Ref.Unqualified() == "None" {
+		if n.Ref.Unqualified() == builtin.NoneCase {
 			return 2
 		}
 	case *ast.ArrayLiteral:
@@ -41,7 +42,7 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 		}
 		return order
 	case *ast.Call:
-		if n.Callee.Unqualified() == "Some" && len(n.Args) == 1 && n.Args[0].Mut.Line == 0 {
+		if n.Callee.Unqualified() == builtin.SomeCase && len(n.Args) == 1 && n.Args[0].Mut.Line == 0 {
 			return c.inferenceOrder(n.Args[0].Value)
 		}
 	case *ast.Binary, *ast.Unary, *ast.Field, *ast.Index, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:

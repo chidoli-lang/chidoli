@@ -216,6 +216,7 @@ func (c *checker) independentBlock(block *ast.Block, in *loopInputs) bool {
 				return false
 			}
 		case *ast.If:
+			// Every branch must satisfy the loop function's access restrictions.
 			for branch := n; branch != nil; branch = branch.ElseIf {
 				if !read(branch.Cond) || !c.independentBlock(branch.Then, in) ||
 					branch.Else != nil && !c.independentBlock(branch.Else, in) {
@@ -246,6 +247,8 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 		case *ast.Name:
 			name, global := c.body.Name(n)
 			t := c.runtimeType(n)
+			// Body checking can reach a move from a local of a resource
+			// type even if its declaration was rejected.
 			if n.Move.Line != 0 || name.Text == "" || t == nil {
 				return false
 			}
@@ -263,6 +266,8 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 				in.Names = append(in.Names, n)
 			}
 		case *ast.Field:
+			// Capture the length only for a read of this loop's slice.
+			// A rejected assignment to its length also reaches planning.
 			if !write && n.Name.Text == "len" {
 				if base, ok := ungroup(n.Base).(*ast.Name); ok {
 					if name, _ := c.body.Name(base); name.Position == in.slice.Position {
@@ -271,8 +276,10 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 					}
 				}
 			}
+			// Only the indices covered by the guard may use column parameters.
 			if base, ok := ungroup(n.Base).(*ast.Index); ok && in.indices[base.Open] {
 				info := c.body.expression(n)
+				// A swizzle reads each named component's column.
 				if info.token != nil {
 					for _, component := range info.token.Text {
 						in.columns[strings.IndexRune("xyzw", component)] = true

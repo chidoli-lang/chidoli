@@ -268,6 +268,7 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 	start := g.temp()
 	align := "_Alignof(" + g.cType(t.Elem()) + ")"
 	g.emit(at, "int64_t %s = chd_align_up(%s->used, %s);", start, a, align)
+	// Preserve both parts of the capacity guard specified by 21.8.
 	g.guard(fmt.Sprintf("%s > %s->cap || %s > %s->cap - %s", start, a, n, a, start),
 		"R0503", at, "allocation exceeds arena capacity")
 	bytes := g.temp()
