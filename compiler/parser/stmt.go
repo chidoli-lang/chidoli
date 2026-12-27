@@ -155,7 +155,7 @@ func (p *parser) jumpStmt() ast.Stmt {
 	t := p.take()
 	jump := &ast.Jump{At: ast.At(t.Position), Keyword: t.Kind}
 	if next := p.peek().Kind; t.Kind == "return" && (startsExpr(next) || hasKind(next, "if", "match", "move")) {
-		jump.Value = p.moveExpression(false, false)
+		jump.Value = p.moveExpression(false)
 	}
 	return jump
 }
@@ -167,7 +167,7 @@ func (p *parser) ifStmt() *ast.If {
 	for {
 		p.mark(p.next, Item)
 		at := ast.At(p.expect("if").Position)
-		branch := &ast.If{At: at, Cond: p.expression(true, false), Then: p.block(true)}
+		branch := &ast.If{At: at, Cond: p.expression(true), Then: p.block(true)}
 		*tail = branch
 		if p.peek().Kind != "else" {
 			return root
@@ -193,15 +193,15 @@ func (p *parser) forStmt() *ast.For {
 	case t.Kind == lexer.Identifier && p.tokens[p.next+1].Kind == "in":
 		f.Counter = p.take()
 		p.take() // in
-		f.Start = p.expression(true, false)
+		f.Start = p.expression(true)
 		if !p.accept("..") {
 			p.expectedWithHelp("expected .. in the range loop", helpRange)
 		}
-		f.End = p.expression(true, false)
+		f.End = p.expression(true)
 	case stmtStart(t.Kind) && t.Kind != lexer.Identifier:
 		fail(t, "E2004", "expected a loop header or block", "")
 	default:
-		f.Cond = p.expression(true, false)
+		f.Cond = p.expression(true)
 	}
 	f.Body = p.block(false)
 	return f
@@ -221,7 +221,7 @@ func (p *parser) arenaStmt() *ast.Arena {
 
 func (p *parser) matchStmt() ast.Stmt {
 	start := p.take()
-	m := &ast.Match{At: ast.At(start.Position), Value: p.moveExpression(true, false)}
+	m := &ast.Match{At: ast.At(start.Position), Value: p.moveExpression(true)}
 	open := p.openBody(matchBody)
 	p.firstInBody(open, matchBody)
 	for p.peek().Kind != "}" {
@@ -232,7 +232,7 @@ func (p *parser) matchStmt() ast.Stmt {
 		name := p.expect(lexer.Identifier)
 		checkCount(name, len(m.Arms), maxMembers, "arms")
 		pattern := ast.Pattern{At: ast.At(name.Position)}
-		ref := p.qualify(name, false)
+		ref := p.qualify(name)
 		if p.accept(".") {
 			pattern.Union = ref
 			pattern.Case = p.expect(lexer.Identifier)
@@ -243,7 +243,6 @@ func (p *parser) matchStmt() ast.Stmt {
 		}
 		if p.accept("(") {
 			p.mark(p.next-1, TightBefore)
-			p.inside()
 			pattern.Binding = p.expect(lexer.Identifier)
 			p.expectInside(")")
 		}
@@ -258,7 +257,7 @@ func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
 	name := p.expect(lexer.Identifier)
 	at := p.exprAt(name.Position)
-	ref := p.qualify(name, false)
+	ref := p.qualify(name)
 	if !typeName(ref.Text) {
 		p.checkMethodSuffix(ref)
 	}
@@ -278,12 +277,12 @@ func (p *parser) checkMethodSuffix(receiver ast.Reference) {
 
 func (p *parser) exprStmt() ast.Stmt {
 	start := p.peek()
-	e := p.expression(false, false)
+	e := p.expression(false)
 	if assignmentOps[p.peek().Kind] {
 		if !isTarget(e) {
 			fail(start, "E5008", "invalid assignment target", "")
 		}
-		return &ast.Assign{At: ast.At(start.Position), Target: e, Op: p.take(), Value: p.expression(false, false)}
+		return &ast.Assign{At: ast.At(start.Position), Target: e, Op: p.take(), Value: p.expression(false)}
 	}
 	if call, ok := e.(*ast.Call); ok {
 		return &ast.CallStmt{At: ast.At(start.Position), Call: call}

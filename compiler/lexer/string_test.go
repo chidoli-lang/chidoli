@@ -9,6 +9,7 @@ import (
 func TestStringValues(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
 		{`""`, ""},
+		{`"end"`, "end"},
 		{`"a\\"`, "a\\"},
 		{`"a\"b"`, "a\"b"},
 		{`"\n\t"`, "\n\t"},
@@ -75,6 +76,7 @@ func TestStringErrorOrder(t *testing.T) {
 		{"escaped final quote", `"a\"`, "E1008", Position{Line: 1, Column: 1}},
 		{"final backslash", `"a\`, "E1008", Position{Line: 1, Column: 1}},
 		{"empty unclosed at EOF", `"`, "E1008", Position{Line: 1, Column: 1}},
+		{"unclosed at EOF with final open bracket", strings.Repeat("(", maxOpen) + `"end(`, "E1008", Position{Line: 1, Column: maxOpen + 1}},
 		{"LF ends unclosed string", "\"a\nx\"", "E1008", Position{Line: 1, Column: 1}},
 		{"CRLF ends unclosed string", "x\r\n  \"a\r\n\"", "E1008", Position{Line: 2, Column: 3}},
 		{"tab", "\"é\t\"", "E1001", Position{Line: 1, Column: 4}},
