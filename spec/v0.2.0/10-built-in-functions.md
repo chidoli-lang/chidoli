@@ -41,7 +41,7 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`, and a value of `append_bytes` whose type is a value type without bytes is **E4020** (33.2). `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)`, `alloc_saves(...)` or `read_bytes(...)`
+unsigned integer is error **E4015**, as for `<<`, and a value of `append_bytes` whose type is a value type but no byte type is **E4020** (33.2). `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)`, `alloc_saves(...)` or `read_bytes(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is neither an array, a column array (21.5) nor a lanes or mask type (28.1) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
 functions whose expected type is not the kind of view, pool, map or saves it gives, and `read_bytes` with one that is no `Option`. These are wrong
