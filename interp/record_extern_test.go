@@ -563,6 +563,160 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 	}
 }
 
+// TestReplayExternNextResCommit checks 27.4: rec.nextRes is not advanced when
+// a line stops with R0601 at a later word, and advances after a good line both
+// without and with a mut parameter (on both the buffered and seek paths).
+func TestReplayExternNextResCommit(t *testing.T) {
+	t.Parallel()
+	resType := NewOptionType(NewResourceType("File", ""))
+
+	t.Run("no_mut", func(t *testing.T) {
+		t.Parallel()
+		ext := &ExternDecl{
+			CName:      "open_f",
+			Name:       "open_f",
+			ReturnType: resType,
+		}
+		rec, err := newRecord(strings.NewReader(testHead+"call open_f = #1\ncall open_f = none\ncall open_f = #2 extra\n"), testHash, DefaultRecordVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stop := catchStop(func() { rec.call(Pos{Line: 1, Col: 1}, ext, nil, nil) }); stop != nil {
+			t.Fatalf("first call stopped with %+v, want nil", stop)
+		}
+		if rec.nextRes != 1 {
+			t.Fatalf("nextRes after good no-mut call = %d, want 1", rec.nextRes)
+		}
+		if stop := catchStop(func() { rec.call(Pos{Line: 2, Col: 1}, ext, nil, nil) }); stop != nil {
+			t.Fatalf("none call stopped with %+v, want nil", stop)
+		}
+		if rec.nextRes != 1 {
+			t.Fatalf("nextRes after none call = %d, want 1", rec.nextRes)
+		}
+		stop := catchStop(func() { rec.call(Pos{Line: 3, Col: 1}, ext, nil, nil) })
+		if stop == nil || stop.Code != "R0601" {
+			t.Fatalf("bad no-mut call stopped with %+v, want R0601", stop)
+		}
+		if rec.nextRes != 1 {
+			t.Fatalf("nextRes after R0601 no-mut call = %d, want 1", rec.nextRes)
+		}
+	})
+
+	t.Run("buffered_mut", func(t *testing.T) {
+		t.Parallel()
+		ext := &ExternDecl{
+			CName:      "open_mut",
+			Name:       "open_mut",
+			Params:     []Param{{Name: "a", Mode: ModeMut}},
+			ParamTypes: []*Type{TypeU8},
+			ReturnType: resType,
+		}
+		for _, tc := range []struct {
+			name string
+			line string
+		}{
+			{"bad mut too short", "call open_mut x11 = #1 x\n"},
+			{"bad mut extra word", "call open_mut x11 = #1 xaa xbb\n"},
+			{"bad mut missing LF", "call open_mut x11 = #1 xaa"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				buf := []byte{0x11}
+				slots := []localSlot{{mem: &memObj{buf: buf}, off: 0}}
+				rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, DefaultRecordVersion)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stop := catchStop(func() { rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots) })
+				if stop == nil || stop.Code != "R0601" {
+					t.Fatalf("got stop %+v, want R0601", stop)
+				}
+				if buf[0] != 0x11 {
+					t.Fatalf("mut argument was modified on R0601: got %x, want 11", buf)
+				}
+				if rec.nextRes != 0 {
+					t.Fatalf("nextRes was advanced on R0601: got %d, want 0", rec.nextRes)
+				}
+			})
+		}
+
+		buf := []byte{0x11}
+		slots := []localSlot{{mem: &memObj{buf: buf}, off: 0}}
+		rec, err := newRecord(strings.NewReader(testHead+"call open_mut x11 = #1 xaa\n"), testHash, DefaultRecordVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stop := catchStop(func() { rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots) }); stop != nil {
+			t.Fatalf("good buffered mut call stopped with %+v, want nil", stop)
+		}
+		if buf[0] != 0xaa {
+			t.Fatalf("mut argument = %x, want aa", buf)
+		}
+		if rec.nextRes != 1 {
+			t.Fatalf("nextRes after good buffered mut call = %d, want 1", rec.nextRes)
+		}
+	})
+
+	t.Run("seek_mut", func(t *testing.T) {
+		t.Parallel()
+		const bigLen = recordBufSize // 16 KiB bytes -> 32 KiB hex > recordBufSize
+		in := bytes.Repeat([]byte{0x11}, bigLen)
+		inHex := hex.EncodeToString(in)
+		outHex := strings.Repeat("cc", bigLen)
+		ext := &ExternDecl{
+			CName:      "open_big",
+			Name:       "open_big",
+			Params:     []Param{{Name: "s", Mode: ModeMut}},
+			ParamTypes: []*Type{NewSliceType(TypeU8)},
+			ReturnType: resType,
+		}
+		pfx := "call open_big x" + inHex + " = #1 "
+
+		for _, tc := range []struct {
+			name string
+			line string
+		}{
+			{"truncated", pfx + "x" + outHex[:len(outHex)-2] + "\n"},
+			{"missing LF", pfx + "x" + outHex},
+			{"extra word", pfx + "x" + outHex + " xff\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				buf := append([]byte(nil), in...)
+				slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: bigLen}}}
+				rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, DefaultRecordVersion)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stop := catchStop(func() { rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots) })
+				if stop == nil || stop.Code != "R0601" {
+					t.Fatalf("got stop %+v, want R0601", stop)
+				}
+				if !bytes.Equal(buf, in) {
+					t.Fatalf("mut argument was modified on R0601")
+				}
+				if rec.nextRes != 0 {
+					t.Fatalf("nextRes was advanced on R0601: got %d, want 0", rec.nextRes)
+				}
+			})
+		}
+
+		buf := append([]byte(nil), in...)
+		slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: bigLen}}}
+		rec, err := newRecord(strings.NewReader(testHead+pfx+"x"+outHex+"\n"), testHash, DefaultRecordVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stop := catchStop(func() { rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots) }); stop != nil {
+			t.Fatalf("good seek mut call stopped with %+v, want nil", stop)
+		}
+		if !bytes.Equal(buf, bytes.Repeat([]byte{0xcc}, bigLen)) {
+			t.Fatalf("mut argument was not updated")
+		}
+		if rec.nextRes != 1 {
+			t.Fatalf("nextRes after good seek mut call = %d, want 1", rec.nextRes)
+		}
+	})
+}
+
 // TestReplayExternRefBoolInvalidByte checks 27.4: a ref bool argument only
 // matches x00 or x01 in the record; x02 stops with R0601.
 func TestReplayExternRefBoolInvalidByte(t *testing.T) {
