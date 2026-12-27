@@ -73,10 +73,9 @@ no further human check:
    grammar and the tokens have not changed since.
 2. No other pull request of the version is open, no issue of its milestone is
    open except `non-blocking` ones, and no `change-request` issue is open that
-   affects the freeze: one that would change the specification, a decision it
-   rests on or these conditions. The freeze pull request says why each other
-   open one does not. If that is unclear, Claude Code asks the maintainer
-   (`needs-human`) and the freeze waits.
+   would change the specification, a decision it rests on or these conditions.
+   The freeze pull request says why each other open one would not. If unclear,
+   Claude Code asks the maintainer (`needs-human`) and the freeze waits.
    Only Claude Code adds `non-blocking`, as
    [`review-tiers.md`](review-tiers.md#blocking-or-not) says. Moving an issue to a later milestone needs the
    maintainer (`needs-human`).
@@ -205,9 +204,9 @@ Implementers do not get the design documents. A specification:
 
 ## Reference interpreter
 
-An interpreter written only from the specification. It runs only programs that the compiler
-accepts and does not implement compile-time checks (D23). The same programs, also
-random ones, run on both and the results are compared.
+A simple interpreter written only from the specification. It runs only programs that the compiler
+accepts and does not implement compile-time checks (D23). The same programs run on
+both and the results are compared. Random programs can be compared too.
 
 - From v0.0.2 the interpreter watches for invalid memory access at run time,
   catching programs that slipped past the static checks.
@@ -564,7 +563,7 @@ specification".
   reads.
 - **Frozen versions.** An accepted specification is not edited. A mistake in
   it is listed in `spec/<version>-errata.md` and fixed in the next version.
-- **One file per section from v0.0.2**, in `spec/<version>/`.
+- **One file per section number from v0.0.2**, in `spec/<version>/`.
 
 ### Keeping CI fast
 
