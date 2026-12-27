@@ -73,7 +73,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `cgen/cpool.go` | Pool built-in calls (§20) |
 | `cgen/crecord.go` | External call tracing and resource values (§§18, 19.5, 27) |
 | `cgen/cruntime.go` | Embedded runtime, entry point and stop locations (§§11, 14.8, 14.12, 18, 23, 27.5) |
-| `cgen/csaves.go` | Saved pool layouts and built-in calls (§32) |
+| `cgen/csaves.go` | Saved pool layouts and built-in calls (v0.2.0 §32) |
 | `cgen/csymbols.go` | Runtime symbol tracking for stack reports (§§11.8, 14) |
 | `cgen/ctagged.go` | Tagged types, case values and match translation (§§5.13–5.14, 7.10, 14) |
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |

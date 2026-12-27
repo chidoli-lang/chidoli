@@ -46,8 +46,10 @@ static inline uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *fr
         }
         *free_slot = slots[slot].row_or_next & CHD_POOL_END;
     } else {
-        if (*fresh == cap || low == UINT32_MAX)
+        if (*fresh == cap)
             chd_stop("R0506", line, column, "insert into full pool");
+        if (low == UINT32_MAX)
+            chd_stop("R0506", line, column, "pool generations exhausted");
         slot = (*fresh)++;
         slots[slot].gen = low;
     }
