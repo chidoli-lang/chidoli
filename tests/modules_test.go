@@ -53,6 +53,8 @@ var unusableModuleNames = map[string]bool{
 	"f32x4": true, "f32x8": true, "boolx4": true, "boolx8": true,
 	"load4": true, "load8": true, "store4": true, "store8": true,
 	"any_of": true, "all_of": true, "count_of": true,
+	"Saves": true, "alloc_saves": true, "save": true, "restore": true,
+	"append_bytes": true, "read_bytes": true,
 	// 23.7 The main module cannot be imported.
 	"main": true,
 }
