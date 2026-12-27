@@ -1902,7 +1902,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	}
 	call.Kind = kind
 	// Borrowed and copied arguments are typed by their mode; the cases below
-	// type the arguments passed as values.
+	// type value arguments and ref arguments whose expected type comes from
+	// the call (alloc_saves, save, restore).
 	for i, p := range info.params {
 		switch p.mode {
 		case argValue:
@@ -1915,6 +1916,9 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 				c.checkExpr(call.Args[i], p.typ)
 			}
 		case argRef:
+			if kind == CallAllocSaves || kind == CallSave || kind == CallRestore {
+				continue
+			}
 			if p.typ != nil && p.typ.Kind == TySlice {
 				c.checkSliceArg(call.Args[i], p.typ, true)
 			} else {
@@ -2129,7 +2133,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if expected.Kind != TySaves {
 			failf("E4001: alloc_saves() with non-saves expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
-		wt := args[1].GetType()
+		wt := c.checkExpr(args[1], expected.Elem)
 		if wt == nil || !wt.Equal(expected.Elem) {
 			pos := exprPos(args[1])
 			failf("E4001: alloc_saves() world type mismatch at %d:%d", pos.Line, pos.Col)
@@ -2147,7 +2151,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			pos := exprPos(args[1])
 			failf("E4001: save() index must be an integer at %d:%d", pos.Line, pos.Col)
 		}
-		wt := args[2].GetType()
+		wt := c.checkExpr(args[2], st.Elem)
 		if wt == nil || !wt.Equal(st.Elem) {
 			pos := exprPos(args[2])
 			failf("E4001: save() world type mismatch at %d:%d", pos.Line, pos.Col)
@@ -2158,7 +2162,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			pos := exprPos(args[0])
 			failf("E4001: restore() target is not a pool or pool struct at %d:%d", pos.Line, pos.Col)
 		}
-		st := args[1].GetType()
+		st := c.checkExpr(args[1], NewSavesType(wt))
 		if st == nil || st.Kind != TySaves || !st.Elem.Equal(wt) {
 			pos := exprPos(args[1])
 			failf("E4001: restore() saves type mismatch at %d:%d", pos.Line, pos.Col)

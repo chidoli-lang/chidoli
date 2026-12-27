@@ -2,6 +2,7 @@ package interp
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -385,5 +386,166 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 	}
 	if p3.lowGen != 1 || p3.length != 1 {
 		t.Fatalf("R0509 modified pool: lowGen=%d length=%d, want 1, 1", p3.lowGen, p3.length)
+	}
+}
+
+func TestSavesExpectedTypeErrorsAndEvalOrder(t *testing.T) {
+	t.Parallel()
+
+	// 32.2 and 13.3: when the outer expected type or first argument is wrong
+	// or missing, the ref argument has an unknown expected type, so the error
+	// is on the outer call and not E4009 on the nested alloc_pool/alloc_saves.
+	errCases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "alloc_saves_no_expected_with_alloc_pool",
+			src: `fn main() {
+    arena a(256) {
+        arena b(128) {
+            let s = alloc_saves(mut a, alloc_pool(mut b, 4), 2)
+        }
+    }
+}
+`,
+			want: "E4009: alloc_saves() without expected saves type at 4:21",
+		},
+		{
+			name: "alloc_saves_wrong_expected_with_alloc_pool",
+			src: `fn main() {
+    arena a(256) {
+        arena b(128) {
+            let s: i64 = alloc_saves(mut a, alloc_pool(mut b, 4), 2)
+        }
+    }
+}
+`,
+			want: "E4001: alloc_saves() with non-saves expected type at 4:26",
+		},
+		{
+			name: "save_wrong_first_with_alloc_pool",
+			src: `fn main() {
+    arena b(128) {
+        var n: i64 = 0
+        save(mut n, 0, alloc_pool(mut b, 4))
+    }
+}
+`,
+			want: "E4001: save() target is not a Saves at 4:18",
+		},
+		{
+			name: "restore_wrong_first_with_alloc_saves",
+			src: `fn main() {
+    arena a(512) {
+        var n: i64 = 0
+        var other: Pool[i64] = alloc_pool(mut a, 4)
+        restore(mut n, alloc_saves(mut a, other, 1), 0)
+    }
+}
+`,
+			want: "E4001: restore() target is not a pool or pool struct at 5:21",
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			toks, err := Lex([]byte(tc.src))
+			if err != nil {
+				t.Fatalf("Lex: %v", err)
+			}
+			prog, err := Parse(toks)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			_, err = Check(prog)
+			if err == nil {
+				t.Fatalf("Check succeeded, want %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Check error = %q, want substring %q", err.Error(), tc.want)
+			}
+		})
+	}
+
+	// 32.2: arguments are evaluated once, from left to right.
+	evalCases := []struct {
+		name     string
+		src      string
+		wantOut  string
+		wantStop string
+	}{
+		{
+			name: "alloc_saves_eval_order",
+			src: `fn tick(v: i64) -> i64 {
+    print(v)
+    return v
+}
+
+fn main() {
+    arena a(512) {
+        arena b(128) {
+            var s: Saves[Pool[i64]] = alloc_saves(mut a, alloc_pool(mut b, tick(2)), tick(1))
+        }
+    }
+}
+`,
+			wantOut: "2\n1\n",
+		},
+		{
+			name: "save_eval_order",
+			src: `fn tick(v: i64) -> i64 {
+    print(v)
+    return v
+}
+
+fn main() {
+    arena a(512) {
+        arena b(128) {
+            var p: Pool[i64] = alloc_pool(mut a, 4)
+            var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
+            save(mut s, tick(0), alloc_pool(mut b, tick(4)))
+        }
+    }
+}
+`,
+			wantOut:  "0\n4\n",
+			wantStop: "R0510",
+		},
+		{
+			name: "restore_eval_order",
+			src: `fn tick(v: i64) -> i64 {
+    print(v)
+    return v
+}
+
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        var other: Pool[i64] = alloc_pool(mut a, 4)
+        restore(mut p, alloc_saves(mut a, other, tick(1)), tick(0))
+    }
+}
+`,
+			wantOut:  "1\n0\n",
+			wantStop: "R0510",
+		},
+	}
+	for _, tc := range evalCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop := runPoolProg(t, tc.src, 0, 1)
+			if out != tc.wantOut {
+				t.Fatalf("stdout = %q, want %q (stop=%+v)", out, tc.wantOut, stop)
+			}
+			if tc.wantStop == "" {
+				if stop != nil {
+					t.Fatalf("unexpected stop: %+v", stop)
+				}
+			} else if stop == nil || stop.Code != tc.wantStop {
+				t.Fatalf("stop = %+v, want %s", stop, tc.wantStop)
+			}
+		})
 	}
 }
