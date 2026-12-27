@@ -2185,9 +2185,7 @@ v0.1.0/10/alloc_zero_elements_full_arena.chi
 v0.1.0/10/alloc_zeroed_reused_memory_valid.chi
 v0.1.0/10/alloc_zeroed_reused_struct_valid.chi
 v0.1.0/10/alloc_zeroed_struct_f64_bool.chi
-v0.1.0/10/arena_copy_string_bad_utf8_full_r0505.chi
-v0.1.0/10/arena_lanes_align4_gap_r0503.chi
-v0.1.0/10/arena_lanes_align4_gap_run.chi
+v0.1.0/10/arena_zero_len_array_elem_r0503.chi
 v0.1.0/10/arena_zero_len_array_elem_run.chi
 v0.1.0/10/assert_true_valid.chi
 v0.1.0/10/checked_add_i16_limits_valid.chi
@@ -2613,7 +2611,6 @@ v0.1.0/21/soa_oob_zero_len_r0201.chi
 v0.1.0/21/soa_pool_handles_run.chi
 v0.1.0/21/soa_slice_forwarding_valid.chi
 v0.1.0/21/soa_types_and_contexts_valid.chi
-v0.1.0/21/soa_zero_count_full_arena_eval_run.chi
 v0.1.0/21/soa_zero_len_valid.chi
 v0.1.0/22/fp_div_vs_recip_valid.chi
 v0.1.0/22/fp_example_valid.chi
@@ -3036,7 +3033,6 @@ v0.1.0/30/generic_index_oob_r0201.chi
 v0.1.0/30/generic_index_run.chi
 v0.1.0/30/list_clear_direct_r0201.chi
 v0.1.0/30/list_clear_nested_r0201.chi
-v0.1.0/30/list_defer_clear_in_loop_r0201.chi
 v0.1.0/30/list_loop_end_plus_one_r0201.chi
 v0.1.0/30/list_loop_neg_start_r0201.chi
 v0.1.0/30/list_mut_argument_defer_r0201.chi

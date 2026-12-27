@@ -1,6 +1,7 @@
 // rule: 26.1, 26.6, 24.3
 // expect: run
 // stdout:
+// 1
 // 7
 // end
 resource File
@@ -10,7 +11,9 @@ fn consume_opt(f: move Option[File]) {
         Some(x) {
             consume_opt(Some(move x))
         }
-        None {}
+        None {
+            print(1)
+        }
     }
 }
 
