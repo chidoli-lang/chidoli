@@ -75,6 +75,7 @@ func (g *generator) laneGroups(at lexer.Position, t check.Type, bits bool, op, a
 func (g *generator) laneTransfer(at lexer.Position, b builtin.Function, unsigned bool, t check.Type, args []string) string {
 	xs, i := args[0], args[1]
 	negative := ""
+	// Preserve the separate sign check required by 28.6 for signed indices.
 	if !unsigned {
 		negative = i + " < 0 || "
 	}

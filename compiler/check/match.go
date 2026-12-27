@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 )
 
 func (c *checker) match(n *ast.Match) {
@@ -115,22 +116,17 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union, k
 			pattern += "(" + binding + ")"
 		}
 		help = "Write the case as its value is written: `" + pattern + " {`."
-	case optionKind:
+	case optionKind, resultKind:
 		if p.Union.Text == "" {
-			switch name {
-			case "None":
-				return nil, 0, true
-			case "Some":
-				return t.elem, 1, true
+			option := t.kind == optionKind
+			payloads := [2]*checkedType{t.elem, t.errType}
+			if option {
+				payloads = [2]*checkedType{nil, t.elem}
 			}
-		}
-	case resultKind:
-		if p.Union.Text == "" {
-			switch name {
-			case "Ok":
-				return t.elem, 0, true
-			case "Err":
-				return t.errType, 1, true
+			for tag, caseName := range builtin.CaseNames(option) {
+				if name == caseName {
+					return payloads[tag], tag, true
+				}
 			}
 		}
 	default:
@@ -151,12 +147,10 @@ func missingCases(t *checkedType, seen map[string]bool) string {
 		for _, item := range t.cases {
 			add(item.Name.Text)
 		}
-	} else if t.kind == optionKind {
-		add("None")
-		add("Some")
 	} else {
-		add("Ok")
-		add("Err")
+		for _, name := range builtin.CaseNames(t.kind == optionKind) {
+			add(name)
+		}
 	}
 	return "Write an arm for each missing case: " + strings.Join(missing, ", ") + "."
 }

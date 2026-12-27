@@ -87,6 +87,27 @@ fn main() {}
 	}
 }
 
+// 28.6 emits a separate sign test for signed indices.
+func TestLaneTransferSignedGuard(t *testing.T) {
+	code := translateConstantData(t, `fn load_at(xs: ref []f32, i: i64) -> f32x4 {
+    return load4(xs, i)
+}
+
+fn store_at(xs: mut []f32, i: i64, v: f32x8) {
+    store8(mut xs, i, v)
+}
+
+fn main() {}
+`)
+	pattern := regexp.MustCompile(`if \(\w+ < 0 \|\| \(uint64_t\)\w+\.len < [48] \|\| .*chd_stop\("R0201"`)
+	for _, name := range []string{"load_at", "store_at"} {
+		body := generatedFunction(t, code, name)
+		if !pattern.MatchString(body) {
+			t.Errorf("missing signed span guard in %s:\n%s", name, body)
+		}
+	}
+}
+
 // 28.6 and 11.8. Repeating lane expressions adds straight-line work
 // without adding C loops, assignments of single lanes, whose subscripts a
 // sanitizer checks, or growing the function's vector scratch.

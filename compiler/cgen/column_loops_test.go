@@ -11,6 +11,23 @@ import (
 
 const loopDefinition = `static inline __attribute__\(\(always_inline\)\) void `
 
+// 21.8 checks the aligned start and the element count before computing bytes.
+func TestColumnAllocationCapacityGuard(t *testing.T) {
+	code := translateConstantData(t, `fn main() {
+    arena mem(9) {
+        let used: []u8 = alloc_zeroed(mut mem, 9)
+        let xs: soa []Vec2 = alloc_zeroed(mut mem, used.len)
+        print(xs.len)
+    }
+}
+`)
+	body := generatedFunction(t, code, "main")
+	pattern := regexp.MustCompile(`if \(\w+ > \w+->cap \|\| \w+ > \w+->cap - \w+\) chd_stop\("R0503"`)
+	if !pattern.MatchString(body) {
+		t.Fatalf("missing column capacity guard:\n%s", body)
+	}
+}
+
 func loopFunctionNames(code, owner string) []string {
 	pattern := regexp.MustCompile(`(?m)^` + loopDefinition + `(chdg_[0-9]+_chdu_` + owner + `)\(`)
 	var names []string

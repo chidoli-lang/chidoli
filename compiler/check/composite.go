@@ -17,7 +17,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		}
 		return e
 	}
-	if name == "None" {
+	if name == builtin.NoneCase {
 		c.wrongName(n.Callee)
 		return invalid()
 	}
@@ -394,7 +394,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		return invalid()
 	}
 	first := func(t *checkedType, copyValue bool) expression {
-		if name.Text != "Err" && moving(args[0].Value) {
+		if b.ForwardsResource() && moving(args[0].Value) {
 			return c.expr(args[0].Value, t)
 		}
 		return c.unmarkedArgument(args[0], t, copyValue)

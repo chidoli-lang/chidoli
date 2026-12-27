@@ -94,7 +94,7 @@ func (f *flowCheck) checkBorrows() {
 	clear(f.sharedArena)
 }
 
-// Insert every maximal place once, then query only mut paths. Each step
+// Insert each place use, then query only mut paths. Each step
 // costs one trie lookup. Index expressions have their own places in f.expr.
 func (f *flowCheck) borrowPath(t *placeTrie, node ast.Expr, insert bool) bool {
 	var inline [8]placeStep
@@ -106,7 +106,8 @@ collect:
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			steps = append(steps, placeStep{field: n.Name.Text})
-			if len(steps) == 1 && f.expression(n).place == ColumnPlace {
+			// A whole-column argument has the same path as an element field (21.10).
+			if f.expression(n).place == ColumnPlace {
 				steps = append(steps, placeStep{})
 			}
 			node = n.Base
@@ -122,8 +123,10 @@ collect:
 	}
 	for i := len(steps) - 1; i >= 0; i-- {
 		f.borrowSteps++
-		if !insert && t.end {
-			return true // Another place ends at a proper prefix.
+		// A recorded prefix overlaps every longer query (8.7).
+		// A longer insertion already counted its use here and ignores the result.
+		if t.end {
+			return true
 		}
 		step := steps[i]
 		child := t.children[step]

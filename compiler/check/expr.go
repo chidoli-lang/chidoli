@@ -129,7 +129,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		if !c.available(n.Ref) {
 			return invalid()
 		}
-		if n.Ref.Unqualified() == "None" {
+		if n.Ref.Unqualified() == builtin.NoneCase {
 			return c.constructor(n.Ref, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
 		if l := c.locals[n.Ref.Unqualified()]; l != nil {

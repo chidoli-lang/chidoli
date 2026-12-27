@@ -1,6 +1,9 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+)
 
 var anyList = &checkedType{kind: listKind}
 var anyPool = &checkedType{kind: poolKind}
@@ -106,7 +109,7 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 
 func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sliceArgument) expression {
 	// None has the syntax of a place, but its type comes from the parameter.
-	if name, ok := ungroup(node).(*ast.Name); ok && name.Ref.Text == "None" {
+	if name, ok := ungroup(node).(*ast.Name); ok && name.Ref.Text == builtin.NoneCase {
 		// Leave comparison to borrowType. An unknown length can make
 		// even a comparison with the same type undetermined.
 		return c.recordBodyExpr(name, c.exprType(node, want))

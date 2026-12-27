@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"slices"
 	"testing"
@@ -43,11 +44,7 @@ func TestBuiltinDispatch(t *testing.T) {
 			}
 			for _, item := range requireBuiltinNode[*ast.CompositeLit](t, value.Values[0]).Elts {
 				pair := requireBuiltinNode[*ast.KeyValueExpr](t, item)
-				name := requireBuiltinNode[*ast.BasicLit](t, pair.Key)
-				if name.Kind != token.STRING {
-					t.Fatalf("expected a builtin name, got %s", name.Kind)
-				}
-				e := entry{name: name.Value}
+				e := entry{name: types.ExprString(pair.Key)}
 				for _, field := range requireBuiltinNode[*ast.CompositeLit](t, pair.Value).Elts {
 					f := requireBuiltinNode[*ast.KeyValueExpr](t, field)
 					switch requireBuiltinNode[*ast.Ident](t, f.Key).Name {
