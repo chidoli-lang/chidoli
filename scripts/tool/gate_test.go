@@ -268,6 +268,127 @@ func TestGateSearch(t *testing.T) {
 	})
 }
 
+// TestGateSearchFix holds the fix that is on the search's record (#1077): it
+// counts only if it closes the fault and changes more than tests.
+func TestGateSearchFix(t *testing.T) {
+	const filesPath = "pulls/4/files?per_page=100"
+	files := func(names ...string) string {
+		var list []string
+		for _, name := range names {
+			list = append(list, fmt.Sprintf(`{"filename":%q,"status":"modified"}`, name))
+		}
+		return "[" + strings.Join(list, ",") + "]"
+	}
+	// Both ways onto the record: the search's timeline and its done comment.
+	ways := []struct {
+		name string
+		link func(gateFixture)
+	}{
+		{"timeline", func(f gateFixture) { f.add(holeTimeline, fixtureCross(4)) }},
+		{"comment", func(f gateFixture) { f.replace(donePath, "#8", "#8 #4") }},
+	}
+	check := func(name, body, changed string, status int, want string) {
+		for _, way := range ways {
+			t.Run(name+"/"+way.name, func(t *testing.T) {
+				f := newGateFixture()
+				way.link(f)
+				f["pulls/4"] = fixturePull(4, body)
+				f[filesPath] = changed
+				f.check(t, true, status, want)
+			})
+		}
+	}
+	const fixed, missing = "ok   #3 has a merged fix\n", "FAIL #3 has no merged fix\n"
+
+	for _, file := range []string{
+		"interp/check.go", "compiler/cgen/cgen.go", "bench/runtime/main.go", "scripts/check.sh",
+		// Near the names of tests, but not tests.
+		"compiler/tests/a.go", "tests.go", "interp/test.go", "interp/a_test.go.txt", "interp/mytestdata/a.go",
+		"compiler/check/conformance.txt", "conformance.txt",
+	} {
+		check("more than tests: "+file, "Closes #3.", files("tests/v1/a.chi", file, "interp/conformance.txt"), 0, fixed)
+	}
+	check("the change outside the tests on a later page", "Closes #3.", files("tests/v1/a.chi")+files("interp/check.go"), 0, fixed)
+
+	for _, tests := range [][]string{
+		{"tests/v1/a.chi"}, {"tests/help_test.go"}, {"compiler/conformance.txt"}, {"interp/conformance.txt"},
+		{"interp/saves_test.go"}, {"compiler/check/a_test.go"}, {"compiler/cmd/chidoli/testdata/a.txt"}, {"testdata/a.txt"},
+		{"tests/v1/a.chi", "tests/help_test.go", "compiler/conformance.txt", "interp/conformance.txt", "interp/saves_test.go"},
+		{},
+	} {
+		check("only tests: "+strings.Join(tests, " "), "Closes #3.", files(tests...), 1, missing)
+	}
+	t.Run("a file moved into the tests", func(t *testing.T) {
+		f := newGateFixture()
+		f.add(holeTimeline, fixtureCross(4))
+		f["pulls/4"] = fixturePull(4, "Closes #3.")
+		f[filesPath] = `[{"filename":"tests/a.go","status":"renamed","previous_filename":"interp/a.go"}]`
+		f.check(t, true, 1, missing)
+	})
+
+	for _, body := range []string{
+		"Close #3", "closes #3.", "CLOSED #3", "Fix #3", "Fixes: #3", "fixed #3, #4", "Resolve #3", "resolves  #3", "(Resolved #3)",
+		"Found by #1.\n\nCloses #3.\n",
+	} {
+		check("closes: "+body, body, files("interp/check.go"), 0, fixed)
+	}
+	for _, body := range []string{
+		"Fixes the fault of #3.", "Refs #3.", "#3", "Closes #4, #3.", "Closes #31 and #3", "Closes #3.1 and #3", "Closes other/repo#3 and #3",
+		"Closes#3 and #3", "Encloses #3", "auto-fixes #3", "Closing #3", "Closes\n#3",
+	} {
+		check("does not close: "+body, body, files("interp/check.go"), 1, missing)
+	}
+	t.Run("closed only in the title", func(t *testing.T) {
+		f := newGateFixture()
+		f.add(holeTimeline, fixtureCross(4))
+		f.replace("pulls/4", `"body":"Fixes the fault of #3."`, `"title":"Fixes #3","body":""`)
+		f[filesPath] = files("interp/check.go")
+		f.check(t, true, 1, missing)
+	})
+
+	// A fault in the tests is fixed by a pull request that only changes tests.
+	// It counts as before when it is not on the search's record.
+	t.Run("only tests, not on the record", func(t *testing.T) {
+		f := newGateFixture()
+		f[filesPath] = files("tests/help_test.go")
+		f.check(t, true, 0, fixed)
+	})
+
+	// The older conditions hold for it as well.
+	for _, tc := range []struct{ name, path, old, new, want string }{
+		{"merged before the fault", "pulls/4", "2026-01-05", "2025-06-01", missing},
+		{"merged at the fault's creation", inventory, "01-01", "01-05", missing},
+		{"not merged", "pulls/4", "true", "false", missing},
+		{"mentioned after the merge", faultTimeline, "01-02", "01-06", missing},
+		{"not on the fault's timeline", faultTimeline, fixtureCross(4), "", missing},
+		{"fault still open", inventory, `"closed","comments":0,"state_reason"`, `"open","comments":0,"state_reason"`, "#3 fault is not completed"},
+		{"files unreadable", filesPath, "[", "{", "FAIL cannot read " + filesPath},
+		{"file without a name", filesPath, "interp/check.go", "", "FAIL #4 has a changed file without a name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGateFixture()
+			f.add(holeTimeline, fixtureCross(4))
+			f["pulls/4"] = fixturePull(4, "Closes #3.")
+			f[filesPath] = files("interp/check.go")
+			f.check(t, true, 0, fixed)
+			f.replace(tc.path, tc.old, tc.new)
+			f.check(t, true, 1, tc.want)
+		})
+	}
+
+	// #8 is on the search's record and only keeps programs. It does not hide
+	// the real fix, #4, and does not stand in for it.
+	t.Run("beside a fix of its own", func(t *testing.T) {
+		f := newGateFixture()
+		f.add(faultTimeline, fixtureCross(8))
+		f["pulls/8"] = fixturePull(8, "Closes #3.")
+		f["pulls/8/files?per_page=100"] = files("tests/v1/a.chi")
+		f.check(t, true, 0, fixed)
+		f.replace(faultTimeline, fixtureCross(4), "")
+		f.check(t, true, 1, missing)
+	})
+}
+
 // addOffer adds #n, an open pull request that offers v1.11.0, linked to the
 // search for holes and to its fault.
 func (f gateFixture) addOffer(n int) {

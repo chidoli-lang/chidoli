@@ -37,10 +37,13 @@ records, not the work: running a real search stays the orchestrator's duty.
   with one App comment starting `Hole search done:`, with the lines
   `Programs tried: <n>` (at least 1) and `Faults: none` or
   `Faults: #<a>, #<b>`, and the issue is closed then. A fault issue is
-  closed as completed once its fix is merged: a pull request that names it,
-  is not one of the search's and merged after the fault was opened; no pull
-  request that names it may be left open. One that turns out not to be a
-  fault goes to the maintainer; it passes only when closed as not planned
+  closed as completed once its fix is merged: a pull request that names it
+  and merged after the fault was opened; no pull request that names it may
+  be left open. One that the search's timeline or closing comment names
+  counts only if its description closes the fault (`Closes #<n>`) and it
+  changes more than tests: a file outside `tests/` and `testdata/` that is
+  no `_test.go` and neither `conformance.txt`. A fault that is none
+  goes to the maintainer; it passes only when closed as not planned
   after the maintainer's comment beginning `Not a fault`. The codebase
   review issue is opened only after the search ends.
 - **Deferred improvements.** The review opens each one in the next version's
@@ -73,13 +76,10 @@ records, not the work: running a real search stays the orchestrator's duty.
   each row, and one row's title names other versions. For the first line of
   each issue it lists, citing #389, to v0.0.4, the version is read from that
   prose (exactly one mention, outside the rows) instead of the row; nothing
-  else about the rules changes. This is a migration step, not an exception:
-  the check holds it to #389 and v0.0.4 (a test fails if it is widened),
-  and every later pull request names the version on each row.
-  It ends with v0.0.4: `--before-acceptance` of v0.0.4 fails while an issue
-  #389 defers is open, so each is done, closed or deferred again by a
-  decision of its own under the rules above. After that the check keeps it
-  only to read those fifteen past lines.
+  else about the rules changes. The check holds it to #389 and v0.0.4 (a
+  test fails if it is widened), and every later pull request names the
+  version on each row. It ended with v0.0.4; the check keeps it only to
+  read those fifteen past lines.
 
 ## Who reviews what
 
