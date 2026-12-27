@@ -1828,7 +1828,9 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		{"map_bool_key", 25, reMatch(`Map\[bool, `)},
 		{"map_handle_key", 25, reMatch(`Map\[Handle\[i32\], `)},
 		{"map_cap_zero", 20, reMatch(`alloc_map\(mut [a-z0-9_]+, 0\)`)},
-		// Rule 25.2: writing a map row via m.values[i] = ...
+		// Rule 25.2: writing a map row via m.values[i] = ...; the pattern
+		// guards the statement in the program and the statistic guards that it
+		// runs.
 		{"map_row_write", 80, func(p modProgram) bool { return p.stats.mapRowWrite && reMapRowWrite.MatchString(p.mainSrc) }},
 		{"map_remove_moves_row", 60, func(p modProgram) bool { return p.stats.mapMovesRow }},
 		{"map_full_and_room_again", 30, func(p modProgram) bool { return p.stats.mapFullToRoom }},

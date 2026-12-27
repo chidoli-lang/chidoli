@@ -2687,6 +2687,32 @@ func TestCountLexTokens(t *testing.T) {
 	})
 }
 
+// TestFirstPhase1LexLimitOffset checks the phase 1 identifier-length and
+// open-bracket limits of rule 12.6.
+func TestFirstPhase1LexLimitOffset(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		src     string
+		wantOff int
+		wantOK  bool
+	}{
+		{"ident_255", strings.Repeat("a", maxIdentLimit), 0, false},
+		{"close_at_zero_then_257_open", "))" + strings.Repeat("(", limitBrackets+1), 2 + limitBrackets, true},
+		{"mismatched_close_then_256_open", "(]" + strings.Repeat("(", limitBrackets), 0, false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			off, ok := firstPhase1LexLimitOffset([]byte(tc.src))
+			if ok != tc.wantOK || off != tc.wantOff {
+				t.Fatalf("firstPhase1LexLimitOffset(%s) = (%d, %v), want (%d, %v)", tc.name, off, ok, tc.wantOff, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestFmtPhase7GenericUseE9001(t *testing.T) {
 	t.Parallel()
 	// The four phase 7 generic E9001 tests under v0.0.7/24/ must all give false.

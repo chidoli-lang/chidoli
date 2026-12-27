@@ -1934,7 +1934,12 @@ func typeExprFor(t *interp.Type) interp.TypeExpr {
 func writesPoolSoa(s interp.Stmt, fn string) bool {
 	switch st := s.(type) {
 	case *interp.AssignStmt:
-		return poolSoaTarget(st.Target, fn)
+		if poolSoaTarget(st.Target, fn) {
+			return true
+		}
+		// Rule 10.10: `hs[i] = insert(mut p, v)` writes an element into pool p.
+		c, ok := st.Value.(*interp.CallExpr)
+		return ok && c.Kind == interp.CallInsert
 	case *interp.CallStmt:
 		for i, isMut := range st.Call.ArgMut {
 			if !isMut {
@@ -2156,9 +2161,9 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1649 of 1868 (88.28%).
+	// Measured: 1703 of 1922 (88.61%).
 	const programs, minPercent = 60, 80
-	total, seen, colCallsSeen, letInsertsSeen := 0, 0, 0, 0
+	total, seen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
 		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
@@ -2175,6 +2180,7 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		var isMatch []bool
 		var callees []string
 		var insertTypes []*interp.Type
+		var isAssignInsert []bool
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
@@ -2191,6 +2197,13 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					insType = ld.ResolvedType
 				}
 				insertTypes = append(insertTypes, insType)
+				assignIns := false
+				if as, ok := s.(*interp.AssignStmt); ok {
+					if c, ok := as.Value.(*interp.CallExpr); ok && c.Kind == interp.CallInsert {
+						assignIns = true
+					}
+				}
+				isAssignInsert = append(isAssignInsert, assignIns)
 			}
 			return false
 		})
@@ -2243,6 +2256,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				if insertTypes[i] != nil {
 					letInsertsSeen++
 				}
+				if isAssignInsert[i] {
+					assignInsertsSeen++
+				}
 			}
 		}
 	}
@@ -2255,8 +2271,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if letInsertsSeen == 0 {
 		t.Fatal("no let insert(...) pool writes observed")
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, soa_col_touch=%d, let_insert=%d); the others: %v",
-		seen, total, 100*float64(seen)/float64(total), colCallsSeen, letInsertsSeen, unseen)
+	if assignInsertsSeen == 0 {
+		t.Fatal("no assign insert(...) pool writes observed")
+	}
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), colCallsSeen, letInsertsSeen, assignInsertsSeen, unseen)
 }
 
 // TestRandomLanesStoresObserved deletes each call statement of store4 and
