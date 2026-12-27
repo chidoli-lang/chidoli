@@ -197,16 +197,16 @@ write-back. The forms, and the result of the trial, are in
 ## Saving and converting state
 
 Data contains no pointers, so values can be written out as bytes and read
-back. Handles are integers too, and after reading back, the generation check
-applies when they are used; but restoring the state of a pool itself (its
-slot generations and pool id) could revive stale handles, so that part needs
-its own design (level 1 below). Levels 1 and 2 are not in v0.0.4 (1.2).
-There are three levels:
+back. Handles are the exception: pool ids and generations mean something in one
+run only. In memory, simply copying back the state of a pool (its slot
+generations) could let an old handle find a new element.
+[`syntax-v0.2.0.md`](syntax-v0.2.0.md) proposes the forms of levels 1 and 2 and
+a rule that prevents this. There are three levels:
 
 | Level | Use | Method | Language addition |
 | --- | --- | --- | --- |
-| 1 | Rollback, replay, save states (same executable) | Copy pools and arenas wholesale into a region of the same capacity. Waits for its own design: copying or restoring slot generations and pool ids could let the old handle of a removed element find a new one, which is why copying a whole pool is not in v0.0.4 (#421) | Built-in duplicate operation |
-| 2 | Networking, save data between the same version | Built-ins that turn values into bytes. Byte order and field order are fixed by the spec; reading back validates and returns `Result` | `to_bytes` and `from_bytes` |
+| 1 | Rollback, replay, save states (same executable) | Copy a struct with its pools into room of the same capacity and back. No slot gives out a generation twice, also after a restore, so a handle never finds an element other than its own | `Saves[T]`, `save` and `restore` |
+| 2 | Networking, save data between the same version | Built-ins that turn values into bytes. Byte order and field order are fixed by the spec; reading back validates and returns `Option`. Values with handles are not allowed | `append_bytes` and `read_bytes` |
 | 3 | Save data across versions, editor property panels | A compiler command emits per-type read/write functions as ordinary source code | None (a tool) |
 
 Level 3 is not a language feature so that generated code stays readable and
