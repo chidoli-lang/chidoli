@@ -853,12 +853,12 @@ type Meters = distinct f32
 			wantCode: "E4012",
 		},
 		{
-			name:     "size/nested_array_overflow",
+			name:     "size/nested_array_over_limit",
 			src:      "fn main() {\n    var x: [256][16777216]u8\n}\n",
 			wantCode: "E4012",
 		},
 		{
-			name:     "size/max_len_i64_overflow",
+			name:     "size/longest_array_over_limit",
 			src:      "fn main() {\n    var x: [2147483647]i64\n}\n",
 			wantCode: "E4012",
 		},
@@ -907,6 +907,39 @@ type Meters = distinct f32
 			name:     "size/lanes_array_over_16mib",
 			src:      "fn main() {\n    var x: [1048577]f32x4\n}\n",
 			wantCode: "E4012",
+		},
+
+		{
+			name:     "size/globals_over_64mib",
+			src:      "let a: [16777216]u8 = zeroed()\nlet b: [16777216]u8 = zeroed()\nlet c: [16777216]u8 = zeroed()\nlet d: [16777216]u8 = zeroed()\nlet e: u8 = 0\n\nfn main() {}\n",
+			wantCode: "E9001",
+		},
+		{
+			name:    "size/globals_of_64mib",
+			src:     "let a: [16777216]u8 = zeroed()\nlet b: [16777216]u8 = zeroed()\nlet c: [16777216]u8 = zeroed()\nlet d: [16777216]u8 = zeroed()\n\nfn main() {\n    print(d.len)\n}\n",
+			wantOut: "16777216\n",
+		},
+
+		// Operands, places and loops.
+		{
+			name:     "refused/vector_times_distinct",
+			src:      "type M = distinct f32\n\nfn main() {\n    let v = Vec2{x: 1.0, y: 2.0} * M(2.0)\n}\n",
+			wantCode: "E4001",
+		},
+		{
+			name:     "refused/break_outside_loop",
+			src:      "fn main() {\n    break\n}\n",
+			wantCode: "E5005",
+		},
+		{
+			name:     "refused/copy_of_no_place",
+			src:      "fn main() {\n    let a = copy(1)\n}\n",
+			wantCode: "E6002",
+		},
+		{
+			name:     "refused/global_of_other_type",
+			src:      "let a: i32 = true\n\nfn main() {}\n",
+			wantCode: "E4001",
 		},
 
 		// Wrong conversions (6.14, 5.15, 28.1).

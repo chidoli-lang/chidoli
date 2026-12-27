@@ -85,6 +85,8 @@ type checker struct {
 	scopes    []map[string]localVar
 	inConst   bool
 	loopDepth int
+
+	globalBytes int64 // the sizes of the global constants so far (12.6)
 }
 
 func qualModName(modName, name string) string {
@@ -418,7 +420,7 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 	// A u64 from 2^63 on is negative here, so it is refused too.
 	n := int64(v.u)
 	if n < 0 || n > maxArrayLen {
-		failf("E4010: negative or too large array length at %d:%d", pos.Line, pos.Col)
+		failf("E4010: negative array length, or one over 2^31 - 1, at %d:%d", pos.Line, pos.Col)
 	}
 	if c.arrayLens != nil {
 		c.arrayLens[lenExpr] = n
@@ -691,6 +693,9 @@ func (c *checker) evalGlobal(gl *LetDecl) {
 		gl.ResolvedType = expected
 	} else {
 		gl.ResolvedType = initTyp
+	}
+	if c.globalBytes += gl.ResolvedType.Size; c.globalBytes > maxGlobalBytes {
+		failf("E9001: global constants exceed %d bytes at %d:%d", maxGlobalBytes, gl.Pos.Line, gl.Pos.Col)
 	}
 	v, stop := c.evalConst(gl.Init)
 	if stop != nil {
@@ -1326,9 +1331,9 @@ doneSpine:
 				opExp = nil
 			}
 			if lt.IsVector() {
-				rt := c.checkExpr(b.Right, TypeF32)
-				if rt == nil || rt != TypeF32 {
-					failf("E4002: vector binary op requires f32 right operand at %d:%d", b.OpPos.Line, b.OpPos.Col)
+				if c.checkExpr(b.Right, TypeF32) != TypeF32 {
+					pos := exprPos(b.Right)
+					failf("E4001: vector operator needs an f32 on its right at %d:%d", pos.Line, pos.Col)
 				}
 				b.Typ = lt
 			} else if c.isLiteralExpr(b.Right) {

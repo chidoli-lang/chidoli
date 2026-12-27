@@ -100,9 +100,10 @@ type Type struct {
 var soaLayoutMu sync.Mutex
 
 const (
-	maxAlign    = 8         // the largest alignment of any type (5.5), a power of two
-	maxArrayLen = 1<<31 - 1 // 5.3
-	maxTypeSize = 16 << 20  // 5.6
+	maxAlign       = 8         // the largest alignment of any type (5.5), a power of two
+	maxArrayLen    = 1<<31 - 1 // 5.3
+	maxGlobalBytes = 64 << 20  // 12.6
+	maxTypeSize    = 16 << 20  // 5.6
 )
 
 // checkSize refuses a value type that is too large. Its parts passed the same
