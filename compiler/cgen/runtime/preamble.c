@@ -98,26 +98,39 @@ static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int 
 
 typedef struct { void *p; uint32_t bytes; } chd_allocation;
 
-static inline chd_allocation chd_reserve(chd_arena *chd_a, int64_t chd_n,
-        int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
-    if (chd_n < 0)
-        chd_stop("R0501", chd_line, chd_column, "negative allocation count");
-    int64_t chd_start = (chd_a->used + chd_align - 1) & -chd_align;
-    if (chd_start > chd_a->cap || chd_n > (chd_a->cap - chd_start) / chd_size)
-        chd_stop("R0503", chd_line, chd_column, "allocation exceeds arena capacity");
-    int64_t chd_bytes = chd_n * chd_size;
-    chd_a->used = chd_start + chd_bytes;
-    // The arena budget bounds the checked byte count, also for C's intrinsics.
-    return (chd_allocation){chd_a->base + chd_start, (uint32_t)chd_bytes};
+// The caller checks the count and supplies a positive size and a type alignment.
+// On failure, both the arena and the result are unchanged.
+static inline __attribute__((always_inline)) bool chd_try_reserve(chd_arena *a, uint64_t n,
+        int64_t size, int64_t align, chd_allocation *block) {
+    int64_t start = (a->used + align - 1) & -align;
+    if (start > a->cap || n > (uint64_t)(a->cap - start) / (uint64_t)size)
+        return false;
+    // The arena budget bounds the checked byte count.
+    int64_t bytes = (int64_t)n * size;
+    a->used = start + bytes;
+    *block = (chd_allocation){a->base + start, (uint32_t)bytes};
+    return true;
+}
+
+static inline __attribute__((always_inline)) chd_allocation chd_reserve(chd_arena *a, uint64_t n,
+        int64_t size, int64_t align, int line, int column) {
+    chd_allocation block;
+    if (!chd_try_reserve(a, n, size, align, &block))
+        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
+    return block;
 }
 
 static __attribute__((noinline)) void *chd_alloc(chd_arena *chd_a, int64_t chd_n,
         int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    if (chd_n < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative allocation count");
     return chd_reserve(chd_a, chd_n, chd_size, chd_align, chd_line, chd_column).p;
 }
 
 static __attribute__((noinline)) void *chd_alloc_zeroed(chd_arena *chd_a, int64_t chd_n,
         int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    if (chd_n < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative allocation count");
     chd_allocation chd_block = chd_reserve(chd_a, chd_n, chd_size, chd_align, chd_line, chd_column);
     if (chd_block.bytes != 0)
         memset(chd_block.p, 0, chd_block.bytes);
@@ -206,6 +219,7 @@ static __attribute__((noinline)) uint8_t *chd_copy_string(chd_arena *chd_a, cons
         int64_t chd_len, int chd_line, int chd_column) {
     if (!chd_is_utf8(chd_bytes, chd_len))
         chd_stop("R0505", chd_line, chd_column, "invalid UTF-8");
+    // The input slice length is nonnegative.
     chd_allocation chd_block = chd_reserve(chd_a, chd_len, 1, 1, chd_line, chd_column);
     if (chd_len != 0)
         memcpy(chd_block.p, chd_bytes, chd_block.bytes);

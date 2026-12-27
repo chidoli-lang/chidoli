@@ -9,6 +9,7 @@ typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 static uint64_t chd_used;
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
+
 static chd_arena chd_begin_arena(int64_t, int, int);
 static void *chd_alloc(chd_arena *, int64_t, int64_t, int64_t, int, int);
 static void *chd_alloc_zeroed(chd_arena *, int64_t, int64_t, int64_t, int, int);

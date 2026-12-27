@@ -29,6 +29,16 @@ func TestPoolRuntime(t *testing.T) {
 #undef main
 CHD_DEFINE_POOL(test_pool, uint8_t, uint8_t)
 
+static void test_reserve(chd_arena *arena) {
+    chd_arena before = *arena;
+    chd_allocation block = {arena->base, 17};
+    if (chd_try_reserve(arena, UINT64_MAX, 8, 8, &block) ||
+        arena->base != before.base || arena->cap != before.cap || arena->used != before.used ||
+        block.p != arena->base || block.bytes != 17) abort();
+    if (!chd_try_reserve(arena, 1, 8, 8, &block) ||
+        arena->used != 16 || block.p != arena->base + 8 || block.bytes != 8) abort();
+}
+
 static void test_lazy(void) {
     enum { cap = 100000 };
     unsigned char *base = malloc(cap * (sizeof(chd_slot) + 1));
@@ -82,6 +92,10 @@ int main(int argc, char **argv) {
     chd_arena arena = {base, 64, 0};
     if (strcmp(mode, "lazy") == 0) {
         test_lazy();
+    } else if (strcmp(mode, "reserve") == 0) {
+        arena.used = 1;
+        arena.cap = 16;
+        test_reserve(&arena);
     } else if (strcmp(mode, "retire") == 0 || strcmp(mode, "reuse") == 0) {
         test_slots(&arena, strcmp(mode, "retire") == 0);
     } else if (strcmp(mode, "exact") == 0) {
@@ -121,7 +135,7 @@ int main(int argc, char **argv) {
 		t.Fatalf("pool runtime build: %v\n%s", err, &stderr)
 	}
 	for _, tc := range []struct{ mode, stop, message string }{
-		{"lazy", "", ""}, {"retire", "", ""}, {"reuse", "", ""}, {"exact", "", ""},
+		{"lazy", "", ""}, {"retire", "", ""}, {"reuse", "", ""}, {"exact", "", ""}, {"reserve", "", ""},
 		{"negative", "R0501", "negative allocation count"},
 		{"slots", "R0503", "allocation exceeds arena capacity"},
 		{"rows", "R0503", "allocation exceeds arena capacity"},

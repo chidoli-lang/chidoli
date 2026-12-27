@@ -22,9 +22,24 @@ func TestColumnAllocationCapacityGuard(t *testing.T) {
 }
 `)
 	body := generatedFunction(t, code, "main")
-	pattern := regexp.MustCompile(`if \(\w+ > \w+->cap \|\| \w+ > \w+->cap - \w+\) chd_stop\("R0503"`)
-	if !pattern.MatchString(body) {
-		t.Fatalf("missing column capacity guard:\n%s", body)
+	pattern := regexp.MustCompile(`(?s)\bchd_arena (\w+) = \*(\w+);.*?` +
+		`\bchd_alloc\(&(\w+), (\w+), 1, .*?` +
+		`\bint64_t (\w+) = \w+_offset\((\w+)\);.*?` +
+		`\bchd_alloc\((\w+), (\w+), 1, `)
+	match := pattern.FindStringSubmatch(body)
+	if match == nil {
+		t.Fatalf("expected an arena copy, a lower-bound allocation, byte sizing, and a full allocation in order:\n%s", body)
+	}
+	arenaCopy, arena, checkedArena, count := match[1], match[2], match[3], match[4]
+	bytes, sizedCount, allocatedArena, allocatedBytes := match[5], match[6], match[7], match[8]
+	if checkedArena != arenaCopy || sizedCount != count || allocatedArena != arena || allocatedBytes != bytes {
+		t.Fatalf("column capacity check, sizing, and allocation use inconsistent operands:\n%s", body)
+	}
+
+	reserve := generatedSymbol(t, code, "chd_try_reserve")
+	guard := regexp.MustCompile(`\bif \(start > a->cap \|\|\s+n > \(uint64_t\)\(a->cap - start\) / \(uint64_t\)size\)`)
+	if !guard.MatchString(reserve) {
+		t.Fatalf("chd_try_reserve must check the aligned start before dividing the remaining capacity:\n%s", reserve)
 	}
 }
 
@@ -44,7 +59,7 @@ func generatedFunction(t *testing.T, code, name string) string {
 
 func generatedSymbol(t *testing.T, code, name string) string {
 	t.Helper()
-	pattern := regexp.MustCompile(`(?m)^static .* ` + name + `\([^\n]*\) \{\n`)
+	pattern := regexp.MustCompile(`(?m)^static .* ` + name + `\([^;{}]*\) \{\n`)
 	loc := pattern.FindStringIndex(code)
 	if loc == nil {
 		t.Fatalf("missing definition of %s", name)

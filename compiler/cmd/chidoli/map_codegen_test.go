@@ -56,6 +56,29 @@ func TestMapAllocationBoundaries(t *testing.T) {
 			runProgram(t, fmt.Sprintf(template, 64, "u8, u64", tc.count, 0), "", tc.stop, "--sanitize")
 		})
 	}
+	const full = `fn main() {
+    arena a(%d) {
+        let prefix: []u8 = alloc_zeroed(mut a, 1)
+%s        print("full")
+        let second: Map[u8, i64] = alloc_map(mut a, %d)
+        print(second.values.len)
+    }
+}
+`
+	const firstMap = "        let first: Map[u8, i64] = alloc_map(mut a, 1)\n"
+	for _, tc := range []struct {
+		name, first     string
+		capacity, count int
+		output, stop    string
+	}{
+		{"exact_then_zero", firstMap, 24, 0, "full\n0\n", ""},
+		{"exact_then_one", firstMap, 24, 1, "full\n", "R0503"},
+		{"full_unaligned_then_zero", "", 1, 0, "full\n", "R0503"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, fmt.Sprintf(full, tc.capacity, tc.first, tc.count), tc.output, tc.stop, "--sanitize")
+		})
+	}
 }
 
 // Rules 25.3, 25.4 and 11.2. Results and stops reflect the order of the
