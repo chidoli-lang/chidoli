@@ -447,6 +447,8 @@ const (
 	CallAnyOf
 	CallAllOf
 	CallCountOf
+	CallAppendBytes
+	CallReadBytes
 	callKindEnd
 )
 

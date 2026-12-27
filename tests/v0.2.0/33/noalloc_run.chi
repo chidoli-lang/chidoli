@@ -1,0 +1,27 @@
+// rule: 33.5, 29.2
+// expect: run
+// stdout:
+// 258
+// 2
+// end
+@noalloc
+fn round_trip(out: mut List[u8], v: u16) -> Option[u16] {
+    append_bytes(mut out, v)
+    var at: i64 = 0
+    return read_bytes(out, mut at)
+}
+
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        match round_trip(mut out, 258) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        print(out.len)
+    }
+}

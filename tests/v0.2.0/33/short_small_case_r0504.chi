@@ -1,0 +1,13 @@
+// rule: 33.2, 11.2
+// expect: stop R0504 line 11 column 9
+// stdout:
+// 0
+// end
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 3)
+        let none: Option[i64] = None
+        print(out.len)
+        append_bytes(mut out, none)
+    }
+}

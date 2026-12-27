@@ -1,0 +1,9 @@
+// rule: 33.2
+// expect: compile-error E4001 line 6 column 27
+resource File
+
+fn write_res(out: mut List[u8], f: ref File) {
+    append_bytes(mut out, f)
+}
+
+fn main() {}

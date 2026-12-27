@@ -1,0 +1,210 @@
+package interp
+
+import (
+	"bytes"
+	"encoding/binary"
+	"math"
+	"testing"
+)
+
+func TestAppendBytesUnchangedOnR0504(t *testing.T) {
+	t.Parallel()
+
+	// Verify that when append_bytes stops with R0504 (short by 1 byte),
+	// neither lh.length nor any byte in the list's backing memory changes (33.2).
+	mem := &memObj{buf: []byte{0x11, 0x22, 0xaa, 0xbb, 0xcc}}
+	lh := &listHeader{mem: mem, off: 0, elemType: TypeU8, length: 2, capacity: 5}
+	// 3 bytes of room left, i32 needs 4 bytes.
+	vMem := &memObj{buf: []byte{0x02, 0x01, 0x00, 0x00}}
+
+	var caught *StopError
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if se, ok := r.(*StopError); ok {
+					caught = se
+				} else {
+					panic(r)
+				}
+			}
+		}()
+		appendBytes(lh, TypeI32, vMem, 0, Pos{Line: 10, Col: 5})
+	}()
+
+	if caught == nil || caught.Code != "R0504" {
+		t.Fatalf("got stop %+v, want R0504", caught)
+	}
+	if lh.length != 2 {
+		t.Fatalf("list length changed to %d, want 2", lh.length)
+	}
+	wantBuf := []byte{0x11, 0x22, 0xaa, 0xbb, 0xcc}
+	if !bytes.Equal(mem.buf, wantBuf) {
+		t.Fatalf("list buffer changed to %x, want %x", mem.buf, wantBuf)
+	}
+}
+
+func TestWriteReadCanonicalNaNs(t *testing.T) {
+	t.Parallel()
+
+	// Every f32 NaN bit pattern writes as 00 00 c0 7f; only that pattern reads back (33.1, 33.3).
+	nan32s := []uint32{
+		0x7fc00000, // canonical qNaN
+		0x7fc00001, // payloaded qNaN
+		0x7f800001, // signaling NaN
+		0xffc00000, // negative qNaN
+		0xff800001, // negative signaling NaN
+		0xffffffff, // all-ones NaN
+	}
+	want32 := []byte{0x00, 0x00, 0xc0, 0x7f}
+	for _, bits := range nan32s {
+		var src [4]byte
+		binary.LittleEndian.PutUint32(src[:], bits)
+		var dst [4]byte
+		n := writeTypeBytes(TypeF32, src[:], 0, dst[:])
+		if n != 4 || !bytes.Equal(dst[:], want32) {
+			t.Fatalf("f32 NaN 0x%08x wrote %x (n=%d), want %x", bits, dst, n, want32)
+		}
+		var out [4]byte
+		endPos, ok := readTypeBytes(TypeF32, src[:], 0, out[:], 0)
+		wantOK := bits == canonNaN32
+		if ok != wantOK || (wantOK && endPos != 4) {
+			t.Fatalf("read f32 NaN 0x%08x: ok=%v endPos=%d, want ok=%v", bits, ok, endPos, wantOK)
+		}
+	}
+
+	// Same for f64: canonical 00 00 00 00 00 00 f8 7f.
+	nan64s := []uint64{
+		0x7ff8000000000000, // canonical qNaN
+		0x7ff8000000000001, // payloaded qNaN
+		0x7ff0000000000001, // signaling NaN
+		0xfff8000000000000, // negative qNaN
+		0xfff0000000000001, // negative signaling NaN
+		0xffffffffffffffff, // all-ones NaN
+	}
+	want64 := []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
+	for _, bits := range nan64s {
+		var src [8]byte
+		binary.LittleEndian.PutUint64(src[:], bits)
+		var dst [8]byte
+		n := writeTypeBytes(TypeF64, src[:], 0, dst[:])
+		if n != 8 || !bytes.Equal(dst[:], want64) {
+			t.Fatalf("f64 NaN 0x%016x wrote %x (n=%d), want %x", bits, dst, n, want64)
+		}
+		var out [8]byte
+		endPos, ok := readTypeBytes(TypeF64, src[:], 0, out[:], 0)
+		wantOK := bits == canonNaN64
+		if ok != wantOK || (wantOK && endPos != 8) {
+			t.Fatalf("read f64 NaN 0x%016x: ok=%v endPos=%d, want ok=%v", bits, ok, endPos, wantOK)
+		}
+	}
+}
+
+func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
+	t.Parallel()
+
+	// Huge tag values, extreme at positions, and malformed bytes never stop
+	// and never allocate in proportion to any decoded number (33.3).
+	optU := NewOptionType(NewUnionType("U", []UnionCase{
+		{Name: "A"},
+		{Name: "B", Payload: TypeU64},
+	}))
+	data := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+	sv := &sliceView{mem: &memObj{buf: data}, off: 0, elemType: TypeU8, length: int64(len(data))}
+
+	positions := []int64{math.MinInt64, -100, -1, 0, 1, 11, 12, 13, math.MaxInt64}
+	for _, p := range positions {
+		atMem := &memObj{buf: make([]byte, 8)}
+		writeVal(atMem.buf, 0, TypeI64, Value{u: uint64(p)})
+		res := readBytes(optU, sv, atMem, 0)
+		if tag := caseTag(optU, res.bytes()); tag != 0 {
+			t.Fatalf("at=%d: got Some, want None", p)
+		}
+		gotAt := int64(readVal(atMem.buf, 0, TypeI64).u)
+		if gotAt != p {
+			t.Fatalf("at=%d: at changed to %d after None", p, gotAt)
+		}
+	}
+}
+
+func TestIsByteType(t *testing.T) {
+	t.Parallel()
+
+	enemy := ComputeStructLayout("Enemy", []StructField{{Name: "hp", Type: TypeI64}})
+	handle := NewHandleType(enemy)
+	res := &Type{Kind: TyResource, Name: "File", Size: 8, Align: 8}
+	withHandle := ComputeStructLayout("WithHandle", []StructField{{Name: "h", Type: handle}})
+	tagUnused := ComputeStructLayout("Tag", []StructField{{Name: "number", Type: TypeI64}})
+	tagUnused.TypeArgs = []*Type{handle}
+
+	cases := []struct {
+		name string
+		typ  *Type
+		want bool
+	}{
+		{"i64", TypeI64, true},
+		{"f32x8", TypeF32x8, true},
+		{"boolx4", TypeBoolx4, true},
+		{"Vec3", TypeVec3, true},
+		{"Option[Vec3]", NewOptionType(TypeVec3), true},
+		{"Tag[Handle[Enemy]]", tagUnused, true},
+		{"[0]u8", NewArrayType(TypeU8, 0), true},
+		{"soa [0]Enemy", NewSoaArrayType(enemy, 0), true},
+		{"Handle[Enemy]", handle, false},
+		{"Option[Handle[Enemy]]", NewOptionType(handle), false},
+		{"[0]Handle[Enemy]", NewArrayType(handle, 0), false},
+		{"WithHandle", withHandle, false},
+		{"Option[File]", NewOptionType(res), false},
+		{"str", TypeStr, false},
+		{"[]u8", NewSliceType(TypeU8), false},
+		{"List[u8]", NewListType(TypeU8), false},
+	}
+	for _, tc := range cases {
+		if got := tc.typ.IsByteType(); got != tc.want {
+			t.Errorf("IsByteType(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Each type carries the one before twice, so a walk that forgets what it has
+// seen would need 2^50 steps.
+func TestIsByteTypeLooksOnceAtSharedTypes(t *testing.T) {
+	t.Parallel()
+
+	typ := TypeU8
+	for range 50 {
+		typ = NewResultType(typ, typ)
+	}
+	if !typ.IsByteType() {
+		t.Error("a chain of results of u8 is a byte type")
+	}
+}
+
+func TestBytesFrameCost(t *testing.T) {
+	t.Parallel()
+
+	// 11.3, 33.2, 33.3: append_bytes(mut out, big) borrows both arguments, so big (1024 bytes)
+	// adds 16 bytes for the ref argument and does not add 1024 to the frame cost.
+	// read_bytes(data, mut at) adds result Option[u16] (8) + 16 (ref data) + 16 (mut at).
+	src := `fn f(out: mut List[u8], big: ref [1024]u8) {
+    append_bytes(mut out, big)
+}
+
+fn g(data: ref []u8, at: mut i64) -> Option[u16] {
+    return read_bytes(data, mut at)
+}
+
+fn main() {}
+`
+	cp := mustCheck(t, src)
+	want := map[string]int64{
+		"f": 256 + 16 + 16 + (16 + 16),
+		"g": 256 + 16 + 16 + 8 + (8 + 16 + 16),
+	}
+	for _, fn := range cp.Program.Funcs {
+		if w, ok := want[fn.Name]; ok {
+			if fn.FrameCost != w {
+				t.Errorf("cost(%s) = %d, want %d", fn.Name, fn.FrameCost, w)
+			}
+		}
+	}
+}
