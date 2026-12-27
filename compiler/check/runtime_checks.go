@@ -69,24 +69,23 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			c.body.checks[n.Callee.Position] = shiftChecks(t, b)
 		case target.Builtin.Op == builtin.Select:
 			a, b := c.expressionRange(n.Args[1].Value), c.expressionRange(n.Args[2].Value)
-			if a.typ != nil && b.typ != nil {
-				a, b = a.cut(t), b.cut(t)
-				r = a
-				if lessInteger(b.low, t.typ, a.low, t.typ) {
-					r.low = b.low
-				}
-				if lessInteger(a.high, t.typ, b.high, t.typ) {
-					r.high = b.high
-				}
+			// Both operands have the result type. Without a saved
+			// refinement, expressionRange supplies the type range.
+			a, b = a.cut(t), b.cut(t)
+			r = a
+			if lessInteger(b.low, t.typ, a.low, t.typ) {
+				r.low = b.low
+			}
+			if lessInteger(a.high, t.typ, b.high, t.typ) {
+				r.high = b.high
 			}
 		case target.Conversion.t != nil:
 			arg := n.Args[0].Value
 			a := c.expressionRange(arg)
 			r = a.cut(t)
-			from := c.runtimeType(arg)
 			var checks runtimeChecks
-			if result.typ.integer() && from != nil &&
-				(from.kind == floatKind || from.integer() && !a.within(t)) {
+			// A float has no integer range, so it also fails within.
+			if !a.within(t) {
 				checks = conversionCheck
 			}
 			c.body.checks[n.Callee.Position] = checks
@@ -152,6 +151,8 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t, a, b integ
 	case "<<", ">>":
 		checks = shiftChecks(t, b)
 		if op == "<<" {
+			// A rejected signed shift amount can still have a saved range.
+			// Prove both endpoints safe before passing them to big.Int.Lsh.
 			if checks == 0 && b.nonnegative() {
 				if _, fits := c.rangeMath.arithmeticRange(op, t, a, b); fits {
 					c.body.checks[at] = 0

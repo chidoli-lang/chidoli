@@ -2,6 +2,7 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -17,6 +18,8 @@ func (s *transfers) transfer(at lexer.Position, move bool) {
 	if move && (s.move.Line == 0 || at.Before(s.move)) {
 		s.move = at
 	}
+	// Keep two distinct positions so exempting the origin exempts every
+	// record of that same transfer.
 	if s.first.Line == 0 || at.Before(s.first) {
 		s.second, s.first = s.first, at
 	} else if at != s.first && (s.second.Line == 0 || at.Before(s.second)) {
@@ -52,8 +55,9 @@ func origin(e ast.Expr) lexer.Position {
 		case *ast.Propagate:
 			e = n.Value
 		case *ast.Call:
-			name := n.Callee.Unqualified()
-			if len(n.Args) == 0 || name != "Some" && name != "Ok" && name != "ok_or" {
+			b := builtin.Lookup(n.Callee.Unqualified())
+			// Statement checks also run after arity errors.
+			if !b.ForwardsResource() || len(n.Args) == 0 {
 				return n.Close
 			}
 			e = n.Args[0].Value

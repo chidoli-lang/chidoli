@@ -214,7 +214,7 @@ fn main() {
 `, "1\n"+strings.Repeat("20.5\n", 19)+"13.5\n", "", "--no-cache")
 }
 
-// Columns after a narrower one start at a padded address (14.3, 21.3).
+// Columns after a narrower one start at a padded address (21.2, 21.8).
 func TestColumnLoopPaddedColumns(t *testing.T) {
 	for _, tc := range []struct{ name, fields, initial, others string }{
 		{"one padding", "    a: u8\n    b: f32\n", "a: 1, b: 2.0", "ps[i].a == 1"},
