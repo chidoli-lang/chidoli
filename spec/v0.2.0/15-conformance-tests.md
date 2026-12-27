@@ -126,7 +126,7 @@ is accepted ("success" tests catch rules that are too strict).
   an arena that fits exactly and by one byte not; `restore` in loops over rows. The end of the generations (32.4) takes too many
   steps for a program: tests inside of both implementations start with a pool that is close to it.
 - Bytes (33): every kind of type of 33.1 written and read back, with the smallest and largest numbers, `-0.0`, infinities and NaNs of every kind; the
-  positions -1, 0, `data.len` - 1, `data.len`, `data.len` + 1 and both ends of `i64`; data cut off after each byte; every wrong `bool` and case number;
+  positions -1, 0, `data.len` - 1, `data.len`, `data.len` + 1 and both ends of `i64`; data cut off after each byte; every wrong `bool`; wrong case numbers: the first one, those around each byte boundary and 4,294,967,295;
   types without bytes; a list that fits exactly and by one byte not; `at` after `Some` and after `None`; types as deep and as large as can be read, and as can only be written.
 - Deep recursion stopping with R0401 at the same call on both
   implementations; large parameters, results, locals and temporaries; E4019.
