@@ -238,14 +238,13 @@ To keep reviews finite:
 - **After round 2**, a remaining disagreement gets the `needs-human` label and
   waits for the maintainer.
 
-**GitHub Copilot** reviews every pull request once, when it is marked
-ready; it is not a review round. A pull request opens as a **draft** for
-the rounds and their fixes. The author answers
-every Copilot comment like any other finding and resolves the thread;
-`main` merges nothing with an unresolved thread. A design
-question it raises goes to `needs-human` or a `found-in-review` issue, not to
-a third round. Its instructions are in
-[`.github/copilot-instructions.md`](../.github/copilot-instructions.md).
+**GitHub Copilot** is asked once to review every pull request, when
+ready; it is no review round. If it refuses for lack of quota, an App
+comment there notes that, and its review then counts as answered (#1034). A
+pull request opens as a **draft** for the rounds and their fixes. The author
+answers each comment like any other finding and resolves the thread.
+A design question goes to `needs-human` or a `found-in-review` issue, not to
+a third round. [Its instructions](../.github/copilot-instructions.md).
 
 ## Status on GitHub
 
