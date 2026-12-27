@@ -365,14 +365,16 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 	t.Run("real_clock_runs", func(t *testing.T) {
 		t.Parallel()
 		// Rule 10.4: default clock_ns() is monotonic, advances over time, and
-		// does not return the virtual clock sequence (n * 1000).
+		// does not return the virtual clock sequence (n * 1000). A real clock may
+		// give the first values of that sequence, so one reading that differs is
+		// enough, and only 10 million readings without one count as virtual.
 		clockFile := filepath.Join(t.TempDir(), "clock.chi")
 		const clockSrc = `fn main() {
     let first = clock_ns()
     var prev = first
     var changed = false
     var not_virtual = first != 0
-    for i in 0..100000000 {
+    for i in 0..10000000 {
         let now = clock_ns()
         assert(now >= prev)
         prev = now
@@ -382,7 +384,7 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
         if now > first {
             changed = true
         }
-        if changed and i >= 5 {
+        if changed and not_virtual {
             break
         }
     }

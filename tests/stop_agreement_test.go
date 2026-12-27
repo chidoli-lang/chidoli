@@ -218,9 +218,10 @@ func TestCompilerStopAgreement(t *testing.T) {
 					writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
 					runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
 					rp := runner.replayersFor(versionOf(relPath))[0]
-					// Rule 14.11: confirm the --sanitize configuration passes --sanitize to replay.
-					if cfg.sanitize == sanitizeUBSan && !slices.Contains(rp.args, "--sanitize") {
-						t.Fatalf("%s (%s): replay arguments %v omit --sanitize (14.11)", relPath, cfg.name, rp.args)
+					// Rule 14.11: only the --sanitize configuration passes --sanitize to
+					// replay, so the stops are compared with and without it.
+					if got, want := slices.Contains(rp.args, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
+						t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
 					}
 					res := runner.replay(rp, workDir, baseName, cutRecordName)
 					runs = append(runs, stopRun{config: cfg.name, res: res})
