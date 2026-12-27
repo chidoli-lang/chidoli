@@ -14,7 +14,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659); without a sound argument for that safety nothing changes, and #659 is closed with the reason | One implementation is reused across pools of different types; use-after-free and double free are rejected |
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
-| v0.1.1 | The improvements that the codebase review of v0.1.0 defers (#975); the rest is not decided | [Each is settled](../codebase-review.md#findings) |
+| v0.1.1 | The seven improvements that the codebase review of v0.1.0 deferred (#975), and nothing else: the language is that of v0.1.0, and so is its [specification](../../spec/v0.1.0/README.md) | [Each is settled](../codebase-review.md#findings) |
 
 Reasons for the order:
 
