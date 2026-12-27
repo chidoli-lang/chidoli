@@ -1543,4 +1543,13 @@ func TestAllocArenaAndMapR0503LeavesUsedUnchanged(t *testing.T) {
 	if arMapFull.used != 1 {
 		t.Fatalf("allocMap n=0 R0503 changed ar.used to %d, want 1", arMapFull.used)
 	}
+
+	// Rule 25.4: table of 4,294,967,296 bytes exceeds 1<<30 arena even though keys and values alone fit.
+	arMapHuge := &arenaObj{capacity: 1 << 30, mem: &memObj{}}
+	if stop := catchStop(func() { ev.allocMap(arMapHuge, 268435457, TypeU8, TypeU8, pos) }); stop == nil || stop.Code != "R0503" {
+		t.Fatalf("allocMap huge table: got stop=%+v, want R0503", stop)
+	}
+	if arMapHuge.used != 0 {
+		t.Fatalf("allocMap huge table R0503 changed ar.used to %d, want 0", arMapHuge.used)
+	}
 }

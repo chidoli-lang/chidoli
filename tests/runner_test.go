@@ -1836,6 +1836,9 @@ func TestRunnerOutputLate(t *testing.T) {
 		{"before the deadline", 249 * ms, 1000 * ms, 250 * ms, false, false},
 		{"at the deadline", 250 * ms, 1000 * ms, 250 * ms, true, false},
 		{"after the deadline and the delay", 2000 * ms, 1000 * ms, 250 * ms, true, false},
+		{"before the deadline equal to the delay", 599 * ms, 500 * ms, 600 * ms, false, false},
+		{"at the deadline equal to the delay", 600 * ms, 500 * ms, 600 * ms, true, false},
+		{"after the deadline equal to the delay", 601 * ms, 500 * ms, 600 * ms, true, false},
 	} {
 		// The pipes are closed and every limit has passed when the runner looks.
 		ctx, cancel := context.WithDeadline(context.Background(), start.Add(tc.deadline))

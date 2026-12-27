@@ -634,6 +634,7 @@ fn main() {
     all_u8(mut buf)
     var sum: i64 = 0
     for i in 0..buf.len {
+        assert(buf[i] == u8(i))
         sum += i64(buf[i])
     }
     print(sum)
@@ -668,6 +669,7 @@ fn main() {
     all_i8(mut buf)
     var sum: i64 = 0
     for i in 0..buf.len {
+        assert(buf[i] == i8(select(i <= 127, i, i - 256)))
         sum += i64(buf[i])
     }
     print(sum)
