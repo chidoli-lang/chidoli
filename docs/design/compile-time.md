@@ -16,6 +16,9 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
 - A third generator writes Lanes 1,000, with what v0.0.7 added: lanes,
   masks, columns as arguments and `@noalloc`. It is used for (3) and (4);
   its build time is recorded with no target.
+- SliceLoops 125 and 250 are one function with that number of loops over a
+  slice, one after the other. They are used for (3) and (4); their build
+  times are recorded with no target ("Very long functions").
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
@@ -28,7 +31,7 @@ pull request that adds the part it needs.
 | (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | Every workload, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
-| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, Modules 10,000 and Lanes 1,000 |
+| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000 and Lanes 1,000 |
 | (4) Generated C size: short relative file name, fixed part = the C of `fn main() {}` | C output | Every workload built | Every workload |
 | (5) Warm `go build`: build, change one line in a file of the largest compiler package, build again | The first compiler code | Yes | Yes, and a clean build recorded with no target |
 
@@ -84,3 +87,10 @@ Pass rules:
   72 s with GCC 15.2 and a few seconds with Clang. So 14.5 puts the
   `switch` after the arms and has each arm jump backward to a shared
   label: two forward jumps per `match`, 6.5 s for the same program (#350).
+- **Very long functions.** Clang's time grows faster than the source when
+  one function has very many loops over a slice: the build takes about 0.2 s
+  of processor time with 125 loops, 0.5 s with 250 and 5 s with 500, while
+  the C grows in step with the source. At 500 loops about 85% of it is
+  Clang's pass that removes conditions already known to hold, which also
+  removes bounds checks. So the pass stays on. Such a program builds faster
+  when the function is split (#985).
