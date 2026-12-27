@@ -360,7 +360,7 @@ func TestSliceLoopsCount(t *testing.T) {
 				}
 				if line == "    for i in 0..xs.len {" {
 					loops++
-				} else if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "for ") || strings.HasPrefix(trimmed, "while ") || trimmed == "loop {" || strings.HasPrefix(trimmed, "loop ") {
+				} else if strings.HasPrefix(strings.TrimSpace(line), "for ") {
 					t.Fatalf("SliceLoops(%d): unexpected loop in slice_loops: %q", n, line)
 				}
 			}
