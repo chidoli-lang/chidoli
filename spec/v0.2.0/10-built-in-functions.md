@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2), `append_bytes` and `read_bytes` (33) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)` or `alloc_saves(...)`
+unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)`, `alloc_saves(...)` or `read_bytes(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is neither an array, a column array (21.5) nor a lanes or mask type (28.1) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
 functions whose expected type is not the kind of view, pool, map or saves it gives. These are wrong
