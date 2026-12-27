@@ -103,10 +103,13 @@ func parseArgs(args []string) (cliConfig, error) {
 		return cliConfig{}, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 
-	runsSet := false
+	var runsSet, onlySet bool
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "runs" {
+		switch f.Name {
+		case "runs":
 			runsSet = true
+		case "only":
+			onlySet = true
 		}
 	})
 	if cfg.accept && runsSet {
@@ -118,8 +121,11 @@ func parseArgs(args []string) (cliConfig, error) {
 	if cfg.accept && cfg.offset != 0 {
 		return cliConfig{}, errors.New("-accept cannot be combined with -offset")
 	}
-	if cfg.accept && cfg.only != "" {
+	if cfg.accept && onlySet {
 		return cliConfig{}, errors.New("-accept cannot be combined with -only")
+	}
+	if onlySet && cfg.only == "" {
+		return cliConfig{}, errors.New("-only requires a workload name")
 	}
 	if cfg.runs < 1 || cfg.runs > maxRuns {
 		return cliConfig{}, fmt.Errorf("-runs must be between 1 and %d, got %d", maxRuns, cfg.runs)

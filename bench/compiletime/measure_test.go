@@ -186,6 +186,35 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	}
 }
 
+// TestWorkloadsMeasureCSet checks D26 (4) and item 4 of the table in
+// docs/design/compile-time.md: every valid workload has its generated C size
+// measured (measureC=true), and only LateError 10,000 does not.
+func TestWorkloadsMeasureCSet(t *testing.T) {
+	var got, unmeasured []string
+	for _, w := range buildWorkloads() {
+		if w.measureC {
+			got = append(got, w.name)
+		} else {
+			unmeasured = append(unmeasured, w.name)
+		}
+	}
+	want := []string{
+		"Appendix A", "Appendix B", "Appendix C", "Appendix D",
+		"Appendix E", "Appendix F", "Appendix G", "Appendices H and I",
+		"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000",
+		"LongFunction 300", "LongFunction 3,000",
+		"SliceLoops 125", "SliceLoops 250",
+		"Modules 10,000", "Lanes 1,000",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("measureC workloads =\n got %q\nwant %q", got, want)
+	}
+	wantUnmeasured := []string{"LateError 10,000"}
+	if !reflect.DeepEqual(unmeasured, wantUnmeasured) {
+		t.Fatalf("unmeasured workloads = %q, want %q", unmeasured, wantUnmeasured)
+	}
+}
+
 func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	repo := t.TempDir()
 	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/test\n\ngo 1.22\n"), 0o644); err != nil {
@@ -696,6 +725,50 @@ func TestCLinearityExactBoundary(t *testing.T) {
 	}
 	if got := cLinearityDisplay(maxLinZero, undefZero); got != "undefined" {
 		t.Fatalf("cLinearityDisplay(%.3f, true) = %q, want %q", maxLinZero, got, "undefined")
+	}
+}
+
+// TestCLinearityComparesEveryFamily checks D26 (4) and docs/design/compile-time.md:
+// maxCLinearity compares C growth within every workload family (Program,
+// LongFunction, SliceLoops).
+func TestCLinearityComparesEveryFamily(t *testing.T) {
+	ws := buildWorkloads()
+	byName := map[string]*workload{}
+	for _, w := range ws {
+		byName[w.name] = w
+	}
+	families := []struct {
+		name    string
+		members []string // smallest to largest
+	}{
+		{"Program", []string{"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000"}},
+		{"LongFunction", []string{"LongFunction 300", "LongFunction 3,000"}},
+		{"SliceLoops", []string{"SliceLoops 125", "SliceLoops 250"}},
+	}
+	for _, fam := range families {
+		t.Run(fam.name, func(t *testing.T) {
+			for i, name := range fam.members {
+				if byName[name] == nil {
+					t.Fatalf("workload %q missing", name)
+				}
+				for _, w := range ws {
+					w.netC = w.srcBytes() * 10
+				}
+				// Make this member super-linear against the rest of its family:
+				// halve the smallest member (so larger ones grow 2x) or double
+				// any larger member (so it grows 2x over smaller ones).
+				if i == 0 {
+					byName[name].netC = byName[name].srcBytes() * 5
+				} else {
+					byName[name].netC = byName[name].srcBytes() * 20
+				}
+				got, missed, undef := maxCLinearity(ws)
+				if !missed || undef || got < 1.99 || got > 2.01 {
+					t.Fatalf("%s (%s): maxCLinearity = %.3f (missed=%v undef=%v), want 2.000 (missed=true undef=false)",
+						fam.name, name, got, missed, undef)
+				}
+			}
+		})
 	}
 }
 

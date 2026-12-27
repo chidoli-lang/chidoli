@@ -312,6 +312,11 @@ func TestParseArgs(t *testing.T) {
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
 		{"accept with only", []string{"-accept", "-only", "sprites"}},
+		// bench/README.md: an empty -only name is invalid usage, also with -accept.
+		{"empty only equals", []string{"-only="}},
+		{"empty only arg", []string{"-only", ""}},
+		{"accept with empty only equals", []string{"-accept", "-only="}},
+		{"accept with empty only arg", []string{"-accept", "-only", ""}},
 		{"accept with offset", []string{"-accept", "-offset", "1"}},
 		{"runs zero", []string{"-runs", "0"}},
 		{"runs negative", []string{"-runs", "-2"}},
@@ -1202,6 +1207,20 @@ func TestMainArgs(t *testing.T) {
 			args:       []string{"-only", "nonsense"},
 			wantCode:   2,
 			wantStderr: []string{`unknown workload "nonsense"`},
+		},
+		{
+			// bench/README.md: empty -only name is invalid usage (exit 2).
+			name:       "empty only",
+			args:       []string{"-only="},
+			wantCode:   2,
+			wantStderr: []string{"-only requires a workload name", usageLine},
+		},
+		{
+			// bench/README.md: -accept cannot combine with -only, even when empty (exit 2).
+			name:       "accept with empty only",
+			args:       []string{"-accept", "-only="},
+			wantCode:   2,
+			wantStderr: []string{"-accept cannot be combined with -only", usageLine},
 		},
 		{
 			name:       "help flag",
