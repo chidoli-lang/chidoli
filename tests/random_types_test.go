@@ -253,15 +253,20 @@ func arrayLayout(n, elemSize, elemAlign int64) (size, align int64) {
 // structLayout returns the size and alignment of a struct from the layouts of
 // its fields in declaration order (5.5).
 func structLayout(fields []typeLayout) (size, align int64) {
-	var off int64
+	_, size, align = structOffsets(fields)
+	return size, align
+}
+
+// structOffsets is structLayout with the offset of each field.
+func structOffsets(fields []typeLayout) (offs []int64, size, align int64) {
 	align = 1
 	for _, f := range fields {
-		if f.align > align {
-			align = f.align
-		}
-		off = alignUp(off, f.align) + f.size
+		align = max(align, f.align)
+		off := alignUp(size, f.align)
+		offs = append(offs, off)
+		size = off + f.size
 	}
-	return alignUp(off, align), align
+	return offs, alignUp(size, align), align
 }
 
 // taggedLayout returns the size and alignment of a union, Option or Result

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -546,7 +547,7 @@ func replayHeader(stdout, stop string) (testHeader, error) {
 	case 2:
 		lineStr, colStr = parts[0], parts[1]
 	case 3:
-		if parts[0] == "" {
+		if parts[0] == "" || validateExpectFile(parts[0]) != "" {
 			return hdr, fmt.Errorf("bad expectation %q", stop)
 		}
 		hdr.file, lineStr, colStr = parts[0], parts[1], parts[2]
@@ -1410,6 +1411,7 @@ func TestReplayHeader(t *testing.T) {
 	var r testRunner
 	for _, tc := range []struct {
 		name    string
+		main    string // main.chi if empty
 		stdout  string
 		stop    string
 		want    testHeader
@@ -1435,13 +1437,17 @@ func TestReplayHeader(t *testing.T) {
 			stderr: "stop[R0601] helper.chi:4:9: no line left\n",
 		},
 		{
-			name:   "dir_module",
+			name:   "module_beside_main_in_a_directory",
+			main:   "game/main.chi",
 			stdout: "2\n",
-			stop:   "R0601 net/helper.chi:12:5",
-			want:   testHeader{kind: expectStop, file: "net/helper.chi", code: "R0601", line: 12, column: 5, stdout: "2\n"},
-			stderr: "stop[R0601] net/helper.chi:12:5: no line left\n",
+			stop:   "R0601 helper.chi:12:5",
+			want:   testHeader{kind: expectStop, file: "helper.chi", code: "R0601", line: 12, column: 5, stdout: "2\n"},
+			stderr: "stop[R0601] game/helper.chi:12:5: no line left\n",
 		},
 		{name: "missing_place", stop: "R0601", wantErr: true},
+		{name: "main_file_named", stop: "R0601 main.chi:10:5", wantErr: true},
+		{name: "file_in_a_subdirectory", stop: "R0601 net/helper.chi:12:5", wantErr: true},
+		{name: "no_module_file", stop: "R0601 helper:4:9", wantErr: true},
 		{name: "empty_file", stop: "R0601 :10:5", wantErr: true},
 		{name: "too_many_colons", stop: "R0601 a:b:10:5", wantErr: true},
 		{name: "zero_line", stop: "R0601 0:5", wantErr: true},
@@ -1466,7 +1472,7 @@ func TestReplayHeader(t *testing.T) {
 			}
 			if tc.want.kind == expectStop {
 				res := execResult{exitCode: 101, stdout: tc.stdout, stderr: tc.stderr}
-				if err := r.checkRuntime(res, "main.chi", got); err != nil {
+				if err := r.checkRuntime(res, cmp.Or(tc.main, "main.chi"), got); err != nil {
 					t.Fatalf("checkRuntime rejected matching stop %q: %v", tc.stderr, err)
 				}
 			}

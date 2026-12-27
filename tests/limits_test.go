@@ -1679,8 +1679,10 @@ func TestCompilerCBracketDepth(t *testing.T) {
 				t.Fatalf("writing %s: %v", tc.fileName, err)
 			}
 			if fmtListed || runAll {
-				fmtRes := runner.execCmd(workDir, runner.bin, "fmt", "--check", tc.fileName)
-				failListed(t, listed && fmtListed, checkCleanSuccess(runner, fmtRes, "fmt --check"))
+				t.Run("fmt", func(t *testing.T) {
+					fmtRes := runner.execCmd(workDir, runner.bin, "fmt", "--check", tc.fileName)
+					failListed(t, fmtListed, checkCleanSuccess(runner, fmtRes, "fmt --check"))
+				})
 			}
 			cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"
 			res := runner.execCmd(workDir, runner.bin, "build", tc.fileName, "--virtual-clock", "--emit-c", cFile)
