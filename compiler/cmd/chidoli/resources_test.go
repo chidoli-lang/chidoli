@@ -19,7 +19,7 @@ extern "acquire" fn acquire(path: ref str) -> Option[File]
 
 extern "peek" fn peek(file: ref File) -> i64
 
-extern "read_bytes" fn read_bytes(file: mut File, bytes: mut []u8) -> i64
+extern "read_bytes" fn read_file(file: mut File, bytes: mut []u8) -> i64
 
 extern "release" fn release(file: move File)
 
@@ -28,7 +28,7 @@ fn try_read(path: ref str) -> Result[i64, i64] {
     defer release(move file)
     var bytes: [4]u8 = zeroed()
     print(peek(file))
-    print(read_bytes(mut file, mut bytes))
+    print(read_file(mut file, mut bytes))
     print(bytes[1])
     return Ok(peek(file))
 }

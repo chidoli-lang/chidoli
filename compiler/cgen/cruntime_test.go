@@ -43,6 +43,7 @@ func TestRuntimeParts(t *testing.T) {
 		name, source, before, after string
 	}{
 		{"ordinary", "", "", entry},
+		{"bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "bytes.c", entry},
 		{"record", "", "", "trace.c record.c " + entry},
 		{"replay", "", "", "trace.c replay.c " + entry},
 		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},

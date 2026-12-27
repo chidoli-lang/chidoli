@@ -699,6 +699,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 			return g.mapCall(n, b.Op, t, args)
 		}
 		return g.poolCall(n, b, t, args)
+	case builtin.AppendBytes, builtin.ReadBytes:
+		return g.bytesCall(n, b.Op, t, args)
 	case builtin.AllocateSaves, builtin.Save, builtin.Restore:
 		return g.savesCall(n, b.Op, t, args)
 	case builtin.AllocateMap, builtin.MapPut:

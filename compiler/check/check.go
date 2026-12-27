@@ -301,6 +301,7 @@ type testCounts struct {
 
 type checker struct {
 	Program
+	byteTypes     map[*checkedType]byteClass
 	syntax        *ast.Program
 	function      functionContext
 	stmt          statementState

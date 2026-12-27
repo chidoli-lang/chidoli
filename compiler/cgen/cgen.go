@@ -20,7 +20,7 @@ import (
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
 	Costs   map[string]int64
-	Columns map[string]bool
+	Columns map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
 	Runtime map[string]bool
 	// Inline has the functions that the first compilation of rule 11.8 always inlines.
 	Inline map[string]bool
@@ -49,6 +49,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
+		byteFrames:     frames.Columns,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -170,6 +171,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.sourceLine = 0
 		}
 		g.emitColumnHelpers(frames.Columns)
+		g.emitByteHelpers()
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
 		if pass.peak.mut != 0 {
@@ -250,6 +252,9 @@ type generator struct {
 	columnTables                                      map[check.Type]bool
 	columnPrefixes                                    map[check.Type][]check.ColumnPrefix
 	pendingColumns                                    []columnHelper
+	byteHelpers                                       map[check.Type]string
+	pendingBytes                                      strings.Builder
+	byteFrames                                        map[string]bool
 	traceResources                                    bool
 	traceLayouts                                      map[check.Type]string
 	traceTypes                                        strings.Builder

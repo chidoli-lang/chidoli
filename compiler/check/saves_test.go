@@ -68,7 +68,8 @@ func TestSaves(t *testing.T) {
 		{"fn f(s: mut Saves[World], w: ref World) {\n    defer save(mut s, w.frame, w)\n}", ""},
 		{"restore(mut world.enemies, one, world.frame)", ""},
 		{"restore(@mut world.enemies, one, world.enemies.rows.len)", "E5009"},
-		{"fn append_bytes() {}\n\nfn read_bytes() {}", ""},
+		{"fn @append_bytes() {}", "E3002"},
+		{"fn @read_bytes() {}", "E3002"},
 	} {
 		t.Run(tc.src, func(t *testing.T) {
 			src := tc.src
