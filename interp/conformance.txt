@@ -3251,6 +3251,7 @@ v0.2.0/32/alloc_count_overflow_r0503.chi
 v0.2.0/32/alloc_exact_pool_u8_run.chi
 v0.2.0/32/alloc_neg_count_r0501.chi
 v0.2.0/32/alloc_pool_u8_short_one_byte_r0503.chi
+v0.2.0/32/alloc_saves_direct_alloc_pool_run.chi
 v0.2.0/32/alloc_short_one_byte_r0503.chi
 v0.2.0/32/alloc_zero_restore_r0201.chi
 v0.2.0/32/alloc_zero_save_r0201.chi
@@ -3274,11 +3275,13 @@ v0.2.0/32/mixed_pool_and_struct_saves_run.chi
 v0.2.0/32/module_saves_run/main.chi
 v0.2.0/32/moved_row_run.chi
 v0.2.0/32/noalloc_save_restore_run.chi
+v0.2.0/32/restore_direct_alloc_saves_r0510.chi
 v0.2.0/32/restore_empty_r0509.chi
 v0.2.0/32/restore_oob_high_r0201.chi
 v0.2.0/32/restore_other_world_empty_r0510.chi
 v0.2.0/32/restore_other_world_saved_r0510.chi
 v0.2.0/32/same_steps_twice_run.chi
+v0.2.0/32/save_direct_alloc_pool_r0510.chi
 v0.2.0/32/save_oob_neg_r0201.chi
 v0.2.0/32/save_other_world_r0510.chi
 v0.2.0/32/struct_several_pools_run.chi
