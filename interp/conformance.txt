@@ -3102,7 +3102,6 @@ v0.2.0/30/generic_index_run.chi
 v0.2.0/30/index_from_bytes_in_loop_r0201.chi
 v0.2.0/30/list_clear_direct_r0201.chi
 v0.2.0/30/list_clear_nested_r0201.chi
-v0.2.0/30/list_cleared_and_appended_in_loop_r0201.chi
 v0.2.0/30/list_loop_end_plus_one_r0201.chi
 v0.2.0/30/list_loop_neg_start_r0201.chi
 v0.2.0/30/list_mut_argument_defer_r0201.chi

@@ -1,4 +1,4 @@
-// rule: 33.1, 33.2
+// rule: 33.1, 33.2, 33.7
 // expect: compile-error E4020 line 11 column 9
 struct S {
     h: Handle[i64]

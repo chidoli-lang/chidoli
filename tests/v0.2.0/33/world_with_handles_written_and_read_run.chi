@@ -1,9 +1,13 @@
-// rule: 33.4, 33.2, 10.10, 25.3
+// rule: 33.4, 33.2, 33.3, 10.10, 25.3
 // expect: run
 // stdout:
-// 100
+// true
+// 10
+// no target
+// 20
 // 200
-// gone
+// 30
+// 300
 // end
 struct Enemy {
     hp: i64
@@ -78,7 +82,7 @@ fn main() {
         let e1 = insert(mut w1.enemies, Enemy{hp: 100})
         let e2 = insert(mut w1.enemies, Enemy{hp: 200})
         let e3 = insert(mut w1.enemies, Enemy{hp: 300})
-        let dead = remove(mut w1.enemies, e3)
+        let dead = remove(mut w1.enemies, e1)
         let s1 = insert(mut w1.shots, Shot{dmg: 10, target: Some(e1)})
         let s2 = insert(mut w1.shots, Shot{dmg: 20, target: Some(e2)})
         let s3 = insert(mut w1.shots, Shot{dmg: 30, target: Some(e3)})
@@ -90,7 +94,9 @@ fn main() {
         var w2 = World{enemies: alloc_pool(mut mem, 4), shots: alloc_pool(mut mem, 4)}
         match read_world(mut w2, data) {
             Some(sz) {
+                print(sz == data.len)
                 for i in 0..w2.shots.rows.len {
+                    print(w2.shots.rows[i].dmg)
                     match w2.shots.rows[i].target {
                         Some(h) {
                             match get(w2.enemies, h) {
@@ -103,7 +109,7 @@ fn main() {
                             }
                         }
                         None {
-                            print("gone")
+                            print("no target")
                         }
                     }
                 }

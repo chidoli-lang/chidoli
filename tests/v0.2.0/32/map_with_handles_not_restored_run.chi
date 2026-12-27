@@ -2,9 +2,24 @@
 // expect: run
 // stdout:
 // 2
+// 100
+// 200
 // 10
 // gone
+// gone
+// 200
 // end
+fn show(value: Option[i64]) {
+    match value {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("gone")
+        }
+    }
+}
+
 fn main() {
     arena mem(2048) {
         var p: Pool[i64] = alloc_pool(mut mem, 4)
@@ -13,26 +28,22 @@ fn main() {
         let h1 = insert(mut p, 10)
         let o1 = put(mut m, h1, 100)
         save(mut s, 0, p)
-        let r = remove(mut p, h1)
+        let r1 = remove(mut p, h1)
         let h2 = insert(mut p, 20)
         let o2 = put(mut m, h2, 200)
         restore(mut p, s, 0)
+
+        // The map keeps both keys and their values
         print(m.keys.len)
-        match get(p, h1) {
-            Some(v) {
-                print(v)
-            }
-            None {
-                print("gone")
-            }
-        }
-        match get(p, h2) {
-            Some(v) {
-                print(v)
-            }
-            None {
-                print("gone")
-            }
-        }
+        show(get(m, h1))
+        show(get(m, h2))
+        show(get(p, h1))
+        show(get(p, h2))
+
+        // The handle of a new element is none of the keys
+        let r2 = remove(mut p, h1)
+        let h3 = insert(mut p, 30)
+        show(get(m, h3))
+        show(get(m, h2))
     }
 }

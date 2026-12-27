@@ -36,6 +36,21 @@ func TestCompilerChecksList(t *testing.T) {
 				"a.chi:8:12: bounds check\n",
 		},
 		{
+			// Rule 30.2, 33.5: append_bytes alone keeps the check of its list.
+			name: "rule_33_5/append_bytes_in_list_loop",
+			src: "fn main() {\n" +
+				"    arena mem(64) {\n" +
+				"        var xs: List[u8] = alloc_list(mut mem, 8)\n" +
+				"        append_bytes(mut xs, u32(1))\n" +
+				"        for i in 0..xs.len {\n" +
+				"            print(xs[i])\n" +
+				"            append_bytes(mut xs, u8(9))\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:6:21: bounds check\n",
+		},
+		{
 			// Rule 11.2, 12.10: handle_at(p, 0) in main reports bounds check at handle_at.
 			name: "rule_11_2/handle_at_in_main",
 			src: "fn main() {\n" +
