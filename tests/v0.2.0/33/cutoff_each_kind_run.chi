@@ -14,6 +14,8 @@
 // 6
 // 12
 // 6
+// 4
+// 1
 // end
 struct Dot {
     tag: u8
@@ -345,6 +347,31 @@ fn cut_inner(full: ref []u8, part: mut List[u8]) {
     print(full.len)
 }
 
+// All bytes of the value lie in the memory of part, also those after its
+// end, so a missing test of the length would read a whole value.
+fn cut_bool(full: ref []u8, part: mut List[u8]) {
+    for cut in 0..full.len {
+        clear(mut part)
+        for i in 0..full.len {
+            append(mut part, full[i])
+        }
+        clear(mut part)
+        for i in 0..cut {
+            append(mut part, full[i])
+        }
+        var at: i64 = 0
+        let r: Option[bool] = read_bytes(part, mut at)
+        match r {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
+    }
+    print(full.len)
+}
+
 fn main() {
     arena a(128) {
         var full: List[u8] = alloc_list(mut a, 64)
@@ -416,5 +443,15 @@ fn main() {
         clear(mut full)
         append_bytes(mut full, v_inner)
         cut_inner(full, mut part)
+
+        // In the tag alone, with no payload behind it.
+        let v_none: Option[u16] = None
+        clear(mut full)
+        append_bytes(mut full, v_none)
+        cut_inner(full, mut part)
+
+        clear(mut full)
+        append_bytes(mut full, true)
+        cut_bool(full, mut part)
     }
 }

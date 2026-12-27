@@ -391,7 +391,6 @@ var helpDueEntries = map[string]bool{
 	"32/loop_restore_world_e5011.chi":       true,
 	"32/loop_defer_restore_world_e5011.chi": true,
 	"32/loop_restore_pool_e5011.chi":        true,
-<<<<<<< HEAD
 
 	// Rule 33.7: Bytes
 	"33/append_handle_e4020.chi":                true,
@@ -411,8 +410,6 @@ var helpDueEntries = map[string]bool{
 	"33/append_err_handle_e4020.chi":            true,
 	"33/read_soa_handle_e4020.chi":              true,
 	"33/read_match_no_expected_e4009.chi":       true,
-=======
->>>>>>> main
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -930,7 +927,6 @@ var helpNotDueEntries = map[string]bool{
 	"32/save_index_float_e4001.chi":           true,
 	"32/save_index_bool_e4001.chi":            true,
 	"32/restore_index_bool_e4001.chi":         true,
-<<<<<<< HEAD
 
 	// Rule 33: no row in 13.5 or 33.7
 	"33/append_none_e4009.chi":                    true,
@@ -944,8 +940,6 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_wrong_at_type_e4001.chi":             true,
 	"33/read_option_resource_e4020.chi":           true,
 	"33/read_call_result_e4001.chi":               true,
-=======
->>>>>>> main
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2017,7 +2011,6 @@ var helpContentCases = []helpContentCase{
 	{"32.8", "saves_uninit_e4022", "E4022", "32/type_uninit_e4022.chi", "", []string{"alloc_saves"}, nil, nil, nil},
 	{"32.8", "restore_own_index_e5009", "E5009", "32/restore_own_index_e5009.chi", "", []string{"let"}, nil, nil, nil},
 	{"32.8", "loop_restore_e5011", "E5011", "32/loop_restore_world_e5011.chi", "", []string{"loop"}, nil, nil, nil},
-<<<<<<< HEAD
 
 	// Rule 33.7
 	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", nil, nil, nil, nil},
@@ -2029,8 +2022,6 @@ var helpContentCases = []helpContentCase{
 	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", nil, nil, nil, nil},
 	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", nil, nil, nil, nil},
 	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
-=======
->>>>>>> main
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
