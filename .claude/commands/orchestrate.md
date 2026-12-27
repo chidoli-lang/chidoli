@@ -69,12 +69,12 @@ For every pass:
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready (`as-app.sh --budget`) and
    request Copilot's review (`run --budget`), wait for
-   it (`gh event listen` on the pull request; if out of quota,
-   see "Reviews" in `docs/workflow.md`), read its
+   it (`gh event listen`; if out of quota, see
+   "Reviews" in `docs/workflow.md`), read its
    review body and inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/reviews`
    and `.../comments`; the `Tier:` line may be in the body),
    answer every point, resolve all threads (GraphQL `reviewThreads`,
-   `resolveReviewThread`), only then enable auto-merge. Wait on it, or on
+   `resolveReviewThread`), check none is left, then enable auto-merge. Wait on it, or on
    any open pull request found with auto-merge on, with `scripts/wait-merge.sh <token> <n>` (statuses in
    its header). While a fix for `main` waits, do independent work.
 5. Move the board item (*Done* only once merged or closed), then start
