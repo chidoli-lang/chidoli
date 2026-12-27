@@ -13,8 +13,8 @@ import (
 // makeStackUsageCC writes a stand-in C compiler script in dir that invokes
 // realCC and then modifies any -fstack-usage (.su) report according to mode.
 // When -fstack-usage is passed and a .su file is found, it appends each
-// "<function>\t<size>" entry written to the report to seenFile so the test can
-// confirm both the function name and size it wrote.
+// "<function>\t<size>\t<kind>" entry written to the report to seenFile so the
+// test can confirm the function name, size, and qualifier it wrote (11.8).
 func makeStackUsageCC(t *testing.T, dir, realCC, mode, seenFile string) string {
 	t.Helper()
 	wrapper := filepath.Join(dir, "cc-wrapper.sh")
@@ -109,9 +109,9 @@ for su in "$su_dir"/*.su; do
         fi
         mv "$tmp" "$su"
     fi
-    while IFS="$tab" read -r loc size _ || [ -n "$loc" ]; do
+    while IFS="$tab" read -r loc size kind || [ -n "$loc" ]; do
         fn="${loc##*:}"
-        printf '%%s\t%%s\n' "$fn" "$size" >> "$SEEN"
+        printf '%%s\t%%s\t%%s\n' "$fn" "$size" "$kind" >> "$SEEN"
     done < "$su"
 done
 `, quote(realCC), quote(mode), quote(seenFile))
@@ -126,8 +126,8 @@ done
 }
 
 // checkSeenStackReports checks that the stand-in CC wrote the expected
-// "<function>\t<size>" entries (or "<function>\t" prefix when size is not fixed)
-// and omitted any forbidden function names (rule 11.8).
+// "<function>\t<size>\t<kind>" entries (or "<function>\t" prefix when size and
+// qualifier are not fixed) and omitted any forbidden function names (rule 11.8).
 func checkSeenStackReports(t *testing.T, seenFile string, wantLines, wantAbsentFns []string) {
 	t.Helper()
 	raw, err := os.ReadFile(seenFile)
@@ -208,8 +208,8 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		wantLines []string
 	}{
 		{"rule_11_8/unchanged_builds_and_runs", "pass", []string{"chdu_main\t"}},
-		{"rule_11_8/at_limit_builds_and_runs", "at_limit", []string{"chdu_main\t1040"}},
-		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", []string{"chdu_main\t64"}},
+		{"rule_11_8/at_limit_builds_and_runs", "at_limit", []string{"chdu_main\t1040\tstatic"}},
+		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", []string{"chdu_main\t64\tdynamic,bounded"}},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,12 +246,12 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		wantLines     []string
 		wantAbsentFns []string
 	}{
-		{"rule_11_8/over_limit", "over_limit", []string{"chdu_main\t1041"}, nil},
-		{"rule_11_8/copy_over_limit", "copy_over_limit", []string{"chdu_main\t512", "chdu_main.part.0\t513"}, nil},
-		{"rule_11_8/copy_without_exact", "copy_without_exact", []string{"chdu_main.part.0\t16"}, []string{"chdu_main"}},
-		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded", []string{"chdu_main\t64"}, nil},
+		{"rule_11_8/over_limit", "over_limit", []string{"chdu_main\t1041\tstatic"}, nil},
+		{"rule_11_8/copy_over_limit", "copy_over_limit", []string{"chdu_main\t512\tstatic", "chdu_main.part.0\t513\tstatic"}, nil},
+		{"rule_11_8/copy_without_exact", "copy_without_exact", []string{"chdu_main.part.0\t16\tstatic"}, []string{"chdu_main"}},
+		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded", []string{"chdu_main\t64\tdynamic"}, nil},
 		{"rule_11_8/missing_report", "missing_report", nil, []string{"chdu_main"}},
-		{"rule_11_8/unknown_name", "unknown_name", []string{"bogus_stack_fn\t16"}, nil},
+		{"rule_11_8/unknown_name", "unknown_name", []string{"bogus_stack_fn\t16\tstatic"}, nil},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {

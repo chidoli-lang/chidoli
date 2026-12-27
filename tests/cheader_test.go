@@ -538,6 +538,16 @@ func TestCheckC23Rejection(t *testing.T) {
 			ok:   false,
 		},
 		{
+			// Rule 27.6: only a note or warning names the declaration, not an error.
+			name: "note_and_warning_only_name_symbol",
+			mut:  fnMut,
+			res: execResult{
+				exitCode: 1,
+				stderr:   "a.c:4:9: error: invalid declaration\na.c:2:9: note: previous declaration of 'ch_res_add' was here\na.c:3:9: warning: unused parameter 'delta'\n",
+			},
+			ok: false,
+		},
+		{
 			name: "accepted_exit_0",
 			mut:  fnMut,
 			res:  execResult{exitCode: 0},
@@ -632,6 +642,8 @@ func checkC23Compatibility(
 		writeCLIFile(t, m.path, badHeader+defines.String()+string(emitted))
 	}
 
+	// Rule 27.6: disable diagnostic colors and translations so checkC23Rejection
+	// can match ": error:" on both Clang and GCC.
 	c23Flags := []string{
 		"-std=c23",
 		"-D_POSIX_C_SOURCE=200809L",
@@ -639,7 +651,9 @@ func checkC23Compatibility(
 		"-D_DARWIN_C_SOURCE=1",
 		"-w",
 		"-fsyntax-only",
+		"-fdiagnostics-color=never",
 	}
+	c23Env := []string{"LC_ALL=C"}
 	checked := 0
 	for _, cc := range ccs {
 		if !supportsC23(r, dir, cc.path) {
@@ -651,12 +665,12 @@ func checkC23Compatibility(
 			continue
 		}
 		checked++
-		okRes := r.execCmd(dir, cc.path, append(append([]string(nil), c23Flags...), combinedPath)...)
+		okRes := r.execCmdEnv(dir, c23Env, cc.path, append(append([]string(nil), c23Flags...), combinedPath)...)
 		if err := r.checkBuildOK(okRes, cc.name+" -std=c23", "combined.c"); err != nil {
 			checkCHeaderResult(t, r, listed, err)
 		}
 		for _, m := range muts {
-			badRes := r.execCmd(dir, cc.path, append(append([]string(nil), c23Flags...), m.path)...)
+			badRes := r.execCmdEnv(dir, c23Env, cc.path, append(append([]string(nil), c23Flags...), m.path)...)
 			if err := checkC23Rejection(cc.name, m, badRes); err != nil {
 				checkCHeaderResult(t, r, listed, err)
 			}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,7 +198,13 @@ func TestCompilerStopAgreement(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", relPath, err)
 				}
-				cut, _ := cutBeforeFirstCall(string(recRaw))
+				cut, cName := cutBeforeFirstCall(string(recRaw))
+				if cName == "" {
+					if !listed {
+						t.Skipf("%s: record has no call line (14.11)", relPath)
+					}
+					t.Fatalf("%s: record has no call line (14.11)", relPath)
+				}
 				cutHdr, err := replayHeader(wantCut.stdout, "R0601 "+wantCut.place)
 				if err != nil {
 					t.Fatalf("%s: %v", relPath, err)
@@ -210,7 +217,13 @@ func TestCompilerStopAgreement(t *testing.T) {
 					}
 					writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
 					runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
-					res := runner.replay(runner.replayersFor(versionOf(relPath))[0], workDir, baseName, cutRecordName)
+					rp := runner.replayersFor(versionOf(relPath))[0]
+					// Rule 14.11: only the --sanitize configuration passes --sanitize to
+					// replay, so the stops are compared with and without it.
+					if got, want := slices.Contains(rp.args, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
+						t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
+					}
+					res := runner.replay(rp, workDir, baseName, cutRecordName)
 					runs = append(runs, stopRun{config: cfg.name, res: res})
 				}
 				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, runs); err != nil {

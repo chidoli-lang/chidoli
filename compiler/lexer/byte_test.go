@@ -72,6 +72,7 @@ func TestByteLiteralDiagnostics(t *testing.T) {
 		{"'a\ré'", "E1001", "", 3},
 		{"'\x00'", "E1001", "", 2},
 		{"'\x7f'", "E1001", "", 2},
+		{"'\x80'", "E1001", "", 2},
 		{"'a\xff'", "E1001", "", 3},
 		{"'\xff", "E1009", unclosed, 1},
 	} {
