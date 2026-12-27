@@ -17,24 +17,43 @@ type cPayload struct {
 
 func (g *generator) taggedPayload(t check.Type, tag int) cPayload {
 	p := cPayload{typ: g.program.Payload(t, tag), field: "e" + strconv.Itoa(tag)}
-	if p.typ == (check.Type{}) {
-		return p
+	if p.typ != (check.Type{}) {
+		p.wrapped = g.payloadNeedsWrapper(p.typ)
 	}
-	// Clang's const-member search descends into structs and unions but
-	// stops at arrays. Classify the by-value C type, including wrappers
-	// for Chidoli arrays and lanes.
-	// exhaustiveness: omit UnknownKind DistinctKind parameterKind
-	switch p.typ.Underlying().Kind() {
-	case check.BoolKind, check.IntegerKind, check.FloatKind, check.ResourceKind:
-	case check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind,
-		check.ArrayKind, check.LaneKind, check.HandleKind, check.StringKind,
-		check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind,
-		check.SavesKind, check.MapKind:
-		p.wrapped = true
+	return p
+}
+
+// Clang's const-member search reaches tagged types through struct fields
+// and stops at C arrays, including those used to store arrays and lanes.
+func (g *generator) payloadNeedsWrapper(t check.Type) bool {
+	t = t.Underlying()
+	// exhaustiveness: omit UnknownKind DistinctKind StringKind SliceKind ListKind ArenaKind PoolKind SavesKind MapKind parameterKind
+	switch t.Kind() {
+	case check.BoolKind, check.IntegerKind, check.FloatKind, check.ResourceKind,
+		check.ArrayKind, check.LaneKind, check.HandleKind:
+		return false
+	case check.UnionKind, check.OptionKind, check.ResultKind:
+		return true
+	case check.StructKind:
+		if wrapped, ok := g.payloadWrappers[t]; ok {
+			return wrapped
+		}
+		wrapped := false
+		for i := range g.program.FieldCount(t) {
+			_, field := g.program.Field(t, i)
+			if g.payloadNeedsWrapper(field) {
+				wrapped = true
+				break
+			}
+		}
+		if g.payloadWrappers == nil {
+			g.payloadWrappers = make(map[check.Type]bool)
+		}
+		g.payloadWrappers[t] = wrapped
+		return wrapped
 	default:
 		panic("unexpected C payload type")
 	}
-	return p
 }
 
 func (p cPayload) member() string {
@@ -46,13 +65,6 @@ func (p cPayload) access() string {
 		return p.member() + "[0]"
 	}
 	return p.member()
-}
-
-func (p cPayload) initializer(value string) string {
-	if p.wrapped {
-		value = "{ " + value + " }"
-	}
-	return "." + p.member() + " = " + value
 }
 
 func (g *generator) emitTaggedType(t check.Type, name string) {

@@ -98,7 +98,7 @@ func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol s
     chd_part();`)
 	}
 	if opening {
-		fmt.Fprintf(out, "    return (%s){ .tag = p != 0, %s };\n", g.cType(t), g.taggedPayload(t, 1).initializer("p"))
+		fmt.Fprintf(out, "    return (%s){ .tag = p != 0, .u.e1 = p };\n", g.cType(t))
 	} else if t != (check.Type{}) && (!g.Replay || len(outputs) > 0) {
 		fmt.Fprintln(out, "    return chd_result;")
 	}

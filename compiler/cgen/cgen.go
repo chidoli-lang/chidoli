@@ -243,6 +243,7 @@ type generator struct {
 	tempBase                                          int
 	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
+	payloadWrappers                                   map[check.Type]bool
 	arrayCount, viewCount, taggedCount                int
 	hasSaves                                          bool
 	poolCount                                         int
@@ -1039,8 +1040,7 @@ func (g *generator) externalDecl(e *ast.Extern, names functionNames) {
 		return
 	}
 	if opening {
-		payload := g.taggedPayload(resultType, 1).initializer("p")
-		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, %s }; }\n", g.signature(fn, resultType, names, true), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType), payload)
+		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names, true), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType))
 		return
 	}
 	ret := ""
