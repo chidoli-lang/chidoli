@@ -3099,6 +3099,7 @@ v0.2.0/30/div_zero_mixed_range_r0102.chi
 v0.2.0/30/div_zero_top_of_range_r0102.chi
 v0.2.0/30/generic_index_oob_r0201.chi
 v0.2.0/30/generic_index_run.chi
+v0.2.0/30/index_from_bytes_in_loop_r0201.chi
 v0.2.0/30/list_clear_direct_r0201.chi
 v0.2.0/30/list_clear_nested_r0201.chi
 v0.2.0/30/list_loop_end_plus_one_r0201.chi
@@ -3249,10 +3250,12 @@ v0.2.0/31/delimiters_and_comments_run.chi
 v0.2.0/31/overflow_r0101.chi
 v0.2.0/32/alloc_count_overflow_r0503.chi
 v0.2.0/32/alloc_exact_pool_u8_run.chi
+v0.2.0/32/alloc_exact_two_pools_run.chi
 v0.2.0/32/alloc_neg_count_r0501.chi
 v0.2.0/32/alloc_pool_u8_short_one_byte_r0503.chi
 v0.2.0/32/alloc_saves_direct_alloc_pool_run.chi
 v0.2.0/32/alloc_short_one_byte_r0503.chi
+v0.2.0/32/alloc_two_pools_short_one_byte_r0503.chi
 v0.2.0/32/alloc_zero_restore_r0201.chi
 v0.2.0/32/alloc_zero_save_r0201.chi
 v0.2.0/32/borrow_and_loop_accepted_run.chi
@@ -3271,6 +3274,7 @@ v0.2.0/32/index_u8_expr_run.chi
 v0.2.0/32/loop_indirect_restore_r0201.chi
 v0.2.0/32/lowest_generation_each_pool_run.chi
 v0.2.0/32/lowest_generation_mixed_saves_run.chi
+v0.2.0/32/map_with_handles_not_restored_run.chi
 v0.2.0/32/mixed_pool_and_struct_saves_run.chi
 v0.2.0/32/module_saves_run/main.chi
 v0.2.0/32/moved_row_run.chi
@@ -3278,6 +3282,7 @@ v0.2.0/32/noalloc_save_restore_run.chi
 v0.2.0/32/restore_direct_alloc_saves_r0510.chi
 v0.2.0/32/restore_empty_r0509.chi
 v0.2.0/32/restore_oob_high_r0201.chi
+v0.2.0/32/restore_oob_u64_above_32_bits_r0201.chi
 v0.2.0/32/restore_other_world_empty_r0510.chi
 v0.2.0/32/restore_other_world_saved_r0510.chi
 v0.2.0/32/same_steps_twice_run.chi
@@ -3320,5 +3325,6 @@ v0.2.0/33/soa_array_run.chi
 v0.2.0/33/soa_nested_run.chi
 v0.2.0/33/structs_vectors_arrays_run.chi
 v0.2.0/33/unions_option_result_run.chi
+v0.2.0/33/world_with_handles_written_and_read_run.chi
 v0.2.0/33/wrong_case_option_result_run.chi
 v0.2.0/33/zero_byte_types_run.chi
