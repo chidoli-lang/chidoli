@@ -227,8 +227,8 @@ static void save(struct draw_Screen *s) {
 int32_t screen_input(struct draw_Screen *s, int64_t frame, struct game_Input *in) {
     static const int8_t d[8][2] = {{1, 0}, {0, 1}, {-1, 0}, {-1, 0}, {0, -1}, {1, -1}, {1, 0}, {0, 1}};
     save(s);
-    if (frame >= 1200) return 0;
-    if (frame == 230 && !s->left) { s->left = 1; return 0; }
+    if (frame < 0 || frame >= 1200) return 0;
+    if (frame == 277 && !s->left) { s->left = 1; return 0; }
     in->dx = d[frame / 15 % 8][0]; in->dy = d[frame / 15 % 8][1]; in->fire = 1; in->back = 0;
     if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }
     return 1;

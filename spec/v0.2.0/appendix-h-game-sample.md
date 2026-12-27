@@ -5,11 +5,10 @@ The v0.2.0 sample, a small game of five modules and one C file in one directory:
 compile it with the C file at the end, and `chidoli fmt --check` must accept each file. The player walks and shoots, enemies come out of nests, wander, hunt and are stunned, and what spawns and deletes is
 collected in a list of commands that is applied at the end of each update. A shot follows the enemy it was aimed at, and flies straight on when that one is gone. Neither the update nor the drawing takes new memory (29).
 
-The state before each of the last 60 frames is kept (32). The input asks twice to go back, by 60 and by 25 frames, and these frames are then played again. The player leaves once. The world is then written into bytes and read into a new one (33), where the game goes on until the
-player has no health.
+The state before each of the last 60 frames is kept (32). The input asks twice to go back, by 60 and by 25 frames, and these frames are then played again. The player leaves once, with three shots in the air: two that follow an enemy and one whose enemy is gone. The world is then written into bytes and read into a new one (33), where the game goes on until the
+input ends it at frame 1,200.
 
-If the C function `screen_open` gets its memory, the program prints `4` (the nests), `230` (the frame at which the player leaves), `85` (the frames played again), `85` (those of them that gave the same picture as the first time), `600` (the bytes of the world), `331` (the frames until the
-player has no health), `100` (the score), `0` (the health), `22` (the enemies) and `1461073481`, a number made from every picture. Otherwise it prints `4` and `no screen`.
+If the C function `screen_open` gets its memory, the program prints `4` (the nests), `277` (the frame at which the player leaves), `85` (the frames played again), `85` (those of them that gave the same picture as the first time), `792` (the bytes of the world), `1200` (the last frame), `960` (the score), `11` (the health), `24` (the enemies) and `301222018`, a number made from every picture. Otherwise it prints `4` and `no screen`.
 
 `level.chi`:
 
@@ -221,7 +220,7 @@ fn move_player(player: mut Player, enemies: ref Pool[Enemy], room: ref level.Roo
     if player.cooldown > 0 {
         player.cooldown -= 1
     } else if input.fire != 0 {
-        player.cooldown = 6
+        player.cooldown = 3
         append(mut commands, Command.SpawnShot(Shot{at: player.at, speed: player.facing * 3.0, life: 40, target: aim(enemies, player.at)}))
     }
 }

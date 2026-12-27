@@ -1,7 +1,8 @@
 # Appendix J. Game sample: going back and saving
 
 The last two files of the program of [Appendix H](appendix-h-game-sample.md). A handle has no bytes, so `saved.chi` writes for the target of a shot the row of the enemy, and looks up its new handle after reading. A target that is gone has
-no row and is written as -1.
+no row and is written as -1. Bytes with a wrong version, a negative frame, or a number of rows or a target that cannot be are refused; that the values make sense for the game is not checked.
+Going back further than the kept frames reach changes nothing.
 
 `saved.chi`:
 
@@ -71,12 +72,15 @@ pub fn write(world: ref game.World, rows: mut Map[Handle[game.Enemy], i64], out:
     }
 }
 
-// Fills a new world, and gives the number of bytes read; `None` if they are no world.
+// Fills a new world, and gives the number of bytes read; `None` if they do not have the form of a world.
 pub fn read(world: mut game.World, data: ref []u8) -> Option[i64] {
     var at: i64 = 0
     let first: Option[Header] = read_bytes(data, mut at)
     let header = first?
-    if header.version != version or header.enemies > game.max_enemies or header.shots > game.max_shots {
+    if header.version != version or header.frame < 0 {
+        return None
+    }
+    if header.enemies < 0 or header.enemies > game.max_enemies or header.shots < 0 or header.shots > game.max_shots {
         return None
     }
     for i in 0..header.enemies {
@@ -86,8 +90,11 @@ pub fn read(world: mut game.World, data: ref []u8) -> Option[i64] {
     for i in 0..header.shots {
         let next: Option[SavedShot] = read_bytes(data, mut at)
         let shot = next?
+        if shot.target < -1 or shot.target >= world.enemies.rows.len {
+            return None
+        }
         var target: Option[Handle[game.Enemy]] = None
-        if shot.target >= 0 and shot.target < world.enemies.rows.len {
+        if shot.target >= 0 {
             target = Some(handle_at(world.enemies, shot.target))
         }
         let h = insert(mut world.shots, game.Shot{at: shot.at, speed: shot.speed, life: shot.life, target: target})
@@ -118,6 +125,7 @@ struct Count {
 }
 
 // Plays until the player leaves or has no health, and goes back when the input asks for it.
+// `kept` counts the frames that it can go back; a wish for more changes nothing.
 fn play(screen: mut draw.Screen, room: ref level.Room, world: mut game.World, pictures: mut List[u32], count: mut Count) {
     arena storage(1048576) {
         var saves: Saves[game.World] = alloc_saves(mut storage, world, game.max_back)
@@ -125,12 +133,20 @@ fn play(screen: mut draw.Screen, room: ref level.Room, world: mut game.World, pi
         var rects: List[draw.Rect] = alloc_list(mut storage, 1024)
         var text: List[u8] = alloc_list(mut storage, 64)
         var input: game.Input = zeroed()
+        var kept: i64 = 0
         for world.player.health > 0 and draw.poll(mut screen, world.frame, mut input) {
             if input.back > 0 {
-                let place = (world.frame - i64(input.back)) % game.max_back
-                restore(mut world, saves, place)
+                let back = i64(input.back)
+                if back <= kept {
+                    let place = (world.frame - back) % game.max_back
+                    restore(mut world, saves, place)
+                    kept -= back
+                }
             } else {
                 save(mut saves, world.frame % game.max_back, world)
+                if kept < game.max_back {
+                    kept += 1
+                }
                 let frame = world.frame
                 game.update(mut world, room, input, mut commands)
                 let picture = draw.frame(mut screen, world, room, mut rects, mut text)
