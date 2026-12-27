@@ -94,7 +94,7 @@ walk:
 		}
 		if !f.incomplete && t.layoutError == "" {
 			at := lexer.Position{}
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind savesKind mapKind handleKind resourceKind parameterKind laneKind
 			switch t.kind {
 			case structKind, unionKind:
 				c.layoutRecord(t)

@@ -65,6 +65,11 @@ var cABIPool, cPoolDefinitions = cutRuntimeMarker(cPoolFunctions, "CHD_POOL_DEFI
 var cPoolBody, cPoolTyped = cutRuntimeMarker(cPoolDefinitions, "CHD_POOL_TYPED")
 var cPoolRuntime = fillRuntimePlaceholder(cPoolBody, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
 
+//go:embed runtime/saves.c
+var cSaves string
+
+var cSavesHead, cSavesRuntime = cutRuntimeMarker(cSaves, "CHD_SAVES_DEFINITIONS")
+
 //go:embed runtime/map.c
 var cMap string
 
@@ -148,7 +153,7 @@ func (g *generator) runtime() (string, string) {
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
-	if g.columnSliceCount != 0 {
+	if g.columnSliceCount != 0 || g.hasSaves {
 		columns = cColumns
 	}
 	entry := fillRuntimePlaceholder(cEntry, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
@@ -161,6 +166,10 @@ func (g *generator) runtime() (string, string) {
 	if g.poolCount != 0 {
 		poolRuntime = cPoolRuntime
 		pools = cPoolHead + cABIPool + cPoolTyped
+	}
+	if g.hasSaves {
+		pools += cSavesHead
+		poolRuntime += cSavesRuntime
 	}
 	if g.mapCount != 0 {
 		mapRuntime = cMapRuntime

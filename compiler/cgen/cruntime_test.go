@@ -46,6 +46,7 @@ func TestRuntimeParts(t *testing.T) {
 		{"record", "", "", "trace.c record.c " + entry},
 		{"replay", "", "", "trace.c replay.c " + entry},
 		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},
+		{"saves", "fn keep(s: ref Saves[Pool[u8]]) {}\n\n", "handle.c pool.c saves.c columns.c", "pool.c saves.c " + entry},
 		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + entry},
 		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + entry},
 		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "columns.c", entry},
@@ -366,5 +367,40 @@ func TestRuntimeLineEndings(t *testing.T) {
 		if strings.ContainsRune(string(contents), '\r') {
 			t.Errorf("%s contains a carriage return", path)
 		}
+	}
+}
+
+// Rules 11.3, 11.8 and 32.7. A large managed value contributes only
+// pointer costs to the functions that borrow it.
+func TestSavesFrames(t *testing.T) {
+	const source = `struct World {
+    x: [8192]u64
+    things: Pool[u8]
+}
+
+fn keep(a: mut Arena, w: mut World) {
+    var s: Saves[World] = alloc_saves(mut a, w, 1)
+    save(mut s, 0, w)
+    restore(mut w, s, 0)
+}
+
+fn main() {}
+`
+	var out strings.Builder
+	frames, d, err := (Recording{}).Translate(parse(t, source), "world.chi", false, nil, &out)
+	if d != nil || err != nil {
+		t.Fatalf("translate: %v, %v", d, err)
+	}
+	const cost = 256 + 2*16 + 2*32 + 3*(2*16+8)
+	if got := frames.Costs["chdu_keep"]; got != cost {
+		t.Fatalf("frame = %d, want %d", got, cost)
+	}
+	for _, name := range []string{"chd_alloc_saves", "chd_save", "chd_restore", "chd_transfer", "chd_next_low"} {
+		if !frames.Runtime[name] {
+			t.Errorf("unregistered runtime symbol %s", name)
+		}
+	}
+	if strings.Contains(out.String(), "chdu_World chdt_") {
+		t.Error("world copied to a temporary")
 	}
 }

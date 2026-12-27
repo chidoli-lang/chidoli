@@ -132,7 +132,7 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 		return shape
 	case unknownKind, parameterKind:
 		return cValueShape{status: cValueUnknown}
-	case stringKind, sliceKind, listKind, mapKind, poolKind, arenaKind, resourceKind:
+	case stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, arenaKind, resourceKind:
 		return cValueShape{status: cValueInvalid}
 	default:
 		panic("unexpected C value kind")
@@ -146,10 +146,10 @@ func externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool) string 
 		return primitive
 	case result && t.kind == resourceKind:
 		return "Opening can fail: write `Option[R]`. A null pointer of C is `None`."
+	case t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.managed() || t.kind == arenaKind:
+		return "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
 	case mode == "mut" && badBits:
 		return "C could write bytes that are no value. Pass numbers and convert them."
-	case t.kind == listKind || t.kind == mapKind || t.kind == poolKind || t.kind == arenaKind:
-		return "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
 	case !result && mode == "" && t.kind == structKind:
 		return "Pass it with `ref`: C gets a pointer."
 	case !result && mode == "" && t.kind == stringKind:

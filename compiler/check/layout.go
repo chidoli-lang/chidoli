@@ -261,7 +261,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedT
 			}
 			return
 		}
-		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind mapKind handleKind arenaKind unionKind distinctKind resourceKind parameterKind laneKind
+		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind savesKind mapKind handleKind arenaKind unionKind distinctKind resourceKind parameterKind laneKind
 		switch t.kind {
 		case arrayKind:
 			resolved := c.arrayLayout(at, t.length, t.elem, t.columns)
@@ -298,7 +298,7 @@ func (c *checker) layout(t *checkedType) int64 {
 		if c.preparation.preparing && len(c.generics) != 0 && !t.layoutStarted {
 			return 0
 		}
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, mapKind, handleKind, parameterKind, laneKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, savesKind, mapKind, handleKind, parameterKind, laneKind:
 		return t.size
 	default:
 		panic("unexpected layout type")
@@ -614,4 +614,21 @@ func (c *checker) columnLimit() *Diagnostics {
 		}
 	}
 	panic("column count changed")
+}
+
+func newSavesType(world *checkedType) checkedType {
+	return checkedType{kind: savesKind, elem: world, size: 32, align: viewAlignment}
+}
+
+func (c *checker) savesType(node ast.Type) *checkedType {
+	world := c.resolveIn(node, savedWorldType)
+	if world == unknown {
+		return unknown
+	}
+	if !world.managed() {
+		c.error(node.Position(), "E4020", "invalid saved type", "Saves hold the states of a pool or of a struct that has a pool. Copy any other value into a variable.")
+		return unknown
+	}
+	t := newSavesType(world)
+	return &t
 }

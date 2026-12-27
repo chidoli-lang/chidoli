@@ -30,6 +30,7 @@ const (
 	ListKind     = listKind
 	PoolKind     = poolKind
 	MapKind      = mapKind
+	SavesKind    = savesKind
 	HandleKind   = handleKind
 	ArenaKind    = arenaKind
 	UnionKind    = unionKind
@@ -78,7 +79,7 @@ func (t Type) UseNumber() int {
 	return 0
 }
 func (t Type) NameToken() lexer.Token {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind mapKind handleKind parameterKind laneKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind savesKind mapKind handleKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		return t.t.union.Name
@@ -318,6 +319,12 @@ func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
 		return "mut", anyPoolOrMap
 	case builtin.MutListOrMap:
 		return "mut", anyListOrMap
+	case builtin.MutSaves:
+		return "mut", anySaves
+	case builtin.MutWorld:
+		return "mut", anyWorld
+	case builtin.RefExpected:
+		return "ref", nil
 	case builtin.MutMap:
 		return "mut", anyMap
 	case builtin.RefUTF8:
@@ -341,7 +348,7 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 		return mode, Type{p.floatSlice}
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
+	case param == builtin.RefExpected || typ == anyWorld || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
 		return mode, arg
 	default:
 		return mode, Type{typ}
@@ -364,7 +371,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind savesKind mapKind handleKind resourceKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		if t.t.generic != nil {

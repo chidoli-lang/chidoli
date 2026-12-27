@@ -37,6 +37,9 @@ const (
 	AllocateList
 	AllocatePool
 	AllocateMap
+	AllocateSaves
+	Save
+	Restore
 	PoolElement
 	Get
 	PoolSet
@@ -67,6 +70,9 @@ const (
 	MutPoolOrMap
 	MutListOrMap
 	MutMap
+	MutSaves
+	MutWorld
+	RefExpected
 	RefUTF8
 	RefFloats
 	MutFloats
@@ -84,7 +90,7 @@ type Function struct {
 	Operator      string // Arithmetic operator or runtime helper suffix.
 	Op            Operation
 	Arity         uint8
-	Params        [2]Param // Further parameters are passed by value.
+	Params        [3]Param // Further parameters are passed by value.
 	Constant      bool
 	NoResult      bool
 	ValueContext  bool // Preserve the expected type when defaulting a value.
@@ -143,28 +149,31 @@ var functions = map[string]Function{
 	"wrapping_mul":   {Allocation: NoAllocation, Op: Wrapping, Arity: 2, Operator: "*"},
 	"wrapping_neg":   {Allocation: NoAllocation, Op: Negate, Arity: 1},
 	"wrapping_shl":   {Allocation: NoAllocation, Op: Shift, Arity: 2},
-	"alloc_zeroed":   {Allocation: TakesMemory, Op: AllocateZeroed, Arity: 2, Params: [2]Param{MutArena}},
-	"alloc_filled":   {Allocation: TakesMemory, Op: AllocateFilled, Arity: 3, Params: [2]Param{MutArena}},
-	"alloc_list":     {Allocation: TakesMemory, Op: AllocateList, Arity: 2, Params: [2]Param{MutArena}},
-	"alloc_pool":     {Allocation: TakesMemory, Op: AllocatePool, Arity: 2, Params: [2]Param{MutArena}},
-	"alloc_map":      {Allocation: TakesMemory, Op: AllocateMap, Arity: 2, Params: [2]Param{MutArena}},
-	"insert":         {Allocation: NoAllocation, Op: PoolElement, Arity: 2, Params: [2]Param{MutPool}},
-	"get":            {Allocation: NoAllocation, Op: Get, Arity: 2, Params: [2]Param{RefPoolOrMap}},
-	"set":            {Allocation: NoAllocation, Op: PoolSet, Arity: 3, PreservesRows: true, Params: [2]Param{MutPool}},
-	"remove":         {Allocation: NoAllocation, Op: Remove, Arity: 2, Params: [2]Param{MutPoolOrMap}},
-	"put":            {Allocation: NoAllocation, Op: MapPut, Arity: 3, Params: [2]Param{MutMap}},
-	"handle_at":      {Allocation: NoAllocation, Op: PoolIndex, Arity: 2, Params: [2]Param{RefPool}},
-	"append":         {Allocation: NoAllocation, Op: Append, Arity: 2, NoResult: true, Params: [2]Param{MutList}},
-	"clear":          {Allocation: NoAllocation, Op: Clear, Arity: 1, NoResult: true, Params: [2]Param{MutListOrMap}},
-	"copy_string":    {Allocation: TakesMemory, Op: CopyString, Arity: 2, Params: [2]Param{MutArena, RefUTF8}},
-	"is_utf8":        {Allocation: NoAllocation, Op: IsUTF8, Arity: 1, Params: [2]Param{RefUTF8}},
+	"alloc_zeroed":   {Allocation: TakesMemory, Op: AllocateZeroed, Arity: 2, Params: [3]Param{MutArena}},
+	"alloc_filled":   {Allocation: TakesMemory, Op: AllocateFilled, Arity: 3, Params: [3]Param{MutArena}},
+	"alloc_list":     {Allocation: TakesMemory, Op: AllocateList, Arity: 2, Params: [3]Param{MutArena}},
+	"alloc_pool":     {Allocation: TakesMemory, Op: AllocatePool, Arity: 2, Params: [3]Param{MutArena}},
+	"alloc_map":      {Allocation: TakesMemory, Op: AllocateMap, Arity: 2, Params: [3]Param{MutArena}},
+	"alloc_saves":    {Allocation: TakesMemory, Op: AllocateSaves, Arity: 3, Params: [3]Param{MutArena, RefExpected}},
+	"save":           {Allocation: NoAllocation, Op: Save, Arity: 3, NoResult: true, Params: [3]Param{MutSaves, Value, RefExpected}},
+	"restore":        {Allocation: NoAllocation, Op: Restore, Arity: 3, NoResult: true, Params: [3]Param{MutWorld, RefExpected}},
+	"insert":         {Allocation: NoAllocation, Op: PoolElement, Arity: 2, Params: [3]Param{MutPool}},
+	"get":            {Allocation: NoAllocation, Op: Get, Arity: 2, Params: [3]Param{RefPoolOrMap}},
+	"set":            {Allocation: NoAllocation, Op: PoolSet, Arity: 3, PreservesRows: true, Params: [3]Param{MutPool}},
+	"remove":         {Allocation: NoAllocation, Op: Remove, Arity: 2, Params: [3]Param{MutPoolOrMap}},
+	"put":            {Allocation: NoAllocation, Op: MapPut, Arity: 3, Params: [3]Param{MutMap}},
+	"handle_at":      {Allocation: NoAllocation, Op: PoolIndex, Arity: 2, Params: [3]Param{RefPool}},
+	"append":         {Allocation: NoAllocation, Op: Append, Arity: 2, NoResult: true, Params: [3]Param{MutList}},
+	"clear":          {Allocation: NoAllocation, Op: Clear, Arity: 1, NoResult: true, Params: [3]Param{MutListOrMap}},
+	"copy_string":    {Allocation: TakesMemory, Op: CopyString, Arity: 2, Params: [3]Param{MutArena, RefUTF8}},
+	"is_utf8":        {Allocation: NoAllocation, Op: IsUTF8, Arity: 1, Params: [3]Param{RefUTF8}},
 	"dot":            {Allocation: NoAllocation, Op: Dot, Arity: 2},
 	"cross":          {Allocation: NoAllocation, Op: Cross, Arity: 2},
 	"sqrt":           {Allocation: NoAllocation, Op: Sqrt, Arity: 1},
-	"load4":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 4, Params: [2]Param{RefFloats}},
-	"load8":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 8, Params: [2]Param{RefFloats}},
-	"store4":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 4, Params: [2]Param{MutFloats}, NoResult: true},
-	"store8":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 8, Params: [2]Param{MutFloats}, NoResult: true},
+	"load4":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 4, Params: [3]Param{RefFloats}},
+	"load8":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 8, Params: [3]Param{RefFloats}},
+	"store4":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 4, Params: [3]Param{MutFloats}, NoResult: true},
+	"store8":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 8, Params: [3]Param{MutFloats}, NoResult: true},
 	"any_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "|"},
 	"all_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "&"},
 	"count_of":       {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "+"},
@@ -214,6 +223,7 @@ var Types = map[string]Type{
 	ast.OptionName: {Arity: 1, StoresArgs: true},
 	ast.ResultName: {Arity: 2, StoresArgs: true},
 	ast.PoolName:   {Arity: 1},
+	ast.SavesName:  {Arity: 1},
 	ast.HandleName: {Arity: 1},
 	ast.MapName:    {Arity: 2},
 }
