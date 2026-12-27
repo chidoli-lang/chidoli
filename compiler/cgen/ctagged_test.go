@@ -2,10 +2,13 @@ package cgen
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -18,14 +21,17 @@ struct Row {
 }
 
 struct Inner {
+    id: i64
     item: Option[u8]
 }
 
 struct Outer {
+    id: i64
     inner: Inner
 }
 
 struct ArrayHolder {
+    id: i64
     items: [2]Option[u8]
 }
 
@@ -72,7 +78,7 @@ fn inspect(value: ref Value) {
 fn main() {
     let value = Value.Record(Row{count: Count(1)})
     inspect(value)
-    let nested = Value.NestedRecord(Outer{inner: Inner{item: Some(1)}})
+    let nested = Value.NestedRecord(Outer{id: 1, inner: Inner{id: 2, item: Some(1)}})
     inspect(nested)
 }
 `
@@ -126,14 +132,17 @@ func TestCNestedTaggedPayloads(t *testing.T) {
 	source.WriteString("union Tree0 {\n    Empty\n}\n\n")
 	for level := 1; level <= levels; level++ {
 		fmt.Fprintf(&source, `struct Branch%d {
+    id: i64
     child: Tree%d
 }
 
 struct Left%[1]d {
+    id: i64
     branch: Branch%[1]d
 }
 
 struct Right%[1]d {
+    id: i64
     branch: Branch%[1]d
 }
 
@@ -156,6 +165,9 @@ union Tree%[1]d {
 	if !strings.Contains(code, "chdu_Tree40 chdu_tree;") {
 		t.Error("missing uninitialized local of the deepest type")
 	}
+	if t.Failed() {
+		return
+	}
 	t.Run("Clang", func(t *testing.T) {
 		clang, err := exec.LookPath("clang")
 		if err != nil {
@@ -166,6 +178,16 @@ union Tree%[1]d {
 		cmd := exec.CommandContext(ctx, clang, "-std=c11", "-O2",
 			"-Werror=missing-braces", "-Werror=array-bounds",
 			"-c", "-x", "c", "-", "-o", filepath.Join(t.TempDir(), "nested.o"))
+		// Kill the driver and any child that still holds a pipe open.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			if errors.Is(err, syscall.ESRCH) {
+				return os.ErrProcessDone
+			}
+			return err
+		}
+		cmd.WaitDelay = 2 * time.Second
 		cmd.Stdin = strings.NewReader(code)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("compile nested tagged types: %v (context: %v)\n%s", err, ctx.Err(), out)
