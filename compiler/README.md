@@ -1,6 +1,7 @@
 # Compiler
 
-The Chidoli compiler emits C and builds it with `CC` (Clang by default, or GCC, §§12.2, 14.1).
+The Chidoli compiler, written in Go. It emits C and builds it with the
+C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
