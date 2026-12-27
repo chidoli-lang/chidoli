@@ -764,15 +764,23 @@ func TestEvaluateAcceptInputRefusals(t *testing.T) {
 	// Checksum mismatch across acceptance runs fails as a measurement failure
 	// (bench/README.md: exit code 2).
 	t.Run("checksum mismatch across five runs", func(t *testing.T) {
-		runs := validFive()
-		runs[3].Workloads[1].Checksum = "99"
-		_, err := evaluateAccept(specs, runs)
-		if err == nil {
-			t.Fatal("evaluateAccept succeeded with checksum mismatch, want error")
-		}
-		msg := err.Error()
-		if !strings.Contains(msg, "run 4") || !strings.Contains(msg, "checksum mismatch") || !strings.Contains(msg, "integers") {
-			t.Fatalf("error %q must name run 4, checksum mismatch, and workload integers", msg)
+		for i := 0; i < acceptRuns; i++ {
+			t.Run(fmt.Sprintf("run %d", i+1), func(t *testing.T) {
+				runs := validFive()
+				runs[i].Workloads[1].Checksum = "99"
+				_, err := evaluateAccept(specs, runs)
+				if err == nil {
+					t.Fatalf("evaluateAccept succeeded with checksum mismatch in run %d, want error", i+1)
+				}
+				wantRun := fmt.Sprintf("run %d", i+1)
+				if i == 0 {
+					wantRun = "run 2"
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, wantRun) || !strings.Contains(msg, "checksum mismatch") || !strings.Contains(msg, "integers") {
+					t.Fatalf("error %q must name %s, checksum mismatch, and workload integers", msg, wantRun)
+				}
+			})
 		}
 	})
 
@@ -892,6 +900,28 @@ func TestExtractRatiosRefusals(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("missing checksum", func(t *testing.T) {
+		res := []workloadResult{
+			{
+				spec:     workloadSpec{name: "particles_aos"},
+				checksum: "",
+				stats: [3]versionStats{
+					{figure: 100, placeMedians: validPlaces},
+					{figure: 100, placeMedians: validPlaces},
+					{figure: 100, placeMedians: validPlaces},
+				},
+			},
+		}
+		_, err := extractRatios(res)
+		if err == nil {
+			t.Fatal("extractRatios(missing checksum) succeeded, want error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "particles_aos") || !strings.Contains(msg, "missing checksum") {
+			t.Fatalf("error %q must name workload particles_aos and missing checksum", msg)
+		}
+	})
 }
 
 func captureStdout(t *testing.T, fn func()) string {

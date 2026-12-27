@@ -739,11 +739,25 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 	}
 	families := []struct {
 		name    string
+		group   string
 		members []string // smallest to largest
 	}{
-		{"Program", []string{"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000"}},
-		{"LongFunction", []string{"LongFunction 300", "LongFunction 3,000"}},
-		{"SliceLoops", []string{"SliceLoops 125", "SliceLoops 250"}},
+		{"Program", "prog", []string{"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000"}},
+		{"LongFunction", "long", []string{"LongFunction 300", "LongFunction 3,000"}},
+		{"SliceLoops", "sliceloops", []string{"SliceLoops 125", "SliceLoops 250"}},
+	}
+	gotGroups := map[string][]string{}
+	for _, w := range ws {
+		if w.group != "" {
+			gotGroups[w.group] = append(gotGroups[w.group], w.name)
+		}
+	}
+	wantGroups := map[string][]string{}
+	for _, fam := range families {
+		wantGroups[fam.group] = fam.members
+	}
+	if !reflect.DeepEqual(gotGroups, wantGroups) {
+		t.Fatalf("workload families = %v, want %v", gotGroups, wantGroups)
 	}
 	for _, fam := range families {
 		t.Run(fam.name, func(t *testing.T) {
