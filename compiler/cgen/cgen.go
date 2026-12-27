@@ -243,7 +243,6 @@ type generator struct {
 	tempBase                                          int
 	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
-	payloadSlots                                      map[check.Type][]int
 	arrayCount, viewCount, taggedCount                int
 	hasSaves                                          bool
 	poolCount                                         int
@@ -450,9 +449,6 @@ func (g *generator) assertLayout(name string, size, align int64) {
 }
 
 func (g *generator) nameType(t check.Type) string {
-	if t.Kind() == check.UnionKind && g.program.UsesBytes() {
-		g.sharePayloads(t)
-	}
 	if n := t.UseNumber(); n != 0 {
 		return fmt.Sprintf("chdg_%d_%s", n, g.topName(t.NameToken()))
 	}
@@ -832,7 +828,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				return false
 			}
 			if v.Len() != 0 {
-				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", strconv.Itoa(g.payloadSlot(t, v.Tag()))), false)
+				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", tag), false)
 			}
 		default:
 			panic("unexpected composite constant")
@@ -926,7 +922,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 				stack[i].body = body
 			}
 		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", g.payloadSlot(t, v.Tag()))), f.body)
+			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", v.Tag())), f.body)
 			stack[i].body = body
 		default:
 			panic("unexpected composite constant")

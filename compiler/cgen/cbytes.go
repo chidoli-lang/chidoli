@@ -79,7 +79,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		}
 	}
 	storage := g.elementType(t)
-	line("static %sbool %s(chd_bytes *b, const %s *s, %s *d) {", noinlineAttribute, name, storage, storage)
+	line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {", name, storage, storage)
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.StructKind:
@@ -105,7 +105,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		line("switch (tag) {")
 		for tag := range t.CaseCount() {
 			if p := g.program.Payload(t, tag); p != (check.Type{}) {
-				path := fmt.Sprintf(".u.e%d", g.payloadSlot(t, tag))
+				path := fmt.Sprintf(".u.e%d", tag)
 				if arrayStorage(p) {
 					path += ".e"
 				}

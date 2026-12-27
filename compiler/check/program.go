@@ -151,7 +151,6 @@ func (p *Program) GenericUses() iter.Seq[Type] {
 }
 func (p *Program) Resolve(t ast.Type) Type         { return Type{p.types[t]} }
 func (p *Program) ByteSlice() Type                 { return Type{p.byteSlice} }
-func (p *Program) UsesBytes() bool                 { return p.usesBytes }
 func (p *Program) FieldCount(t Type) int           { return len(p.fields[t.t.record]) }
 func (p *Program) FieldOffset(t Type, i int) int64 { return t.t.fieldOffsets[i] }
 func (p *Program) Field(t Type, i int) (string, Type) {

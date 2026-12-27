@@ -280,31 +280,22 @@ func TestBytesInvalid(t *testing.T) {
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
 
-// Rules 5.6, 11.8 and 33.6. Both edges in each union point to the same type.
-func TestBytesSharedAndDeep(t *testing.T) {
+// Rules 5.6, 11.8 and 33.6. One frame for each of 1,000 levels.
+func TestBytesDeep(t *testing.T) {
 	var src strings.Builder
 	prev := "u8"
 	for i := 1; i <= 1000; i++ {
 		fmt.Fprintf(&src, "struct S%d {\n    v: %s\n}\n\n", i, prev)
 		prev = fmt.Sprintf("S%d", i)
 	}
-	prev = "u8"
-	for i := 1; i <= 50; i++ {
-		fmt.Fprintf(&src, "union U%d {\n    A(%s)\n    B(%s)\n}\n\n", i, prev, prev)
-		prev = fmt.Sprintf("U%d", i)
-	}
 	src.WriteString(`fn main() {
-    arena a(202) {
-        var data: List[u8] = alloc_list(mut a, 202)
+    arena a(1) {
+        var data: List[u8] = alloc_list(mut a, 1)
         var at = 0
         let x: S1000 = zeroed()
         append_bytes(mut data, x)
         let y: Option[S999] = read_bytes(data, mut at)
         assert(at == 1)
-        let z: U49 = zeroed()
-        append_bytes(mut data, U50.B(z))
-        let k: Option[U50] = read_bytes(data, mut at)
-        assert(at == 202)
     }
 }
 `)

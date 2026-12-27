@@ -55,7 +55,6 @@ func (c *checker) byteType(t *checkedType) byteClass {
 }
 
 func (c *checker) checkByteType(n *ast.Call, t *checkedType, writing bool) bool {
-	c.usesBytes = true
 	help := ""
 	switch c.byteType(t) {
 	case byteValue:
