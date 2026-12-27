@@ -41,6 +41,10 @@ temporaries are `chdt_<n>`. External functions: 19.1; modules: 23.15; types that
 | `Handle[T]` | `chd_handle`, a single struct of the runtime that every handle type shares, whatever its `T`: the `uint32_t` members `id`, `slot` and `gen`, in this order (5.5) |
 | `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh, low; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
 
+A payload whose C type is that of a `union`, `Option` or `Result`, or a struct that has a
+field of such a type, at any depth through fields but not through arrays, is an array of one element in `u`, with
+the same layout: with `union A { X(i32) }`, a payload of type `A` is `chdu_A e<n>[1];`, one of type `[2]A` `chd_arr_<k> e<n>;`.
+
 For every struct, union, `Option`, `Result`, array, slice, list, string, handle and pool type, and for `chd_slot`, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
 values from 5.5; for slices, lists, strings and pools the size of 5.11 and the alignment 8, for a pool struct the size and alignment of 5.11, and for `chd_slot` 12 and 4 (20.4).
