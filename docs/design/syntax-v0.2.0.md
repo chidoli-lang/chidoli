@@ -146,12 +146,13 @@ generations) found no handle that breaks the rule in bold; with slots simply cop
 of 20,000 runs had one that found another element. In 20,000 more runs the same steps after a restore gave
 the same rows, and the k-th handle of the second play found what the k-th of the
 first had found. A program can tell two plays apart only by keeping a handle from
-the first one outside `world`.
+the first one outside `world`, or by reaching the limit below in the second.
 
 The limit: when the lowest generation reaches the last one, 4,294,967,295, no slot of the pool can
-be used again, and `insert` stops the program as in a full pool. A `restore` with nothing
-inserted since the last one does not raise it, and otherwise it follows the slot used
-most often. One restore and one reuse of that slot, 60 times a second, take more than a year.
+be used again, also an empty one, and `insert` stops the program as in a full pool. Each `restore` moves the
+lowest generation just past the highest one given out since the last `restore`, in whatever slot,
+and does not move it if nothing was inserted. With 60 inserts a second into the same slot, or 60 restores a second with one insert after each, the limit
+is over two years away.
 
 ### What it costs
 
