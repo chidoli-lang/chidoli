@@ -19,14 +19,14 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 	}
 	stack := []frame{{typ: root, next: -1}}
 	active := map[*checkedType]bool{root: true}
-	budget, limit := &c.programLayoutBudget, maxUseTokens
+	budget, limit := &c.genericLimits.programLayoutBudget, maxUseTokens
 	inside := c.generics[c.current] != nil
 	var rootBudget useBudget
 	if inside {
 		// Before reachability is known, concrete names in generic
 		// declarations may draw from either of the two phase 7 budgets.
 		// A single closure must still fit in one budget.
-		budget, limit = &c.genericLayoutBudget, 2*maxUseTokens
+		budget, limit = &c.genericLimits.genericLayoutBudget, 2*maxUseTokens
 	}
 walk:
 	for len(stack) != 0 {
@@ -57,7 +57,7 @@ walk:
 		// diagnostic comes only later, another member can have an unknown
 		// size independently of this storage error. Use the same walk
 		// budget to look for it. Otherwise keep the early exit.
-		if !f.incomplete && (f.storageErr == "" || c.errorCount != 0 || c.unsizedDeclaration) && f.next < count {
+		if !f.incomplete && (f.storageErr == "" || c.diagnostic.errorCount != 0 || c.unsizedDeclaration) && f.next < count {
 			var child *checkedType
 			if t.generic != nil {
 				child = f.args[f.next]
@@ -147,18 +147,18 @@ func (c *checker) genericCopy(g *genericDecl) copyShape {
 	if !g.ready {
 		return copyShape{class: copyUnknown}
 	}
-	if g.copy != nil && (g.copyStep == 0 || c.preparing && g.copyStep == c.prepareStep) {
+	if g.copy != nil && (g.copyStep == 0 || c.preparation.preparing && g.copyStep == c.preparation.prepareStep) {
 		return *g.copy
 	}
-	if c.copyShapeSteps != nil {
-		(*c.copyShapeSteps)++
+	if c.testCounts.copyShapeSteps != nil {
+		(*c.testCounts.copyShapeSteps)++
 	}
 	var members []*checkedType
 	c.recordTypes(g.decl, func(t ast.Type) { members = append(members, c.types[t]) })
 	shape := c.symbolicCopy(members)
 	g.copy, g.copyStep = &shape, 0
-	if c.preparing && shape.class == copyUnknown {
-		g.copyStep = c.prepareStep
+	if c.preparation.preparing && shape.class == copyUnknown {
+		g.copyStep = c.preparation.prepareStep
 	}
 	return shape
 }
@@ -167,8 +167,8 @@ func (c *checker) symbolicCopy(todo []*checkedType) copyShape {
 	seen := make(map[*checkedType]bool)
 	result := copyShape{class: copyOrdinary}
 	for len(todo) != 0 {
-		if c.copyTypeSteps != nil {
-			(*c.copyTypeSteps)++
+		if c.testCounts.copyTypeSteps != nil {
+			(*c.testCounts.copyTypeSteps)++
 		}
 		i := len(todo) - 1
 		t := todo[i]
@@ -208,7 +208,7 @@ func (c *checker) copyPart(t *checkedType) copyShape {
 	if t.generic != nil {
 		return c.genericCopy(t.generic.decl)
 	}
-	if c.preparing && (t.record != nil || t.union != nil) && !t.layoutStarted {
+	if c.preparation.preparing && (t.record != nil || t.union != nil) && !t.layoutStarted {
 		return copyShape{class: copyUnknown}
 	}
 	return copyShape{class: c.copyClass(t)}
@@ -220,17 +220,17 @@ type symbolicCopyResult struct {
 }
 
 func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
-	if c.symbolicCopies == nil {
-		c.symbolicCopies = make(map[*checkedType]symbolicCopyResult)
+	if c.typeCache.symbolicCopies == nil {
+		c.typeCache.symbolicCopies = make(map[*checkedType]symbolicCopyResult)
 	}
-	if !c.preparing {
+	if !c.preparation.preparing {
 		result := c.summarizeCopy(t)
 		if result.parameter {
 			return copyExplicit
 		}
 		return result.class
 	}
-	if result, ok := c.symbolicCopies[t]; ok {
+	if result, ok := c.typeCache.symbolicCopies[t]; ok {
 		return result.class
 	}
 	shape := c.symbolicCopy([]*checkedType{t})
@@ -240,7 +240,7 @@ func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
 	// Each stored part was resolved and ordinary. A provisional result, or
 	// a walk that stopped early, can depend on what preparation resolves next.
 	if shape.class == copyOrdinary {
-		c.symbolicCopies[t] = symbolicCopyResult{class: copyOrdinary}
+		c.typeCache.symbolicCopies[t] = symbolicCopyResult{class: copyOrdinary}
 	}
 	return shape.class
 }
@@ -248,10 +248,10 @@ func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
 // A copy site only needs to know whether a stored parameter occurs. Keep
 // that summary for each subtree, so successive wrappers reuse its result.
 func (c *checker) summarizeCopy(t *checkedType) symbolicCopyResult {
-	if c.copyTypeSteps != nil {
-		(*c.copyTypeSteps)++
+	if c.testCounts.copyTypeSteps != nil {
+		(*c.testCounts.copyTypeSteps)++
 	}
-	if result, ok := c.symbolicCopies[t]; ok {
+	if result, ok := c.typeCache.symbolicCopies[t]; ok {
 		return result
 	}
 	result := symbolicCopyResult{class: copyOrdinary}
@@ -272,7 +272,7 @@ func (c *checker) summarizeCopy(t *checkedType) symbolicCopyResult {
 			result.add(c.summarizeCopy(t.generic.args[shape.params[i]]))
 		}
 	}
-	c.symbolicCopies[t] = result
+	c.typeCache.symbolicCopies[t] = result
 	return result
 }
 

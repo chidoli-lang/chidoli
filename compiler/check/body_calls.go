@@ -61,16 +61,16 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.uncheckedArguments(n)
 		return invalid()
 	}
-	info := c.body.expression(n)
+	info := c.function.body.expression(n)
 	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
 	if info.index == 0 {
 		if c.memory != nil {
-			c.memory.call(c.body.fn, n.Callee, target)
+			c.memory.call(c.function.body.fn, n.Callee, target)
 		}
-		c.body.calls = append(c.body.calls, target)
-		info.index = uint32(len(c.body.calls))
+		c.function.body.calls = append(c.function.body.calls, target)
+		info.index = uint32(len(c.function.body.calls))
 	} else {
-		c.body.calls[info.index-1] = target
+		c.function.body.calls[info.index-1] = target
 	}
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
@@ -164,9 +164,9 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		return c.laneTransfer(n, entry)
 	case builtin.MaskReduce:
 		// As for loads, only an error in the argument invalidates the result.
-		before := c.errorCount
+		before := c.diagnostic.errorCount
 		arg := c.builtinArgument(n, entry, 0, nil, false)
-		if c.errorCount != before {
+		if c.diagnostic.errorCount != before {
 			return invalid()
 		}
 		if arg.known() && !arg.typ.mask() {
@@ -180,16 +180,16 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Clock:
 		return expression{typ: primitives["i64"]}
 	case builtin.Select:
-		if want != nil && !want.valueOrUnknown() {
-			c.error(n.Callee.Position, "E4001", "select requires a value type", "")
+		if want != nil && !selectType.allowsValue(want) {
+			c.placementError(selectType, n.Callee.Position)
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		before := c.errorCount
+		before := c.diagnostic.errorCount
 		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
-		if want == nil && a.known() && b.known() && !a.typ.valueOrUnknown() {
-			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
+		if want == nil && a.known() && b.known() && !selectType.allowsValue(a.typ) {
+			c.placementError(selectType, anchor(n.Args[1].Value))
 			return invalid()
 		}
 		if a.known() && b.known() && cond.known() && cond.typ.mask() &&
@@ -201,7 +201,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.error(anchor(first), "E4001", "expected lanes or a mask of the same width", "")
 			return invalid()
 		}
-		if c.errorCount == before && a.known() && b.known() {
+		if c.diagnostic.errorCount == before && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:

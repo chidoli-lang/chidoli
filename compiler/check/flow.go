@@ -85,7 +85,7 @@ type bodyBinding struct {
 
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
-		info := c.body.expression(node)
+		info := c.function.body.expression(node)
 		info.typ, info.place = e.typ, e.placeKind()
 		if _, call := node.(*ast.Call); !call {
 			info.index = uint32(e.member)
@@ -180,7 +180,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
 			if f.first != nil {
-				c.problems[n] = *f.first
+				c.diagnostic.problems[n] = *f.first
 			}
 		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Import:
 		default:

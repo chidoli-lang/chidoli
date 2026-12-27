@@ -12,7 +12,7 @@ const genericZeroHelp = "There is no zero of every `T`. Use a value that you hav
 const maxBodyTokens = 1_000_000
 
 func (c *checker) genericBody() bool {
-	return c.body != nil && len(c.body.fn.TypeParams) != 0
+	return c.function.body != nil && len(c.function.body.fn.TypeParams) != 0
 }
 
 func typeParameterHelp(t *checkedType) string {
@@ -77,15 +77,15 @@ func (g *genericDecl) countedCall(args []*checkedType) *checkedType {
 
 func (c *checker) countBodyTokens(g *genericDecl, at lexer.Position) bool {
 	if g.fn != nil {
-		c.bodyTokens += g.fn.HeadTokens
+		c.genericLimits.bodyTokens += g.fn.HeadTokens
 	} else {
-		c.bodyTokens += g.tokens
-		c.bodyHasTypes = true
+		c.genericLimits.bodyTokens += g.tokens
+		c.genericLimits.bodyHasTypes = true
 	}
-	if c.bodyTokens > maxBodyTokens {
-		c.bodyLimited = true
+	if c.genericLimits.bodyTokens > maxBodyTokens {
+		c.genericLimits.bodyLimited = true
 		message := "generic call heads exceed the token limit"
-		if c.bodyHasTypes {
+		if c.genericLimits.bodyHasTypes {
 			message = "generic call heads and type declarations exceed the token limit"
 		}
 		c.error(at, "E9001", message, "")
@@ -98,11 +98,11 @@ func (c *checker) countBodyTokens(g *genericDecl, at lexer.Position) bool {
 // separately from layout and phase 7 uses. Incomplete lists never share it.
 func (c *checker) lookInto(t *checkedType, at lexer.Position) bool {
 	g := t.generic
-	if c.locals == nil {
+	if c.function.locals == nil {
 		return true
 	}
-	if c.bodyLimited || g.bodyCounted {
-		return !c.bodyLimited
+	if c.genericLimits.bodyLimited || g.bodyCounted {
+		return !c.genericLimits.bodyLimited
 	}
 	if !c.countBodyTokens(g.decl, at) {
 		return false
@@ -146,7 +146,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		return e
 	})
-	if c.bodyLimited {
+	if c.genericLimits.bodyLimited {
 		return invalid()
 	}
 	for _, arg := range settled {
@@ -186,7 +186,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	}
 	c.nameGeneric(use, n.Callee.Position)
 	c.noteGivenTypes(n.Callee.Position, shape.layouts)
-	c.body.calls[target].use = use
+	c.function.body.calls[target].use = use
 	result := shape.layouts[0]
 	if result == nil {
 		return expression{typ: unknown}
@@ -258,8 +258,8 @@ func (c *checker) layoutGivenTypes(types []*checkedType) string {
 		typ  *checkedType
 		next int
 	}
-	if c.givenLayoutErrors == nil {
-		c.givenLayoutErrors = make(map[*checkedType]string)
+	if c.typeCache.givenLayoutErrors == nil {
+		c.typeCache.givenLayoutErrors = make(map[*checkedType]string)
 	}
 	var stack []frame
 	// Keep the same order as walking the roots on a stack, then visiting
@@ -274,16 +274,16 @@ func (c *checker) layoutGivenTypes(types []*checkedType) string {
 			last := len(stack) - 1
 			f := &stack[last]
 			t := f.typ
-			cache := c.givenLayoutErrors
+			cache := c.typeCache.givenLayoutErrors
 			if t.open {
-				if c.body.givenLayouts == nil {
-					c.body.givenLayouts = make(map[*checkedType]string)
+				if c.function.body.givenLayouts == nil {
+					c.function.body.givenLayouts = make(map[*checkedType]string)
 				}
-				cache = c.body.givenLayouts
+				cache = c.function.body.givenLayouts
 			}
 			if f.next == -1 {
-				if c.givenTypeSteps != nil {
-					(*c.givenTypeSteps)++
+				if c.testCounts.givenTypeSteps != nil {
+					(*c.testCounts.givenTypeSteps)++
 				}
 				if cached, ok := cache[t]; ok {
 					message = cached
@@ -291,7 +291,7 @@ func (c *checker) layoutGivenTypes(types []*checkedType) string {
 					continue
 				}
 				if t.open {
-					c.body.noteLayout(t)
+					c.function.body.noteLayout(t)
 				} else {
 					c.layout(t)
 					message = t.layoutError

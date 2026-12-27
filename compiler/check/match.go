@@ -63,7 +63,7 @@ func (c *checker) match(n *ast.Match) {
 		if arm.Binding.Text != "" {
 			c.declareLocal(&arm.Binding, payload, nil)
 		}
-		c.body.arms[arm.Body] = matchArm{name: &arm.Binding, tag: tag, payload: payload}
+		c.function.body.arms[arm.Body] = matchArm{name: &arm.Binding, tag: tag, payload: payload}
 		c.block(arm.Body)
 		c.leaveScope(mark)
 	}
@@ -72,8 +72,8 @@ func (c *checker) match(n *ast.Match) {
 		count = len(t.cases)
 	}
 	if coverage && len(seen) < count {
-		if c.missingHelp == nil {
-			c.missingHelp = func() string { return missingCases(t, seen) }
+		if c.function.missingHelp == nil {
+			c.function.missingHelp = func() string { return missingCases(t, seen) }
 		}
 		c.error(n.Position(), "E4026", "missing match arms", "")
 	}

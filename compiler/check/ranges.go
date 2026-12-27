@@ -67,9 +67,9 @@ func (r integerRange) cut(target integerRange) integerRange {
 
 func (c *checker) expressionRange(e ast.Expr) integerRange {
 	e = ungroup(e)
-	r := c.ranges[e.ExprID()-c.body.fn.ExprStart]
+	r := c.proofs.ranges[e.ExprID()-c.function.body.fn.ExprStart]
 	if r.typ == nil {
-		r = typeRange(c.body.expression(e).typ.underlying())
+		r = typeRange(c.function.body.expression(e).typ.underlying())
 	}
 	return r
 }
@@ -284,11 +284,11 @@ func (c *checker) nameRange(result expression, t integerRange) integerRange {
 }
 
 func (c *checker) beginRanges() {
-	n := len(c.body.expressions)
-	if n > cap(c.ranges) {
-		c.ranges = make([]integerRange, n, max(n, 2*cap(c.ranges)))
+	n := len(c.function.body.expressions)
+	if n > cap(c.proofs.ranges) {
+		c.proofs.ranges = make([]integerRange, n, max(n, 2*cap(c.proofs.ranges)))
 	} else {
-		c.ranges = c.ranges[:n]
-		clear(c.ranges)
+		c.proofs.ranges = c.proofs.ranges[:n]
+		clear(c.proofs.ranges)
 	}
 }

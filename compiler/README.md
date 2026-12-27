@@ -51,6 +51,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | `check/noalloc.go` | No-allocation checks on the call graph (§29) |
 | `check/notices.go` | Copy, remaining-check and layout reports (§§9, 12, 24.8) |
 | `check/owners.go` | Resource ownership across control flow (§26) |
+| `check/placement.go` | Resource placement and shared diagnostics (§§5.14, 6.16, 7.3, 10.1–10.2, 13.3, 24.2, 24.4–24.5, 26.1–26.3) |
 | `check/program.go` | Types and checked program facts used by C generation (§14) |
 | `check/ranges.go` | Integer interval calculations for proofs (§30) |
 | `check/runtime_checks.go` | Arithmetic and conversion check planning (§§11, 12.10, 30) |

@@ -98,13 +98,13 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 			t.layoutError != "" || t.generic != nil && t.size == 0) {
 			return cValueShape{status: cValueUnknown}
 		}
-		if shape, ok := c.externalShapes[t]; ok {
+		if shape, ok := c.typeCache.externalShapes[t]; ok {
 			return shape
 		}
-		if c.externalShapes == nil {
-			c.externalShapes = make(map[*checkedType]cValueShape)
+		if c.typeCache.externalShapes == nil {
+			c.typeCache.externalShapes = make(map[*checkedType]cValueShape)
 		}
-		c.externalShapes[t] = cValueShape{status: cValueUnknown}
+		c.typeCache.externalShapes[t] = cValueShape{status: cValueUnknown}
 		var shape cValueShape
 		if t.array() {
 			shape = c.externalShape(t.elem)
@@ -128,7 +128,7 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 				shape.badBits = shape.badBits || part.badBits
 			}
 		}
-		c.externalShapes[t] = shape
+		c.typeCache.externalShapes[t] = shape
 		return shape
 	case unknownKind, parameterKind:
 		return cValueShape{status: cValueUnknown}

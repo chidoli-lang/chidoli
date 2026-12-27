@@ -245,7 +245,7 @@ func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
 			tree := parse(t, source.String())
 			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 			var given, copies int
-			c.givenTypeSteps, c.copyTypeSteps = &given, &copies
+			c.testCounts.givenTypeSteps, c.testCounts.copyTypeSteps = &given, &copies
 			c.checkTypes(tree, nil)
 			if given < length || given > 6*length {
 				t.Errorf("visited %d given types for %d chain links", given, length)
@@ -298,7 +298,7 @@ func TestZeroedStoredParameterWork(t *testing.T) {
 				diagnostics++
 			})
 			var steps int
-			c.storedTypeSteps = &steps
+			c.testCounts.storedTypeSteps = &steps
 			c.checkTypes(tree, nil)
 			if test.code != "" && diagnostics != assignments {
 				t.Fatalf("got %d diagnostics, want %d", diagnostics, assignments)
@@ -378,7 +378,7 @@ func TestWideInferenceWork(t *testing.T) {
 				errors++
 			})
 			var inference, substitutions int
-			c.inferenceSteps, c.substituteSteps = &inference, &substitutions
+			c.testCounts.inferenceSteps, c.testCounts.substituteSteps = &inference, &substitutions
 			c.checkTypes(tree, nil)
 			if test.name == "missing" && errors != sites {
 				t.Fatalf("got %d missing type argument errors, want %d", errors, sites)
@@ -424,7 +424,7 @@ let saved: soa [2]W[%s] = zeroed()
 		}
 		errors++
 	})
-	c.inferenceSteps = &steps
+	c.testCounts.inferenceSteps = &steps
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	if errors != sites {
@@ -456,7 +456,7 @@ func TestPrepareReusesOrdinaryGenericCopy(t *testing.T) {
 	tree := parse(t, source.String())
 	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 	var steps int
-	c.copyTypeSteps = &steps
+	c.testCounts.copyTypeSteps = &steps
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	if steps < width || steps > 3*width {

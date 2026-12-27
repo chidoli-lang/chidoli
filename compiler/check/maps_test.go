@@ -122,7 +122,7 @@ fn probe(m: mut Map[u8, u8], other: mut Map[u8, u8]) {
 func TestMapIncompleteTypeComparisonsAreBounded(t *testing.T) {
 	const depth = 512
 	var steps int
-	c := checker{typeMatchSteps: &steps}
+	c := checker{testCounts: testCounts{typeMatchSteps: &steps}}
 	deepMap := func() *checkedType {
 		elem := c.array(lexer.Position{}, -1, primitives["i32"])
 		for range depth - 1 {

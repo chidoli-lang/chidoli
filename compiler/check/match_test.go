@@ -44,6 +44,42 @@ fn main() {
 	}
 }
 
+// 7.10 reports the missing case from each function's match.
+func TestMissingMatchArmHelpPerFunction(t *testing.T) {
+	const source = `union Number {
+    One
+    Two
+}
+
+union Color {
+    Red
+    Blue
+}
+
+fn first() {
+    match Number.One {
+        Number.One {}
+    }
+}
+
+fn main() {
+    match Color.Red {
+        Color.Red {}
+    }
+}
+`
+	_, ds := analyzeAll(parse(t, source))
+	if ds == nil || len(ds.Rest) != 1 || ds.More != 0 {
+		t.Fatalf("diagnostics = %+v, want exactly two", ds)
+	}
+	for i, d := range []lexer.Diagnostic{ds.Diagnostic, ds.Rest[0]} {
+		want := "Write an arm for each missing case: `" + [2]string{"Two", "Blue"}[i] + "`."
+		if d.Code != "E4026" || d.Help != want {
+			t.Errorf("diagnostic %d = %s with help %q, want E4026 with help %q", i+1, d.Code, d.Help, want)
+		}
+	}
+}
+
 func TestUnqualifiedUnionPatternHelp(t *testing.T) {
 	const prefix = `union Shape {
     Nothing

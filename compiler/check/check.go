@@ -221,61 +221,73 @@ func boolNumber(b bool) int {
 	return 0
 }
 
-type checker struct {
-	transfers
-	shortCircuit bool
-	ranges       []integerRange
-	rangeMath    rangeArithmetic
-	columnLoop   *columnRange
-	plainColumns map[*checkedType]bool // Results of plainColumnType for structs.
-
-	Program
-	syntax        *ast.Program
+// functionContext holds the active function's facts during its signature or
+// body check. Other checker phases read locals, which is nil outside a body.
+type functionContext struct {
 	body          *Body
-	evaluating    *global
-	current       ast.Decl
-	doubtful      map[declarationKey]bool
-	problems      map[ast.Decl]lexer.Diagnostic
-	memory        memoryGraph
-	cyclic        map[ast.Decl]bool
-	importCycles  map[declarationKey]bool
-	declared      map[ast.Decl]declarationKey
-	limitHelp     int
 	result        *checkedType
-	inDefer       bool
-	missingHelp   func() string
-	composites    map[typeKey]*checkedType
-	columnSizes   map[*checkedType]*[MaxAlignment]columnSize
-	literals      []literalClass
-	report        func(lexer.Diagnostic)
-	errorCount    int
-	afterPrepare  []func()
-	preparing     bool
-	prepareStep   int
 	locals        map[string]*local
-	localNames    []string
 	nextBindingID int
-	lengthLiteral *bool    // Set by a struct literal or case value while typing a length.
-	initializer   ast.Expr // Whole local initializer (20.2).
-	generics      map[ast.Decl]*genericDecl
-	namedUses     []genericUse
-	useColumns    map[*checkedType]lexer.Position
+	missingHelp   func() string
+}
 
+// statementState holds transfers for one statement and context for its
+// subexpressions. Each flag follows the lifetime of the expression it guards.
+type statementState struct {
+	transfers    transfers
+	shortCircuit bool
+	inDefer      bool
+	initializer  ast.Expr // Whole local initializer (20.2).
+}
+
+// proofState holds range facts for one function and the current loop.
+// The range storage and arithmetic scratch space are reused across functions.
+type proofState struct {
+	ranges     []integerRange
+	rangeMath  rangeArithmetic
+	columnLoop *columnRange
+}
+
+// preparationState holds pending checks and the progress of the declaration
+// dependency pass for the program.
+type preparationState struct {
+	afterPrepare []func()
+	preparing    bool
+	prepareStep  int
+}
+
+// diagnosticState collects and counts errors for one program analysis pass.
+type diagnosticState struct {
+	report     func(lexer.Diagnostic)
+	problems   map[ast.Decl]lexer.Diagnostic
+	errorCount int
+	limitHelp  int
+}
+
+// genericLimits tracks cumulative generic checking costs for the program.
+type genericLimits struct {
 	bodyTokens          int
 	bodyLimited         bool
 	bodyHasTypes        bool // Keep the original diagnostic for call heads alone.
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
-	unsizedDeclaration  bool // A struct or union without type parameters has no size.
-	givenLayoutErrors   map[*checkedType]string
-	symbolicCopies      map[*checkedType]symbolicCopyResult
-	externalShapes      map[*checkedType]cValueShape
-	inferenceShapes     map[*checkedType]*inferenceShape
-	inferenceBindings   map[inferenceKey]*inferenceBinding
+}
 
-	declarationCopies map[lexer.Position]*checkedType
+// typeCache holds interned shapes and memoized type queries for the program.
+type typeCache struct {
+	composites        map[typeKey]*checkedType
+	columnSizes       map[*checkedType]*[MaxAlignment]columnSize
+	plainColumns      map[*checkedType]bool // Results of plainColumnType for structs.
+	givenLayoutErrors map[*checkedType]string
+	symbolicCopies    map[*checkedType]symbolicCopyResult
+	externalShapes    map[*checkedType]cValueShape
+	inferenceShapes   map[*checkedType]*inferenceShape
+	inferenceBindings map[inferenceKey]*inferenceBinding
+	typeMatches       map[[2]*checkedType]int
+}
 
-	typeMatches     map[[2]*checkedType]int
+// testCounts holds optional work counters for one checker run.
+type testCounts struct {
 	typeMatchSteps  *int // Counts structural comparison steps when set by a test.
 	copyShapeSteps  *int // Counts computed generic copy shapes when set by a test.
 	useWalkSteps    *int // Counts generic uses visited when set by a test.
@@ -284,6 +296,35 @@ type checker struct {
 	storedTypeSteps *int // Counts stored type arguments inspected when set by a test.
 	inferenceSteps  *int // Counts type visits for inference when set by a test.
 	substituteSteps *int // Counts uncached substitutions when set by a test.
+}
+
+type checker struct {
+	Program
+	syntax        *ast.Program
+	function      functionContext
+	stmt          statementState
+	proofs        proofState
+	preparation   preparationState
+	diagnostic    diagnosticState
+	genericLimits genericLimits
+	typeCache     typeCache
+	testCounts    testCounts
+
+	current            ast.Decl
+	evaluating         *global
+	doubtful           map[declarationKey]bool
+	memory             memoryGraph
+	cyclic             map[ast.Decl]bool
+	importCycles       map[declarationKey]bool
+	declared           map[ast.Decl]declarationKey
+	literals           []literalClass
+	localNames         []string // The scope stack is emptied by block and reused across bodies.
+	lengthLiteral      *bool    // Set by a struct literal or case value while typing a length.
+	generics           map[ast.Decl]*genericDecl
+	namedUses          []genericUse
+	useColumns         map[*checkedType]lexer.Position
+	unsizedDeclaration bool // A struct or union without type parameters has no size.
+	declarationCopies  map[lexer.Position]*checkedType
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
@@ -297,9 +338,9 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 			globals:    make(map[*ast.Binding]*global),
 			bodies:     make(map[*ast.Function]*Body),
 		},
-		composites: make(map[typeKey]*checkedType),
+		typeCache:  typeCache{composites: make(map[typeKey]*checkedType)},
 		literals:   make([]literalClass, program.ExprCount),
-		report:     report,
+		diagnostic: diagnosticState{report: report},
 	}
 	c.predeclareVectors()
 	return c
@@ -356,14 +397,14 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
 			}
 		case *ast.Function:
-			c.body = newBody(d)
-			c.bodies[d] = c.body
+			c.function.body = newBody(d)
+			c.bodies[d] = c.function.body
 			for _, param := range d.Params {
 				c.resolveParam(param)
 			}
 			c.resolveIn(d.Result, resultType)
 			c.checkTypeParameters(d)
-			c.body = nil
+			c.function.body = nil
 		default:
 			panic("unexpected declaration")
 		}
@@ -372,9 +413,9 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 
 // Prepare dependencies before their consumers.
 func (c *checker) prepare(order []ast.Decl) {
-	c.preparing = true
+	c.preparation.preparing = true
 	for _, decl := range order {
-		c.prepareStep++
+		c.preparation.prepareStep++
 		c.current = decl
 		// exhaustiveness: omit *Function *Resource *Distinct *Extern *Import
 		switch d := decl.(type) {
@@ -402,20 +443,20 @@ func (c *checker) prepare(order []ast.Decl) {
 			panic("unexpected dependency")
 		}
 	}
-	c.preparing = false
-	for _, check := range c.afterPrepare {
+	c.preparation.preparing = false
+	for _, check := range c.preparation.afterPrepare {
 		check()
 	}
-	c.afterPrepare = nil
+	c.preparation.afterPrepare = nil
 }
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
-	c.errorCount++
+	c.diagnostic.errorCount++
 	if c.evaluating != nil && code == "E7001" {
 		c.evaluating.stop = &lexer.Diagnostic{Position: at, Code: code, Message: message}
 		return
 	}
-	c.report(lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
+	c.diagnostic.report(lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
 }
 
 func (c *checker) naming(name lexer.Token, structure bool) {
@@ -738,11 +779,11 @@ func elementContext(soa lexer.Position) typePosition {
 // A forbidden view contributes no containment edges. Check its arguments
 // after preparation so that any record layout they need is already available.
 func (c *checker) deferViewElements(resolve func()) bool {
-	if !c.preparing {
+	if !c.preparation.preparing {
 		return false
 	}
 	decl := c.current
-	c.afterPrepare = append(c.afterPrepare, func() {
+	c.preparation.afterPrepare = append(c.preparation.afterPrepare, func() {
 		c.current = decl
 		resolve()
 	})
@@ -765,7 +806,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		if position == distinctBase {
 			// Records and constants are not ready during declaration.
 			decl := c.current
-			c.afterPrepare = append(c.afterPrepare, func() {
+			c.preparation.afterPrepare = append(c.preparation.afterPrepare, func() {
 				c.current = decl
 				for _, arg := range n.Args {
 					c.resolve(arg)
@@ -863,12 +904,15 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	default:
 		panic("unexpected type syntax")
 	}
-	if t.owns() && position != mapKeyType || position == moveParam && t != unknown {
-		allowed := position == externalType || position == localType || position == resultType || position == payloadType && t.kind == resourceKind ||
-			c.generics[c.current] == nil && t.owns() && (position == moveParam || (position == refParam || position == mutParam) && t.kind == resourceKind)
-		if !allowed {
-			c.error(node.Position(), "E4020", "type is not allowed here", "")
-			t = unknown
+	owns := t.owns()
+	// Map keys and external signatures keep their types for their own checks.
+	if owns && position != mapKeyType || position == moveParam && t != unknown {
+		if position != externalType {
+			p := c.typeResourcePosition(position)
+			if !owns || !p.allowsResource(t) {
+				c.placementError(p, node.Position())
+				t = unknown
+			}
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
 		allowed := position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
@@ -899,8 +943,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	if t.kind == laneKind {
 		c.registerLane(t)
 	}
-	if c.body != nil && c.generics[c.current] != nil {
-		c.body.noteLayout(t)
+	if c.function.body != nil && c.generics[c.current] != nil {
+		c.function.body.noteLayout(t)
 	}
 	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind {
 		c.registerBodyComposite(t)
@@ -911,8 +955,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 // Only types written in the function's signature or block belong to its
 // body. Resolving a global or a field can reach another declaration.
 func (c *checker) typeFacts(node ast.Type) map[ast.Type]*checkedType {
-	if c.body != nil && c.body.contains(node.Position()) {
-		return c.body.types
+	if c.function.body != nil && c.function.body.contains(node.Position()) {
+		return c.function.body.types
 	}
 	return c.types
 }
@@ -941,7 +985,7 @@ func (c *checker) arrayLength(node ast.Expr) int64 {
 		})
 		if wait {
 			decl := c.current
-			c.afterPrepare = append(c.afterPrepare, func() {
+			c.preparation.afterPrepare = append(c.preparation.afterPrepare, func() {
 				c.current = decl
 				c.checkLength(node)
 			})
@@ -977,7 +1021,7 @@ func (c *checker) wrongName(name ast.Reference) {
 		return
 	}
 	bare := name.Unqualified()
-	if predeclared(bare) || c.lookup(name) != nil || c.locals[bare] != nil || c.typeParameter(bare) != nil {
+	if predeclared(bare) || c.lookup(name) != nil || c.function.locals[bare] != nil || c.typeParameter(bare) != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Spelling(), "")
 	} else {
 		c.error(name.Position, "E3001", "undefined name "+name.Spelling(), "")
@@ -1010,7 +1054,7 @@ func (c *checker) internShape(t checkedType) *checkedType {
 		return &t
 	}
 	key := t.key()
-	if existing := c.composites[key]; existing != nil {
+	if existing := c.typeCache.composites[key]; existing != nil {
 		if existing.size == 0 && t.size != 0 {
 			t.interned = true
 			*existing = t
@@ -1018,13 +1062,13 @@ func (c *checker) internShape(t checkedType) *checkedType {
 		return existing
 	}
 	t.interned = true
-	c.composites[key] = &t
+	c.typeCache.composites[key] = &t
 	return &t
 }
 
 func (c *checker) storesParameter(t *checkedType) bool {
-	if c.storedTypeSteps != nil {
-		(*c.storedTypeSteps)++
+	if c.testCounts.storedTypeSteps != nil {
+		(*c.testCounts.storedTypeSteps)++
 	}
 	return t.storesParam
 }

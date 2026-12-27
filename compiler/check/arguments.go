@@ -104,7 +104,7 @@ func (c *checker) borrowArgument(arg ast.Argument, want, mutExpected *checkedTyp
 }
 
 func (c *checker) recordBorrow(arg ast.Argument) {
-	c.body.expression(ungroup(arg.Value)).borrowed = true
+	c.function.body.expression(ungroup(arg.Value)).borrowed = true
 }
 
 func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sliceArgument) expression {
@@ -269,7 +269,7 @@ func (c *checker) columnLengthHelp(node ast.Expr, actual, want *checkedType) str
 	if !ok || field.Name.Text != "len" {
 		return ""
 	}
-	base := c.body.expression(ungroup(field.Base))
+	base := c.function.body.expression(ungroup(field.Base))
 	if base.typ.columns {
 		if _, found := c.fieldIndex[base.typ.elem.record]["len"]; found {
 			return "`ps.len` is the number of elements. Rename the field `len` to pass its column."

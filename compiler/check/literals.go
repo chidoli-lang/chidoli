@@ -229,7 +229,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 // Retain scalar bits for lowering and the range pass in a function body.
 func (c *checker) scalarLiteral(node ast.Expr, t *checkedType, bits uint64) expression {
 	if !c.constantContext() {
-		c.body.expression(node).number = bits
+		c.function.body.expression(node).number = bits
 		return expression{typ: t}
 	}
 	base := t.underlying()

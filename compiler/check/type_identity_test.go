@@ -111,8 +111,8 @@ fn main() {}
 			t.Errorf("incomplete types %s and %s acquired an identity", params[pair[0]].Name.Text, params[pair[1]].Name.Text)
 		}
 	}
-	if len(c.composites) != 2 {
-		t.Fatalf("interned %d types, want only the two complete arrays", len(c.composites))
+	if len(c.typeCache.composites) != 2 {
+		t.Fatalf("interned %d types, want only the two complete arrays", len(c.typeCache.composites))
 	}
 	node := params[0].Type.(*ast.ArrayType).Length
 	codes = nil
@@ -138,7 +138,7 @@ func TestRepeatedIncompleteTypeComparisonSteps(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var steps int
-			c := checker{typeMatchSteps: &steps}
+			c := checker{testCounts: testCounts{typeMatchSteps: &steps}}
 			deepType := func() *checkedType {
 				typ := c.array(lexer.Position{}, -1, primitives["i32"])
 				for range depth - 1 {

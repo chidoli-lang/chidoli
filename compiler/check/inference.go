@@ -82,35 +82,35 @@ type overlayResult struct {
 }
 
 func (c *checker) inferenceShape(param *checkedType) *inferenceShape {
-	if shape := c.inferenceShapes[param]; shape != nil {
+	if shape := c.typeCache.inferenceShapes[param]; shape != nil {
 		return shape
 	}
 	shape := &inferenceShape{}
 	walkArguments(param, func(t *checkedType) bool {
-		if c.inferenceSteps != nil {
-			(*c.inferenceSteps)++
+		if c.testCounts.inferenceSteps != nil {
+			(*c.testCounts.inferenceSteps)++
 		}
 		if t.kind == parameterKind {
 			shape.parameters = append(shape.parameters, t.parameter)
 		}
 		return t.open
 	})
-	if c.inferenceShapes == nil {
-		c.inferenceShapes = make(map[*checkedType]*inferenceShape)
+	if c.typeCache.inferenceShapes == nil {
+		c.typeCache.inferenceShapes = make(map[*checkedType]*inferenceShape)
 	}
-	c.inferenceShapes[param] = shape
+	c.typeCache.inferenceShapes[param] = shape
 	return shape
 }
 
 func (c *checker) inferenceBinding(prev *inferenceBinding, slot int, typ *checkedType) *inferenceBinding {
 	key := inferenceKey{prev, slot, typ}
-	binding := c.inferenceBindings[key]
+	binding := c.typeCache.inferenceBindings[key]
 	if binding == nil {
-		if c.inferenceBindings == nil {
-			c.inferenceBindings = make(map[inferenceKey]*inferenceBinding)
+		if c.typeCache.inferenceBindings == nil {
+			c.typeCache.inferenceBindings = make(map[inferenceKey]*inferenceBinding)
 		}
 		binding = &inferenceBinding{}
-		c.inferenceBindings[key] = binding
+		c.typeCache.inferenceBindings[key] = binding
 	}
 	return binding
 }
@@ -129,7 +129,7 @@ func (c *checker) inferArguments(g *genericDecl, values []inferenceArgument,
 		for i, value := range values {
 			if order[i] == rank {
 				// A nested place can reach the limit between arguments or parts.
-				if c.bodyLimited {
+				if c.genericLimits.bodyLimited {
 					typed[i] = useArgument(i, typeArgument(i, unknown), unknown)
 				} else {
 					typed[i] = c.inferArgument(i, value, settled, typeArgument, useArgument)
@@ -183,9 +183,9 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 	if unresolved {
 		typeArgument(i, unknown)
 	} else {
-		before := c.errorCount
+		before := c.diagnostic.errorCount
 		e = typeArgument(i, nil)
-		if e.known() && c.errorCount == before {
+		if e.known() && c.diagnostic.errorCount == before {
 			result := c.inferOverlay(arg.param, e.typ, settled, binding)
 			inferred = result.inferred
 			switch result.code {
@@ -200,8 +200,8 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				}
 				c.error(anchor(arg.node), result.code, "type mismatch", help)
 				e = invalid()
-			case "E4020":
-				c.error(anchor(arg.node), result.code, "type argument must be a value type", "")
+			case resourcePlacements[inferredTypeArgument].code:
+				c.placementError(inferredTypeArgument, anchor(arg.node))
 				e = invalid()
 			case "":
 				if inferred == nil {
@@ -213,7 +213,7 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				panic("unexpected inference error")
 			}
 		}
-		if c.errorCount != before {
+		if c.diagnostic.errorCount != before {
 			e = invalid()
 		}
 	}
@@ -264,8 +264,8 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) ov
 			continue
 		}
 		seen[p] = true
-		if c.inferenceSteps != nil {
-			(*c.inferenceSteps)++
+		if c.testCounts.inferenceSteps != nil {
+			(*c.testCounts.inferenceSteps)++
 		}
 		a, b := p.param, p.actual
 		match := a
@@ -279,8 +279,8 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) ov
 			if match == nil {
 				match = inferred[i]
 				if match == nil {
-					if !b.valueOrUnknown() {
-						return overlayResult{code: "E4020"}
+					if !inferredTypeArgument.allowsValue(b) {
+						return overlayResult{code: resourcePlacements[inferredTypeArgument].code}
 					}
 					uncertain = uncertain || !b.hasIdentity() && incompleteArguments(b)
 					inferred[i] = b
@@ -360,7 +360,7 @@ func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast
 		c.error(name.Position, "E4001", "literal or case does not match expected type", "")
 		return unknown, nil
 	}
-	if c.bodyLimited {
+	if c.genericLimits.bodyLimited {
 		return unknown, nil
 	}
 	// A layout error makes the parts' expectations and the result unknown,
@@ -396,12 +396,12 @@ func (c *checker) inferType(g *genericDecl, name ast.Reference, values []inferen
 		func(i int, want *checkedType) expression { return c.expr(values[i].node, want) },
 		func(i int, e expression, want *checkedType) expression { return c.checkCopy(values[i].node, e, want) },
 	)
-	if c.bodyLimited {
+	if c.genericLimits.bodyLimited {
 		return unknown, typed
 	}
 	for _, arg := range settled {
 		if arg == unknown {
-			if c.locals != nil {
+			if c.function.locals != nil {
 				c.countBodyTokens(g, name.Position)
 			}
 			return unknown, typed

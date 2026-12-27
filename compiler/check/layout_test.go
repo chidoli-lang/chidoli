@@ -82,7 +82,7 @@ fn main() {}
 		t.Fatal(diagnostic.Format("test.chi"))
 	}
 	var reported []lexer.Diagnostic
-	c.report = func(d lexer.Diagnostic) { reported = append(reported, d) }
+	c.diagnostic.report = func(d lexer.Diagnostic) { reported = append(reported, d) }
 	at := lexer.Position{Line: 5, Column: 17}
 	row := c.records[c.names[declarationKey{name: "Wide"}]]
 	result := c.arrayLayout(at, math.MaxInt64, row, true)

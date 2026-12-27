@@ -165,7 +165,7 @@ func (c *checker) nameGeneric(t *checkedType, at lexer.Position) *checkedType {
 	}
 	if !t.open {
 		c.namedUses = append(c.namedUses, genericUse{owner: c.current, at: at, typ: t})
-		if !c.preparing && !t.functionUse() {
+		if !c.preparation.preparing && !t.functionUse() {
 			c.layout(t)
 		}
 	}
@@ -223,8 +223,8 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 		switch {
 		case memo[s] != nil:
 		case s.kind == parameterKind:
-			if c.substituteSteps != nil {
-				(*c.substituteSteps)++
+			if c.testCounts.substituteSteps != nil {
+				(*c.testCounts.substituteSteps)++
 			}
 			memo[s] = args[s.parameter]
 		case f.next < s.argumentCount():
@@ -235,8 +235,8 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 			}
 			continue
 		default:
-			if c.substituteSteps != nil {
-				(*c.substituteSteps)++
+			if c.testCounts.substituteSteps != nil {
+				(*c.testCounts.substituteSteps)++
 			}
 			replaced := make([]*checkedType, s.argumentCount())
 			valid := true

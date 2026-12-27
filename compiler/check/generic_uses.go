@@ -151,8 +151,8 @@ func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit 
 		}
 		seen[t] = true
 		if t.generic != nil && !t.open {
-			if c.useWalkSteps != nil {
-				(*c.useWalkSteps)++
+			if c.testCounts.useWalkSteps != nil {
+				(*c.testCounts.useWalkSteps)++
 			}
 			if !budget.add(t, maxUseTokens) {
 				return false

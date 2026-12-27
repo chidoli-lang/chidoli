@@ -68,7 +68,7 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 		g.initializer = expression{}
 		return g.value
 	}
-	if _, bad := c.problems[d]; bad || c.layout(g.typ) == 0 {
+	if _, bad := c.diagnostic.problems[d]; bad || c.layout(g.typ) == 0 {
 		g.initializer = expression{}
 		g.evaluated = true
 		return nil
