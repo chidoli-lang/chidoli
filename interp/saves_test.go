@@ -287,10 +287,19 @@ func TestSavesFreeOrderAndRetiredSlots(t *testing.T) {
 		// Save state with retired slot 0 in place 1.
 		ev.saveWorld(s, Value{u: 1}, true, p, pos)
 
+		// Place 0 has no slot in use, but the lowest generation stays at its end.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if len(p.slots) != 0 || p.lowGen != math.MaxUint32 {
+			t.Fatalf("after restore place 0: slots=%+v lowGen=%d, want none and MaxUint32", p.slots, p.lowGen)
+		}
+
 		// Restoring place 1 preserves slot 0 as retired (empty freeStack, slot 0 gen MaxUint32).
 		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
 		if len(p.freeStack) != 0 || len(p.slots) != 1 || p.slots[0].gen != math.MaxUint32 {
 			t.Fatalf("after restore place 1: freeStack=%v slots=%+v", p.freeStack, p.slots)
+		}
+		if got := catchStop(func() { p.insert(Value{u: 3}, pos) }); got == nil || got.Code != "R0506" {
+			t.Fatalf("insert after restore place 1 = %+v, want R0506", got)
 		}
 	})
 }

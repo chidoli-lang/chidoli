@@ -5,6 +5,7 @@
 // 100
 // 20
 // 100
+// 1
 // end
 struct Enemy {
     hp: i64
@@ -43,5 +44,9 @@ fn main() {
             print(world.enemies.rows[i].hp)
             print(world.shots.rows[0].dmg)
         }
+
+        // The second save replaced the first one, which had two shots.
+        restore(mut world, saves, 0)
+        print(world.shots.rows.len)
     }
 }

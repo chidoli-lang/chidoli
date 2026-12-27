@@ -3248,6 +3248,7 @@ v0.2.0/31/contexts_and_numbers_run.chi
 v0.2.0/31/delimiters_and_comments_run.chi
 v0.2.0/31/overflow_r0101.chi
 v0.2.0/32/alloc_exact_pool_u8_run.chi
+v0.2.0/32/alloc_largest_count_r0503.chi
 v0.2.0/32/alloc_neg_count_r0501.chi
 v0.2.0/32/alloc_pool_u8_short_one_byte_r0503.chi
 v0.2.0/32/alloc_short_one_byte_r0503.chi
@@ -3258,14 +3259,17 @@ v0.2.0/32/check_order_r0201_before_r0510_restore.chi
 v0.2.0/32/check_order_r0201_before_r0510_save.chi
 v0.2.0/32/defer_save_restore_run.chi
 v0.2.0/32/empty_and_full_pool_run.chi
+v0.2.0/32/empty_pools_same_place_r0510.chi
 v0.2.0/32/eval_order_stop_r0201.chi
 v0.2.0/32/example_32_2_run.chi
 v0.2.0/32/generic_saves_run.chi
 v0.2.0/32/handles_before_between_after_run.chi
 v0.2.0/32/index_u8_expr_run.chi
 v0.2.0/32/loop_indirect_restore_r0201.chi
+v0.2.0/32/lowest_generation_mixed_saves_run.chi
 v0.2.0/32/mixed_pool_and_struct_saves_run.chi
 v0.2.0/32/module_saves_run/main.chi
+v0.2.0/32/moved_row_run.chi
 v0.2.0/32/noalloc_save_restore_run.chi
 v0.2.0/32/restore_empty_r0509.chi
 v0.2.0/32/restore_oob_high_r0201.chi
