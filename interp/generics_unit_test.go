@@ -534,18 +534,21 @@ func TestGenericFormalTypeNoCacheOnCycleOrError(t *testing.T) {
 	}
 	sd := &StructDecl{Name: "Node", Mod: mod}
 	mod.structs["Node"] = sd
+	dd := &DistinctDecl{Name: "Meters", Base: &NamedTypeExpr{Name: "i32"}, Mod: mod}
+	mod.distincts["Meters"] = dd
 	fn := &FnDecl{Name: "f", Mod: mod, TypeParams: []string{"T"}}
 	fixedTE := &OptionTypeExpr{Elem: &NamedTypeExpr{Name: "i32"}}
 	depTE := &SoaSliceTypeExpr{Elem: &NamedTypeExpr{Name: "T"}}
 	tpSet := map[string]bool{"T": true}
 
 	c := &checker{
-		curMod:           mod,
-		resolvingStructs: map[*StructDecl]bool{sd: true},
-		resolvingUnions:  make(map[*UnionDecl]bool),
-		resolvingInsts:   make(map[string]bool),
-		arrayLens:        make(map[Expr]int64),
-		formalTypes:      make(map[formalTypeKey]*formalTypeEntry),
+		curMod:             mod,
+		resolvingStructs:   map[*StructDecl]bool{sd: true},
+		resolvingUnions:    make(map[*UnionDecl]bool),
+		resolvingDistincts: make(map[*DistinctDecl]bool),
+		resolvingInsts:     make(map[string]bool),
+		arrayLens:          make(map[Expr]int64),
+		formalTypes:        make(map[formalTypeKey]*formalTypeEntry),
 	}
 
 	// While resolving a struct (potential cycle), fixed formal type must not be stored.
@@ -558,16 +561,32 @@ func TestGenericFormalTypeNoCacheOnCycleOrError(t *testing.T) {
 		t.Fatalf("formal type was cached while resolving a struct cycle: %+v", entry)
 	}
 
-	// Same when deferHandleDepth > 0.
+	// Same while resolving a distinct type (potential cycle).
 	delete(c.resolvingStructs, sd)
+	c.resolvingDistincts[dd] = true
+	c.resolveFormalType(fn, mod, fn.TypeParams, tpSet, fixedTE, nil)
+	if entry.fixed != nil {
+		t.Fatalf("formal type was cached while resolving a distinct cycle: %+v", entry)
+	}
+
+	// Same when deferHandleDepth > 0.
+	delete(c.resolvingDistincts, dd)
 	c.deferHandleDepth = 1
 	c.resolveFormalType(fn, mod, fn.TypeParams, tpSet, fixedTE, nil)
 	if entry.fixed != nil {
 		t.Fatalf("formal type was cached while deferHandleDepth > 0")
 	}
 
-	// Once neither cycle nor deferred handle is active, it caches normally.
+	// A successful resolveDistinct must clear resolvingDistincts.
 	c.deferHandleDepth = 0
+	if resolved := c.resolveDistinct(dd); resolved == nil {
+		t.Fatal("resolveDistinct returned nil")
+	}
+	if len(c.resolvingDistincts) != 0 {
+		t.Fatalf("resolvingDistincts not empty after resolveDistinct: %d", len(c.resolvingDistincts))
+	}
+
+	// Once neither cycle nor deferred handle is active, it caches normally.
 	t1 := c.resolveFormalType(fn, mod, fn.TypeParams, tpSet, fixedTE, nil)
 	t2 := c.resolveFormalType(fn, mod, fn.TypeParams, tpSet, fixedTE, nil)
 	if entry.fixed == nil || t1 != t2 {
