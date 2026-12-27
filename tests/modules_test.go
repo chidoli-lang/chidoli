@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -15,8 +16,9 @@ import (
 // moduleNameRe matches valid snake_case module names (4.1, 23.4).
 var moduleNameRe = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
-// unusableModuleNames lists names that cannot be imported as a module by 23.4:
-// keywords (2.4), reserved words (2.5), predeclared names (2.6), and "main" (23.7).
+// unusableModuleNames lists the names besides predeclaredNames (2.6) that cannot
+// be imported as a module by 23.4: keywords (2.4), reserved words (2.5) and
+// "main" (23.7).
 var unusableModuleNames = map[string]bool{
 	// 2.4 Keywords
 	"fn": true, "struct": true, "let": true, "var": true, "if": true, "else": true,
@@ -30,31 +32,6 @@ var unusableModuleNames = map[string]bool{
 	"while": true, "loop": true, "do": true, "switch": true, "case": true,
 	"null": true, "nil": true, "self": true, "impl": true, "trait": true,
 	"const": true, "static": true,
-	// 2.6 Predeclared names
-	"i8": true, "i16": true, "i32": true, "i64": true,
-	"u8": true, "u16": true, "u32": true, "u64": true,
-	"f32": true, "f64": true, "bool": true, "str": true,
-	"Arena": true, "List": true, "Option": true, "Result": true,
-	"Some": true, "None": true, "Ok": true, "Err": true, "ok_or": true,
-	"Pool": true, "Handle": true, "Vec2": true, "Vec3": true, "Vec4": true,
-	"print": true, "assert": true, "select": true, "copy": true,
-	"zeroed": true, "filled": true, "clock_ns": true,
-	"wrapping_add": true, "wrapping_sub": true, "wrapping_mul": true,
-	"wrapping_neg": true, "wrapping_shl": true,
-	"checked_add": true, "checked_sub": true, "checked_mul": true,
-	"checked_div": true, "checked_rem": true,
-	"saturating_add": true, "saturating_sub": true, "saturating_mul": true,
-	"alloc_zeroed": true, "alloc_filled": true, "alloc_list": true,
-	"append": true, "clear": true, "copy_string": true, "is_utf8": true,
-	"alloc_pool": true, "insert": true, "get": true, "set": true,
-	"remove": true, "handle_at": true,
-	"Map": true, "alloc_map": true, "put": true,
-	"dot": true, "cross": true, "sqrt": true,
-	"f32x4": true, "f32x8": true, "boolx4": true, "boolx8": true,
-	"load4": true, "load8": true, "store4": true, "store8": true,
-	"any_of": true, "all_of": true, "count_of": true,
-	"Saves": true, "alloc_saves": true, "save": true, "restore": true,
-	"append_bytes": true, "read_bytes": true,
 	// 23.7 The main module cannot be imported.
 	"main": true,
 }
@@ -69,7 +46,7 @@ func isReachableModuleFile(name string) bool {
 	if !moduleNameRe.MatchString(stem) {
 		return false
 	}
-	return !unusableModuleNames[stem]
+	return !unusableModuleNames[stem] && !slices.Contains(predeclaredNames, stem)
 }
 
 // unreachedModuleExceptions lists non-main module files (relative to their

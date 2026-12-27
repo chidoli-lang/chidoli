@@ -1609,6 +1609,8 @@ var (
 		dot cross sqrt
 		f32x4 f32x8 boolx4 boolx8 load4 load8 store4 store8
 		any_of all_of count_of
+		Saves alloc_saves save restore
+		append_bytes read_bytes
 	`)
 )
 
