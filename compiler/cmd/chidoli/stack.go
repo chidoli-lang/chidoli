@@ -140,52 +140,26 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 
 // writeInline copies the C at source with functions marked to be always inlined.
 func writeInline(source, marked string, functions map[string]bool) error {
-	return rewriteC(source, marked, "", func(line string) string {
-		if name, definition := cgen.InlineDefinition(line); functions[name] {
-			return definition
-		}
-		return line
+	return rewriteCFile(source, marked, func(in io.Reader, out io.Writer) error {
+		return cgen.WriteInline(in, out, functions)
 	})
 }
 
 func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) error {
-	preamble := ""
-	if len(marked) != 0 {
-		// Clang also defines __GNUC__.
-		preamble = `#if defined(__clang__)
-#define CHD_STACK_UNOPTIMIZED __attribute__((optnone))
-#elif defined(__GNUC__)
-#define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
-#else
-#define CHD_STACK_UNOPTIMIZED
-#endif
-`
-	}
-	seen := make(map[string]bool)
-	err := rewriteC(source, retry, preamble, func(line string) string {
-		name, definition := cgen.StackRetryDefinition(line)
-		if costs[name] <= 0 {
-			return line
-		}
-		seen[name] = true
-		if marked[name] {
-			return "CHD_STACK_UNOPTIMIZED " + definition
-		}
-		return definition
-	})
-	if err != nil {
+	var missing bool
+	err := rewriteCFile(source, retry, func(in io.Reader, out io.Writer) error {
+		var err error
+		missing, err = cgen.WriteStackRetry(in, out, costs, marked)
 		return err
+	})
+	if err == nil && missing {
+		return errMissingRetryDefinition
 	}
-	for name, cost := range costs {
-		if cost > 0 && !seen[name] {
-			return errMissingRetryDefinition
-		}
-	}
-	return nil
+	return err
 }
 
-// rewriteC copies the C at source, after preamble, with each line changed by rewrite.
-func rewriteC(source, target, preamble string, rewrite func(line string) string) (err error) {
+// rewriteCFile opens source and creates target for rewrite, then checks the output close.
+func rewriteCFile(source, target string, rewrite func(io.Reader, io.Writer) error) (err error) {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
@@ -196,22 +170,7 @@ func rewriteC(source, target, preamble string, rewrite func(line string) string)
 		return err
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
-	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
-	if _, err := writer.WriteString(preamble); err != nil {
-		return err
-	}
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil && err != io.EOF {
-			return err
-		}
-		if _, err := writer.WriteString(rewrite(line)); err != nil {
-			return err
-		}
-		if err == io.EOF {
-			return writer.Flush()
-		}
-	}
+	return rewrite(in, out)
 }
 
 type stackFrameFailure struct {

@@ -1,6 +1,9 @@
 package main
 
-import "io"
+import (
+	"fmt"
+	"io"
+)
 
 type compilerDiagnostics struct {
 	io.Writer
@@ -10,4 +13,9 @@ type compilerDiagnostics struct {
 func (w *compilerDiagnostics) Write(b []byte) (int, error) {
 	w.written = true
 	return w.Writer.Write(b)
+}
+
+func usage(stderr io.Writer, err error) int {
+	fmt.Fprintln(stderr, "usage error:", err)
+	return 2
 }
