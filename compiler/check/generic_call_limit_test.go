@@ -450,26 +450,32 @@ func TestCallHeadLimitBoundsSubstitution(t *testing.T) {
 }
 
 func TestCallHeadLimitOneTokenOverAndPhase7(t *testing.T) {
-	const prefix = `struct Two[A, B] {
+	const pair = `struct Two[A, B] {
     n: u8
 }
 
-fn both[T](v: ref T) -> Two[T, T] {
+`
+	// Charge the full 24.6 budget with fewer distinct calls. A fixed array
+	// length adds head tokens without changing the growing type arguments.
+	bothLength := "1" + strings.Repeat(" + 0", 487)
+	lastLength := "1" + strings.Repeat(" + 0", 482)
+	prefix := pair + "fn both[T](v: ref T, pad: ref [" + bothLength + `]u8) -> Two[T, T] {
     let result: Two[T, T] = zeroed()
     return result
 }
 
 `
-	const calls = 55_554 // 999,972 head tokens before the last call.
+	const calls = 999 // 999,000 head tokens before the last call.
 	var body strings.Builder
+	body.WriteString("    let pad: [1]u8 = zeroed()\n")
 	for i := 1; i <= calls; i++ {
-		fmt.Fprintf(&body, "    let a%d = both(a%d)\n", i, i-1)
+		fmt.Fprintf(&body, "    let a%d = both(a%d, pad)\n", i, i-1)
 	}
-	fmt.Fprintf(&body, "    let end = last(a%d)\n}\n\nfn main() {}\n", calls)
+	fmt.Fprintf(&body, "    let end = last(a%d, pad)\n}\n\nfn main() {}\n", calls)
 	for _, head := range []string{"fn chain[T](a0: ref T) {\n", "fn chain(a0: ref u8) {\n"} {
 		for i, result := range []string{"Two[T, Two[T, Two[T, T]]]", "Two[T, Two[T, Option[Option[T]]]]"} {
 			over := i == 1
-			source := prefix + "fn last[T](v: ref T) -> " + result + " {\n    for {}\n}\n\n" + head + body.String()
+			source := prefix + "fn last[T](v: ref T, pad: ref [" + lastLength + "]u8) -> " + result + " {\n    for {}\n}\n\n" + head + body.String()
 			if over {
 				source += `
 fn phase_four(v: Missing) {}
@@ -492,7 +498,7 @@ fn phase_six() {
 			_, ds := analyzeAll(tree)
 			switch {
 			case over:
-				if ds == nil || ds.Code != "E9001" || ds.Line != calls+15 || ds.Column != 15 ||
+				if ds == nil || ds.Code != "E9001" || ds.Line != calls+16 || ds.Column != 15 ||
 					ds.Message != "generic call heads exceed the token limit" {
 					t.Errorf("24.6 and 13.3: %s with %d calls should have the phase 5 error, got %+v", strings.TrimSpace(head), calls+1, ds)
 				}
