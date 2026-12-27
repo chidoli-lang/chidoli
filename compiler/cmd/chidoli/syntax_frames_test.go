@@ -103,6 +103,7 @@ func TestSyntaxFrames(t *testing.T) {
 		{"column-mixed-write", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].rows[j] = D{a: ix(k)}\n", ""},
 		{"column-read", "(w: ref []W, k: u8, j: u8)", "", "    let x@ = w[ix(k)].rows[ix(j)]\n", ""},
 		{"column-helper", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].wide[ix(j)] = w[ix(j)].wide[ix(k)]\n", ""},
+		{"column-allocation", "(a: mut Arena, n: i64)", "", "    let x@: soa []D = alloc_zeroed(mut a, n)\n", ""},
 		{"field-write", "(w: mut []W, k: u8)", "", "    w[ix(k)].grid[k][k] = ix(k)\n", ""},
 		{"compound", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].grid[ix(j)][k] += w[ix(j)].grid[k][ix(j)]\n", ""},
 		{"call", "()", "", "    nop()\n", ""},

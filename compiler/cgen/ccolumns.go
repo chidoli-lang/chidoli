@@ -263,21 +263,17 @@ func (g *generator) fillColumns(at lexer.Position, t check.Type, base, value str
 func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, args []string) string {
 	a, n := args[0], args[1]
 	r := g.viewHeader(at, t, "0", n)
-	g.guard(n+" < 0", "R0501", at, "negative allocation count")
 	g.emit(at, "if (%s != 0) {", n)
 	next := g.temp()
 	align := "_Alignof(" + g.cType(t.Elem()) + ")"
 	line, column := g.stopLine(at), at.Column
 	g.emit(at, "chd_arena %s = *%s;", next, a)
-	// Try a lower bound of one byte per row on the copy. This bounds n
-	// before sizing the columns. Then replace it with the full reservation.
-	g.emit(at, "chd_reserve(&%s, %s, 1, %s, %d, %d);", next, n, align, line, column)
+	// Check the count and a lower bound of one byte per row on the copy
+	// before sizing the columns. Reserve the full size on the original arena.
+	g.emit(at, "(void)chd_alloc(&%s, %s, 1, %s, %d, %d);", next, n, align, line, column)
 	bytes := g.temp()
 	g.emit(at, "int64_t %s = %s(%s);", bytes, g.useColumnHelper(t, columnOffset), n)
-	g.emit(at, "%s.used = %s->used;", next, a)
-	block := g.temp()
-	g.emit(at, "chd_allocation %s = chd_reserve(&%s, %s, 1, %s, %d, %d);", block, next, bytes, align, line, column)
-	g.emit(at, "%s.p = %s.p; %s->used = %s.used;", r, block, a, next)
+	g.emit(at, "%s.p = chd_alloc(%s, %s, 1, %s, %d, %d);", r, a, bytes, align, line, column)
 	if zero {
 		g.emit(at, "__builtin_memset(%s.p, 0, (uint64_t)%s);", r, bytes)
 	} else {

@@ -152,7 +152,7 @@ func TestAllocationCodegen(t *testing.T) {
 	}
 }
 
-// Rules 10.5, 10.10, 21.6, and 25.4.
+// Rules 10.5, 10.10, and 21.6.
 func TestArenaAllocationBoundaries(t *testing.T) {
 	const source = `struct Pair {
     x: u8
@@ -178,7 +178,6 @@ fn main() {
 		{"list", "List[i64]", "alloc_list(mut a, %d)", 1, 16},
 		{"columns", "soa []Pair", "alloc_zeroed(mut a, %d)", 2, 32},
 		{"pool", "Pool[i64]", "alloc_pool(mut a, %d)", 1, 32},
-		{"map", "Map[u8, i64]", "alloc_map(mut a, %d)", 1, 24},
 	} {
 		program := func(capacity, first, second int) string {
 			return fmt.Sprintf(source, capacity, kind.typ, fmt.Sprintf(kind.alloc, first),

@@ -10,30 +10,6 @@ static uint64_t chd_used;
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
 
-typedef struct { void *p; uint32_t bytes; } chd_allocation;
-
-// The caller checks the count and supplies a positive size and a type alignment.
-// On failure, both the arena and the result are unchanged.
-static inline __attribute__((always_inline)) bool chd_try_reserve(chd_arena *a, uint64_t n,
-        int64_t size, int64_t align, chd_allocation *block) {
-    int64_t start = (a->used + align - 1) & -align;
-    if (start > a->cap || n > (uint64_t)((a->cap - start) / size))
-        return false;
-    // The arena budget bounds the checked byte count.
-    int64_t bytes = (int64_t)n * size;
-    a->used = start + bytes;
-    *block = (chd_allocation){a->base + start, (uint32_t)bytes};
-    return true;
-}
-
-static inline __attribute__((always_inline)) chd_allocation chd_reserve(chd_arena *a, uint64_t n,
-        int64_t size, int64_t align, int line, int column) {
-    chd_allocation block;
-    if (!chd_try_reserve(a, n, size, align, &block))
-        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
-    return block;
-}
-
 static chd_arena chd_begin_arena(int64_t, int, int);
 static void *chd_alloc(chd_arena *, int64_t, int64_t, int64_t, int, int);
 static void *chd_alloc_zeroed(chd_arena *, int64_t, int64_t, int64_t, int, int);
