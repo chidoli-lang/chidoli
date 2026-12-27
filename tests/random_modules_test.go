@@ -301,41 +301,34 @@ func (t mType) layout(g *modGen) (size, align int64) {
 		return 12, 4 // rule 5.5
 	case mkArray:
 		es, ea := t.elem.layout(g)
-		return int64(t.arrLen) * es, ea
+		return arrayLayout(int64(t.arrLen), es, ea)
 	case mkStruct, mkGenStruct:
-		s, off := g.structDecl(t), int64(0)
-		align = 1
-		for _, f := range s.fields {
+		s := g.structDecl(t)
+		fields := make([]typeLayout, len(s.fields))
+		for i, f := range s.fields {
 			fs, fa := f.typ.subst(s.typeParams, t.typeArgs).layout(g)
-			align, off = max(align, fa), alignUp(off, fa)+fs
+			fields[i] = typeLayout{fs, fa}
 		}
-		return alignUp(off, align), align
+		return structLayout(fields)
 	case mkUnion, mkGenUnion:
 		u := g.unionDecl(t)
-		var ms, ma int64
+		var payloads []typeLayout
 		for _, c := range u.cases {
 			if c.hasPayload {
 				ps, pa := c.payload.subst(u.typeParams, t.typeArgs).layout(g)
-				ms, ma = max(ms, ps), max(ma, pa)
+				payloads = append(payloads, typeLayout{ps, pa})
 			}
 		}
-		if ma == 0 {
-			return 4, 4
-		}
-		return mTagLayout(ms, ma)
+		return taggedLayout(payloads...)
 	case mkOption:
-		return mTagLayout(t.elem.layout(g))
+		s, a := t.elem.layout(g)
+		return taggedLayout(typeLayout{s, a})
 	case mkResult:
 		s1, a1 := t.elem.layout(g)
 		s2, a2 := t.errTyp.layout(g)
-		return mTagLayout(max(s1, s2), max(a1, a2))
+		return taggedLayout(typeLayout{s1, a1}, typeLayout{s2, a2})
 	}
 	return 8, 8
-}
-
-func mTagLayout(ms, ma int64) (int64, int64) {
-	a := max(ma, 4)
-	return alignUp(alignUp(4, ma)+ms, a), a
 }
 
 func mapArenaStep(used, capN, ks, ka, vs, va int64) int64 {

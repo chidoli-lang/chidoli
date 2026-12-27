@@ -155,12 +155,11 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 	var cov layoutCoverage
 
 	for _, sd := range m.structDecls {
-		var off, sumFieldSizes int64
-		var maxAlign int64 = 1
+		var end, sumFieldSizes int64
 		hasInnerPad := false
 		hasNested := false
 		hasPool := false
-		fieldLines := make([]string, len(sd.fields))
+		fields := make([]typeLayout, len(sd.fields))
 		for i, f := range sd.fields {
 			var fs, fa int64
 			if sd.isPool[i] {
@@ -173,19 +172,19 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 					hasNested = true
 				}
 			}
-			if fa > maxAlign {
-				maxAlign = fa
-			}
-			aligned := alignUp(off, fa)
-			if aligned > off {
+			fields[i] = typeLayout{fs, fa}
+			sumFieldSizes += fs
+		}
+		offs, totalSize, maxAlign := structOffsets(fields)
+		fieldLines := make([]string, len(fields))
+		for i, f := range sd.fields {
+			if offs[i] > end {
 				hasInnerPad = true
 			}
 			fieldLines[i] = fmt.Sprintf("%s:%d:%d:   field %s: offset %d, size %d",
-				filePath, sd.fieldPos[i].line, sd.fieldPos[i].col, f.name, aligned, fs)
-			off = aligned + fs
-			sumFieldSizes += fs
+				filePath, sd.fieldPos[i].line, sd.fieldPos[i].col, f.name, offs[i], fields[i].size)
+			end = offs[i] + fields[i].size
 		}
-		totalSize := alignUp(off, maxAlign)
 		padding := totalSize - sumFieldSizes
 		if padding > 0 {
 			cov.structWithPadding++
@@ -208,37 +207,28 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 	}
 
 	for _, ud := range m.unionDecls {
+		var payloads []typeLayout
 		var maxPaySize, maxPayAlign int64
-		hasAnyPayload := false
 		hasAnyEmpty := false
 		paySizes := make([]int64, len(ud.cases))
 		for i, c := range ud.cases {
 			if c.hasPayload {
-				hasAnyPayload = true
 				ps, pa := c.payload.layout(m.structs, m.unions...)
 				paySizes[i] = ps
-				if ps > maxPaySize {
-					maxPaySize = ps
-				}
-				if pa > maxPayAlign {
-					maxPayAlign = pa
-				}
+				payloads = append(payloads, typeLayout{ps, pa})
+				maxPaySize = max(maxPaySize, ps)
+				maxPayAlign = max(maxPayAlign, pa)
 			} else {
 				hasAnyEmpty = true
 			}
 		}
-		var totalSize, align, payOff, padding int64
-		if !hasAnyPayload {
-			totalSize, align, padding = 4, 4, 0
+		totalSize, align := taggedLayout(payloads...)
+		var payOff, padding int64
+		if len(payloads) == 0 {
 			cov.unionWithoutPayload++
 		} else {
 			cov.unionWithPayload++
-			align = maxPayAlign
-			if align < 4 {
-				align = 4
-			}
 			payOff = alignUp(4, maxPayAlign)
-			totalSize = alignUp(payOff+maxPaySize, align)
 			padding = totalSize - 4 - maxPaySize
 		}
 		if hasAnyEmpty {
@@ -265,28 +255,20 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 	for _, su := range m.soaUses {
 		cov.columnArray++
 		fields := elemFields(su.elem, m.structs)
-		var off, sumColSizes int64
-		var maxAlign int64 = 1
-		colLines := make([]string, len(fields))
+		var sumColSizes int64
+		cols := make([]typeLayout, len(fields))
 		for i, f := range fields {
-			var cs, ca int64
-			if su.arrLen == 0 {
-				// 5.5, 21.2: [0]F has size 1, alignment 1.
-				cs, ca = 1, 1
-			} else {
-				fs, fa := f.typ.layout(m.structs, m.unions...)
-				cs, ca = int64(su.arrLen)*fs, fa
-			}
-			if ca > maxAlign {
-				maxAlign = ca
-			}
-			aligned := alignUp(off, ca)
-			colLines[i] = fmt.Sprintf("%s:%d:%d:   column %s: offset %d, size %d",
-				filePath, su.pos.line, su.pos.col, f.name, aligned, cs)
-			off = aligned + cs
+			fs, fa := f.typ.layout(m.structs, m.unions...)
+			cs, ca := arrayLayout(int64(su.arrLen), fs, fa)
+			cols[i] = typeLayout{cs, ca}
 			sumColSizes += cs
 		}
-		totalSize := alignUp(off, maxAlign)
+		offs, totalSize, maxAlign := structOffsets(cols)
+		colLines := make([]string, len(fields))
+		for i, f := range fields {
+			colLines[i] = fmt.Sprintf("%s:%d:%d:   column %s: offset %d, size %d",
+				filePath, su.pos.line, su.pos.col, f.name, offs[i], cols[i].size)
+		}
 		padding := totalSize - sumColSizes
 		header := fmt.Sprintf("%s:%d:%d: soa [%d]%s: size %d, alignment %d, padding %d",
 			filePath, su.pos.line, su.pos.col, su.arrLen, su.elem.name(m.structs, m.unions...), totalSize, maxAlign, padding)
