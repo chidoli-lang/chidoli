@@ -56,6 +56,8 @@ const (
 	LaneLoad
 	LaneStore
 	MaskReduce
+	AppendBytes
+	ReadBytes
 )
 
 type Param uint8
@@ -76,6 +78,8 @@ const (
 	RefUTF8
 	RefFloats
 	MutFloats
+	RefBytes
+	MutIndex
 )
 
 type Allocation uint8
@@ -164,6 +168,8 @@ var functions = map[string]Function{
 	"put":            {Allocation: NoAllocation, Op: MapPut, Arity: 3, Params: [3]Param{MutMap}},
 	"handle_at":      {Allocation: NoAllocation, Op: PoolIndex, Arity: 2, Params: [3]Param{RefPool}},
 	"append":         {Allocation: NoAllocation, Op: Append, Arity: 2, NoResult: true, Params: [3]Param{MutList}},
+	"append_bytes":   {Allocation: NoAllocation, Op: AppendBytes, Arity: 2, NoResult: true, Params: [3]Param{MutList, RefExpected}},
+	"read_bytes":     {Allocation: NoAllocation, Op: ReadBytes, Arity: 2, Params: [3]Param{RefBytes, MutIndex}},
 	"clear":          {Allocation: NoAllocation, Op: Clear, Arity: 1, NoResult: true, Params: [3]Param{MutListOrMap}},
 	"copy_string":    {Allocation: TakesMemory, Op: CopyString, Arity: 2, Params: [3]Param{MutArena, RefUTF8}},
 	"is_utf8":        {Allocation: NoAllocation, Op: IsUTF8, Arity: 1, Params: [3]Param{RefUTF8}},

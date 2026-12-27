@@ -151,6 +151,7 @@ func (p *Program) GenericUses() iter.Seq[Type] {
 }
 func (p *Program) Resolve(t ast.Type) Type         { return Type{p.types[t]} }
 func (p *Program) ByteSlice() Type                 { return Type{p.byteSlice} }
+func (p *Program) UsesBytes() bool                 { return p.usesBytes }
 func (p *Program) FieldCount(t Type) int           { return len(p.fields[t.t.record]) }
 func (p *Program) FieldOffset(t Type, i int) int64 { return t.t.fieldOffsets[i] }
 func (p *Program) Field(t Type, i int) (string, Type) {
@@ -327,7 +328,9 @@ func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
 		return "ref", nil
 	case builtin.MutMap:
 		return "mut", anyMap
-	case builtin.RefUTF8:
+	case builtin.MutIndex:
+		return "mut", primitives["i64"]
+	case builtin.RefUTF8, builtin.RefBytes:
 		return "ref", nil
 	case builtin.RefFloats:
 		return "ref", nil
@@ -342,7 +345,7 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 	param := b.Param(i)
 	mode, typ := builtinParam(param)
 	switch {
-	case param == builtin.RefUTF8:
+	case param == builtin.RefUTF8 || param == builtin.RefBytes:
 		return mode, Type{p.byteSlice}
 	case param == builtin.RefFloats || param == builtin.MutFloats:
 		return mode, Type{p.floatSlice}

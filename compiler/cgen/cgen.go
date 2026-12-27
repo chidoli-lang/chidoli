@@ -20,7 +20,7 @@ import (
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
 	Costs   map[string]int64
-	Columns map[string]bool
+	Columns map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
 	Runtime map[string]bool
 	// Inline has the functions that the first compilation of rule 11.8 always inlines.
 	Inline map[string]bool
@@ -49,6 +49,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
+		byteFrames:     frames.Columns,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -170,6 +171,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.sourceLine = 0
 		}
 		g.emitColumnHelpers(frames.Columns)
+		g.emitByteHelpers()
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
 		if pass.peak.mut != 0 {
@@ -241,6 +243,7 @@ type generator struct {
 	tempBase                                          int
 	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
+	payloadSlots                                      map[check.Type][]int
 	arrayCount, viewCount, taggedCount                int
 	hasSaves                                          bool
 	poolCount                                         int
@@ -250,6 +253,9 @@ type generator struct {
 	columnTables                                      map[check.Type]bool
 	columnPrefixes                                    map[check.Type][]check.ColumnPrefix
 	pendingColumns                                    []columnHelper
+	byteHelpers                                       map[check.Type]string
+	pendingBytes                                      strings.Builder
+	byteFrames                                        map[string]bool
 	traceResources                                    bool
 	traceLayouts                                      map[check.Type]string
 	traceTypes                                        strings.Builder
@@ -444,6 +450,9 @@ func (g *generator) assertLayout(name string, size, align int64) {
 }
 
 func (g *generator) nameType(t check.Type) string {
+	if t.Kind() == check.UnionKind && g.program.UsesBytes() {
+		g.sharePayloads(t)
+	}
 	if n := t.UseNumber(); n != 0 {
 		return fmt.Sprintf("chdg_%d_%s", n, g.topName(t.NameToken()))
 	}
@@ -823,7 +832,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				return false
 			}
 			if v.Len() != 0 {
-				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", tag), false)
+				return walk(g.program.Payload(t, v.Tag()), v.Element(0), extend(path, ".u.e", strconv.Itoa(g.payloadSlot(t, v.Tag()))), false)
 			}
 		default:
 			panic("unexpected composite constant")
@@ -917,7 +926,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 				stack[i].body = body
 			}
 		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", v.Tag())), f.body)
+			body := add(g.program.Payload(t, v.Tag()), v.Element(0), cLvalue(fmt.Sprintf("chd_out->u.e%d", g.payloadSlot(t, v.Tag()))), f.body)
 			stack[i].body = body
 		default:
 			panic("unexpected composite constant")

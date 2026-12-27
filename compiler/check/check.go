@@ -186,6 +186,7 @@ func keyFor(name lexer.Token) declarationKey {
 // Program holds the checked facts for a syntax tree. Use the original tree
 // unchanged as the source of declarations and keys for its lifetime.
 type Program struct {
+	usesBytes      bool
 	main           *ast.Function
 	names          map[declarationKey]ast.Decl
 	records        map[ast.Decl]*checkedType
@@ -301,6 +302,7 @@ type testCounts struct {
 
 type checker struct {
 	Program
+	byteTypes     map[*checkedType]byteClass
 	syntax        *ast.Program
 	function      functionContext
 	stmt          statementState

@@ -365,7 +365,7 @@ func TestChecksReportScopeErrors(t *testing.T) {
 var listedStop = regexp.MustCompile(
 	`chd_stop\("(R010[1-4]|R0201)", ([0-9]+), ([0-9]+),|` +
 		`\bCHD_(INDEX|ADD|SUB|MUL)\([^;\n]+, ([0-9]+), ([0-9]+)\);|` +
-		`\bchd_pool_[0-9]+_handle_at\([^;\n]+, ([0-9]+), ([0-9]+)\);`)
+		`\bchd_(?:pool_[0-9]+_handle_at|save|restore)\([^;\n]+, ([0-9]+), ([0-9]+)\);`)
 
 func compareChecksWithC(t *testing.T, report string, emitted []byte) {
 	t.Helper()

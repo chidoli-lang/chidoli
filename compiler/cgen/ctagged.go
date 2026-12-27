@@ -9,11 +9,37 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+// Clang can recursively expand both members at every level of a shared
+// payload graph. Use a single member for identical payloads in programs
+// using bytes, preserving the tag, layout and all previous C otherwise.
+func (g *generator) sharePayloads(t check.Type) {
+	first := make(map[check.Type]int)
+	slots := make([]int, t.CaseCount())
+	for tag := range slots {
+		p := g.program.Payload(t, tag)
+		if _, ok := first[p]; !ok {
+			first[p] = tag
+		}
+		slots[tag] = first[p]
+	}
+	if g.payloadSlots == nil {
+		g.payloadSlots = make(map[check.Type][]int)
+	}
+	g.payloadSlots[t] = slots
+}
+
+func (g *generator) payloadSlot(t check.Type, tag int) int {
+	if slots := g.payloadSlots[t]; slots != nil {
+		return slots[tag]
+	}
+	return tag
+}
+
 func (g *generator) emitTaggedType(t check.Type, name string) {
 	g.types.WriteString("typedef struct { uint32_t tag;")
 	hasPayload := false
 	for tag := range t.CaseCount() {
-		if p := g.program.Payload(t, tag); p != (check.Type{}) {
+		if p := g.program.Payload(t, tag); p != (check.Type{}) && g.payloadSlot(t, tag) == tag {
 			if !hasPayload {
 				g.types.WriteString(" union {\n")
 				hasPayload = true
@@ -32,7 +58,7 @@ func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value str
 	result := cLvalue(r)
 	g.emit(at, "%s", result.member("tag").store(strconv.Itoa(tag)))
 	if value != "" {
-		g.emit(at, "%s", result.member("u.e"+strconv.Itoa(tag)).store(value))
+		g.emit(at, "%s", result.member("u.e"+strconv.Itoa(g.payloadSlot(t, tag))).store(value))
 	}
 	return r
 }
@@ -56,7 +82,8 @@ func (g *generator) matchCode(n *ast.Match) {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
 		if tag, p := g.body.MatchArm(arm.Body); p != (check.Type{}) {
-			value := cLvalue(x).member("u.e" + strconv.Itoa(tag)).load()
+			slot := g.payloadSlot(g.body.Expression(n.Value).Type, tag)
+			value := cLvalue(x).member("u.e" + strconv.Itoa(slot)).load()
 			g.emit(arm.Binding.Position, "const %s %s = %s;", g.cType(p), user(arm.Binding.Text), value)
 		}
 		g.blockCode(arm.Body, "")

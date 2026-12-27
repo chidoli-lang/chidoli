@@ -20,7 +20,7 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *
 	if param == builtin.RefExpected {
 		typ = want
 	}
-	if param == builtin.RefUTF8 {
+	if param == builtin.RefUTF8 || param == builtin.RefBytes {
 		typ = c.byteSliceType()
 	}
 	if param == builtin.RefFloats || param == builtin.MutFloats {
@@ -254,6 +254,34 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.indexArgument(n.Args[2])
 		}
 		c.function.body.checks[n.Callee.Position] = boundsCheck
+	case builtin.AppendBytes:
+		list := c.builtinArgument(n, entry, 0, nil, false)
+		if list.known() && list.typ.elem != primitives["u8"] && list.typ.elem != unknown {
+			c.error(anchor(n.Args[0].Value), "E4001", "expected List[u8]", "")
+		}
+		arg := n.Args[1]
+		if c.argumentMode(arg, false) {
+			v := c.expr(arg.Value, nil)
+			c.recordBorrow(arg)
+			if v.known() && c.checkByteType(n, v.typ, true) {
+				c.borrowColumnElement(arg.Value, v, v.typ)
+			}
+		}
+	case builtin.ReadBytes:
+		if want == nil || want != unknown && want.kind != optionKind {
+			if want == nil {
+				c.error(n.Callee.Position, "E4009", "cannot determine read type", "Write the type: `let x: Option[T] = read_bytes(data, mut at)`.")
+			} else {
+				c.error(n.Callee.Position, "E4001", "read_bytes requires an Option result", "")
+			}
+			c.uncheckedArguments(n)
+			return invalid()
+		}
+		data := c.builtinArgument(n, entry, 0, nil, false)
+		at := c.builtinArgument(n, entry, 1, nil, false)
+		if want != unknown && c.checkByteType(n, want.elem, false) && data.known() && at.known() {
+			return expression{typ: want}
+		}
 	case builtin.Append, builtin.Clear:
 		list := c.builtinArgument(n, entry, 0, nil, false)
 		if entry.Op == builtin.Append {
