@@ -239,13 +239,14 @@ To keep reviews finite:
   waits for the maintainer.
 
 **GitHub Copilot** reviews every pull request once, when it is marked
-ready; it is not a review round. A pull request opens as a **draft** for
+ready; it is not a review round. If it refuses for lack of quota, an App
+comment on the pull request notes that, and its review then counts as
+answered (#1034). A pull request opens as a **draft** for
 the rounds and their fixes. The author answers
-every Copilot comment like any other finding and resolves the thread;
-`main` merges nothing with an unresolved thread. A design
+every Copilot comment like any other finding and resolves the thread. A design
 question it raises goes to `needs-human` or a `found-in-review` issue, not to
-a third round. Its instructions are in
-[`.github/copilot-instructions.md`](../.github/copilot-instructions.md).
+a third round. It has its own
+[instructions](../.github/copilot-instructions.md).
 
 ## Status on GitHub
 
