@@ -130,6 +130,7 @@ Pass rules:
   `f1` to `f13` adds the results of two calls of the function before it, with
   an array of one and an array of two copies of its argument, and `main`
   prints `f13(1)`. Its 1 kB of source becomes 21 MB of C. `check` takes 0.06 s,
-  the build 49 s of processor time (one run), and its largest process uses
-  0.7 GB. Up to `f12` the build takes 9.7 s, up to `f11` 2.8 s. `f14` is
-  still accepted; `f15` exceeds a limit of 12.6 (E9001) (#1018).
+  the build 49 s of processor time (one run, with the same machine, Clang and
+  options), and its largest process has a maximum resident set of 0.7 GB. Up
+  to `f12` the build takes 9.7 s, up to `f11` 2.8 s. `check` still accepts
+  `f14`, and `f15` exceeds a limit of 24.6 (E9001) (#1018).
