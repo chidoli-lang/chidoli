@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -308,22 +307,40 @@ func TestBytesDeep(t *testing.T) {
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
 
-// Rules 14.9 and 33.4. GCC devirtualization can take exponential time to
+// Rules 14.9 and 33.1–33.4. GCC devirtualization can take exponential time to
 // compile the byte helpers when both cases carry the same nested union.
 func TestBytesNestedTaggedPayloads(t *testing.T) {
 	const levels = 60
+	const leaf = 173
 	var source strings.Builder
 	source.WriteString("union U0 {\n    Leaf(u8)\n}\n\n")
 	for level := 1; level <= levels; level++ {
 		fmt.Fprintf(&source, "union U%d {\n    A(U%d)\n    B(U%[2]d)\n}\n\n", level, level-1)
 	}
-	fmt.Fprintf(&source, `fn main() {
+	source.WriteString(`fn main() {
     arena a(1024) {
         var data: List[u8] = alloc_list(mut a, 256)
-        let value: U%d = zeroed()
-        append_bytes(mut data, value)
-        var at = 0
-        let read: Option[U%[1]d] = read_bytes(data, mut at)
+        let value = `)
+	// Each tag occupies four little-endian bytes, from U60 down to U0.
+	var encoding [245]byte
+	for level := levels; level >= 1; level-- {
+		variant := "A"
+		if level == levels || level == 20 || level == 1 {
+			variant = "B"
+			encoding[(levels-level)*4] = 1
+		}
+		fmt.Fprintf(&source, "U%d.%s(", level, variant)
+	}
+	encoding[len(encoding)-1] = leaf
+	fmt.Fprintf(&source, "U0.Leaf(%d)%s\n", leaf, strings.Repeat(")", levels))
+	fmt.Fprintf(&source, `        append_bytes(mut data, value)
+        assert(data.len == %d)
+`, len(encoding))
+	for i, b := range encoding {
+		fmt.Fprintf(&source, "        assert(data[%d] == %d)\n", i, b)
+	}
+	fmt.Fprintf(&source, `        var at = 0
+        let read: Option[U%d] = read_bytes(data, mut at)
         assert(at == data.len)
         match read {
             None {
@@ -344,26 +361,35 @@ func TestBytesNestedTaggedPayloads(t *testing.T) {
 	bin := testCLI(t)
 	dir := t.TempDir()
 	path := testFile(t, filepath.Join(dir, "nested.chi"), source.String(), 0600)
-	exe := filepath.Join(dir, "nested")
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "build", path, "-o", exe, "--no-cache")
-	cmd.Env = append(os.Environ(), "TMPDIR="+dir)
-	// The C driver and its children inherit the Chidoli command's group.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
-	cmd.WaitDelay = 2 * time.Second
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build nested tagged types with %s: %v (context: %v)\n%s", compilerName(), err, ctx.Err(), out)
-	}
-	if out, err := testCommand(t, exe).CombinedOutput(); err != nil || len(out) != 0 {
-		t.Fatalf("nested tagged round trip: %v, output %q", err, out)
+	for _, name := range []string{"clang", "gcc"} {
+		t.Run(name, func(t *testing.T) {
+			cc, err := exec.LookPath(name)
+			if err != nil {
+				t.Skipf("%s is unavailable: %v", name, err)
+			}
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "nested")
+			ctx := testCommandContext(t)
+			cmd := exec.CommandContext(ctx, bin, "build", path, "-o", exe, "--no-cache")
+			// The last value for each key in cmd.Env takes precedence.
+			cmd.Env = append(os.Environ(), "CC="+cc, "TMPDIR="+dir)
+			// The C driver and its children inherit the Chidoli command's group.
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			cmd.Cancel = func() error {
+				err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				if errors.Is(err, syscall.ESRCH) {
+					return os.ErrProcessDone
+				}
+				return err
+			}
+			cmd.WaitDelay = 2 * time.Second
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("build nested tagged types with %s: %v (context: %v)\n%s", cc, err, ctx.Err(), out)
+			}
+			if out, err := testCommand(t, exe).CombinedOutput(); err != nil || len(out) != 0 {
+				t.Fatalf("nested tagged round trip: %v, output %q", err, out)
+			}
+		})
 	}
 }
 
