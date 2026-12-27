@@ -15,13 +15,12 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
-| v0.2.0 | Saving and restoring state: whole pools copied and put back, values turned into bytes and back | The game goes back to an earlier frame and plays on exactly as before; the old handle of a removed element never finds another one |
+| v0.2.0 | Saving and restoring state: pools copied and put back, values turned into bytes and back | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 
-After v0.2.0, in this order and in versions not yet named: recovery from a stop
-(D7: a failed phase is discarded, and allocation can fail without a stop), then
-calling Chidoli functions from a C program. Parallelism and lanes of integers
-and `f64` come later; small conveniences a few per version, and only where a
-sample needs them (D14).
+After it, in order: recovery from a stop (D7: a failed phase is discarded,
+and allocation can fail without a stop), then calling Chidoli functions from a C
+program. Parallelism and lanes of integers and `f64` come later; small
+conveniences a few per version, only where a sample needs them (D14).
 
 Reasons for the order:
 
