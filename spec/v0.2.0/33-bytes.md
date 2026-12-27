@@ -34,7 +34,8 @@ argument), `append_bytes(mut out, h)` with `h: Handle[Enemy]` (E4020 at `append_
 
 **33.3** Reading. `read_bytes(data, mut at)`, with `data: ref []u8` and `at: mut i64`, reads one value of a byte type `T` from the elements of `data` that begin at the index `at`. Its result is an `Option[T]`, which is the expected type:
 
-- Without an expected type it is E4009, and with one that is no `Option` E4001, both at the name `read_bytes`. If `T` is no byte type, that is error **E4020**, at the name, also for the `Option` of a resource type.
+- Without an expected type it is E4009, and with one that is no `Option` E4001, both at the name `read_bytes`. These are wrong shapes, and where 13.3 names the `alloc_` functions, it holds for `read_bytes` too: `let b: bool = read_bytes("ab", at)` has E4001 at `read_bytes` alone, and
+  `let b = filled(read_bytes(data, mut at))` E4009 at `filled` alone. If `T` is no byte type, that is error **E4020**, at the name, also for the `Option` of a resource type.
 - `data` is what 6.20 allows for `ref []u8`: an array or a list of `u8` too, for example. If `at` has another type than `i64`, that is E4001 at it.
 
 `data` and the place `at` are evaluated in this order, and the value `p` of `at` is read last. The result is `Some(v)`, and `at` becomes `p` plus the number of bytes of `v`, if all of this holds:
@@ -97,7 +98,7 @@ With `let data: [6]u8 = [2, 1, 0, 0, 0, 1]` and `var at: i64 = 0` before each: `
 Rejected: `let b = read_bytes(data, mut at)` (E4009), `let b: bool = read_bytes(data, mut at)` (E4001 at `read_bytes`), `read_bytes(data, at)` (E4021) and `read_bytes("ab", mut at)` (E4001 at `"ab"`) after `let b: Option[bool] = `, `let h: Option[Handle[Enemy]] = read_bytes(data, mut at)` (E4020 at
 `read_bytes`), `read_bytes(data, mut at)` as a statement (E4017), and `let b: Option[bool] = read_bytes(data, mut i)` in the body of `for i in 0..6 {` (E5003).
 
-**33.4** Together. For every value `v` of a byte type, what `append_bytes` writes for `v` is read back by `read_bytes` with the same type as `v`, with every NaN as that of 33.1. And whatever `read_bytes` reads as `Some(v)`, `append_bytes(mut l, v)` writes with exactly the bytes that were read.
+**33.4** Together. For every value `v` of a byte type `T`, what `append_bytes` writes for `v` is read back by `read_bytes` as a `T`, with every NaN as that of 33.1. This needs a type `Option[T]` within the limits of 5.6: a `[16777216]u8` can be written, but `Option[[16777216]u8]` is E4012, so it is read in parts. And whatever `read_bytes` reads as `Some(v)`, `append_bytes(mut l, v)` writes with exactly the bytes that were read.
 
 Handles have no bytes, since what they hold means something in one run only (5.17): one from a file could name an element that it was never given for. A program that writes the elements of a pool writes its rows, and for a handle the number of a row.
 
@@ -117,6 +118,6 @@ The examples of 33.2 and 33.3 apply to this translation.
 | Trigger | Code | Help |
 | --- | --- | --- |
 | `append_bytes` or `read_bytes` with a type that has a handle in it | E4020 | A handle means something in this run only. Write the number of its row, and look the handle up again after reading. |
-| `append_bytes` or `read_bytes` with a type that has a type parameter in it | E4020 | Bytes need a type that is known. Write a function for each type. |
+| `append_bytes` or `read_bytes` with a type that has a type parameter in it, and no handle | E4020 | Bytes need a type that is known. Write a function for each type. |
 | A string, slice or list as the value of `append_bytes` | E4001 | Write its length first, then its elements in a loop. |
 | `read_bytes` without an expected type | E4009 | Write the type: `let x: Option[T] = read_bytes(data, mut at)`. |
