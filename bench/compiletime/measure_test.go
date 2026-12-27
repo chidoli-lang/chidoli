@@ -164,8 +164,25 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	if sl125.group == "" || sl125.group != sl250.group {
 		t.Fatalf("SliceLoops groups = %q and %q, want one shared non-empty group", sl125.group, sl250.group)
 	}
-	if sl125.group == "prog" || sl125.group == "long" {
-		t.Fatalf("SliceLoops group = %q, want a group of its own", sl125.group)
+	var inGroup []string
+	for _, w := range ws {
+		if w.group == sl125.group {
+			inGroup = append(inGroup, w.name)
+		}
+	}
+	if len(inGroup) != 2 || !((inGroup[0] == "SliceLoops 125" && inGroup[1] == "SliceLoops 250") || (inGroup[0] == "SliceLoops 250" && inGroup[1] == "SliceLoops 125")) {
+		t.Fatalf("workloads in group %q = %q, want only SliceLoops 125 and SliceLoops 250", sl125.group, inGroup)
+	}
+	for _, tc := range []struct {
+		w    *workload
+		want []byte
+	}{
+		{sl125, gen.SliceLoops(125)},
+		{sl250, gen.SliceLoops(250)},
+	} {
+		if len(tc.w.files) != 1 || !bytes.Equal(tc.w.files[0].Src, tc.want) {
+			t.Fatalf("%s source does not match gen.SliceLoops for its loop count", tc.w.name)
+		}
 	}
 }
 
