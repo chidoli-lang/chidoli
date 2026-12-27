@@ -69,6 +69,7 @@ const (
 	sliceKind
 	listKind
 	mapKind
+	savesKind
 	poolKind
 	handleKind
 	arenaKind
@@ -95,7 +96,7 @@ func (t *checkedType) numeric() bool {
 func (t *checkedType) array() bool { return t.kind == arrayKind }
 func (t *checkedType) view() bool {
 	switch t.kind {
-	case stringKind, sliceKind, listKind, mapKind:
+	case stringKind, sliceKind, listKind, savesKind, mapKind:
 		return true
 	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind, laneKind:
 		return false
@@ -113,7 +114,7 @@ func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
-	case stringKind, sliceKind, listKind, mapKind, poolKind, arenaKind, resourceKind:
+	case stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, arenaKind, resourceKind:
 		return false
 	case structKind:
 		return !t.poolStruct
@@ -130,7 +131,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind, laneKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, savesKind, mapKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -689,6 +690,7 @@ const (
 	payloadType
 	columnElementType
 	mapKeyType
+	savedWorldType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -888,6 +890,15 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 				return unknown
 			}
 			t = newListType(c.resolve(elem))
+		case ast.SavesName:
+			if position == valueTypeOnly || position == fieldType {
+				c.error(n.Position(), "E4020", "type is not allowed here", "")
+				if !c.deferViewElements(func() { c.savesType(elem) }) {
+					c.savesType(elem)
+				}
+				return unknown
+			}
+			t = c.savesType(elem)
 		case ast.MapName:
 			t = c.mapType(n, position)
 		case ast.OptionName:
@@ -905,9 +916,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		panic("unexpected type syntax")
 	}
 	owns := t.owns()
-	// Map keys and external signatures keep their types for their own checks.
+	// Map keys, saved worlds and external signatures keep their types for their own checks.
 	if owns && position != mapKeyType || position == moveParam && t != unknown {
-		if position != externalType {
+		if position != externalType && position != savedWorldType {
 			p := c.typeResourcePosition(position)
 			if !owns || !p.allowsResource(t) {
 				c.placementError(p, node.Position())
@@ -915,7 +926,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			}
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
+		allowed := position == savedWorldType || position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
@@ -935,7 +946,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = unknown
 		} else if t.elem == unknown {
 			t = unknown
-		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind {
+		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind || t.kind == savesKind {
 			t = c.internComposite(*t)
 		}
 	}
@@ -946,7 +957,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	if c.function.body != nil && c.generics[c.current] != nil {
 		c.function.body.noteLayout(t)
 	}
-	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind {
+	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind || t.kind == savesKind {
 		c.registerBodyComposite(t)
 	}
 	return t

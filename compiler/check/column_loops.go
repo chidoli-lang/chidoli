@@ -154,7 +154,7 @@ func (c *checker) plainColumnType(t *checkedType) bool {
 		}
 		c.typeCache.plainColumns[t] = true
 		return true
-	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
+	case unknownKind, arrayKind, stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected column element type")

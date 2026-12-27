@@ -221,6 +221,7 @@ const (
 	OptionName = "Option"
 	ResultName = "Result"
 	PoolName   = "Pool"
+	SavesName  = "Saves"
 	HandleName = "Handle"
 )
 

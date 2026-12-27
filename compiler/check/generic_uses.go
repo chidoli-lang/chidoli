@@ -296,6 +296,8 @@ func (t *checkedType) spellingPrefix() string {
 		return ast.ListName
 	case poolKind:
 		return ast.PoolName
+	case savesKind:
+		return ast.SavesName
 	case mapKind:
 		return ast.MapName
 	case arenaKind:

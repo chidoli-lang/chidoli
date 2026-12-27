@@ -12,7 +12,7 @@ _Static_assert(sizeof(chd_slot) == 12 && _Alignof(chd_slot) == 4, "layout of chd
 /* CHD_POOL_DECLARATIONS */
 
 static void *chd_pool_alloc(chd_arena *, int64_t, int64_t, chd_slot **, uint32_t *, int, int);
-static inline uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
+static inline uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, uint32_t, int, int);
 static inline uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
 static inline void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
 /* CHD_POOL_DEFINITIONS */
@@ -35,16 +35,23 @@ static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
 }
 
 static inline uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot,
-                              uint32_t *fresh, uint32_t row, int line, int column) {
+                              uint32_t *fresh, uint32_t row, uint32_t low, int line, int column) {
     uint32_t slot;
     if (*free_slot != CHD_POOL_END) {
         slot = *free_slot;
+        if (slots[slot].gen < low) {
+            if (low == UINT32_MAX)
+                chd_stop("R0506", line, column, "pool generations exhausted");
+            slots[slot].gen = low;
+        }
         *free_slot = slots[slot].row_or_next & CHD_POOL_END;
     } else {
         if (*fresh == cap)
             chd_stop("R0506", line, column, "insert into full pool");
+        if (low == UINT32_MAX)
+            chd_stop("R0506", line, column, "pool generations exhausted");
         slot = (*fresh)++;
-        slots[slot].gen = 1;
+        slots[slot].gen = low;
     }
     slots[slot].row_or_next = row;
     slots[row].slot_at_row = slot;
@@ -78,20 +85,20 @@ static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
 /* CHD_POOL_TYPED */
 // Instantiate the typed header and operations. Element arguments and
 // results use pointers to caller temporaries, even for large value types.
+#define CHD_POOL_FIELDS(T) T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh, low
 #define CHD_DEFINE_POOL(P, T, W) \
-    typedef struct { \
-        T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh; \
-    } P; \
+    typedef struct { CHD_POOL_FIELDS(T); } P; \
     static P P##_alloc(chd_arena *arena, int64_t n, int line, int column) { \
         P pool; \
         pool.rows = chd_pool_alloc(arena, n, sizeof(T), &pool.slots, &pool.id, line, column); \
         pool.len = pool.fresh = 0; \
         pool.cap = (uint32_t)n; \
+        pool.low = 1; \
         pool.free = CHD_POOL_END; \
         return pool; \
     } \
     static inline chd_handle P##_insert(P *p, const T *value, int line, int column) { \
-        uint32_t slot = chd_pool_take(p->slots, p->cap, &p->free, &p->fresh, p->len, line, column); \
+        uint32_t slot = chd_pool_take(p->slots, p->cap, &p->free, &p->fresh, p->len, p->low, line, column); \
         *(W *)&p->rows[p->len++] = *(const W *)value; \
         return (chd_handle){p->id, slot, p->slots[slot].gen}; \
     } \
