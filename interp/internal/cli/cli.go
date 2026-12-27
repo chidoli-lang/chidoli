@@ -13,7 +13,16 @@ import (
 )
 
 // Run is the command of the interpreter; --replay takes records of recordVersion.
-func Run(args []string, recordVersion string, opts interp.RunOptions, stderr io.Writer) (code int) {
+func Run(args []string, recordVersion string, opts interp.RunOptions, stderr io.Writer) int {
+	return run(args, recordVersion, false, opts, stderr)
+}
+
+// RunReplay is like Run, but requires --replay.
+func RunReplay(args []string, recordVersion string, opts interp.RunOptions, stderr io.Writer) int {
+	return run(args, recordVersion, true, opts, stderr)
+}
+
+func run(args []string, recordVersion string, requireReplay bool, opts interp.RunOptions, stderr io.Writer) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			// Turn an unexpected panic into an internal error (exit 3) so exit 2 is only for usage errors and unrecorded extern calls.
@@ -67,6 +76,10 @@ func Run(args []string, recordVersion string, opts interp.RunOptions, stderr io.
 
 	if replay && virtualClock {
 		fmt.Fprintf(stderr, "usage error: --replay together with --virtual-clock\n")
+		return 2
+	}
+	if requireReplay && !replay {
+		fmt.Fprintf(stderr, "usage error: missing --replay option\n")
 		return 2
 	}
 	if !hasFile {
