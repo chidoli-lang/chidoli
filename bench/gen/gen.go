@@ -1728,6 +1728,36 @@ func LongFunction(lines int) []byte {
 	return b.Bytes()
 }
 
+// SliceLoops returns a valid Chidoli program in canonical layout whose one
+// worker function holds exactly loops sequential loops over a slice parameter.
+func SliceLoops(loops int) []byte {
+	if loops < 0 {
+		loops = 0
+	}
+	var b bytes.Buffer
+	b.WriteString("fn slice_loops(xs: mut []i64) -> i64 {\n")
+	b.WriteString("    var acc: i64 = 1\n")
+	for step := 0; step < loops; step++ {
+		k := (step % 29) + 1
+		m := (step % 7) + 3
+		b.WriteString("    for i in 0..xs.len {\n")
+		b.WriteString("        let v = xs[i]\n")
+		fmt.Fprintf(&b, "        xs[i] = wrapping_add(wrapping_mul(v, %d), wrapping_add(i, %d)) ^ acc\n", m, k)
+		b.WriteString("        acc = wrapping_add(acc, xs[i])\n")
+		b.WriteString("    }\n")
+	}
+	b.WriteString("    return acc\n}\n\n")
+	b.WriteString("fn main() {\n")
+	b.WriteString("    var data: [64]i64 = zeroed()\n")
+	b.WriteString("    for i in 0..data.len {\n")
+	b.WriteString("        data[i] = i + 1\n")
+	b.WriteString("    }\n")
+	b.WriteString("    let res = slice_loops(mut data)\n")
+	b.WriteString("    print(wrapping_add(res, data[0]))\n")
+	b.WriteString("}\n")
+	return b.Bytes()
+}
+
 // LateError returns Program(lines) with a single type error in its last
 // function (main), preserving the exact non-blank line count.
 func LateError(lines int) []byte {

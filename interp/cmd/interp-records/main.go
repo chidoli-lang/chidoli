@@ -20,5 +20,5 @@ func run(args []string, opts interp.RunOptions, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "usage error: missing record version\n")
 		return 2
 	}
-	return cli.Run(args[1:], args[0], opts, stderr)
+	return cli.RunReplay(args[1:], args[0], opts, stderr)
 }

@@ -98,6 +98,37 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+// TestLineEnds puts each token last on a line and last in the file (2.12).
+func TestLineEnds(t *testing.T) {
+	const ends = "name i64 42 0x1F 0.5 \"s\" 'a' true false break continue return ) ] } ? @noalloc"
+	const goesOn = "fn struct soa let var if else for in and or not ref mut arena match type distinct defer union extern " +
+		"import pub resource move + - * / % & | ^ ~ << >> == != < <= > >= " +
+		"= += -= *= /= %= &= |= ^= <<= >>= ( [ { , : . .. ->"
+	for _, tc := range []struct {
+		tokens string
+		want   []Kind
+	}{{ends, []Kind{NL, EOF}}, {goesOn, []Kind{EOF}}} {
+		for _, text := range strings.Fields(tc.tokens) {
+			for _, rest := range []string{"", "\n", "\r\n", " // c", " // c\n\n"} {
+				// A first operand, since `&` alone is an error.
+				source := "x " + text + rest
+				tokens, d := Scan([]byte(source))
+				if d != nil {
+					t.Errorf("%q: %s", source, d.Format("a.chi"))
+					continue
+				}
+				var kinds []Kind
+				for _, token := range tokens[2:] {
+					kinds = append(kinds, token.Kind)
+				}
+				if !slices.Equal(kinds, tc.want) {
+					t.Errorf("%q: after the token %v, want %v", source, kinds, tc.want)
+				}
+			}
+		}
+	}
+}
+
 func TestTerminators(t *testing.T) {
 	const source = "\r\n// only comment\r\na + // keep going\r\n  b // é\ufeff\r\n\t\n(\ntrue\nfalse\n)\n1\n0.5\nbreak\ncontinue\nreturn\n]\n}"
 	want := []Token{

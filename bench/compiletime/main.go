@@ -103,6 +103,10 @@ func buildWorkloads() []*workload {
 		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
 		timed(mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)), "3: Build LongFunction 300", 0),
 		timed(mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)), "3: Build LongFunction 3,000", 0),
+		// The C compiler's time grows faster than the function; 500 loops would
+		// take too long for each nightly run.
+		timed(mk("SliceLoops 125", "sl125.chi", "sliceloops", true, gen.SliceLoops(125)), "3: Build SliceLoops 125", 0),
+		timed(mk("SliceLoops 250", "sl250.chi", "sliceloops", true, gen.SliceLoops(250)), "3: Build SliceLoops 250", 0),
 		timed(mod10k, "3: Build Modules 10,000", 0),
 		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
 	}
