@@ -22,8 +22,8 @@ For the compiler and its tools:
   and `fmt --check`.
 - **The cases of 15.7 and 15.8:** usage errors, failures of the C compiler,
   changed or damaged stored results, external functions and records.
-- **A codebase review** of each version (`docs/codebase-review.md`; the deep one
-  for v0.1.0 is #961, the last #1082).
+- **A codebase review** of each version (`docs/codebase-review.md`): the deep
+  ones were v0.1.0 in #961 and v0.2.0 in #1082.
 
 The audit (#397) attacked the compiler and its tools. Every search so far found
 something to fix, so expect more.

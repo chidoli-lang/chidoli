@@ -60,11 +60,11 @@ A target system matches all four of these:
 | Domain | Properties that help | What is still missing |
 | --- | --- | --- |
 | Games, especially netcode and game servers | Reproducibility, state snapshots (`save` and `restore`, v0.2.0), frame time | Parallelism, hot code reload |
-| Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay, a message whose step returns `Err` or stops can be discarded (`attempt`, v0.3.0) | Calls from an existing C program |
+| Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay, the state from before a message put back if its function returns `Err` or `None`, or stops and its attempt catches that (`attempt`, v0.3.0) | Calls from an existing C program |
 | Real-time audio | No allocation while processing, stable timing | Integer and `f64` lanes (`@noalloc` and lanes of `f32` came in v0.0.7) |
-| Machine control loops | Fixed capacity, C output, periodic processing, a step that returns `Err` or stops can be discarded (`attempt`, v0.3.0) | Calls from an existing C program, small runtime |
+| Machine control loops | Fixed capacity, C output, periodic processing, the state from before a step put back if its function returns `Err` or `None`, or stops and its attempt catches that (`attempt`, v0.3.0) | Calls from an existing C program, small runtime |
 | Simulation (logistics, traffic, factories, particles, flocks) | Reproducibility, save states, data layout | Parallelism |
-| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0), a command that returns `Err` or stops can be discarded (`attempt`, v0.3.0) | Calls from an existing C program |
+| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0), the state from before a command put back in the same way (`attempt`, v0.3.0) | Calls from an existing C program |
 
 ## Not targeted
 
@@ -84,8 +84,9 @@ the highest ecosystem barrier.
 
 Going beyond games needs two things. A game can drop a frame and continue;
 trading and control cannot stop half-way. Attempts (v0.3.0) answer that: when
-the attempted function returns `Err` or `None`, or a stop that can be caught
-happens in it, its changes are discarded and the program goes on (34.4). And the core must be callable from the system around it: today a Chidoli
+the attempted function itself returns `Err` or `None`, or the attempt catches a
+stop, what the function got as `mut` is put back and the program goes on (34.4;
+34.5 says what stays, such as output). And the core must be callable from the system around it: today a Chidoli
 program can call C, but C cannot call its functions.
 
 ## Further reading

@@ -27,7 +27,7 @@ assuming that everything in 1.2 is correct:
 
 - **No undefined behavior,** for any input. Every violation of the rules is
   a compile error (section 13) or a defined stop at run time (11.1). A stop
-  that can be caught ends the innermost attempt that has begun (34.3–34.6);
+  that can be caught ends the innermost active attempt, if there is one (34.3–34.6);
   every other one ends the program with exit code 101. The C relies only on
   what 14.1 allows. This is the meaning of "memory safe" in
   [safety.md](safety.md).
@@ -175,8 +175,8 @@ second implementation that the tests compare the compiler with.
 - **Setting the clock back** so that a changed file gets its old times
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
-- **The benchmarks** (`bench/`) and the test scripts, which run only on the
-  maintainer's machine and in CI, on inputs of this repository.
+- **The benchmarks** (`bench/`) and the test scripts: the project runs them on
+  the maintainer's machine and in CI, on inputs of this repository.
 
 ## Known holes and bugs
 

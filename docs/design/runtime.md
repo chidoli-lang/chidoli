@@ -6,7 +6,7 @@ Failures come in two kinds, and there are no exceptions. Recoverable failures
 are propagated with `Result` / `Option` and `?`. Rule violations (out of
 bounds, overflow, out of capacity, failed assertions) are stops. A stop
 ends the program (11.1). Since v0.3.0, one that can be caught ends the
-innermost attempt that has begun instead (34.3–34.6).
+innermost active attempt instead, if there is one (34.3–34.6).
 
 ### Typing of `?`
 
