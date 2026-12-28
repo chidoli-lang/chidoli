@@ -109,6 +109,12 @@ func TestAttemptRestoreState(t *testing.T) {
 						for _, ar := range arenas {
 							wantAlloc[ptrAddr(ar)] = ar.allocCount
 						}
+						// What a stop in the middle of f leaves behind.
+						ev.operands = append(ev.operands, Value{})
+						ev.places = append(ev.places, placeRef{})
+						ev.callArgs = append(ev.callArgs, localSlot{})
+						ev.pendingBorrows = append(ev.pendingBorrows, borrowRec{})
+						ev.openArenas = append(ev.openArenas, &arenaObj{})
 						ev.abortAttempt(&StopError{Code: "R0101"})
 						ev.popOp()
 						if got := captureEvState(ev, snapAr); got != rec.evState {
