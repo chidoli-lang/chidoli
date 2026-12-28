@@ -486,7 +486,7 @@ func cases(n int, typ string) string {
 // Rules 33.1–33.4, 33.6 and 11.8. Exercise both sides of the split,
 // including a short final chunk and a refusal after a successful chunk.
 func TestWideByteChunks(t *testing.T) {
-	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
+	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Mixed {\n" + fields(128, "bool") + "    last: u8\n}\n\nstruct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
 }
 
 fn main() {
@@ -518,6 +518,21 @@ fn main() {
             None {}
         }
         assert(at == 1)
+
+        // The last part takes any byte, so only the first one refuses.
+        clear(mut out)
+        let mixed: Mixed = zeroed()
+        append_bytes(mut out, mixed)
+        out[0] = 2
+        at = 0
+        let first: Option[Mixed] = read_bytes(out, mut at)
+        match first {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 0)
 
         // A wide struct as a field, an element and a payload.
         clear(mut out)
@@ -626,8 +641,8 @@ fn main() {
 	}
 	code := out.String()
 	chunks := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\d+_(?:row_)?(?:chunk_\d+|tag))\(`).FindAllStringSubmatch(code, -1)
-	if len(chunks) != 7 {
-		t.Fatalf("got %d helpers, want three pairs of chunks and a tag", len(chunks))
+	if len(chunks) != 9 {
+		t.Fatalf("got %d helpers, want four pairs of chunks and a tag", len(chunks))
 	}
 	for _, m := range chunks {
 		if !frames.HelperFrames[m[1]] || frames.Inline[m[1]] {
