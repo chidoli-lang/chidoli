@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -182,67 +183,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 		if hasCut {
 			t.Run(relPath+"/cut_replay", func(t *testing.T) {
 				t.Parallel()
-				baseName := filepath.Base(relPath)
-				recRuns := make([]stopRun, 0, len(configs))
-				var recDir0 string
-				for i, cfg := range configs {
-					recDir := t.TempDir()
-					if _, err := stageTestProgram(recDir, relPath, raw); err != nil {
-						t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
-					}
-					recRunner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
-					recRuns = append(recRuns, stopRun{config: cfg.name, res: recRunner.recordRun(recDir, baseName)})
-					if i == 0 {
-						recDir0 = recDir
-					}
-				}
-				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, recRuns); err != nil {
-					if !listed {
-						t.Skipf("%s (record): %v", relPath, err)
-					}
-					t.Fatalf("%s (record): %v", relPath, err)
-				}
-				recRaw, err := os.ReadFile(filepath.Join(recDir0, recordName))
-				if err != nil {
-					t.Fatalf("%s: %v", relPath, err)
-				}
-				cut, cName := cutBeforeFirstCall(string(recRaw))
-				if cName == "" {
-					if !listed {
-						t.Skipf("%s: record has no call line (14.11)", relPath)
-					}
-					t.Fatalf("%s: record has no call line (14.11)", relPath)
-				}
-				cutHdr, err := replayHeader(wantCut.stdout, "R0601 "+wantCut.place)
-				if err != nil {
-					t.Fatalf("%s: %v", relPath, err)
-				}
-				fullRuns := make([]stopRun, 0, len(configs))
-				cutRuns := make([]stopRun, 0, len(configs))
-				for _, cfg := range configs {
-					workDir := t.TempDir()
-					if _, err := stageTestProgram(workDir, relPath, raw); err != nil {
-						t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
-					}
-					writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaw))
-					writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
-					runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
-					rp := runner.replayersFor(versionOf(relPath))[0]
-					// Rule 14.11: only the --sanitize configuration passes --sanitize to
-					// replay, so the stops are compared with and without it.
-					if got, want := slices.Contains(rp.args, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
-						t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
-					}
-					fullRuns = append(fullRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, recordName)})
-					cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
-				}
-				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, fullRuns); err != nil {
-					if !listed {
-						t.Skipf("%s (replay): %v", relPath, err)
-					}
-					t.Fatalf("%s (replay): %v", relPath, err)
-				}
-				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, cutRuns); err != nil {
+				if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
 					if !listed {
 						t.Skip(err.Error())
 					}
@@ -252,6 +193,71 @@ func TestCompilerStopAgreement(t *testing.T) {
 		}
 	}
 	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
+}
+
+func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr testHeader, wantCut firstExternCall, configs []compilerConfig) error {
+	t.Helper()
+	baseName := filepath.Base(relPath)
+	recRuns := make([]stopRun, 0, len(configs))
+	recDirs := make([]string, len(configs))
+	for i, cfg := range configs {
+		recDir := t.TempDir()
+		if _, err := stageTestProgram(recDir, relPath, raw); err != nil {
+			t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
+		}
+		recRunner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
+		recArgs := recRunner.recordRunArgs(baseName)
+		if got, want := slices.Contains(recArgs, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
+			t.Fatalf("%s (%s): record arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, recArgs, got, want)
+		}
+		recRuns = append(recRuns, stopRun{config: cfg.name, res: recRunner.recordRun(recDir, baseName)})
+		recDirs[i] = recDir
+	}
+	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, recRuns); err != nil {
+		return fmt.Errorf("%s (record): %w", relPath, err)
+	}
+	recRaws := make([][]byte, len(configs))
+	for i, cfg := range configs {
+		recRaw, err := os.ReadFile(filepath.Join(recDirs[i], recordName))
+		if err != nil {
+			return fmt.Errorf("%s (%s): %w", relPath, cfg.name, err)
+		}
+		recRaws[i] = recRaw
+	}
+	cut, cName := cutBeforeFirstCall(string(recRaws[0]))
+	if cName == "" {
+		return fmt.Errorf("%s: record has no call line (14.11)", relPath)
+	}
+	cutHdr, err := replayHeader(wantCut.stdout, "R0601 "+wantCut.place)
+	if err != nil {
+		t.Fatalf("%s: %v", relPath, err)
+	}
+	fullRuns := make([]stopRun, 0, len(configs))
+	cutRuns := make([]stopRun, 0, len(configs))
+	for i, cfg := range configs {
+		workDir := t.TempDir()
+		if _, err := stageTestProgram(workDir, relPath, raw); err != nil {
+			t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
+		}
+		writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaws[i]))
+		writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
+		runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
+		rp := runner.replayersFor(versionOf(relPath))[0]
+		// Rule 14.11: only the --sanitize configuration passes --sanitize to
+		// replay, so the stops are compared with and without it.
+		if got, want := slices.Contains(rp.args, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
+			t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
+		}
+		fullRuns = append(fullRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, recordName)})
+		cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
+	}
+	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, fullRuns); err != nil {
+		return fmt.Errorf("%s (replay): %w", relPath, err)
+	}
+	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, cutRuns); err != nil {
+		return err
+	}
+	return nil
 }
 
 func TestCompareStopRuns(t *testing.T) {
@@ -444,4 +450,95 @@ func TestIsRealGCC(t *testing.T) {
 			}
 		})
 	}
+}
+
+func makeStopAgreementFake(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fake-stop-agreement")
+	const script = `#!/bin/sh
+has_san=0
+for arg in "$@"; do
+    if [ "$arg" = "--sanitize" ]; then
+        has_san=1
+    fi
+done
+if [ "$CC" = "fake-clang-san" ] || [ "$CC" = "fake-clang-san-bad" ]; then
+    [ "$has_san" = "1" ] || { echo "missing --sanitize" >&2; exit 2; }
+else
+    [ "$has_san" = "0" ] || { echo "unexpected --sanitize" >&2; exit 2; }
+fi
+case " $* " in
+    *" --record run.rec "*)
+        if [ "$CC" = "fake-clang-san-bad" ]; then
+            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
+        elif [ "$CC" = "fake-clang-san" ]; then
+            printf 'chidoli-record v0.2.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
+        else
+            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+        fi
+        printf '0\n3\n'
+        exit 0
+        ;;
+    *" --replay run.rec "*)
+        if grep -q '^call abs -3 = 3$' run.rec; then
+            printf '0\n3\n'
+            exit 0
+        fi
+        printf '0\n'
+        printf 'stop[R0601] sample.chi:13:11: wrong argument\n' >&2
+        exit 101
+        ;;
+    *" --replay cut.rec "*)
+        if grep -q '^clock 0$' cut.rec && ! grep -q '^call ' cut.rec; then
+            printf '0\n'
+            printf 'stop[R0601] sample.chi:13:11: no line left\n' >&2
+            exit 101
+        fi
+        printf 'unexpected cut.rec\n' >&2
+        exit 2
+        ;;
+esac
+printf 'unexpected args: %s\n' "$*" >&2
+exit 2
+`
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestStopAgreementCutReplay(t *testing.T) {
+	t.Parallel()
+	bin := makeStopAgreementFake(t)
+	raw := []byte(fakeCallSource)
+	hdr, issues := parseTestHeader(raw)
+	if len(issues) > 0 {
+		t.Fatal(issues)
+	}
+	relPath := currentVersion() + "/10/sample.chi"
+	wantCut := firstExternCall{place: "13:11", stdout: "0\n"}
+
+	t.Run("different_clock_records_pass", func(t *testing.T) {
+		t.Parallel()
+		configs := []compilerConfig{
+			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+			{name: "clang --sanitize", cc: "fake-clang-san", sanitize: sanitizeUBSan, timeout: processTimeout},
+		}
+		if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("wrong_second_record_fails", func(t *testing.T) {
+		t.Parallel()
+		configs := []compilerConfig{
+			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+			{name: "clang --sanitize", cc: "fake-clang-san-bad", sanitize: sanitizeUBSan, timeout: processTimeout},
+		}
+		err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs)
+		checkErrSubstr(t, err, "(replay)")
+	})
 }

@@ -54,15 +54,20 @@ func (r testRunner) replay(p replayer, workDir, source, record string) execResul
 	return r.execCmd(workDir, p.bin, args...)
 }
 
-// recordRun runs the program on the compiler with --record into workDir/run.rec,
-// and with the options in extra after the others.
-func (r testRunner) recordRun(workDir, source string, extra ...string) execResult {
+// recordRunArgs returns the compiler arguments for recordRun.
+func (r testRunner) recordRunArgs(source string, extra ...string) []string {
 	args := []string{"run"}
 	if r.sanitize == sanitizeUBSan {
 		args = append(args, "--sanitize")
 	}
 	args = append(args, source, "--virtual-clock", "--record", recordName)
-	return r.execCmd(workDir, r.bin, append(args, extra...)...)
+	return append(args, extra...)
+}
+
+// recordRun runs the program on the compiler with --record into workDir/run.rec,
+// and with the options in extra after the others.
+func (r testRunner) recordRun(workDir, source string, extra ...string) execResult {
+	return r.execCmd(workDir, r.bin, r.recordRunArgs(source, extra...)...)
 }
 
 // recordLineRe matches the lines that 18.2 and 27.4 write after the first two.
@@ -269,6 +274,11 @@ func prevQualModule(prefix []byte) string {
 			continue
 		}
 		if c == '.' {
+			if i+1 < len(prefix) && prefix[i+1] == '.' {
+				prev3, prev2, prev1 = prev2, prev1, ".."
+				i += 2
+				continue
+			}
 			prev3, prev2, prev1 = prev2, prev1, "."
 			i++
 			continue
@@ -1177,6 +1187,16 @@ func TestRecordHelpers(t *testing.T) {
 	}
 	if _, err := checkStopAtCallInModules("stop[R0601] main.chi:6:9: no line left\n", qualMods, "labs"); err == nil {
 		t.Error("checkStopAtCallInModules accepted wrong C name after multiline ext.")
+	}
+	rangeMods := []programModule{
+		{
+			file: "main.chi",
+			src:  []byte("import ext\n\nfn main() {\n    for i in 0..ext.absolute(-3) {\n        print(i)\n    }\n}\n"),
+		},
+		qualMods[1],
+	}
+	if place, err := checkStopAtCallInModules("stop[R0601] main.chi:4:21: no line left\n", rangeMods, "abs"); err != nil || place != "4:21" {
+		t.Errorf("checkStopAtCallInModules after range .. = (%q, %v), want 4:21", place, err)
 	}
 
 	for _, tc := range []struct{ body, wantCut, wantName string }{

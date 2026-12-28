@@ -1221,7 +1221,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	case "E4020":
 		trimmed := strings.TrimSpace(lineText)
 		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) &&
-			!containsWord(src, "soa") && !containsWord(src, "Map") && !containsWord(src, "append_bytes") && !containsWord(src, "read_bytes") &&
+			!containsWord(src, "soa") && !containsWord(src, "Map") && !containsWord(src, "Saves") && !containsWord(src, "append_bytes") && !containsWord(src, "read_bytes") &&
 			!(hasGenericFn(src) && (containsWord(src, "zeroed") || containsWord(src, "alloc_zeroed"))) {
 			return helpNotDue
 		}
@@ -1588,7 +1588,8 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		src  string
 		want expectedError
 	}{
-		{"new_loop_restore_e5011", "v0.2.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 9}},
+		{"new_saves_elem_e4020", "v0.2.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
+		{"new_loop_restore_e5011", "v0.2.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
 		{"new_append_str_e4001", "v0.2.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
 		{"new_append_slice_e4001", "v0.2.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
 		{"new_append_list_e4001", "v0.2.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
