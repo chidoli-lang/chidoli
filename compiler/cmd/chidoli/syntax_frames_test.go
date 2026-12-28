@@ -130,6 +130,11 @@ func TestSyntaxFrames(t *testing.T) {
         }
 `, "    }\n"},
 		{"column-loop", "(ps: mut soa []D, n: i64, v: D, k: u8)", "    for i in 0..n {\n        ps[i].a = 1\n", "        ps[i] = ps[ix(k)]\n", "    }\n"},
+		{"append-bytes", "(out: mut List[u8], ps: ref soa []D, n: i64)", "    for i in 0..n {\n", "        append_bytes(mut out, ps[i].a)\n", "    }\n"},
+		{"read-bytes", "(data: ref []u8, at: mut i64)", "", "    let x@: Option[Wide] = read_bytes(data, mut at)\n", ""},
+		{"save", "(s: mut Saves[Pool[u8]], p: ref Pool[u8], k: u8)", "", "    save(mut s, ix(k), p)\n", ""},
+		{"restore", "(s: ref Saves[Pool[u8]], p: mut Pool[u8], k: u8)", "", "    restore(mut p, s, ix(k))\n", ""},
+		{"alloc-saves", "(a: mut Arena, p: ref Pool[u8], n: i64)", "", "    let x@: Saves[Pool[u8]] = alloc_saves(mut a, p, span(n))\n", ""},
 		{"arena", "(k: i64)", "", `    arena mem(span(k)) {
         var m: Map[u8, i64] = alloc_map(mut mem, span(k))
         let old = put(mut m, 1, span(k))
@@ -157,6 +162,13 @@ func TestSyntaxFrames(t *testing.T) {
 		{"lane-load-store", "(dst: mut []f32, xs: ref []f32, k: u8)", "", "    store4(mut dst, ix(k), filled(sqrt(load4(xs, ix(k)))[1]))\n", ""},
 		{"indexed-lanes", "(ps: mut soa []D, xs: mut []f32x8, b: f32x8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] += b\n", "    }\n"},
 		{"indexed-masks", "(ps: mut soa []D, xs: mut []boolx8, b: boolx8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] &= b\n", "    }\n"},
+	}
+	costPerRepeat := map[string]int64{
+		"append-bytes": 2*16 + 8,
+		"read-bytes":   2*16 + 2*32,
+		"save":         2*16 + 2,
+		"restore":      2*16 + 2,
+		"alloc-saves":  2*16 + 2*32 + 2*8,
 	}
 	all := os.Getenv("CHIDOLI_ALL") == "1"
 	if !all {
@@ -214,6 +226,9 @@ func TestSyntaxFrames(t *testing.T) {
 						if prev := previous[i]; prev.count == 0 {
 							t.Log("first count of this row: no growth to compare")
 						} else {
+							if unit := costPerRepeat[row.name]; unit != 0 && cost-prev.cost != unit*int64(count-prev.count) {
+								t.Errorf("frame cost grew by %d for %d repetitions, want %d per repetition", cost-prev.cost, count-prev.count, unit)
+							}
 							growth, limit := frame-prev.frame, 4*(cost-prev.cost)
 							if growth > limit {
 								t.Errorf("frame grew by %d bytes from %d to %d repetitions, limit %d", growth, prev.count, count, limit)

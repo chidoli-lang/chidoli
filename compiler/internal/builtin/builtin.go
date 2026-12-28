@@ -94,7 +94,7 @@ type Function struct {
 	Operator      string // Arithmetic operator or runtime helper suffix.
 	Op            Operation
 	Arity         uint8
-	Params        [3]Param // Further parameters are passed by value.
+	Params        [3]Param
 	Constant      bool
 	NoResult      bool
 	ValueContext  bool // Preserve the expected type when defaulting a value.
@@ -189,9 +189,6 @@ var functions = map[string]Function{
 func Lookup(name string) Function { return functions[name] }
 
 func (f Function) Param(i int) Param {
-	if i >= len(f.Params) {
-		return Value
-	}
 	return f.Params[i]
 }
 
