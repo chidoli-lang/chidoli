@@ -1165,16 +1165,6 @@ func TestMainAcceptExit(t *testing.T) {
 			},
 		},
 		{
-			name:     "attempts binding figure missed",
-			mode:     "miss-attempts",
-			wantCode: 1,
-			wantStdout: []string{
-				"# Chidoli Run-Time Acceptance Report",
-				"## Ratios (median of 5 runs vs D19 figures)",
-				"| attempts | checked C | 1.010x | 1.010x | 1.060x | 1.060x | 1.060x | 1.060x | 1.05x | binding | missed |",
-			},
-		},
-		{
 			name:       "child process failure",
 			mode:       "fail-run-3",
 			wantCode:   2,

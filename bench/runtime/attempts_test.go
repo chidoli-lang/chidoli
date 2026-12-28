@@ -47,18 +47,14 @@ func runCExitCodeArgs(t *testing.T, bin string, args ...string) int {
 // TestAttemptsCheckedRecovery checks rule 34.9 recovery in attempts_checked.c:
 // a stop after mutating the pool, list and buckets restores all of them
 // (raising the pool's lowest generation), leaves the next step matching a
-// clean run, restores chd_used and the handler pointer, distinguishes a stop
-// from a returned error, and exits 101 on a stop outside any attempt.
+// clean run, restores chd_used and the handler pointer (including to an outer
+// handler), distinguishes a stop from a returned error, and exits 101 on a
+// stop outside any attempt.
 func TestAttemptsCheckedRecovery(t *testing.T) {
-	raw, err := workloadFS.ReadFile("workloads/attempts_checked.c")
+	attemptsSrc, err := workloadFS.ReadFile("workloads/attempts_checked.c")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runAttemptsRecoverySuite(t, raw)
-}
-
-func runAttemptsRecoverySuite(t *testing.T, attemptsSrc []byte) {
-	t.Helper()
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
 		t.Fatal(err)
@@ -169,7 +165,7 @@ int main(int argc, char **argv) {
         ResI64 r_stop = attempt_run_step(&a.room, &a.state, &a.log, a.buckets, 0);
         test_stop_after_append = 0;
 
-        if (r_stop.ok != STEP_STOP || r_stop.ok == STEP_OK || r_stop.ok == STEP_ERR) return 21;
+        if (r_stop.ok != STEP_STOP) return 21;
         if (chd_attempt != NULL) return 22;
         if (chd_used != 12345) return 23;
         if (a.room.used != snap_room_used) return 24;
@@ -212,9 +208,28 @@ int main(int argc, char **argv) {
 
         /* 4. Returned error is distinct from a stop and also restores chd_used and handler. */
         ResI64 r_err = attempt_run_step(&a.room, &a.state, &a.log, a.buckets, 1);
-        if (r_err.ok != STEP_ERR || r_err.ok == STEP_STOP) return 51;
+        if (r_err.ok != STEP_ERR) return 51;
         if (chd_attempt != NULL) return 52;
         if (chd_used != 12345) return 53;
+
+        /* 5. Nested handler: a stop in an inner attempt leaves prev set so a later stop is caught by the outer one. */
+        chd_attempt_frame outer;
+        outer.prev = chd_attempt;
+        volatile int outer_caught = 0;
+        if (_setjmp(outer.env) == 0) {
+            chd_attempt = &outer;
+            test_stop_after_append = 1;
+            ResI64 r_inner = attempt_run_step(&a.room, &a.state, &a.log, a.buckets, 0);
+            test_stop_after_append = 0;
+            if (r_inner.ok != STEP_STOP) return 54;
+            if (chd_attempt != &outer) return 55;
+            stop_now();
+        } else {
+            outer_caught = 1;
+        }
+        chd_attempt = outer.prev;
+        if (!outer_caught) return 56;
+        if (chd_attempt != NULL) return 57;
 
         free_world(&a);
         free_world(&b);

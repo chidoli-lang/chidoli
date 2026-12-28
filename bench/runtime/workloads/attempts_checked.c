@@ -267,7 +267,6 @@ static inline uint32_t pool_next_low(const chd_slot *slots, uint32_t fresh, uint
     return low;
 }
 
-__attribute__((noinline))
 static ResI64 run_step(State *state, EntryList *log, I64Slice buckets, int discard) {
     if (chd_used > CHD_BUDGET - COST_RUN_STEP) stop_now();
     chd_used += COST_RUN_STEP;
@@ -334,6 +333,7 @@ static ResI64 run_step(State *state, EntryList *log, I64Slice buckets, int disca
     return out;
 }
 
+__attribute__((noinline))
 static ResI64 attempt_run_step(Arena *room, State *state, EntryList *log, I64Slice buckets, int discard) {
     int64_t saved_used = room->used;
     int64_t state_sz = align_up((int64_t)sizeof(State), 8);
@@ -377,11 +377,11 @@ static ResI64 attempt_run_step(Arena *room, State *state, EntryList *log, I64Sli
         chd_attempt = &frame;
         res = run_step(state, log, buckets, discard);
     } else {
+        chd_used = saved_chd_used;
         res.ok = STEP_STOP;
         res.val = 0;
     }
     chd_attempt = frame.prev;
-    chd_used = saved_chd_used;
 
     if (res.ok != STEP_OK) {
         uint32_t next_low = pool_next_low(state->items.slots, state->items.fresh, state->items.low);
