@@ -1141,3 +1141,47 @@ fn main() {
 		})
 	}
 }
+
+func TestTypeEqualSharedDAG(t *testing.T) {
+	t.Parallel()
+
+	const depth = 20
+	build := func(leaf *Type) *Type {
+		cur := leaf
+		for range depth {
+			cur = NewResultType(cur, cur)
+		}
+		return cur
+	}
+
+	a := build(TypeI64)
+	b := build(TypeI64)
+	eq, steps := a.equalCount(b)
+	if !eq {
+		t.Fatal("expected equal shared Result DAGs")
+	}
+	const maxSteps = depth*4 + 4
+	if steps > maxSteps {
+		t.Fatalf("Equal took %d steps for depth %d, want <= %d", steps, depth, maxSteps)
+	}
+
+	c := build(TypeI32)
+	if a.Equal(c) {
+		t.Fatal("expected unequal shared Result DAGs")
+	}
+
+	// Shared equal left sub-DAGs, differing only at one deep leaf on the right.
+	leftA, leftB := build(TypeI64), build(TypeI64)
+	deepA, deepB := TypeI64, TypeI32
+	for range depth {
+		deepA = NewResultType(leftA, deepA)
+		deepB = NewResultType(leftB, deepB)
+	}
+	eq, steps = deepA.equalCount(deepB)
+	if eq {
+		t.Fatal("expected unequal DAGs differing only deep inside")
+	}
+	if steps > maxSteps*2 {
+		t.Fatalf("deep-diff Equal took %d steps for depth %d, want <= %d", steps, depth, maxSteps*2)
+	}
+}

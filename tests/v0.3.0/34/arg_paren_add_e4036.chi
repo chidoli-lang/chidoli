@@ -1,0 +1,12 @@
+// rule: 34.2
+// expect: compile-error E4036 line 10 column 32
+
+fn f(x: i64) -> i64 {
+    return x
+}
+
+fn main() {
+    arena a(0) {
+        let r = attempt(mut a, (f(1) + 1))
+    }
+}

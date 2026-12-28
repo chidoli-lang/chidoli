@@ -425,6 +425,10 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E2001: a keyword where { is expected (3.1, 3.4)
+	"03/match_brace_keyword_e2001.chi":  true,
+	"03/struct_brace_keyword_e2001.chi": true,
+	"03/union_brace_keyword_e2001.chi":  true,
 	// E4005: no field of the element type, or no place: no row in 21.7
 	"21/column_arg_non_place_e4005.chi":               true,
 	"21/column_arg_non_place_unknown_field_e4005.chi": true,

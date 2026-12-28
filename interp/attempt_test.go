@@ -87,10 +87,17 @@ func TestAttemptInvalidMemoryWatch(t *testing.T) {
 
 		outerSnap := beginArenaAttempt(ar)
 		// Direct allocation in outer attempt: slice, zero-len slice, soa slice, list, pool, map, saves, str.
+		pairType := ComputeStructLayout("Pair", []StructField{
+			{Name: "a", Type: TypeI64},
+			{Name: "b", Type: TypeI32},
+		})
+		soaSliceType := NewSoaSliceType(pairType)
 		sMem, sOff := ev.allocArena(ar, 2, 8, 8, Pos{})
 		leakedSlice := &sliceView{mem: sMem, off: sOff, elemType: TypeI64, length: 2}
 		zMem, zOff := ev.allocArena(ar, 0, 8, 8, Pos{})
 		leakedZero := &sliceView{mem: zMem, off: zOff, elemType: TypeI64, length: 0}
+		soaMem, soaOff, soaTotal := ev.allocSoaArena(ar, 2, pairType, Pos{})
+		leakedSoaSlice := &soaSliceView{mem: soaMem, off: soaOff, elemType: pairType, length: 2, totalSize: soaTotal}
 		leakedList := &listHeader{mem: sMem, off: sOff, elemType: TypeI64, length: 0, capacity: 2}
 		leakedStr := &strView{mem: sMem, off: sOff, length: 2}
 		leakedPool := ev.allocPool(ar, 2, TypeI64, Pos{})
@@ -126,6 +133,20 @@ func TestAttemptInvalidMemoryWatch(t *testing.T) {
 
 		expectDiscarded("slice", func() { checkRef(TySlice, leakedSlice) })
 		expectDiscarded("zero_len_slice", func() { checkRef(TySlice, leakedZero) })
+		expectDiscarded("soa_slice", func() { checkRef(TySoaSlice, leakedSoaSlice) })
+		expectDiscarded("borrow_soa_slice", func() {
+			ev.makeBorrow(placeRef{typ: soaSliceType, ref: leakedSoaSlice}, soaSliceType, false)
+		})
+		expectDiscarded("borrow_soa_column", func() {
+			ev.makeBorrow(placeRef{
+				mem:      leakedSoaSlice.mem,
+				off:      leakedSoaSlice.off,
+				typ:      NewSoaColumnType(TypeI64),
+				ref:      leakedSoaSlice,
+				soaLen:   leakedSoaSlice.length,
+				soaIndex: 0,
+			}, NewSliceType(TypeI64), false)
+		})
 		expectDiscarded("list", func() { checkRef(TyList, leakedList) })
 		expectDiscarded("str", func() { checkRef(TyStr, leakedStr) })
 		expectDiscarded("pool", func() { checkPool(leakedPool) })
@@ -599,5 +620,130 @@ fn main() {
 	}
 	if !memInStop.discarded {
 		t.Fatal("inner memObj is not marked discarded after attempt restore")
+	}
+}
+
+func TestAttemptDeepNestingStackBudget(t *testing.T) {
+	t.Parallel()
+
+	const src = `fn down() -> i64 {
+    arena a(0) {
+        match attempt(mut a, down()) {
+            Ok(n) {
+                return n + 1
+            }
+            Err(e) {
+                print(e.code)
+                return 1
+            }
+        }
+    }
+}
+
+fn main() {
+    print(down())
+}
+`
+	stdout, caught, finalStop := runWithStops(t, src, 0, 0)
+	if finalStop != nil {
+		t.Fatalf("unexpected final stop: %+v", finalStop)
+	}
+	if stdout != "401\n74235\n" {
+		t.Fatalf("stdout = %q, want %q", stdout, "401\n74235\n")
+	}
+	if len(caught) != 1 || caught[0].Code != "R0401" {
+		t.Fatalf("caught = %+v, want one R0401", caught)
+	}
+}
+
+func TestAttemptE4036OuterParen(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		arg  string
+	}{
+		{"double_parens", "((f(1)))"},
+		{"paren_call_add", "(f(1)) + 1"},
+		{"paren_lit", "(1)"},
+		{"paren_add", "(f(1) + 1)"},
+		{"paren_question", "(f(1))?"},
+		{"paren_field", "(p).x"},
+		{"paren_index", "(xs)[0]"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := fmt.Sprintf(`fn f(x: i64) -> i64 {
+    return x
+}
+
+fn main() {
+    arena a(0) {
+        let r = attempt(mut a, %s)
+    }
+}
+`, tc.arg)
+			toks, err := Lex([]byte(src))
+			if err != nil {
+				t.Fatalf("Lex: %v", err)
+			}
+			prog, err := Parse(toks)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			_, err = Check(prog)
+			if err == nil {
+				t.Fatal("expected E4036 check error, got nil")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "E4036:") || !strings.Contains(msg, "at 7:32") {
+				t.Fatalf("got %q, want E4036 at 7:32", msg)
+			}
+		})
+	}
+}
+
+// A stop in the middle of an expression leaves values on the operand stack.
+// They must not reach the expression around the attempt.
+func TestAttemptStopDropsOperands(t *testing.T) {
+	t.Parallel()
+
+	const src = `fn boom() -> i64 {
+    assert(false)
+    return 0
+}
+
+fn add() -> i64 {
+    return 100 + (20 + boom())
+}
+
+fn first(n: i64, r: Result[i64, Stop]) -> i64 {
+    match r {
+        Ok(v) {
+            return v
+        }
+        Err(e) {
+            return n * 1000 + e.code
+        }
+    }
+}
+
+fn main() {
+    arena a(0) {
+        print(7 + first(5, attempt(mut a, add())))
+    }
+}
+`
+	stdout, caught, finalStop := runWithStops(t, src, 0, 0)
+	if finalStop != nil {
+		t.Fatalf("unexpected final stop: %+v", finalStop)
+	}
+	if stdout != "5308\n" {
+		t.Fatalf("stdout = %q, want %q", stdout, "5308\n")
+	}
+	if len(caught) != 1 || caught[0].Code != "R0301" {
+		t.Fatalf("caught = %+v, want one R0301", caught)
 	}
 }

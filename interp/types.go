@@ -747,39 +747,71 @@ func (t *Type) partsHaveBytes(seen map[*Type]bool) bool {
 
 // Equal reports whether t and other denote the same Chidoli type.
 func (t *Type) Equal(other *Type) bool {
+	return t.equal(other, nil, nil)
+}
+
+func (t *Type) equalCount(other *Type) (bool, int) {
+	var steps int
+	return t.equal(other, nil, &steps), steps
+}
+
+func (t *Type) equal(other *Type, seen map[typePair]struct{}, steps *int) bool {
+	if steps != nil {
+		*steps++
+	}
 	if t == other {
 		return true
 	}
 	if t == nil || other == nil || t.Kind != other.Kind {
 		return false
 	}
+	if seen != nil {
+		if _, ok := seen[typePair{t, other}]; ok {
+			return true
+		}
+	}
+	var eq bool
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena,
 		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return true
 	case TyStruct, TyUnion:
 		if t.GenDecl != nil && t.GenDecl == other.GenDecl && len(t.TypeArgs) == len(other.TypeArgs) {
+			if seen == nil && len(t.TypeArgs) > 1 {
+				seen = make(map[typePair]struct{})
+			}
 			for i := range t.TypeArgs {
-				if !t.TypeArgs[i].Equal(other.TypeArgs[i]) {
+				if !t.TypeArgs[i].equal(other.TypeArgs[i], seen, steps) {
 					return false
 				}
 			}
-			return true
+			eq = true
+		} else {
+			return false
 		}
-		return false
 	case TyDistinct, TyResource:
 		return false
 	case TyArray, TySoaArray:
-		return t.Len == other.Len && t.Elem.Equal(other.Elem)
+		eq = t.Len == other.Len && t.Elem.equal(other.Elem, seen, steps)
 	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySaves, TySoaColumn:
-		return t.Elem.Equal(other.Elem)
+		eq = t.Elem.equal(other.Elem, seen, steps)
 	case TyMap:
-		return t.Key.Equal(other.Key) && t.Elem.Equal(other.Elem)
+		if seen == nil {
+			seen = make(map[typePair]struct{})
+		}
+		eq = t.Key.equal(other.Key, seen, steps) && t.Elem.equal(other.Elem, seen, steps)
 	case TyResult:
-		return t.Cases[0].Payload.Equal(other.Cases[0].Payload) && t.Cases[1].Payload.Equal(other.Cases[1].Payload)
+		if seen == nil {
+			seen = make(map[typePair]struct{})
+		}
+		eq = t.Cases[0].Payload.equal(other.Cases[0].Payload, seen, steps) && t.Cases[1].Payload.equal(other.Cases[1].Payload, seen, steps)
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
+	if eq && seen != nil {
+		seen[typePair{t, other}] = struct{}{}
+	}
+	return eq
 }
 
 // IsTagged reports a union, Option or Result.
