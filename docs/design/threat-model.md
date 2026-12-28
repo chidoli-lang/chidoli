@@ -172,12 +172,12 @@ part of a build.
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
 - **The benchmarks** (`bench/`) and the test scripts, which run only here
-  and in CI, on inputs of this repository.
+  and in CI, on its own inputs.
 
 ## Known holes and bugs
 
-On 2026-12-28 no issue labeled `safety-hole` is open. The report of the
-security audit (#397) names the risks left.
+On 2026-12-29 no `safety-hole` issue is open. The report of the security
+audit (#397) names the risks left.
 
 ## How it has been tested
 
@@ -191,7 +191,7 @@ For the programs that Chidoli builds:
   agree (12.5), with the checks of 30.2 left out and with all of them (15.7).
   `tests/README.md` lists the generators.
 - **Searches for holes** in the safety rules, by agents that read only the
-  specification, for every version since v0.0.2 (the last: #1065).
+  specification, for every version since v0.0.2 (the last: #1131).
 
 For the compiler and its tools:
 
@@ -201,8 +201,8 @@ For the compiler and its tools:
   and `fmt --check`.
 - **The cases of 15.7 and 15.8:** usage errors, failures of the C compiler,
   changed or damaged stored results, external functions and records.
-- **A codebase review** of each version (`docs/codebase-review.md`; for
-  v0.1.0, the deep one of #961).
+- **A codebase review** of each version (`docs/codebase-review.md`; for v0.2.0,
+  #1082).
 
 The audit (#397) attacked the compiler and its tools. Every search so far found
 something to fix, so expect more.
