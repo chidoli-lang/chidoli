@@ -18,7 +18,7 @@ import (
 var errMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
 
 func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags, linkFlags []string, stderr io.Writer,
-	frames cgen.StackFrames, translateSingle func(path string, functions map[string]bool) error, links ...string) (interrupted int, err, stackErr error) {
+	frames cgen.StackFrames, translateSingle func(path string, functions map[string]bool) (cgen.StackFrames, error), links ...string) (interrupted int, err, stackErr error) {
 	dir := filepath.Dir(source)
 	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, linkFlags, links)
 	if interrupted != 0 || err != nil {
@@ -123,7 +123,9 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		unmarked := original
 		if len(marked) != 0 {
 			unmarked = filepath.Join(dir, "single.c")
-			if err := translateSingle(unmarked, marked); err != nil {
+			// Removing loop copies can change which byte helpers are emitted.
+			frames, err = translateSingle(unmarked, marked)
+			if err != nil {
 				return 0, err, nil
 			}
 		}

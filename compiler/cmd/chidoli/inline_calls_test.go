@@ -650,3 +650,55 @@ exec "$REAL_CC" "$@"
 		})
 	}
 }
+
+// Rules 11.8 and 33.6. Give each caller ample stack so only parts limit
+// the choice. Each append of v costs 16 parts, each append of true one.
+func TestInlineByteParts(t *testing.T) {
+	appendV := "    append_bytes(mut data, v)\n"
+	call := "    leaf(mut data, v)\n"
+	fn := func(name, body string) string {
+		return "fn " + name + "(data: mut List[u8], v: ref [16]bool) {\n" + body + "}\n\n"
+	}
+	leaf := fn("leaf", appendV)
+	mid := fn("mid", "    var room: [1024]i32 = zeroed()\n"+appendV+call)
+	six := strings.Repeat(appendV, 6)
+	seven := six + appendV
+	one := "    append_bytes(mut data, true)\n"
+	for _, tc := range []struct{ name, functions, body, want string }{
+		{"128", leaf, seven + call, "chdu_leaf"},
+		{"129", leaf, seven + one + call, ""},
+		{"chain-fit", leaf + mid, six + "    mid(mut data, v)\n", "chdu_leaf chdu_mid"},
+		{"chain-over", leaf + mid, seven + "    mid(mut data, v)\n", "chdu_leaf"},
+		{"twice-fit", leaf, six + call + call, "chdu_leaf"},
+		{"twice-over", leaf, seven + call + call, ""},
+		{"two-callers-fit", leaf + mid, seven + call, "chdu_leaf"},
+		{"two-callers", leaf + mid, seven + one + call, ""},
+		{"competing", leaf + fn("other", appendV), seven + call + "    other(mut data, v)\n", "chdu_leaf"},
+		{"zero", fn("leaf", ""), seven + appendV + call, "chdu_leaf"},
+		{"helper-excluded", fn("leaf", seven+one+appendV), one + call, "chdu_leaf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.ReplaceAll(strings.TrimSuffix(tc.body, "\n"), "\n", "\n    ")
+			source := tc.functions + `fn main() {
+    var room: [16384]i32 = zeroed()
+    arena a(1024) {
+        var data: List[u8] = alloc_list(mut a, 512)
+        let v: [16]bool = zeroed()
+    ` + body + `
+    }
+}
+`
+			_, frames := translateStackSource(t, source)
+			var names []string
+			for name := range frames.Inline {
+				if strings.HasPrefix(name, "chdu_") {
+					names = append(names, name)
+				}
+			}
+			slices.Sort(names)
+			if got := strings.Join(names, " "); got != tc.want {
+				t.Errorf("inlines %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -212,7 +212,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		} else {
 			g.code.Write(body.Bytes())
 		}
-		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.callees)
+		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.inlineParts, pass.callees)
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next

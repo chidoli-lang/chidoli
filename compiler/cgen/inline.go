@@ -21,6 +21,7 @@ type inlineGraph map[string]*inlineFunction
 type inlineFunction struct {
 	name       string
 	cost, need int64
+	parts      int64
 	tokens     int
 	places     int
 	firstCall  *ast.Call
@@ -48,8 +49,9 @@ func (graph inlineGraph) function(name string) *inlineFunction {
 	return fn
 }
 
-func (graph inlineGraph) add(name string, tokens int, cost int64, calls []inlineCall) {
+func (graph inlineGraph) add(name string, tokens int, cost, parts int64, calls []inlineCall) {
 	fn := graph.function(name)
+	fn.parts = parts
 	fn.cost, fn.need, fn.tokens = cost, cost, min(tokens, inlineMaxTokens+1)
 	for _, call := range calls {
 		callee := graph.function(call.symbol)
@@ -87,16 +89,18 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 			continue
 		}
 		if slices.ContainsFunc(fn.callers, func(caller inlineCaller) bool {
-			return caller.fn.need+fn.need > 2*caller.fn.cost
+			g := caller.fn
+			return g.need+fn.need > 2*g.cost || g.parts+int64(caller.places)*fn.parts > maxInlineParts
 		}) {
 			continue
 		}
 		marked[fn.name] = true
 		for _, caller := range fn.callers {
 			g := caller.fn
-			// Frame storage can be reused across sites. The expanded token
-			// count includes a copy for each site, even in the same caller.
+			// Frame storage can be reused across sites. Tokens and byte
+			// parts count once per site, even in the same caller.
 			g.need += fn.need
+			g.parts += int64(caller.places) * fn.parts
 			g.tokens = min(g.tokens+caller.places*fn.tokens, inlineMaxTokens+1)
 			g.unmarked--
 			if g.unmarked == 0 && g.places != 0 {

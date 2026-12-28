@@ -291,18 +291,18 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 
 // translateSingleLoops returns the function that writes the C for the last
 // build of rule 11.8, from the source that the first translation read.
-func translateSingleLoops(options options, program programSource) func(string, map[string]bool) error {
-	return func(path string, functions map[string]bool) (err error) {
+func translateSingleLoops(options options, program programSource) func(string, map[string]bool) (cgen.StackFrames, error) {
+	return func(path string, functions map[string]bool) (frames cgen.StackFrames, err error) {
 		out, err := os.Create(path)
 		if err != nil {
-			return err
+			return frames, err
 		}
 		defer func() { err = errors.Join(err, out.Close()) }()
-		_, diagnostic, err := translateSource(options, program, functions, func() (io.Writer, error) { return out, nil })
+		frames, diagnostic, err := translateSource(options, program, functions, func() (io.Writer, error) { return out, nil })
 		if diagnostic != nil {
 			panic("a second translation of the same program was rejected")
 		}
-		return err
+		return frames, err
 	}
 }
 

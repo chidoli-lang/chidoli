@@ -664,3 +664,43 @@ fn main() {
 `)
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
+
+// Rules 11.8 and 33.6. Each writer and reader has 128 parts on its own.
+// Give main enough frame space to inline them all under the need test.
+func TestBytesManyFunctions(t *testing.T) {
+	const pairs = 120
+	var src strings.Builder
+	for i := range pairs {
+		fmt.Fprintf(&src, "fn write%d(data: mut List[u8], v: ref [16]bool) {\n", i)
+		src.WriteString(strings.Repeat("    append_bytes(mut data, v)\n", 8))
+		fmt.Fprintf(&src, "}\n\nfn read%d(data: ref []u8, at: mut i64) {\n", i)
+		for j := range 8 {
+			fmt.Fprintf(&src, "    let r%d: Option[[16]bool] = read_bytes(data, mut at)\n", j)
+		}
+		src.WriteString("}\n\n")
+	}
+	fmt.Fprintf(&src, `fn main() {
+    var room: [1048576]u8 = zeroed()
+    arena a(32000) {
+        var data: List[u8] = alloc_list(mut a, %d)
+        var v: [16]bool = zeroed()
+        v[15] = true
+        var at = 0
+`, 128*pairs)
+	for i := range pairs {
+		fmt.Fprintf(&src, "        write%d(mut data, v)\n", i)
+	}
+	for i := range pairs {
+		fmt.Fprintf(&src, "        read%d(data, mut at)\n", i)
+	}
+	fmt.Fprintf(&src, `        assert(data.len == %d and at == data.len)
+        assert(data[15] == 1 and data[14] == 0)
+    }
+}
+`, 128*pairs)
+	began := time.Now()
+	runProgram(t, src.String(), "", "", "--no-cache")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
+}
