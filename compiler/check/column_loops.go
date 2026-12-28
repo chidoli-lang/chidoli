@@ -99,42 +99,68 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 // A user or external call counts once plus once per parameter, and a swizzle
 // counts once. A compound assignment counts three times for a lanes or mask
 // value and once more if its target has no 64-bit index. A 64-bit index
-// contributes more to the frame cost of 11.3. Loops that fit are selected in
-// source order.
+// contributes more to the frame cost of 11.3. Select loops with remaining
+// bounds checks first, then proved loops, in source order within each group.
 const (
 	maxColumnLoopValues = 16
 	columnSwizzleValues = 1
 )
 
+type provedColumnLoop struct {
+	loop   *ast.For
+	plan   ColumnLoop
+	values int
+}
+
 func (c *checker) finishColumnRange(r *columnRange) {
-	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
-		return c.function.body.checks[n.Open]&boundsCheck != 0
-	}) {
+	if r == nil || r.nested || len(r.indices) == 0 {
 		return
 	}
-	values := c.function.body.columnValues + r.values
-	for _, call := range c.function.body.calls[r.calls:] {
+	body := c.function.body
+	values := r.values
+	for _, call := range body.calls[r.calls:] {
 		if fn, ok := call.Decl.(*ast.Function); ok {
 			values += 1 + len(fn.Params)
 		} else if ext, ok := call.Decl.(*ast.Extern); ok {
 			values += 1 + len(ext.Params)
 		}
 	}
-	if values > maxColumnLoopValues {
+	if body.columnValues+values > maxColumnLoopValues {
 		return
 	}
-	c.function.body.columnValues = values
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
+	checked := false
 	for _, n := range r.indices {
 		plan.Indices[n.Open] = true
+		checked = checked || body.checks[n.Open]&boundsCheck != 0
 	}
 	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem) {
 		plan.Function = c.planLoopFunction(r.loop, plan.Slices[0], plan.Indices)
 	}
-	if c.function.body.columnLoops == nil {
-		c.function.body.columnLoops = make(map[*ast.For]ColumnLoop)
+	if !checked {
+		if plan.Function == nil {
+			return
+		}
+		// Plan while the enclosing locals are in scope, but wait until
+		// all checked loops have had their share of the budget. A loop
+		// that costs nothing takes no share.
+		if values != 0 {
+			c.function.provedLoops = append(c.function.provedLoops, provedColumnLoop{r.loop, plan, values})
+			return
+		}
 	}
-	c.function.body.columnLoops[r.loop] = plan
+	body.addColumnLoop(r.loop, plan, values)
+}
+
+func (b *Body) addColumnLoop(loop *ast.For, plan ColumnLoop, values int) {
+	if b.columnValues+values > maxColumnLoopValues {
+		return
+	}
+	b.columnValues += values
+	if b.columnLoops == nil {
+		b.columnLoops = make(map[*ast.For]ColumnLoop)
+	}
+	b.columnLoops[loop] = plan
 }
 
 func (c *checker) plainColumnType(t *checkedType) bool {

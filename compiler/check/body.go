@@ -47,6 +47,9 @@ func (c *checker) checkBodies(program *ast.Program) {
 		}
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
+		for _, p := range c.function.provedLoops {
+			c.function.body.addColumnLoop(p.loop, p.plan, p.values)
+		}
 		c.checkNamedUses(firstUse)
 		c.function.body.layoutSeen = nil
 		c.function.body.givenLayouts = nil

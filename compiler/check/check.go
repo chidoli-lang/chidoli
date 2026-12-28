@@ -214,6 +214,7 @@ func boolNumber(b bool) int {
 // functionContext holds the active function's facts during its signature or
 // body check. Other checker phases read locals, which is nil outside a body.
 type functionContext struct {
+	provedLoops   []provedColumnLoop
 	body          *Body
 	result        *checkedType
 	locals        map[string]*local
