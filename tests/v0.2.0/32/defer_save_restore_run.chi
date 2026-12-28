@@ -3,7 +3,7 @@
 // stdout:
 // 10
 // 20
-// 10
+// 15
 // end
 struct World {
     items: Pool[i64]
@@ -24,6 +24,7 @@ fn main() {
         if true {
             defer save(mut saves, 0, world)
             print(world.tag)
+            world.tag = 15
         }
         scoped_restore(mut world, saves)
         print(world.tag)

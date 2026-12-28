@@ -2,9 +2,11 @@
 // expect: run
 // stdout:
 // 2
-// 0
-// 0
+// 42
+// 42
 // 1
+// 1
+// 42
 // end
 struct L20 {
     v: [1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]u8
@@ -211,21 +213,33 @@ struct L1000 {
 }
 
 fn main() {
-    arena a(16) {
+    arena a(32) {
         var out: List[u8] = alloc_list(mut a, 16)
-        let d999: L999 = zeroed()
-        let d1000: L1000 = zeroed()
-        append_bytes(mut out, d999)
-        append_bytes(mut out, d1000)
-        print(out.len)
-        print(out[0])
-        print(out[1])
+        var seed_at: i64 = 0
+        let seed: Option[L999] = read_bytes([42], mut seed_at)
+        match copy(seed) {
+            Some(d999) {
+                let d1000 = L1000{v: copy(d999)}
+                append_bytes(mut out, d999)
+                append_bytes(mut out, d1000)
+                print(out.len)
+                print(out[0])
+                print(out[1])
+            }
+            None {
+                assert(false)
+            }
+        }
 
         var at: i64 = 0
         let loaded: Option[L999] = read_bytes(out, mut at)
         match copy(loaded) {
             Some(v) {
+                var again: List[u8] = alloc_list(mut a, 16)
+                append_bytes(mut again, v)
                 print(at)
+                print(again.len)
+                print(again[0])
             }
             None {
                 assert(false)

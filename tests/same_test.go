@@ -69,7 +69,7 @@ func stripCommentsAndBlankLines(src []byte) string {
 // directory are included in sorted order so distinct helper modules are not
 // collapsed together.
 func normalizedProgram(tc string) (string, error) {
-	if !strings.HasSuffix(tc, "/main.chi") {
+	if !isMultiModuleTest(tc) {
 		raw, err := os.ReadFile(filepath.FromSlash(tc))
 		if err != nil {
 			return "", err
@@ -175,5 +175,49 @@ func TestSameProgramPairs(t *testing.T) {
 	sort.Strings(stale)
 	for _, s := range stale {
 		t.Errorf("stale knownSameProgramPairs entry: %s", s)
+	}
+}
+
+func TestNormalizedProgramSectionMain(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	secDir := filepath.Join(root, "v0.2.0", "03")
+	if err := os.MkdirAll(secDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mainPath := filepath.Join(secDir, "main.chi")
+	otherPath := filepath.Join(secDir, "other.chi")
+	if err := os.WriteFile(mainPath, []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte("fn other() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := normalizedProgram(mainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "fn main() {}" {
+		t.Fatalf("normalizedProgram(section/main.chi) = %q, want %q", got, "fn main() {}")
+	}
+
+	modDir := filepath.Join(root, "v0.2.0", "23", "pair_test")
+	if err := os.MkdirAll(modDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	modMain := filepath.Join(modDir, "main.chi")
+	modHelper := filepath.Join(modDir, "helper.chi")
+	if err := os.WriteFile(modMain, []byte("import helper\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modHelper, []byte("pub let x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotMod, err := normalizedProgram(modMain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gotMod, "--- helper.chi\n") || !strings.Contains(gotMod, "--- main.chi\n") {
+		t.Fatalf("normalizedProgram(module/main.chi) = %q, want both helper.chi and main.chi", gotMod)
 	}
 }
