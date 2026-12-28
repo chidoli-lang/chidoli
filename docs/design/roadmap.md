@@ -16,10 +16,10 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
+| v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages and ends as if none had come |
 
-After it, in order: recovery from a stop (v0.3.0; D7: a failed phase is
-discarded, and allocation can fail without a stop), then calling Chidoli
-functions from a C program. Parallelism and lanes of integers and `f64` come
+After it: calling Chidoli functions from a C program. An allocation that fails
+without a stop waits for a sample that needs it (D36). Parallelism and lanes of integers and `f64` come
 later, and a few small conveniences per version that meet D14.
 
 Reasons for the order:
@@ -35,8 +35,7 @@ Reasons for the order:
   arrive.
 
 Generated read and write functions (level 3) come when data crosses versions.
-After recovery, samples move to subjects such as order matching and
-audio effects.
+Later samples include audio effects.
 
 ### Samples per version
 
@@ -51,6 +50,7 @@ audio effects.
 | v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
 | v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
 | v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
+| v0.3.0 | A small order book | Puts back a pool, a map and a list together |
 
 ## Compiler architecture
 
@@ -68,8 +68,7 @@ representation for now:
 The first backend emits C and builds it with Clang. To avoid undefined
 behavior on the C side, argument evaluation order is fixed with temporaries,
 and tests confirm that integer arithmetic, bounds, aliasing and alignment
-behave as the language specifies. Emitting LLVM IR directly is considered
-only when needed.
+behave as the language specifies.
 
 Integer arithmetic is emitted with Clang's checked builtins such as
 `__builtin_add_overflow`. Emitting a plain `a + b` and checking afterwards
@@ -93,12 +92,11 @@ code. The sanitizer uses a different exit code, so it is distinguishable from
 a rule-violation stop.
 
 The generated C carries `#line` directives for the original source, so
-existing debuggers and profilers work at source locations.
+debuggers and profilers show source locations.
 
 ## Conformance tests
 
-Rules are pinned by pass/fail tests, written before the compiler. A few
-examples of what they cover:
+Rules are pinned by pass/fail tests, written before the compiler. Examples:
 
 | Version | Case | Expected |
 | --- | --- | --- |
@@ -167,14 +165,13 @@ types:
 type Hash = wrapping u32
 ```
 
-- Record inputs, results, data layout, whether safety checks are on, and
-  optimization settings. State any differences that cannot be aligned.
+- Record inputs, results, layout, safety checks and optimization settings. State any differences that cannot be aligned.
 - Frame time: mean, median, P95, P99, P99.9 and max. Also allocation count
   and peak memory.
 - CI measures every run. A 5% slowdown triggers a re-run; a reproduced 10%
   slowdown fails the build.
 - Warm-up and measured frame counts are fixed. Lines of code are kept for
-  reference; compile time has its own targets (D26).
+  reference.
 
 ### Compile time
 
