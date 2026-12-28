@@ -53,6 +53,8 @@ fn main() {
 		"match":                 "match o {\nSome(x) {}\nNone {}\n}",
 		"defer":                 "defer print(n)\nreturn",
 		"defer bytes":           "defer append_bytes(mut out, n)\nreturn",
+		"append_bytes cursor":   "append_bytes(mut out, o)",
+		"read_bytes cursor":     "let value: Option[Option[u8]] = read_bytes(out, mut at)",
 		"return":                "return",
 		"continue":              "for yes {\ncontinue\n}",
 		"none":                  "let value: Option[i64] = None",
@@ -149,7 +151,7 @@ fn main() {
 			code := translateConstantData(t, source)
 			scanBracketDepth(t, code, true)
 			switch name {
-			case "append_bytes", "read_bytes", "sqrt", "column allocation", "lane condition loop":
+			case "append_bytes", "read_bytes", "append_bytes cursor", "read_bytes cursor", "sqrt", "column allocation", "lane condition loop":
 				t.Run("Clang", func(t *testing.T) { compileBracketLimitedC(t, code, false) })
 			}
 		})

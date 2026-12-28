@@ -73,8 +73,10 @@ struct Fixed[T] {
 `
 	for _, tc := range []struct{ name, row string }{
 		{"step", "Two[u8, Handle[u8]]"},
+		{"step", "Two[Handle[u8], u8]"},
 		{"step", "Fixed[u8]"},
 		{"step[T]", "Two[u8, T]"},
+		{"step[T]", "Two[T, u8]"},
 	} {
 		t.Run(tc.row, func(t *testing.T) {
 			source := head + "fn " + tc.name + "(rows: mut soa []" + tc.row + `, n: i64) {
