@@ -1037,7 +1037,7 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 					return cutRange(raw, tyRng), true
 				}
 			}
-		case interp.CallHandleAt, interp.CallLoad4, interp.CallLoad8, interp.CallStore4, interp.CallStore8:
+		case interp.CallHandleAt, interp.CallLoad4, interp.CallLoad8, interp.CallStore4, interp.CallStore8, interp.CallSave, interp.CallRestore:
 			p.emit(x.NamePos, 201, "bounds check")
 		}
 		return tyRng, isInt
@@ -1755,6 +1755,60 @@ fn main() {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("predictChecks =\n%v\nwant:\n%v", got, want)
+	}
+}
+
+func TestChecksModelSaveRestore(t *testing.T) {
+	t.Parallel()
+	const src = `struct World {
+    items: Pool[i64]
+    tick: i64
+}
+
+fn main() {
+    arena storage(576) {
+        var world = World{items: alloc_pool(mut storage, 8), tick: 0}
+        var saves: Saves[World] = alloc_saves(mut storage, world, 2)
+        var idx: i64 = 1
+        save(mut saves, 0, world)
+        save(mut saves, idx, world)
+        restore(mut world, saves, 0)
+        restore(mut world, saves, idx)
+    }
+}
+`
+	got, err := predictChecks(src, "sr.chi")
+	if err != nil {
+		t.Fatalf("predictChecks: %v", err)
+	}
+	want := []string{
+		"sr.chi:11:9: bounds check",
+		"sr.chi:12:9: bounds check",
+		"sr.chi:13:9: bounds check",
+		"sr.chi:14:9: bounds check",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("predictChecks =\n%v\nwant:\n%v", got, want)
+	}
+	if testing.Short() {
+		return
+	}
+	const compilerDir = "../compiler/cmd/chidoli"
+	requireImplDir(t, "compiler", compilerDir)
+	compRunner := testRunner{kind: implCompiler, bin: buildImpl(t, compilerDir, "chidoli"), timeout: processTimeout}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sr.chi"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chkRes := compRunner.execCmd(dir, compRunner.bin, "check", "--checks", "sr.chi")
+	if err := compRunner.checkExecOK(chkRes, 0, "check --checks", nil); err != nil {
+		t.Fatalf("check --checks: %v", err)
+	}
+	if chkRes.stderr != "" {
+		t.Fatalf("check --checks stderr: %q", chkRes.stderr)
+	}
+	if err := compareChecksOutput(chkRes.stdout, got); err != nil {
+		t.Fatalf("compiler check --checks vs predictChecks: %v", err)
 	}
 }
 

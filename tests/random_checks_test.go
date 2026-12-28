@@ -1532,8 +1532,7 @@ func TestChecksGeneratorModel(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, fn), []byte(srcs[i]), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			fmtRes := compRunner.execCmd(dir, compRunner.bin, "fmt", "--check", fn)
-			if err := checkCleanSuccess(compRunner, fmtRes, "fmt --check"); err != nil {
+			if err := checkFmtCheckClean(compRunner, dir, fn, []byte(srcs[i])); err != nil {
 				t.Fatalf("index %d: non-canonical layout: %v\nprogram:\n%s", i, err, srcs[i])
 			}
 			// Rules 12.10, 30.1, 30.2: compare `chidoli check --checks` place by place

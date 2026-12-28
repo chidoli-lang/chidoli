@@ -58,13 +58,22 @@ func parseRandomConfig() (randomConfig, error) {
 	return cfg, nil
 }
 
-// validStopCodes lists all stop codes defined in rule 11.2.
-var validStopCodes = map[string]bool{
-	"R0101": true, "R0102": true, "R0103": true, "R0104": true,
-	"R0201": true, "R0301": true, "R0401": true,
-	"R0501": true, "R0502": true, "R0503": true, "R0504": true, "R0505": true,
-	"R0506": true, "R0507": true, "R0508": true,
+// validStopCodeList lists all stop codes of rule 11.2 that a program without
+// replay (18.4) can give. validStopCodes is built from this list.
+var validStopCodeList = []string{
+	"R0101", "R0102", "R0103", "R0104",
+	"R0201", "R0301", "R0401",
+	"R0501", "R0502", "R0503", "R0504", "R0505",
+	"R0506", "R0507", "R0508", "R0509", "R0510",
 }
+
+var validStopCodes = func() map[string]bool {
+	m := make(map[string]bool, len(validStopCodeList))
+	for _, c := range validStopCodeList {
+		m[c] = true
+	}
+	return m
+}()
 
 var (
 	stopPrefixRe    = regexp.MustCompile(`^stop\[(R[0-9]{4})\] `)
@@ -87,6 +96,16 @@ var (
 	swizzleSuffixRe = regexp.MustCompile(`\.([xyzw]{2,4})\b`)
 	stopLineColRe   = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):([1-9][0-9]*):`)
 )
+
+// wholeNumberRe matches tok as a whole numeric token (or float expression of
+// whole numeric tokens), not as a substring of a larger number or identifier.
+func wholeNumberRe(tok string) *regexp.Regexp {
+	left := `(?:^|[^A-Za-z0-9_.-])`
+	if strings.HasPrefix(tok, "-") {
+		left = `(?:^|[^A-Za-z0-9_.])`
+	}
+	return regexp.MustCompile(left + regexp.QuoteMeta(tok) + `(?:$|[^A-Za-z0-9_.])`)
+}
 
 // validateRandomRun checks that a single execution of a generated program
 // ended cleanly (exit 0, empty stderr) or stopped with exactly one valid 13.2
@@ -352,9 +371,6 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
 		"if ", "} else if ", "} else {", "for ", " in 0..", "for {", "break", "continue",
 		"fn f0(", "-> ", "let g_len: i64 = g_base + 1", "print(",
-		"-128", "127", "255", "-32768", "65535", "-2147483648", "4294967295",
-		"-9223372036854775808", "18446744073709551615",
-		"0.0 / 0.0", "-1.0 / 0.0", "-0.0",
 		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
 		"append(", "clear(", "copy_string(", "is_utf8(",
 		"ref ", "mut ", "ref [][g_len]", "List[", "[]", ": str ", `\u{`, `""`, // ": str ", not "struct"
@@ -363,7 +379,19 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		name string
 		re   *regexp.Regexp
 	}{
+		{"-128", wholeNumberRe("-128")},
+		{"127", wholeNumberRe("127")},
+		{"255", wholeNumberRe("255")},
+		{"-32768", wholeNumberRe("-32768")},
+		{"65535", wholeNumberRe("65535")},
+		{"-2147483648", wholeNumberRe("-2147483648")},
+		{"4294967295", wholeNumberRe("4294967295")},
+		{"-9223372036854775808", wholeNumberRe("-9223372036854775808")},
+		{"18446744073709551615", wholeNumberRe("18446744073709551615")},
+		{"0.0 / 0.0", wholeNumberRe("0.0 / 0.0")},
+		{"-1.0 / 0.0", wholeNumberRe("-1.0 / 0.0")},
 		{"1.0 / 0.0", posInfExprRe},
+		{"-0.0", wholeNumberRe("-0.0")},
 		{"filled(", filledCallRe},
 	}
 	seen := make([]bool, len(required))
@@ -506,8 +534,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				if checkRes.stderr != "" {
 					t.Fatalf("compiler check wrote stderr (seed=1, index=%d): %q\nprogram:\n%s", i, checkRes.stderr, progs[i])
 				}
-				fmtRes := compRunner.execCmd(dir, compBin, "fmt", "--check", fn)
-				if err := checkCleanSuccess(compRunner, fmtRes, "fmt --check"); err != nil {
+				if err := checkFmtCheckClean(compRunner, dir, fn, []byte(progs[i])); err != nil {
 					t.Fatalf("non-canonical layout (seed=1, index=%d): %v\nprogram:\n%s", i, err, progs[i])
 				}
 				res := runner.execCmd(dir, interpBin, fn, "--virtual-clock")
@@ -812,6 +839,73 @@ func TestValidateRandomRun(t *testing.T) {
 			_, err := validateRandomRun("compiler", tc.res, fn)
 			checkErrSubstr(t, err, tc.want)
 		})
+	}
+	for _, code := range validStopCodeList {
+		line := fmt.Sprintf("stop[%s] %s:4:12: stop\n", code, fn)
+		if got, err := validateRandomRun("interp", execResult{exitCode: 101, stderr: line}, fn); err != nil || got != code {
+			t.Fatalf("valid stop %s: got (%q, %v), want (%q, nil)", code, got, err, code)
+		}
+	}
+}
+
+// TestValidStopCodesMatchesSpec checks that validStopCodes contains every stop
+// code of rule 11.2 in the current specification that a program without
+// external functions or replay can give, and no unknown codes.
+func TestValidStopCodesMatchesSpec(t *testing.T) {
+	t.Parallel()
+	ver := suiteVersions[len(suiteVersions)-1]
+	specPath := filepath.Join("..", "spec", ver, "11-run-time-stops.md")
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("reading %s: %v", specPath, err)
+	}
+	// Rule 11.2 table rows begin with `| Rxxxx |`.
+	rowRe := regexp.MustCompile(`(?m)^\| (R[0-9]{4}) \|`)
+	replayOnly := map[string]bool{"R0601": true, "R0602": true}
+	specCodes := map[string]bool{}
+	for _, m := range rowRe.FindAllStringSubmatch(string(raw), -1) {
+		code := m[1]
+		if replayOnly[code] {
+			continue
+		}
+		specCodes[code] = true
+		if !validStopCodes[code] {
+			t.Errorf("spec %s rule 11.2 stop code %s missing from validStopCodes", ver, code)
+		}
+	}
+	if len(specCodes) == 0 {
+		t.Fatalf("found no stop codes in %s", specPath)
+	}
+	for code := range validStopCodes {
+		if !specCodes[code] {
+			t.Errorf("validStopCodes contains %s, which is not a non-replay stop code in %s rule 11.2", code, ver)
+		}
+	}
+}
+
+func TestWholeNumberRe(t *testing.T) {
+	t.Parallel()
+	re127 := wholeNumberRe("127")
+	for _, s := range []string{"127", "let x = 127\n", "i8(127)", "[127, 0]"} {
+		if !re127.MatchString(s) {
+			t.Errorf("wholeNumberRe(\"127\") did not match %q", s)
+		}
+	}
+	for _, s := range []string{"1272", "1127", "-127", "127.0", "v127", "127_0"} {
+		if re127.MatchString(s) {
+			t.Errorf("wholeNumberRe(\"127\") unexpectedly matched %q", s)
+		}
+	}
+	reNeg128 := wholeNumberRe("-128")
+	for _, s := range []string{"-128", "i8(-128)", "x = -128\n"} {
+		if !reNeg128.MatchString(s) {
+			t.Errorf("wholeNumberRe(\"-128\") did not match %q", s)
+		}
+	}
+	for _, s := range []string{"-1280", "-128.0", "x-128"} {
+		if reNeg128.MatchString(s) {
+			t.Errorf("wholeNumberRe(\"-128\") unexpectedly matched %q", s)
+		}
 	}
 }
 
