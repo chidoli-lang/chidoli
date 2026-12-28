@@ -720,12 +720,27 @@ func TestMemoryOf(t *testing.T) {
 	}
 	write(two, "statm", "100 3 7 6 0 5 0\n")
 	// The environment cannot be read: a directory in its place fails for every
-	// user. That matters only in this session.
-	const unread = 1<<30 + 4
+	// user. That matters only if this process started it or an ancestor of it.
+	// The session, the fourth entry, says nothing: GitHub's runner has another
+	// process in the session of a job that cannot be read.
+	const unread, middle, lost = 1<<30 + 4, 1<<30 + 5, 1<<30 + 6
+	self := os.Getpid()
+	write(1, "stat", "1 (init) S 0 1 1 0\n")
+	write(middle, "stat", fmt.Sprintf("%d (a) S %d 9 77 0\n", middle, self))
 	if err := os.MkdirAll(filepath.Join(proc, strconv.Itoa(unread), "environ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for stat, fails := range map[string]bool{"9 (77) S 1 9 78 0\n": false, "9 (a) b) S 1 9 77 0\n": true, "9 (a) S\n": true, "9 (a) Z 1 9 77 0\n": false} {
+	for stat, fails := range map[string]bool{
+		"9 (a) S 1 9 77 0\n":                            false, // of the system, in this session
+		"9 (a) b) S 1 9 77 0\n":                         false,
+		fmt.Sprintf("9 (a) S %d 9 77 0\n", self):        true,
+		fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):     true,  // in a session of its own
+		fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):      true,  // started by what this one started
+		fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):        false, // its parent has just ended
+		fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):        false, // ended, so without memory
+		fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)): true,  // a circle: not to be told
+		"9 (a) S\n": true,
+	} {
 		write(unread, "stat", stat)
 		if _, err := memoryOf("M=1"); (err != nil) != fails {
 			t.Errorf("a process that cannot be read, %q: error %v", stat, err)

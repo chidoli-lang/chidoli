@@ -411,14 +411,10 @@ func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(e
 
 // marked lists the other processes with the mark in their environment, those
 // that it can read also with an error. It looks in /proc, so main refuses to run
-// on other systems. A process that cannot be read is an error only in the same
-// session, where what a command starts is.
+// on other systems. A process that cannot be read is an error only if this one
+// started it or an ancestor of it: a system has others, also in this session.
 func marked(mark string) (pids []int, err error) {
 	entries, err := os.ReadDir(proc)
-	own, unknown := session(os.Getpid())
-	if err == nil {
-		err = unknown
-	}
 	for _, entry := range entries {
 		pid, notNumber := strconv.Atoi(entry.Name())
 		if notNumber != nil || pid == os.Getpid() {
@@ -426,7 +422,7 @@ func marked(mark string) (pids []int, err error) {
 		}
 		environment, unread := os.ReadFile(filepath.Join(proc, entry.Name(), "environ"))
 		if unread != nil {
-			if at, unknown := session(pid); !gone(unread) && !gone(unknown) && (unknown != nil || at == own) {
+			if !gone(unread) && mayDescend(pid) {
 				err = unread
 			}
 			continue
@@ -438,21 +434,37 @@ func marked(mark string) (pids []int, err error) {
 	return pids, err
 }
 
-// session reads the number of the session of a process, the fourth entry after
-// its name, which is in brackets and can have any text. A program that a command
-// starts stays in the session of this one unless it asks for its own. One that
-// has ended and waits for its parent has no memory any more: as if not there.
-func session(pid int) (int, error) {
+// mayDescend says whether a process comes from this one, or cannot be told
+// apart from one that does. If an ancestor ends, the system gives its children
+// to another process, so one that is left alone and cannot be read is missed.
+func mayDescend(pid int) bool {
+	for range 1000 { // Numbers used again meanwhile could make a circle.
+		above, err := parent(pid)
+		switch {
+		case gone(err) || err == nil && above == 0:
+			return false
+		case err != nil || above == os.Getpid():
+			return true
+		}
+		pid = above
+	}
+	return true
+}
+
+// parent reads the number of the parent of a process, the second entry after
+// its name, which is in brackets and can have any text. One that has ended and
+// waits for its parent has no memory any more: as if not there.
+func parent(pid int) (int, error) {
 	text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return 0, err
 	}
 	fields := strings.Fields(string(text[bytes.LastIndexByte(text, ')')+1:]))
-	if len(fields) < 4 {
-		return 0, fmt.Errorf("the session of a process: %q", text)
+	if len(fields) < 2 {
+		return 0, fmt.Errorf("the parent of a process: %q", text)
 	}
 	if fields[0] == "Z" || fields[0] == "X" {
 		return 0, fs.ErrNotExist
 	}
-	return strconv.Atoi(fields[3])
+	return strconv.Atoi(fields[1])
 }
