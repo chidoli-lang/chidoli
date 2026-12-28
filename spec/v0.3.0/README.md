@@ -15,6 +15,7 @@ code a conforming compiler reports. The rules of
 The new syntax is confirmed ([#1112](https://github.com/tkakkie/chidoli/pull/1112)).
 Its design is in
 [`docs/design/syntax-v0.3.0.md`](../../docs/design/syntax-v0.3.0.md).
+A [quick reference](../v0.3.0-quick-reference.md) for writing programs sums it up.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
