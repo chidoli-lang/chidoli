@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"runtime"
 	"testing"
 )
 
@@ -100,8 +101,6 @@ func TestWriteReadCanonicalNaNs(t *testing.T) {
 }
 
 func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
-	t.Parallel()
-
 	// Huge tag values, extreme at positions, and malformed bytes never stop
 	// and never allocate in proportion to any decoded number (33.3).
 	optU := NewOptionType(NewUnionType("U", []UnionCase{
@@ -122,6 +121,44 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 		gotAt := int64(readVal(atMem.buf, 0, TypeI64).u)
 		if gotAt != p {
 			t.Fatalf("at=%d: at changed to %d after None", p, gotAt)
+		}
+	}
+
+	// Measure bytes allocated per read across equal-sized inputs with a small
+	// invalid tag and huge tags; allocation must stay below a small fixed bound.
+	const reads = 1000
+	const maxBytesPerRead = 256
+	tagCases := []struct {
+		name string
+		tag  uint32
+	}{
+		{"small_invalid_tag", 2},
+		{"tag_65535", 65535},
+		{"tag_max_u32", math.MaxUint32},
+	}
+	atMem := &memObj{buf: make([]byte, 8)}
+	for _, tc := range tagCases {
+		buf := make([]byte, 12)
+		binary.LittleEndian.PutUint32(buf[:4], tc.tag)
+		caseSV := &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: int64(len(buf))}
+		writeVal(atMem.buf, 0, TypeI64, Value{u: 0})
+		// Warm up once before measuring.
+		if tag := caseTag(optU, readBytes(optU, caseSV, atMem, 0).bytes()); tag != 0 {
+			t.Fatalf("%s: warmup got Some, want None", tc.name)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range reads {
+			res := readBytes(optU, caseSV, atMem, 0)
+			if tag := caseTag(optU, res.bytes()); tag != 0 {
+				t.Fatalf("%s: got Some, want None", tc.name)
+			}
+		}
+		runtime.ReadMemStats(&after)
+		perRead := (after.TotalAlloc - before.TotalAlloc) / reads
+		t.Logf("%s: %d bytes/read", tc.name, perRead)
+		if perRead > maxBytesPerRead {
+			t.Fatalf("%s: allocated %d bytes/read, want <= %d", tc.name, perRead, maxBytesPerRead)
 		}
 	}
 }
@@ -200,11 +237,18 @@ fn main() {}
 		"f": 256 + 16 + 16 + (16 + 16),
 		"g": 256 + 16 + 16 + 8 + (8 + 16 + 16),
 	}
+	seen := make(map[string]bool, len(want))
 	for _, fn := range cp.Program.Funcs {
 		if w, ok := want[fn.Name]; ok {
+			seen[fn.Name] = true
 			if fn.FrameCost != w {
 				t.Errorf("cost(%s) = %d, want %d", fn.Name, fn.FrameCost, w)
 			}
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("function %s not found in program", name)
 		}
 	}
 }

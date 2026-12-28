@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +12,8 @@ import (
 )
 
 func TestInterpRecordsVersion(t *testing.T) {
-	// 18.2: interp-records takes the expected record version as its first
-	// argument and replays records of that version.
+	// 18.2, 18.4: interp-records takes the expected record version as its first
+	// argument, replays records of that version, and checks the program hash.
 	dir := t.TempDir()
 	src := "extern \"c_fn\" fn c_fn(a: i64) -> i64\nfn main() {\n    print(clock_ns())\n    print(c_fn(2))\n}\n"
 	write := func(name, body string) {
@@ -25,14 +24,16 @@ func TestInterpRecordsVersion(t *testing.T) {
 	write("a.chi", src)
 	bSrc := "fn main() {\n    print(1)\n}\n"
 	write("b.chi", bSrc)
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(src)))
+	hash := fmt.Sprintf("%x", interp.RecordProgramHash([]*interp.Module{{Src: []byte(src)}}))
 	recBody := "program " + hash + "\nclock 1\ncall c_fn 2 = 3\n"
 	write("a.rec", "chidoli-record v0.2.0\n"+recBody)
 	write("old.rec", "chidoli-record v0.1.0\n"+recBody)
 	write("v7.rec", "chidoli-record v0.0.7\n"+recBody)
 	write("next.rec", "chidoli-record v0.2.1\n"+recBody)
-	bHash := fmt.Sprintf("%x", sha256.Sum256([]byte(bSrc)))
+	bHash := fmt.Sprintf("%x", interp.RecordProgramHash([]*interp.Module{{Src: []byte(bSrc)}}))
 	write("b.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\n")
+	write("bad_same.rec", "chidoli-record v0.2.0\nprogram "+hash+"\nclock 1\ncall c_fn 9 = 3\n")
+	write("bad_other.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\nclock 1\ncall c_fn 9 = 3\n")
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -48,25 +49,28 @@ func TestInterpRecordsVersion(t *testing.T) {
 		args           []string
 		code           int
 		stdout, stderr string
+		exactStderr    bool
 	}{
-		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", ""},
-		{[]string{"v0.1.0", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", ""},
-		{[]string{"v0.2.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", ""},
-		{[]string{"v0.1.0", "a.chi", "--replay", "a.rec"}, 2, "", usage},
-		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec"}, 2, "", usage},
-		{[]string{"v0.0.7", "a.chi", "--replay", "v7.rec"}, 2, "", usage},
-		{[]string{"v0.2.1", "a.chi", "--replay", "next.rec"}, 2, "", usage},
-		{nil, 2, "", usage},
-		{[]string{""}, 2, "", usage},
-		{[]string{"", "a.chi"}, 2, "", usage},
-		{[]string{"", "a.chi", "--replay", "a.rec"}, 2, "", usage},
-		{[]string{"v0.1.0"}, 2, "", usage},
-		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec", "--record-version", "v0.1.0"}, 2, "", usage},
-		{[]string{"v0.2.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", ""},
-		{[]string{"v0.2.0", "b.chi"}, 2, "", usage},
-		{[]string{"v0.1.0", "b.chi"}, 2, "", usage},
-		{[]string{"nonsense", "b.chi", "--replay", "b.rec"}, 2, "", usage},
-		{[]string{"nonsense", "b.chi"}, 2, "", usage},
+		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.1.0", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.2.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.2.0", "a.chi", "--replay", "bad_same.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn\n", true},
+		{[]string{"v0.2.0", "a.chi", "--replay", "bad_other.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn (this program is not the one that was recorded)\n", true},
+		{[]string{"v0.1.0", "a.chi", "--replay", "a.rec"}, 2, "", usage, false},
+		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec"}, 2, "", usage, false},
+		{[]string{"v0.0.7", "a.chi", "--replay", "v7.rec"}, 2, "", usage, false},
+		{[]string{"v0.2.1", "a.chi", "--replay", "next.rec"}, 2, "", usage, false},
+		{nil, 2, "", usage, false},
+		{[]string{""}, 2, "", usage, false},
+		{[]string{"", "a.chi"}, 2, "", usage, false},
+		{[]string{"", "a.chi", "--replay", "a.rec"}, 2, "", usage, false},
+		{[]string{"v0.1.0"}, 2, "", usage, false},
+		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec", "--record-version", "v0.1.0"}, 2, "", usage, false},
+		{[]string{"v0.2.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", "", false},
+		{[]string{"v0.2.0", "b.chi"}, 2, "", usage, false},
+		{[]string{"v0.1.0", "b.chi"}, 2, "", usage, false},
+		{[]string{"nonsense", "b.chi", "--replay", "b.rec"}, 2, "", usage, false},
+		{[]string{"nonsense", "b.chi"}, 2, "", usage, false},
 	}
 	for _, tc := range cases {
 		var stdout, stderr bytes.Buffer
@@ -76,7 +80,11 @@ func TestInterpRecordsVersion(t *testing.T) {
 				return err
 			},
 		}, &stderr)
-		if code != tc.code || stdout.String() != tc.stdout || !strings.HasPrefix(stderr.String(), tc.stderr) || (tc.stderr == "") != (stderr.Len() == 0) {
+		stderrOK := strings.HasPrefix(stderr.String(), tc.stderr) && (tc.stderr == "") == (stderr.Len() == 0)
+		if tc.exactStderr {
+			stderrOK = stderr.String() == tc.stderr
+		}
+		if code != tc.code || stdout.String() != tc.stdout || !stderrOK {
 			t.Errorf("%q: exit code %d, stdout %q, stderr %q, want %d, %q, %q", tc.args, code, stdout.String(), stderr.String(), tc.code, tc.stdout, tc.stderr)
 		}
 	}
