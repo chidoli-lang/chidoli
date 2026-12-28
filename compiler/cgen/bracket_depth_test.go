@@ -195,9 +195,12 @@ func compileBracketLimitedC(t *testing.T, code string, run bool) string {
 	args := []string{"-std=c11", "-pthread", "-Werror=missing-braces", "-fbracket-depth=256", "-x", "c", "-", "-o", output}
 	if !run {
 		args = append(args, "-c")
-	} else if runtime.GOOS == "darwin" {
-		// The emitted main checks the stack size on macOS.
-		args = append(args, "-Wl,-stack_size,0x14800000")
+	} else {
+		args = append(args, "-lm")
+		if runtime.GOOS == "darwin" {
+			// The emitted main checks the stack size on macOS.
+			args = append(args, "-Wl,-stack_size,0x14800000")
+		}
 	}
 	cmd := exec.CommandContext(t.Context(), clang, args...)
 	cmd.Stdin = strings.NewReader(code)
