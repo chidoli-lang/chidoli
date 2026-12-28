@@ -12,13 +12,24 @@ import (
 func lane(value, index string) string { return value + ".e[" + index + "]" }
 
 func (g *generator) laneResult(at lexer.Position, t check.Type, expr func(string) string) string {
-	// A sanitizer checks every subscript, and a loop costs its C compiler
-	// most, so one initializer holds all lanes. Each expr is free of effects.
+	// At this depth a condition loop can already have opened brace 256
+	// before its condition is evaluated.
+	if len(g.blocks) >= 255 {
+		result := g.storage(at, t, "")
+		for i := range t.Length() {
+			index := strconv.FormatInt(i, 10)
+			g.emit(at, "%s = %s;", lane(result, index), expr(index))
+		}
+		return result
+	}
+	// Designate each lane in one initializer to stay within 14.5 and
+	// avoid extra subscript checks from sanitizers.
 	lanes := make([]string, t.Length())
 	for i := range lanes {
-		lanes[i] = expr(strconv.Itoa(i))
+		index := strconv.Itoa(i)
+		lanes[i] = lane("", index) + " = " + expr(index)
 	}
-	return g.storage(at, t, "{{"+strings.Join(lanes, ", ")+"}}")
+	return g.storage(at, t, "{"+strings.Join(lanes, ", ")+"}")
 }
 
 func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) string {

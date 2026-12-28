@@ -50,6 +50,7 @@ audio effects.
 | v0.0.6 | Loading a level from a file | Three modules; one generic function removes rows from two pools |
 | v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
 | v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
+| v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
 
 ## Compiler architecture
 

@@ -2,6 +2,8 @@
 package builtin
 
 import (
+	"iter"
+	"maps"
 	"regexp"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -94,7 +96,7 @@ type Function struct {
 	Operator      string // Arithmetic operator or runtime helper suffix.
 	Op            Operation
 	Arity         uint8
-	Params        [3]Param // Further parameters are passed by value.
+	Params        [3]Param
 	Constant      bool
 	NoResult      bool
 	ValueContext  bool // Preserve the expected type when defaulting a value.
@@ -188,10 +190,11 @@ var functions = map[string]Function{
 // Lookup returns a function with operation Unknown for an undeclared name.
 func Lookup(name string) Function { return functions[name] }
 
+// Names returns the builtin function spellings so the C bracket depth test can
+// check that every builtin has a test case.
+func Names() iter.Seq[string] { return maps.Keys(functions) }
+
 func (f Function) Param(i int) Param {
-	if i >= len(f.Params) {
-		return Value
-	}
 	return f.Params[i]
 }
 

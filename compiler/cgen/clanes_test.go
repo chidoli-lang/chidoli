@@ -122,7 +122,8 @@ func TestLaneCRepeatedExpressions(t *testing.T) {
 			if got := len(loop.FindAllStringIndex(body, -1)); got != 0 {
 				t.Errorf("got %d C loops, want 0", got)
 			}
-			if got := len(regexp.MustCompile(`\.e\[\w+\] = `).FindAllString(body, -1)); got != 0 {
+			// A designator starts at the dot, without a base expression.
+			if got := len(regexp.MustCompile(`[\w)\]]\.e\[\w+\] = `).FindAllString(body, -1)); got != 0 {
 				t.Errorf("got %d assignments of single lanes, want 0", got)
 			}
 			if got := strings.Count(body, "vector_size(16)"); got != 2 {

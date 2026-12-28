@@ -99,6 +99,29 @@ for su in "$su_dir"/*.su; do
                             ;;
                     esac
                     ;;
+                *:chd_bytes_0"$tab"*)
+                    prefix="${line%%%%"$tab"*}"
+                    case "$MODE" in
+                        bytes_at_limit)
+                            printf '%%s\t4080\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        bytes_over_limit)
+                            printf '%%s\t4081\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
+                *:chd_bytes_0.*"$tab"*)
+                    case "$MODE" in
+                        bytes_at_limit|bytes_over_limit)
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
                 *)
                     printf '%%s\n' "$line" >> "$tmp"
                     ;;
@@ -201,21 +224,26 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		realCC = "clang"
 	}
 
+	const bytesStackProgram = "struct Pair {\n    a: i64\n    b: i64\n}\n\nfn main() {\n    arena a(32) {\n        var out: List[u8] = alloc_list(mut a, 32)\n        append_bytes(mut out, Pair{a: 1, b: 2})\n        print(out.len)\n    }\n}\n"
+
 	// Rule 11.8: valid -fstack-usage reports build and run.
 	for _, tc := range []struct {
 		name      string
 		mode      string
+		src       string
+		wantOut   string
 		wantLines []string
 	}{
-		{"rule_11_8/unchanged_builds_and_runs", "pass", []string{"chdu_main\t"}},
-		{"rule_11_8/at_limit_builds_and_runs", "at_limit", []string{"chdu_main\t1040\tstatic"}},
-		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", []string{"chdu_main\t64\tdynamic,bounded"}},
+		{"rule_11_8/unchanged_builds_and_runs", "pass", cliValidProgram, "42\n", []string{"chdu_main\t"}},
+		{"rule_11_8/at_limit_builds_and_runs", "at_limit", cliValidProgram, "42\n", []string{"chdu_main\t1040\tstatic"}},
+		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", cliValidProgram, "42\n", []string{"chdu_main\t64\tdynamic,bounded"}},
+		{"rule_11_8/bytes_at_limit_builds_and_runs", "bytes_at_limit", bytesStackProgram, "16\n", []string{"chd_bytes_0\t4080\tstatic"}},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "app.chi"), cliValidProgram)
+			writeCLIFile(t, filepath.Join(dir, "app.chi"), tc.src)
 			seen := filepath.Join(dir, "seen.txt")
 			cc := makeStackUsageCC(t, dir, realCC, tc.mode, seen)
 
@@ -232,7 +260,7 @@ func TestCompilerStackUsageReports(t *testing.T) {
 			if err := runner.checkExecOK(runRes, 0, "run", nil); err != nil {
 				t.Fatal(err)
 			}
-			if runRes.stdout != "42\n" || runRes.stderr != "" {
+			if runRes.stdout != tc.wantOut || runRes.stderr != "" {
 				t.Fatalf("unexpected run output: stdout=%q stderr=%q", runRes.stdout, runRes.stderr)
 			}
 		})
@@ -243,21 +271,23 @@ func TestCompilerStackUsageReports(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		mode          string
+		src           string
 		wantLines     []string
 		wantAbsentFns []string
 	}{
-		{"rule_11_8/over_limit", "over_limit", []string{"chdu_main\t1041\tstatic"}, nil},
-		{"rule_11_8/copy_over_limit", "copy_over_limit", []string{"chdu_main\t512\tstatic", "chdu_main.part.0\t513\tstatic"}, nil},
-		{"rule_11_8/copy_without_exact", "copy_without_exact", []string{"chdu_main.part.0\t16\tstatic"}, []string{"chdu_main"}},
-		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded", []string{"chdu_main\t64\tdynamic"}, nil},
-		{"rule_11_8/missing_report", "missing_report", nil, []string{"chdu_main"}},
-		{"rule_11_8/unknown_name", "unknown_name", []string{"bogus_stack_fn\t16\tstatic"}, nil},
+		{"rule_11_8/over_limit", "over_limit", cliValidProgram, []string{"chdu_main\t1041\tstatic"}, nil},
+		{"rule_11_8/copy_over_limit", "copy_over_limit", cliValidProgram, []string{"chdu_main\t512\tstatic", "chdu_main.part.0\t513\tstatic"}, nil},
+		{"rule_11_8/copy_without_exact", "copy_without_exact", cliValidProgram, []string{"chdu_main.part.0\t16\tstatic"}, []string{"chdu_main"}},
+		{"rule_11_8/dynamic_unbounded", "dynamic_unbounded", cliValidProgram, []string{"chdu_main\t64\tdynamic"}, nil},
+		{"rule_11_8/missing_report", "missing_report", cliValidProgram, nil, []string{"chdu_main"}},
+		{"rule_11_8/unknown_name", "unknown_name", cliValidProgram, []string{"bogus_stack_fn\t16\tstatic"}, nil},
+		{"rule_11_8/bytes_over_limit", "bytes_over_limit", bytesStackProgram, []string{"chd_bytes_0\t4081\tstatic"}, nil},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "app.chi"), cliValidProgram)
+			writeCLIFile(t, filepath.Join(dir, "app.chi"), tc.src)
 			seen := filepath.Join(dir, "seen.txt")
 			cc := makeStackUsageCC(t, dir, realCC, tc.mode, seen)
 
