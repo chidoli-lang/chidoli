@@ -2020,6 +2020,8 @@ func TestCaughtStops(t *testing.T) {
 			{"on_compile_error", "// rule: 34.6\n// expect: compile-error E3001 line 4 column 11\n// caught: stop R0102 line 5 column 5\nfn main() {}\n", "compile-error test must not have a caught line"},
 			{"after_stdout", "// rule: 34.6\n// expect: run\n// stdout:\n// ok\n// end\n// caught: stop R0102 line 4 column 11\nfn main() {}\n", "caught line must appear directly after expect"},
 			{"line_overflow", "// rule: 34.6\n// expect: run\n// caught: stop R0102 line 999999999999999999999999999999 column 1\nfn main() {}\n", "invalid line or column in caught header"},
+			{"uncatchable_r0601", "// rule: 34.6\n// expect: run\n// caught: stop R0601 line 4 column 11\nfn main() {}\n", "stop R0601 cannot be caught"},
+			{"uncatchable_r0602", "// rule: 34.6\n// expect: run\n// caught: stop R0602 line 4 column 11\nfn main() {}\n", "stop R0602 cannot be caught"},
 		}
 		for _, tc := range badHeaders {
 			_, issues := parseTestHeader([]byte(tc.src))

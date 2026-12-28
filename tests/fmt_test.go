@@ -1478,7 +1478,8 @@ func superseded(root, relPath string, hdr testHeader, required map[string]bool) 
 		return false, fmt.Errorf("%s:%d: %s", newer, issues[0].line, issues[0].msg)
 	}
 	return hdr.kind != now.kind || hdr.file != now.file || hdr.code != now.code ||
-		hdr.line != now.line || hdr.column != now.column || !slices.Equal(hdr.errors, now.errors), nil
+		hdr.line != now.line || hdr.column != now.column || !slices.Equal(hdr.errors, now.errors) ||
+		!slices.Equal(hdr.caught, now.caught), nil
 }
 
 // It changes suiteVersions, so it is not parallel.
@@ -1505,6 +1506,9 @@ func TestSuperseded(t *testing.T) {
 		{"stop on another line", older, stop, rule + "// expect: stop R0201 line 8 column 15\n", false, true},
 		{"stop in another column", older, stop, rule + "// expect: stop R0201 line 7 column 16\n", false, true},
 		{"the same stop", older, stop, stop, false, false},
+		{"caught stop added", older, rule + "// expect: run\n", rule + "// expect: run\n// caught: stop R0102 line 4 column 11\n", false, true},
+		{"caught stop differs", older, rule + "// expect: run\n// caught: stop R0102 line 4 column 11\n", rule + "// expect: run\n// caught: stop R0201 line 4 column 11\n", false, true},
+		{"same caught stop", older, rule + "// expect: run\n// caught: stop R0102 line 4 column 11\n", rule + "// expect: run\n// caught: stop R0102 line 4 column 11\n", false, false},
 		{"only the rules differ", older, rejected, "// rule: 3.2\n// expect: compile-error E2001 line 7 column 15\n", false, false},
 		{"not in the current version", older, rejected, "", false, false},
 		{"a test of the current version", cur + "/03/x.chi", rejected, stop, false, false},

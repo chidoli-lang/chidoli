@@ -280,6 +280,9 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			i++
 			continue
 		}
+		if m[1] == "R0601" || m[1] == "R0602" {
+			issues = append(issues, headerIssue{i + 1, fmt.Sprintf("stop %s cannot be caught (34.6)", m[1])})
+		}
 		caughtFile := m[2]
 		if msg := validateExpectFile(caughtFile); msg != "" {
 			issues = append(issues, headerIssue{i + 1, msg})

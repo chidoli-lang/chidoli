@@ -662,6 +662,31 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 		}
 	})
 
+	t.Run("reject/single_file_caught_names_module", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.3.0")
+		writeFiles(t, root, map[string]string{
+			"23/single_caught_bad.chi": "// rule: 23.1\n// expect: run\n// caught: stop R0201 score.chi line 4 column 9\nfn main() {}\n",
+		})
+		errs := checkSuiteFormat(root, specRules)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "single-file test must not name another module") {
+			t.Fatalf("checkSuiteFormat = %v, want single-file caught module error", errs)
+		}
+	})
+
+	t.Run("reject/caught_names_missing_module_file", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.3.0")
+		writeFiles(t, root, map[string]string{
+			"23/ghost_caught/main.chi":  "// rule: 23.1\n// expect: run\n// caught: stop R0201 ghost.chi line 4 column 9\nimport score\n\nfn main() {}\n",
+			"23/ghost_caught/score.chi": "pub let x = 1\n",
+		})
+		errs := checkSuiteFormat(root, specRules)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), `caught module file "ghost.chi" does not exist`) {
+			t.Fatalf("checkSuiteFormat = %v, want missing caught module file error", errs)
+		}
+	})
+
 	t.Run("case_mismatch_for_missing_import", func(t *testing.T) {
 		t.Parallel()
 		root := filepath.Join(t.TempDir(), "v0.2.0")
@@ -1533,7 +1558,7 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 	}
 
 	firstCalls := map[string]firstExternCall{
-		mainPath: {"9:15", ""},
+		mainPath: {place: "9:15"},
 	}
 	envOK := []string{
 		"CHIDOLI_FAKE_HELPER=multimod",
@@ -1571,7 +1596,7 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 	}
 	head2 := recordHeadForModules("v0.2.0", mods2)
 	firstCalls2 := map[string]firstExternCall{
-		mainPath2: {"ext.chi:4:12", ""},
+		mainPath2: {place: "ext.chi:4:12"},
 	}
 	env2 := []string{
 		"CHIDOLI_FAKE_HELPER=multimod",
