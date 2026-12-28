@@ -98,6 +98,10 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer S @{\n}"), "E2001", ""},
 		{body("defer f()@.x"), "E2001", ""},
 		{body("defer f()@[0]"), "E2001", ""},
+		{body("defer f()@[0 1]"), "E2001", ""},
+		// 3.1: what follows a name that can begin a call keeps its own error.
+		{body("defer f(1 @2)"), "E2001", ""},
+		{"import m\n\n" + body("defer m.@(1)"), "E2001", ""},
 		// 3.2 and 3.19: method syntax after defer.
 		{body("defer file@.close()"), "E2002", methodHelp + " To call a function of the file `file.chi`, write `import file` at the top of this file."},
 		{body("defer file@.len()"), "E2002", lenHelp},
