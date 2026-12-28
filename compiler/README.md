@@ -92,6 +92,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `cmd/chidoli/acl_darwin.go` | macOS ACL checks and cleanup for outputs, formatting and stored results (§§12.2, 12.9, 16, 18.1) |
 | `cmd/chidoli/acl_linux.go` | Linux ACL checks and cleanup for formatting and stored results (§§12.9, 16) |
 | `cmd/chidoli/cc.go` | C compiler selection, flags, link inputs and invocation (§§11.8, 12.2, 12.8, 14.1, 14.9–14.10, 19.4) |
+| `cmd/chidoli/cc_process.go`, `cmd/chidoli/cc_process_darwin.go`, `cmd/chidoli/cc_process_linux.go` | C compiler process groups, job control and exit observation |
 | `cmd/chidoli/diagnostics.go` | Usage errors and tracking C compiler diagnostics (§§12.3, 12.9) |
 | `cmd/chidoli/fileinfo.go` | File identity and timestamps for result keys and source replacement (§§12.9, 16) |
 | `cmd/chidoli/fmt.go` | Layout checking and source replacement (§16) |
