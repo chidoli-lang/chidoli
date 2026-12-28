@@ -286,6 +286,7 @@ type bodyState struct {
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
 	byteCursor               bool
+	inlineParts              int64 // Of the calls of functions for bytes so far.
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock

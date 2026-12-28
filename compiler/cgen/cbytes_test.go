@@ -301,9 +301,9 @@ fn main() {
 	}
 }
 
-// Rule 33.6. A fixed form is at most 16 deep, and at most 256 parts of such
-// forms stand in the function of another type; above that it calls a shared
-// function for each part.
+// Rule 33.6. A fixed form is at most 16 deep, and at most 128 parts of such
+// forms stand in the function of another type or in a Chidoli function; above
+// that it calls shared functions.
 func TestByteFixedFormLimits(t *testing.T) {
 	const use = `fn main() {
     arena mem(64) {
@@ -316,26 +316,36 @@ func TestByteFixedFormLimits(t *testing.T) {
 }
 `
 	for depth, fixed := range map[int]bool{16: true, 17: false} {
-		var src strings.Builder
-		prev := "bool"
-		for i := 1; i <= depth; i++ {
-			fmt.Fprintf(&src, "struct D%d {\n    v: %s\n}\n\n", i, prev)
-			prev = fmt.Sprintf("D%d", i)
+		// The deepest field decides, not the last one.
+		for _, last := range []string{"", "    b: bool\n"} {
+			var src strings.Builder
+			prev := "bool"
+			for i := 1; i <= depth; i++ {
+				end := ""
+				if i == depth {
+					end = last
+				}
+				fmt.Fprintf(&src, "struct D%d {\n    v: %s\n%s}\n\n", i, prev, end)
+				prev = fmt.Sprintf("D%d", i)
+			}
+			fmt.Fprintf(&src, use, prev, prev)
+			if usesCursor(t, src.String()) == fixed {
+				t.Errorf("%d structs, last field %q: fixed form = %t", depth, last, !fixed)
+			}
 		}
-		fmt.Fprintf(&src, use, prev, prev)
-		main := generatedFunction(t, translateConstantData(t, src.String()), "main")
-		if cursor := strings.Contains(main, "chd_bytes chd_byte_cursor;"); cursor == fixed {
-			t.Errorf("depth %d: cursor = %t", depth, cursor)
+		array := strings.Repeat("[1]", depth) + "bool"
+		if usesCursor(t, fmt.Sprintf(use, array, array)) == fixed {
+			t.Errorf("%d arrays: fixed form = %t", depth, !fixed)
 		}
 	}
 	for _, tc := range []struct {
 		name, decl, typ string
 		wide            bool
 	}{
-		{"struct of 256", "struct W {\n    o: Option[u8]\n" + fields(16, "[16]bool") + "}\n\n", "W", false},
-		{"struct of 257", "struct W {\n    o: Option[u8]\n    b: bool\n" + fields(16, "[16]bool") + "}\n\n", "W", true},
-		{"union of 257", "union W {\n    B(bool)\n" + cases(16, "[16]bool") + "}\n\n", "W", true},
-		{"columns of 257", "struct W {\n    b: bool\n" + fields(16, "[16]bool") + "}\n\n", "soa [2]W", true},
+		{"struct of 128", "struct W {\n    o: Option[u8]\n" + fields(8, "[16]bool") + "}\n\n", "W", false},
+		{"struct of 129", "struct W {\n    o: Option[u8]\n    b: bool\n" + fields(8, "[16]bool") + "}\n\n", "W", true},
+		{"union of 129", "union W {\n    B(bool)\n" + cases(8, "[16]bool") + "}\n\n", "W", true},
+		{"columns of 129", "struct W {\n    b: bool\n" + fields(8, "[16]bool") + "}\n\n", "soa [2]W", true},
 		{"long array", "", "[300]bool", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -350,6 +360,50 @@ func TestByteFixedFormLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Each call in a Chidoli function counts, and what comes after 128 parts calls
+// the shared function. The next function starts again.
+func TestByteFixedFormCalls(t *testing.T) {
+	const call = "    append_bytes(mut dst, v)\n"
+	body := func(calls int) string {
+		return "(dst: mut List[u8], v: [16]bool) {\n" + strings.Repeat(call, calls) + "}\n\n"
+	}
+	code := translateConstantData(t, "fn a"+body(8)+"fn b"+body(9)+"fn c"+body(8)+`fn main() {
+    arena mem(512) {
+        var dst: List[u8] = alloc_list(mut mem, 400)
+        let v: [16]bool = zeroed()
+        a(mut dst, copy(v))
+        b(mut dst, copy(v))
+        c(mut dst, copy(v))
+        var at = 0
+`+strings.Repeat("        assert(is_read(read_bytes(dst, mut at)))\n", 9)+`    }
+}
+
+fn is_read(v: Option[[16]bool]) -> bool {
+    match copy(v) {
+        Some(x) {
+            return not x[0]
+        }
+        None {
+            return false
+        }
+    }
+}
+`)
+	for name, want := range map[string][2]int{"a": {8, 0}, "b": {8, 1}, "c": {8, 0}, "main": {8, 1}} {
+		text := generatedFunction(t, code, name)
+		inline := len(regexp.MustCompile(`chd_bytes_\d+_(write|read)\(`).FindAllString(text, -1))
+		shared := len(regexp.MustCompile(`chd_bytes_\d+_part\(`).FindAllString(text, -1))
+		if got := [2]int{inline, shared}; got != want {
+			t.Errorf("%s: %v calls, want %v", name, got, want)
+		}
+	}
+}
+
+func usesCursor(t *testing.T, src string) bool {
+	t.Helper()
+	return strings.Contains(generatedFunction(t, translateConstantData(t, src), "main"), "chd_bytes chd_byte_cursor;")
 }
 
 func fields(n int, typ string) string {

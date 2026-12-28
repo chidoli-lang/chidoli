@@ -29,7 +29,9 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		fn := g.byteHelper(typ)
 		encoding := g.encodingOf(typ)
 		count := fmt.Sprint(encoding.size)
-		if encoding.fixed() {
+		if inline := g.inlinesParts(encoding); encoding.fixed() && !inline {
+			fn = g.byteCall(typ)
+		} else if inline {
 			g.guard(fmt.Sprintf("%s > %s->cap - %s->len", count, a, a), "R0504", at, "list is full")
 			out := "0"
 			if encoding.size != 0 {
@@ -51,7 +53,10 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		fn := g.byteHelper(t.Elem())
 		r := g.storage(at, t, "")
 		dst := g.elementAddress(t.Elem(), cLvalue(r).member(g.taggedPayload(t, 1).access()), false)
-		if encoding := g.encodingOf(t.Elem()); encoding.fixed() {
+		encoding := g.encodingOf(t.Elem())
+		if inline := g.inlinesParts(encoding); encoding.fixed() && !inline {
+			fn = g.byteCall(t.Elem())
+		} else if inline {
 			g.emit(at, "%s.tag = %s_read(%s.p, %s.len, *%s, %s);", r, fn, a, a, p, dst)
 			g.emit(at, "if (%s.tag) *%s += %d;", r, p, encoding.size)
 			return r
@@ -66,6 +71,16 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 	}
 }
 
+// inlinesParts says whether a call in a Chidoli function may use the functions of
+// a fixed form, which the first compilation inlines, and counts its parts.
+func (g *generator) inlinesParts(e byteEncoding) bool {
+	if !e.fixed() || g.inlineParts+e.parts > maxInlineParts {
+		return false
+	}
+	g.inlineParts += e.parts
+	return true
+}
+
 type byteEncoding struct {
 	size    int64 // -1 for a length that can depend on tags.
 	parts   int64 // -1 for a forbidden kind, saturated at 17 otherwise.
@@ -78,7 +93,7 @@ type byteEncoding struct {
 const (
 	maxByteParts   = 16
 	maxByteDepth   = 16
-	maxInlineParts = 256 // In the function of a type without a fixed form.
+	maxInlineParts = 128 // In one Chidoli function, or that of a type without a fixed form.
 )
 
 func (e byteEncoding) fixed() bool {
@@ -201,6 +216,7 @@ func (g *generator) byteCall(t check.Type) string {
 	if g.helperFrames[name] {
 		return name
 	}
+	g.needByteRuntime()
 	g.helperFrames[name] = true
 	storage := g.elementType(t)
 	fmt.Fprintf(&g.pendingBytes, noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {\n", name, storage, storage)
@@ -216,6 +232,16 @@ func (g *generator) fixedBytePart(t check.Type, path string) string {
 		output = "b->output + b->pos"
 	}
 	return fmt.Sprintf("if (d) { if (!%s_read(b->input, b->len, b->pos, &(*d)%s)) return false; } else if (b->output) %s_write(%s, &(*s)%s);\nb->pos += %d;\n", fn, path, fn, output, path, size)
+}
+
+// needByteRuntime declares the cursor and its functions once.
+func (g *generator) needByteRuntime() {
+	if !g.byteRuntime {
+		g.byteRuntime = true
+		g.pendingBytes.WriteString(cBytes)
+		g.runtimeSymbols["chd_take_bytes"] = true
+		g.runtimeSymbols["chd_put_bytes"] = true
+	}
 }
 
 // Child definitions precede their callers, even across buffered body passes.
@@ -234,12 +260,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		g.fixedByteHelpers(t, name, encoding.size)
 		return name
 	}
-	if !g.byteRuntime {
-		g.byteRuntime = true
-		g.pendingBytes.WriteString(cBytes)
-		g.runtimeSymbols["chd_take_bytes"] = true
-		g.runtimeSymbols["chd_put_bytes"] = true
-	}
+	g.needByteRuntime()
 	g.helperFrames[name] = true
 	var body strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&body, format+"\n", args...) }

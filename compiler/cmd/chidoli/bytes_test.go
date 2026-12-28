@@ -465,7 +465,46 @@ fn main() {
 `, fields-1, 4+16*fields)
 	began := time.Now()
 	runProgram(t, src.String(), "", "")
-	if took := time.Since(began); took > time.Minute {
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
+}
+
+// The same for many calls in one function: 1,000 took 78 seconds.
+func TestBytesManyCalls(t *testing.T) {
+	const calls = 1000
+	var src strings.Builder
+	fmt.Fprintf(&src, `fn main() {
+    arena a(32000) {
+        var data: List[u8] = alloc_list(mut a, %d)
+        var at = 0
+        var v: [16]bool = zeroed()
+        v[15] = true
+`, 16*calls)
+	src.WriteString(strings.Repeat("        append_bytes(mut data, v)\n", calls))
+	for i := range calls {
+		fmt.Fprintf(&src, "        let r%d: Option[[16]bool] = read_bytes(data, mut at)\n", i)
+	}
+	fmt.Fprintf(&src, `        assert(data.len == %[1]d and at == %[1]d)
+        assert(data[data.len - 1] == 1 and data[data.len - 2] == 0)
+        match copy(r%[2]d) {
+            Some(last) {
+                assert(last[15] and not last[14])
+            }
+            None {
+                assert(false)
+            }
+        }
+        data[3] = 2
+        at = 0
+        let bad: Option[[16]bool] = read_bytes(data, mut at)
+        assert(at == 0)
+    }
+}
+`, 16*calls, calls-1)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("the build took %v", took)
 	}
 }
