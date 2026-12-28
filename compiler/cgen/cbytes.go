@@ -42,12 +42,13 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		}
 		// Deferred calls share the enclosing function's cursor.
 		g.byteCursor = true
+		loop, call := g.byteInvocation(typ, fn, "&"+b+", "+p+", 0", p)
 		if encoding.size < 0 {
-			g.emit(at, "%s.output = 0; %s.pos = 0; %s(&%s, %s, 0);", b, b, fn, b, p)
+			g.emit(at, "%s.output = 0; %s.pos = 0; %s%s;", b, b, loop, call)
 			count = b + ".pos"
 		}
 		g.guard(fmt.Sprintf("%s > %s->cap - %s->len", count, a, a), "R0504", at, "list is full")
-		g.emit(at, "%s.output = %s->p; %s.pos = %s->len; %s(&%s, %s, 0); %s->len = %s.pos;", b, a, b, a, fn, b, p, a, b)
+		g.emit(at, "%s.output = %s->p; %s.pos = %s->len; %s%s; %s->len = %s.pos;", b, a, b, a, loop, call, a, b)
 		return ""
 	case builtin.ReadBytes:
 		fn := g.byteHelper(t.Elem())
@@ -63,7 +64,12 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		}
 		g.byteCursor = true
 		g.emit(at, "%s.input = %s.p; %s.pos = *%s; %s.len = %s.len;", b, a, b, p, b, a)
-		g.emit(at, "%s.tag = %s.pos >= 0 && %s.pos <= %s.len && %s(&%s, 0, %s);", r, b, b, b, fn, b, dst)
+		loop, call := g.byteInvocation(t.Elem(), fn, "&"+b+", 0, "+dst, dst)
+		if loop == "" {
+			g.emit(at, "%s.tag = %s.pos >= 0 && %s.pos <= %s.len && %s;", r, b, b, b, call)
+		} else {
+			g.emit(at, "%s.tag = %s.pos >= 0 && %s.pos <= %s.len; %s%s.tag = %s.tag && %s;", r, b, b, b, loop, r, r, call)
+		}
 		g.emit(at, "if (%s.tag) *%s = %s.pos;", r, p, b)
 		return r
 	default:
@@ -246,6 +252,32 @@ func (g *generator) needByteRuntime() {
 	}
 }
 
+// Bound C optimizer work independently of the fixed-form part count:
+// even a field that calls another helper adds control flow.
+const byteChunkSize = 128
+
+// Keep the chunks at the same call depth (33.6). Their caller walks a
+// struct's table or, after checking the tag, selects one union switch.
+func (g *generator) byteInvocation(t check.Type, fn, args, value string) (loop, call string) {
+	t = t.Underlying()
+	args = "(" + args + ")"
+	if t.Kind() == check.UnionKind && t.CaseCount() > byteChunkSize {
+		return "", fmt.Sprintf("(%s_tag%s && %s[(%s)->tag / %d]%s)", fn, args, fn, value, byteChunkSize, args)
+	}
+	if t.Kind() == check.StructKind && !g.encodingOf(t).fixed() {
+		return byteFieldCall(g.program.FieldCount(t), fn, args)
+	}
+	return "", fn + args
+}
+
+func byteFieldCall(count int, fn, args string) (loop, call string) {
+	if count <= byteChunkSize {
+		return "", fn + args
+	}
+	n := (count + byteChunkSize - 1) / byteChunkSize
+	return fmt.Sprintf("for (int chd_chunk = 0; chd_chunk < %d; ++chd_chunk) ", n), fn + "[chd_chunk]" + args
+}
+
 // Child definitions precede their callers, even across buffered body passes.
 func (g *generator) byteHelper(t check.Type) string {
 	t = t.Underlying()
@@ -264,7 +296,6 @@ func (g *generator) byteHelper(t check.Type) string {
 		return name
 	}
 	g.needByteRuntime()
-	g.helperFrames[name] = true
 	var body strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&body, format+"\n", args...) }
 	wide := g.fixedPartsIn(t) > maxInlineParts
@@ -282,10 +313,38 @@ func (g *generator) byteHelper(t check.Type) string {
 		if fixed {
 			fn = g.byteCall(typ)
 		}
-		line("if (!%s(b, s ? &(*s)%s : 0, d ? &(*d)%s : 0)) return false;", fn, path, path)
+		args := fmt.Sprintf("b, s ? &(*s)%s : 0, d ? &(*d)%s : 0", path, path)
+		loop, call := g.byteInvocation(typ, fn, args, "s ? &(*s)"+path+" : &(*d)"+path)
+		line("%sif (!%s) return false;", loop, call)
 	}
-	fields := func(row check.Type, index string) {
-		for i := range g.program.FieldCount(row) {
+	storage := g.elementType(t)
+	start := func(symbol, extra string) {
+		g.helperFrames[symbol] = true
+		line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d%s) {", symbol, storage, storage, extra)
+		if encoding.size == 0 {
+			line("(void)b; (void)s; (void)d;")
+		}
+	}
+	chunks := func(symbol, extra string, count int, emit func(int, int)) {
+		if count <= byteChunkSize {
+			start(symbol, extra)
+			emit(0, count)
+			line("return true; }")
+			return
+		}
+		var names []string
+		for lo := 0; lo < count; lo += byteChunkSize {
+			part := fmt.Sprintf("%s_chunk_%d", symbol, len(names))
+			names = append(names, part)
+			start(part, extra)
+			emit(lo, min(lo+byteChunkSize, count))
+			line("return true; }")
+		}
+		line("static bool (*const %s[])(chd_bytes *, const %s *, %s *%s) = {", symbol, storage, storage, extra)
+		line("%s };", strings.Join(names, ",\n"))
+	}
+	fields := func(row check.Type, index string, lo, hi int) {
+		for i := lo; i < hi; i++ {
 			field, typ := g.program.Field(row, i)
 			member := user(field)
 			if index == "" {
@@ -294,26 +353,19 @@ func (g *generator) byteHelper(t check.Type) string {
 			child(typ, "."+member+index)
 		}
 	}
-	storage := g.elementType(t)
-	columns := t.Kind() == check.ArrayKind && t.Columns() && encoding.size != 0
-	if columns {
-		// A loop here would let the C compiler keep an address for each
-		// column, which has no limit. The row is a level of its own (5.6),
-		// so the depth of the calls stays that of the type (33.6).
-		g.helperFrames[name+"_row"] = true
-		line(noinlinePrefix+"bool %s_row(chd_bytes *b, const %s *s, %s *d, int64_t i) {", name, storage, storage)
-		fields(t.Elem(), "[i]")
-		line("return true; }")
-	}
-	line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {", name, storage, storage)
-	if encoding.size == 0 {
-		line("(void)b; (void)s; (void)d;")
-	}
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.StructKind:
-		fields(t, "")
+		chunks(name, "", g.program.FieldCount(t), func(lo, hi int) { fields(t, "", lo, hi) })
 	case check.ArrayKind:
+		// Keep column addresses out of the loop's frame. The row is a
+		// level of its own (5.6), so this stays within the depth of 33.6.
+		if t.Columns() && encoding.size != 0 {
+			chunks(name+"_row", ", int64_t i", g.program.FieldCount(t.Elem()), func(lo, hi int) {
+				fields(t.Elem(), "[i]", lo, hi)
+			})
+		}
+		start(name, "")
 		if encoding.integer {
 			line("if (d) {")
 			line("if (%d > b->len - b->pos) return false;", encoding.size)
@@ -322,8 +374,9 @@ func (g *generator) byteHelper(t check.Type) string {
 			line("b->pos += %d;", encoding.size)
 		} else if encoding.size != 0 {
 			line("for (int64_t i = 0; i < %d; ++i) {", t.Length())
-			if columns {
-				line("if (!%s_row(b, s, d, i)) return false;", name)
+			if t.Columns() {
+				loop, call := byteFieldCall(g.program.FieldCount(t.Elem()), name+"_row", "(b, s, d, i)")
+				line("%sif (!%s) return false;", loop, call)
 			} else {
 				child(t.Elem(), "[i]")
 			}
@@ -331,31 +384,45 @@ func (g *generator) byteHelper(t check.Type) string {
 		} else if t.Length() == 0 {
 			line("if (d) __builtin_memset(d, 0, sizeof *d);")
 		}
+		line("return true; }")
 	case check.UnionKind, check.OptionKind, check.ResultKind:
-		line("uint64_t tag;")
-		line("if (d) {")
-		line("if (!chd_take_bytes(b, 4, &tag) || tag >= %d) return false;", t.CaseCount())
-		line("d->tag = (uint32_t)tag;")
-		line("} else { tag = s->tag; chd_put_bytes(b, 4, tag); }")
-		line("switch (tag) {")
-		for tag := range t.CaseCount() {
-			if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) && g.encodingOf(p.typ).size != 0 {
-				path := "." + p.access()
-				if arrayStorage(p.typ) {
-					path += ".e"
-				}
-				line("case %d:", tag)
-				child(p.typ, path)
-				line("break;")
-			}
+		tag := func() {
+			line("uint64_t tag;")
+			line("if (d) {")
+			line("if (!chd_take_bytes(b, 4, &tag) || tag >= %d) return false;", t.CaseCount())
+			line("d->tag = (uint32_t)tag;")
+			line("} else { tag = s->tag; chd_put_bytes(b, 4, tag); }")
 		}
-		line("default: break; }")
+		if t.CaseCount() > byteChunkSize {
+			start(name+"_tag", "")
+			tag()
+			line("return true; }")
+		}
+		chunks(name, "", t.CaseCount(), func(lo, hi int) {
+			if t.CaseCount() > byteChunkSize {
+				line("uint32_t tag = (s ? s : d)->tag;")
+			} else {
+				tag()
+			}
+			line("switch (tag) {")
+			for tag := lo; tag < hi; tag++ {
+				if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) && g.encodingOf(p.typ).size != 0 {
+					path := "." + p.access()
+					if arrayStorage(p.typ) {
+						path += ".e"
+					}
+					line("case %d:", tag)
+					child(p.typ, path)
+					line("break;")
+				}
+			}
+			line("default: break; }")
+		})
 	case check.IntegerKind, check.FloatKind, check.BoolKind, check.LaneKind:
 		panic("scalar bytes must have fixed form")
 	default:
 		panic("unexpected byte type")
 	}
-	line("return true; }")
 	g.pendingBytes.WriteString(body.String())
 	return name
 }
