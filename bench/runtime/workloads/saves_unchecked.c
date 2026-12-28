@@ -192,6 +192,22 @@ static inline OptEnemy enemy_get(const EnemyPool *p, chd_handle h) {
     return out;
 }
 
+static inline OptShot shot_get(const ShotPool *p, chd_handle h) {
+    OptShot out;
+    if (h.id != p->id || h.slot >= p->fresh) {
+        out.tag = 0;
+        return out;
+    }
+    chd_slot e = p->slots[h.slot];
+    if (e.gen != h.gen || (e.row & SLOT_FREE_BIT) != 0) {
+        out.tag = 0;
+        return out;
+    }
+    out.tag = 1;
+    out.val = p->rows[e.row];
+    return out;
+}
+
 static inline OptEnemy enemy_remove(EnemyPool *p, chd_handle h) {
     OptEnemy out;
     if (h.id != p->id || h.slot >= p->fresh) {
@@ -359,7 +375,13 @@ static inline void world_restore(World *w, const WorldSaves *s, int64_t i) {
     }
 }
 
-static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t *kept, int64_t *ops) {
+typedef struct {
+    int64_t frame;
+    chd_handle enemy;
+    chd_handle shot;
+} Abandoned;
+
+static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t *kept, int64_t *ops, Abandoned *abandoned) {
     int64_t digest = 0;
     for (int64_t step = 0; step < steps; step++) {
         uint32_t r = world->rng;
@@ -430,12 +452,14 @@ static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t
             }
         }
 
-        if ((int64_t)world->enemies.len > 32) {
-            int64_t rem_idx = (int64_t)(r >> 8) % (int64_t)world->enemies.len;
+        for (int64_t k = 0; k < 1 + (int64_t)((r >> 18) & 1u); k++) {
+            if (world->enemies.len <= 43) break;
+            int64_t rem_idx = ((int64_t)(r >> 8) + k * 5) % (int64_t)world->enemies.len;
             chd_handle h = enemy_handle_at(&world->enemies, rem_idx);
             (void)enemy_remove(&world->enemies, h);
         }
-        if ((int64_t)world->enemies.len < MAX_ENEMIES) {
+        for (int64_t k = 0; k < 1 + (int64_t)((r >> 19) & 1u); k++) {
+            if (world->enemies.len >= 52) break;
             Enemy e;
             e.x = (float)((int64_t)(r & 127u)) + 8.0f;
             e.y = (float)((int64_t)((r >> 7) & 63u)) + 8.0f;
@@ -445,30 +469,29 @@ static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t
             e.mood = (int64_t)((r >> 16) & 3u);
             (void)enemy_insert(&world->enemies, e);
         }
-
-        for (int64_t k = 0; k < 2; k++) {
-            if ((int64_t)world->shots.len > 64) {
-                int64_t rem_idx = ((int64_t)(r >> 10) + k * 5) % (int64_t)world->shots.len;
-                chd_handle h = shot_handle_at(&world->shots, rem_idx);
-                (void)shot_remove(&world->shots, h);
+        for (int64_t k = 0; k < 1 + (int64_t)((r >> 20) & 3u); k++) {
+            if (world->shots.len <= 87) break;
+            int64_t rem_idx = ((int64_t)(r >> 10) + k * 5) % (int64_t)world->shots.len;
+            chd_handle h = shot_handle_at(&world->shots, rem_idx);
+            (void)shot_remove(&world->shots, h);
+        }
+        for (int64_t k = 0; k < 1 + (int64_t)((r >> 22) & 3u); k++) {
+            if (world->shots.len >= 104) break;
+            OptHandle target;
+            target.tag = 0;
+            if ((int64_t)world->enemies.len > 0 && ((r >> (uint32_t)k) & 3u) != 0) {
+                int64_t ti = ((int64_t)(r >> 6) + k) % (int64_t)world->enemies.len;
+                target.tag = 1;
+                target.val = enemy_handle_at(&world->enemies, ti);
             }
-            if ((int64_t)world->shots.len < MAX_SHOTS) {
-                OptHandle target;
-                target.tag = 0;
-                if ((int64_t)world->enemies.len > 0 && ((r >> (uint32_t)k) & 3u) != 0) {
-                    int64_t ti = ((int64_t)(r >> 6) + k) % (int64_t)world->enemies.len;
-                    target.tag = 1;
-                    target.val = enemy_handle_at(&world->enemies, ti);
-                }
-                Shot s;
-                s.x = world->player_x;
-                s.y = world->player_y;
-                s.vx = (((r >> 2) & 1u) == 0) ? 1.0f : -1.0f;
-                s.vy = (((r >> 3) & 1u) == 0) ? 0.5f : -0.5f;
-                s.life = 40 + (int64_t)((r >> 14) & 31u);
-                s.target = target;
-                (void)shot_insert(&world->shots, s);
-            }
+            Shot s;
+            s.x = world->player_x;
+            s.y = world->player_y;
+            s.vx = (((r >> 2) & 1u) == 0) ? 1.0f : -1.0f;
+            s.vy = (((r >> 3) & 1u) == 0) ? 0.5f : -0.5f;
+            s.life = 40 + (int64_t)((r >> 14) & 31u);
+            s.target = target;
+            (void)shot_insert(&world->shots, s);
         }
 
         world_save(saves, world->frame % MAX_PLACES, world);
@@ -477,9 +500,17 @@ static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t
         }
 
         *ops += 1;
-        if ((*ops % 16) == 0 && *kept >= 4) {
+        int rewinding = (*ops % 16) == 0 && *kept >= 4;
+        if (rewinding) {
             int64_t back = (*kept >= 45) ? (5 + (*ops / 16) % 35) : 3;
             int64_t place = (world->frame - back) % MAX_PLACES;
+            chd_handle enemy = enemy_handle_at(&world->enemies, 0);
+            chd_handle shot = shot_handle_at(&world->shots, 0);
+            *abandoned = (Abandoned){
+                world->frame,
+                enemy_handle_at(&world->enemies, (int64_t)world->enemies.len - 1),
+                shot_handle_at(&world->shots, (int64_t)world->shots.len - 1),
+            };
             world_restore(world, saves, place);
             *kept -= back;
 
@@ -488,6 +519,10 @@ static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t
             digest = wrap_add_i64(wrap_mul_i64(digest, 131), (int64_t)world->rng);
             digest = wrap_add_i64(wrap_mul_i64(digest, 131), (int64_t)(world->player_x * 4.0f));
             digest = wrap_add_i64(wrap_mul_i64(digest, 131), (int64_t)(world->player_y * 4.0f));
+            OptEnemy e_seen = enemy_get(&world->enemies, enemy);
+            OptShot s_seen = shot_get(&world->shots, shot);
+            digest = wrap_add_i64(wrap_mul_i64(digest, 131), e_seen.tag == 1 ? e_seen.val.hp : -1);
+            digest = wrap_add_i64(wrap_mul_i64(digest, 131), s_seen.tag == 1 ? s_seen.val.life : -1);
             for (int64_t i = 0; i < (int64_t)world->enemies.len; i++) {
                 Enemy e = world->enemies.rows[i];
                 int64_t v = (int64_t)(e.x * 4.0f);
@@ -515,6 +550,13 @@ static int64_t run_steps(World *world, WorldSaves *saves, int64_t steps, int64_t
                 v = wrap_add_i64(wrap_mul_i64(v, 17), thp);
                 digest = wrap_add_i64(wrap_mul_i64(digest, 131), v);
             }
+        }
+        // Probe the discarded handles immediately and again on replay.
+        if (rewinding || world->frame == abandoned->frame) {
+            OptEnemy e_seen = enemy_get(&world->enemies, abandoned->enemy);
+            OptShot s_seen = shot_get(&world->shots, abandoned->shot);
+            digest = wrap_add_i64(wrap_mul_i64(digest, 131), e_seen.tag == 1 ? e_seen.val.hp : -1);
+            digest = wrap_add_i64(wrap_mul_i64(digest, 131), s_seen.tag == 1 ? s_seen.val.life : -1);
         }
     }
     return digest;
@@ -571,9 +613,10 @@ static void *bench_main(void *arg) {
 
     int64_t kept = 0;
     int64_t ops = 0;
+    Abandoned abandoned = {-1, enemy_handle_at(&world.enemies, 0), shot_handle_at(&world.shots, 0)};
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
-        int64_t d = run_steps(&world, &saves, COUNT, &kept, &ops);
+        int64_t d = run_steps(&world, &saves, COUNT, &kept, &ops, &abandoned);
         int64_t t1 = clock_ns();
         total = wrap_add_i64(wrap_mul_i64(total, 131), d);
         if (frame >= WARMUP_FRAMES) {

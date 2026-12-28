@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,17 +41,21 @@ func main() {
 	}
 }
 
-// selectWorkloads returns the workload with the name, or all of them for "".
+// selectWorkloads returns the named workloads in order, or all of them for "".
 func selectWorkloads(only string) ([]workloadSpec, error) {
 	if only == "" {
 		return defaultWorkloads, nil
 	}
-	for _, w := range defaultWorkloads {
-		if w.name == only {
-			return []workloadSpec{w}, nil
+	names := strings.Split(only, ",")
+	selected := make([]workloadSpec, 0, len(names))
+	for _, name := range names {
+		i := slices.IndexFunc(defaultWorkloads, func(w workloadSpec) bool { return w.name == name })
+		if i < 0 {
+			return nil, fmt.Errorf("unknown workload %q", name)
 		}
+		selected = append(selected, defaultWorkloads[i])
 	}
-	return nil, fmt.Errorf("unknown workload %q", only)
+	return selected, nil
 }
 
 func runAll(runs int, ratiosOut string, offset int, only string) error {

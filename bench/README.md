@@ -55,8 +55,8 @@ go run ./bench/runtime
 # Change repetitions per place
 go run ./bench/runtime -runs 3
 
-# One workload only
-go run ./bench/runtime -only sprites
+# Selected workloads
+go run ./bench/runtime -only saves,bytes
 
 # D19 acceptance check (5 processes, 3 repetitions per place; about 15 minutes)
 go run ./bench/runtime -accept

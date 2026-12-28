@@ -1287,6 +1287,116 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 	}
 }
 
+// TestSavesChecksumNoticesFaults removes one part of the pool state handling
+// at a time. The run crosses restores and replays them (32.4).
+func TestSavesChecksumNoticesFaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "saves_checked.c", 64, 0, 1)
+	// Give omitted writes defined bytes in the fault trials.
+	base = bytes.ReplaceAll(base, []byte("malloc((size_t)cap_bytes)"), []byte("calloc(1, (size_t)cap_bytes)"))
+	origSum := runCChecksum(t, dir, "saves_orig", base, 1)
+	unchecked := readPatchedWorkloadC(t, "saves_unchecked.c", 64, 0, 1)
+	if want := runCChecksum(t, dir, "saves_ref", unchecked, 1); origSum != want {
+		t.Fatalf("checked checksum = %s, unchecked checksum = %s", origSum, want)
+	}
+	for _, tc := range []struct {
+		name string
+		omit []string
+	}{
+		{"restore_shot_slots", []string{
+			"        memcpy(w->shots.slots, p, (size_t)w->shots.fresh * sizeof(chd_slot));",
+		}},
+		{"restore_low", []string{
+			"    w->enemies.low = e_low;",
+			"    w->shots.low = s_low;",
+		}},
+		{"restore_free", []string{
+			"    w->enemies.free = saved.enemies.free;",
+			"    w->shots.free = saved.shots.free;",
+		}},
+		{"insert_generation", []string{
+			"    if (p->slots[s].gen < p->low) p->slots[s].gen = p->low;",
+		}},
+		{"save_shot_slots", []string{
+			"        memcpy(p, w->shots.slots, (size_t)w->shots.fresh * sizeof(chd_slot));",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mut := base
+			for _, line := range tc.omit {
+				want := 1
+				if tc.name == "insert_generation" {
+					want = 2
+				}
+				if n := bytes.Count(mut, []byte(line)); n != want {
+					t.Fatalf("saves_checked.c: found %d copies of %q, want %d", n, line, want)
+				}
+				mut = bytes.ReplaceAll(mut, []byte(line), nil)
+			}
+			if sum := runCChecksum(t, dir, tc.name, mut, 1); sum == origSum {
+				t.Fatalf("checksum stayed %s", origSum)
+			}
+		})
+	}
+}
+
+// TestBytesCheckedValidation exercises 33.1, 33.3 and the R0504 stop of 33.6
+// with inputs that the timed workload never produces.
+func TestBytesCheckedValidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "bytes_checked.c", 10, 0, 1)
+	const main = "int main(void) { return run_on_stack(bench_main); }"
+	if bytes.Count(base, []byte(main)) != 1 {
+		t.Fatal("bytes_checked.c: missing main")
+	}
+	for _, tc := range []struct {
+		name string
+		body string
+		exit int
+	}{
+		{"invalid_bool", `
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    data[1 + 11] = 2;
+    int64_t at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    return r.tag != 0 || at != 1;
+`, 0},
+		{"noncanonical_nan", `
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    int64_t at = 1;
+    put_u32_le(data + 1 + 24, 0x7FC00000u);
+    OptRecord canonical = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    if (canonical.tag != 1 || at != sizeof(data)) return 2;
+    put_u32_le(data + 1 + 24, 0x7FC00001u);
+    at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    return r.tag != 0 || at != 1;
+`, 0},
+		{"append_capacity", `
+    /* Backing storage fits the write even if the logical capacity check fails. */
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    ListU8 out = {data, 1, sizeof(data) - 1};
+    Record r = {0};
+    append_record_bytes(&out, &r);
+    return 0;
+`, 101},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := bytes.Replace(base, []byte(main), []byte("int main(void) {"+tc.body+"}\n"), 1)
+			bin := compileC(t, dir, tc.name, src)
+			if got := runCExitCode(t, bin); got != tc.exit {
+				t.Fatalf("exit code = %d, want %d", got, tc.exit)
+			}
+		})
+	}
+}
+
 // TestSavesAndBytesBudgetBoundaries checks rule 11.3 stack-budget boundaries
 // for each call of a timed helper in saves_checked.c and bytes_checked.c.
 func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
@@ -1305,7 +1415,7 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 		{
 			file:   "saves_checked.c",
 			name:   "run_steps",
-			cost:   4326,
+			cost:   5539,
 			calls:  1,
 			before: "        if (chd_used + COST_RUN_STEPS > CHD_BUDGET) stop_now();\n",
 			reset:  "        chd_used -= COST_RUN_STEPS;\n",
@@ -1327,8 +1437,8 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 			reset:  "            chd_used -= COST_DECODE_PASS;\n",
 		},
 	} {
-		// Each frame has one of the calls, in turn.
-		base := readPatchedWorkloadC(t, tc.file, 16, 0, tc.calls)
+		// One frame reaches each call site, including both directions in bytes.
+		base := readPatchedWorkloadC(t, tc.file, 16, 0, 1)
 		constName := "COST_" + strings.ToUpper(tc.name)
 		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
 			constName, tc.cost, constName)

@@ -20,10 +20,13 @@ per-frame arena reuse; `particles_columns` measures v0.0.5 columns;
 `sprites` measures v0.1.0 drawing through a linked C file (`sprites_draw.c`)
 with a pool, a frame-arena `List[Rect]` and `@noalloc` update and draw functions;
 `maps` measures v0.1.0 `Map[i32, i64]` lookups, value replacements, remove/put
-churn and `m.values` traversal in an arena; `saves` measures v0.2.0 `Saves[T]`
-(`save` and `restore` over a ~9.5 kB two-pool game state in 60 places); `bytes`
-measures v0.2.0 `append_bytes` and `read_bytes` over a `List[Record]` of
-36-byte serialized (40-byte in-memory) structs.
+churn and `m.values` traversal in an arena. In `saves`, each of 60 places
+reserves 9,584 bytes. A save copies the 112-byte world, 48–52 used enemy slots
+and 96–104 used shot slots (12 bytes each), and 44–52 live enemy rows
+(32 bytes each) and 88–104 live shot rows (40 bytes each). The default run
+copies 6,912–7,808 bytes per save. A restore copies back the used slots and
+live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists and a
+360,000-byte buffer across ten encode and decode passes per frame.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -40,8 +43,8 @@ measures v0.2.0 `append_bytes` and `read_bytes` over a `List[Record]` of
 | `particles_lanes` | Update and bounce off two posts with `f32x8`, `f32x4`, masks, and a scalar rest, in `@noalloc` functions that take whole columns | 500,003 | 1.05x | 1.10x |
 | `sprites` | Update integer sprites in a `Pool[Sprite]` (move, bounce off room walls, count down timer), build a `List[Rect]` in a frame arena, and draw via shared C `sprites_draw.c` | 64,000 | 1.05x | 1.50x |
 | `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
-| `saves` | Step loop over a two-pool `World` (64 enemies, 128 shots, ~9.5 kB) that mutates, inserts, removes, saves into 60 places (`save`) and periodically restores an earlier place (`restore`) | 800 | 1.05x | 1.50x |
-| `bytes` | Round-trip `append_bytes` and `read_bytes` over a `List[Record]` (integers, `bool`, `f32`, `Vec3`, `[8]u8`; 36 serialized bytes, 40 in memory) | 10,000 | 1.05x | 1.50x |
+| `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
+| `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -75,15 +78,15 @@ code placement only, not data or stack placement.
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
 frame time near 200 µs (`integers`, `slices`, `particles_soa`) is therefore
-exact only to about 0.5%, one of `collision` (~800 µs) to about 0.12%.
+exact only to about 0.5%, one near 320 µs (`bytes` in C) to about 0.3%, and
+one of `collision` (~800 µs) to about 0.12%.
 
 ## Checks in the checked C
 
-In the timed loops, the checked C leaves out a check only where 30.2 proves it
-needless for the same expression of the `.chi` source, that is, where
-`chidoli check --checks` does not list it. Outside of them, a row that one sum
-reads several times is checked once. When a `.chi` source or section 30 changes,
-compare the two again:
+In the timed loops, the checked C follows the checks listed by
+`chidoli check --checks` under 30.2 and the Differences below. Outside those
+loops, a row that one sum reads several times is checked once. When a `.chi`
+source or section 30 changes, compare the two again:
 
 | Workload | Checks kept | Left out, by item of 30.2 |
 | --- | --- | --- |
@@ -99,7 +102,7 @@ compare the two again:
 | `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
 | `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | `x / tile_size`, `y / tile_size` (2, 3); `row * room_width + col` (1) |
 | `maps` | overflow of `found`, `absent`, `offset + k`, `batch - 1 - k`, `offset + rev`, `frame + k`; zero check of `% n`; bounds of `live_keys[pos]`; map capacity in `put` | bounds of `lookup_keys[i]` and `values[i]` (7); overflow of `% n` (3); `i64(key)` (5) |
-| `saves` | `save` index (R0201) and pool-id (R0510) checks; `restore` index (R0201), pool-id (R0510) and empty-place (R0509) checks; pool `insert` lowest-generation and capacity checks (R0506); `handle_at` and row bounds checks; zero checks of `% en_len`, `% sh_len`, `% world.enemies.rows.len`, `% world.shots.rows.len`; overflow of `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, `world.frame - back`; `f32` → `i64` conversion checks in restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); `k * 7`, `k * 11`, `k * 5`, `i64(r)` (1, 5); shifts by constants (4) |
+| `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
 
 ## Differences between Chidoli and C baselines
@@ -127,4 +130,7 @@ sections 14.7 and 14.9 not replicated in C:
   and the linear search are the C's own choice, as 25.6 leaves them to Chidoli's
   compiler. The mask makes the target harder. Compare the two again when the
   compiler's map changes.
+- Checked C in `bytes` makes one range check for all 36 bytes of a record.
+  The encoded size is constant, so rule 33.6 of specification revision 5
+  lets the compiler do the same.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

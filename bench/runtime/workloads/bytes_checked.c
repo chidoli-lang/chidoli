@@ -2,13 +2,15 @@
 #include <math.h>
 #include <stdbool.h>
 
-#define COUNT 10000
+#define COUNT 100000
+#define ROUND_TRIPS 5
+#define BATCH ((COUNT + 2 * ROUND_TRIPS - 1) / (2 * ROUND_TRIPS))
 #define WARMUP_FRAMES 50
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 3098 + 16*MEASURED_FRAMES */
-#define COST_MAIN ((int64_t)(3098 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: main = 3153 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(3153 + 16 * MEASURED_FRAMES))
 /* Rule 11.3: encode_pass = 368 */
 #define COST_ENCODE_PASS ((int64_t)368)
 /* Rule 11.3: decode_pass = 805 */
@@ -244,7 +246,7 @@ static int64_t decode_pass(SliceU8 data, ListRecord *dst, int64_t n, uint8_t ste
 static void *bench_main(void *arg) {
     (void)arg;
     chd_used = COST_MAIN;
-    int64_t cap_bytes = COUNT * 128 + 4096;
+    int64_t cap_bytes = BATCH * 128 + 4096;
     if (cap_bytes < 0 || cap_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
     uint8_t *buf_mem = (uint8_t *)malloc((size_t)cap_bytes);
     if (buf_mem == NULL) _Exit(104);
@@ -255,11 +257,11 @@ static void *bench_main(void *arg) {
     memset(times, 0, sizeof(times));
     int64_t total = 0;
 
-    ListRecord a = alloc_list_record(&mem, COUNT);
-    ListRecord b = alloc_list_record(&mem, COUNT);
-    ListU8 buf = alloc_list_u8(&mem, COUNT * RECORD_BYTES);
+    ListRecord a = alloc_list_record(&mem, BATCH);
+    ListRecord b = alloc_list_record(&mem, BATCH);
+    ListU8 buf = alloc_list_u8(&mem, BATCH * RECORD_BYTES);
     int64_t bias = clock_ns() < 0 ? 1 : 0;
-    for (int64_t i = 0; i < COUNT; i++) {
+    for (int64_t i = 0; i < BATCH; i++) {
         Record rec;
         rec.id = i * 17 + 1 + bias;
         rec.kind = (uint16_t)((i * 31 + bias) & 65535);
@@ -279,7 +281,7 @@ static void *bench_main(void *arg) {
         uint8_t step = (uint8_t)((frame % 7) + 1);
         int64_t t0 = clock_ns();
         int64_t d = 0;
-        if ((frame & 1) == 0) {
+        for (int64_t trip = 0; trip < ROUND_TRIPS; trip++) {
             if (chd_used + COST_ENCODE_PASS > CHD_BUDGET) stop_now();
             chd_used += COST_ENCODE_PASS;
             encode_pass(&a, &buf);
@@ -287,17 +289,16 @@ static void *bench_main(void *arg) {
             SliceU8 view = {buf.p, buf.len};
             if (chd_used + COST_DECODE_PASS > CHD_BUDGET) stop_now();
             chd_used += COST_DECODE_PASS;
-            d = decode_pass(view, &b, COUNT, step);
+            d = wrap_add_i64(d, decode_pass(view, &b, BATCH, step));
             chd_used -= COST_DECODE_PASS;
-        } else {
             if (chd_used + COST_ENCODE_PASS > CHD_BUDGET) stop_now();
             chd_used += COST_ENCODE_PASS;
             encode_pass(&b, &buf);
             chd_used -= COST_ENCODE_PASS;
-            SliceU8 view = {buf.p, buf.len};
+            view = (SliceU8){buf.p, buf.len};
             if (chd_used + COST_DECODE_PASS > CHD_BUDGET) stop_now();
             chd_used += COST_DECODE_PASS;
-            d = decode_pass(view, &a, COUNT, step);
+            d = wrap_add_i64(d, decode_pass(view, &a, BATCH, step));
             chd_used -= COST_DECODE_PASS;
         }
         int64_t t1 = clock_ns();

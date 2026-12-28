@@ -445,7 +445,7 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 		{name: "sprites", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, linkFile: "sprites_draw.c"},
 		{name: "maps", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 		{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
-		{name: "bytes", count: 10000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	}
 	if len(defaultWorkloads) != len(want) {
 		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))

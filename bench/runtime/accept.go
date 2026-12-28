@@ -22,7 +22,7 @@ const (
 	acceptPlaceRuns  = 3
 	acceptRuns       = 5
 	placeRatioRelTol = 1e-9
-	usageLine        = "usage: runtime [-runs N] [-only NAME] | runtime -accept"
+	usageLine        = "usage: runtime [-runs N] [-only NAME[,NAME...]] | runtime -accept"
 )
 
 type cliConfig struct {
@@ -94,7 +94,7 @@ func parseArgs(args []string) (cliConfig, error) {
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
 	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version runs first at each place")
-	fs.StringVar(&cfg.only, "only", "", "run only the named workload")
+	fs.StringVar(&cfg.only, "only", "", "run only the named workloads (comma-separated)")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err

@@ -26,6 +26,12 @@ struct World {
     rng: u32
 }
 
+struct Abandoned {
+    frame: i64
+    enemy: Handle[Enemy]
+    shot: Handle[Shot]
+}
+
 let max_enemies: i64 = 64
 let max_shots: i64 = 128
 let max_places: i64 = 60
@@ -34,7 +40,7 @@ let count: i64 = 800
 let warmup_frames: i64 = 50
 let measured_frames: i64 = 1000
 
-fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i64, ops: mut i64) -> i64 {
+fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i64, ops: mut i64, abandoned: mut Abandoned) -> i64 {
     var digest: i64 = 0
     for step in 0..steps {
         var r = world.rng
@@ -109,12 +115,18 @@ fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i6
             }
         }
 
-        if world.enemies.rows.len > 32 {
-            let rem_idx = i64(r >> 8) % world.enemies.rows.len
+        for k in 0..(1 + i64((r >> 18) & 1)) {
+            if world.enemies.rows.len <= 43 {
+                break
+            }
+            let rem_idx = (i64(r >> 8) + k * 5) % world.enemies.rows.len
             let h = handle_at(world.enemies, rem_idx)
             let gone = remove(mut world.enemies, h)
         }
-        if world.enemies.rows.len < max_enemies {
+        for k in 0..(1 + i64((r >> 19) & 1)) {
+            if world.enemies.rows.len >= 52 {
+                break
+            }
             let e = Enemy{
                 x: f32(i64(r & 127)) + 8.0,
                 y: f32(i64((r >> 7) & 63)) + 8.0,
@@ -126,28 +138,32 @@ fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i6
             let h = insert(mut world.enemies, e)
         }
 
-        for k in 0..2 {
-            if world.shots.rows.len > 64 {
-                let rem_idx = (i64(r >> 10) + k * 5) % world.shots.rows.len
-                let h = handle_at(world.shots, rem_idx)
-                let gone = remove(mut world.shots, h)
+        for k in 0..(1 + i64((r >> 20) & 3)) {
+            if world.shots.rows.len <= 87 {
+                break
             }
-            if world.shots.rows.len < max_shots {
-                var target: Option[Handle[Enemy]] = None
-                if world.enemies.rows.len > 0 and ((r >> u32(k)) & 3) != 0 {
-                    let ti = (i64(r >> 6) + k) % world.enemies.rows.len
-                    target = Some(handle_at(world.enemies, ti))
-                }
-                let s = Shot{
-                    x: world.player_x,
-                    y: world.player_y,
-                    vx: select(((r >> 2) & 1) == 0, 1.0, -1.0),
-                    vy: select(((r >> 3) & 1) == 0, 0.5, -0.5),
-                    life: 40 + i64((r >> 14) & 31),
-                    target: target,
-                }
-                let h = insert(mut world.shots, s)
+            let rem_idx = (i64(r >> 10) + k * 5) % world.shots.rows.len
+            let h = handle_at(world.shots, rem_idx)
+            let gone = remove(mut world.shots, h)
+        }
+        for k in 0..(1 + i64((r >> 22) & 3)) {
+            if world.shots.rows.len >= 104 {
+                break
             }
+            var target: Option[Handle[Enemy]] = None
+            if world.enemies.rows.len > 0 and ((r >> u32(k)) & 3) != 0 {
+                let ti = (i64(r >> 6) + k) % world.enemies.rows.len
+                target = Some(handle_at(world.enemies, ti))
+            }
+            let s = Shot{
+                x: world.player_x,
+                y: world.player_y,
+                vx: select(((r >> 2) & 1) == 0, 1.0, -1.0),
+                vy: select(((r >> 3) & 1) == 0, 0.5, -0.5),
+                life: 40 + i64((r >> 14) & 31),
+                target: target,
+            }
+            let h = insert(mut world.shots, s)
         }
 
         save(mut saves, world.frame % max_places, world)
@@ -156,9 +172,17 @@ fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i6
         }
 
         ops += 1
-        if ops % 16 == 0 and kept >= 4 {
+        let rewinding = ops % 16 == 0 and kept >= 4
+        if rewinding {
             let back = select(kept >= 45, 5 + (ops / 16) % 35, 3)
             let place = (world.frame - back) % max_places
+            let enemy = handle_at(world.enemies, 0)
+            let shot = handle_at(world.shots, 0)
+            abandoned = Abandoned{
+                frame: world.frame,
+                enemy: handle_at(world.enemies, world.enemies.rows.len - 1),
+                shot: handle_at(world.shots, world.shots.rows.len - 1),
+            }
             restore(mut world, saves, place)
             kept -= back
 
@@ -167,6 +191,22 @@ fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i6
             digest = wrapping_add(wrapping_mul(digest, 131), i64(world.rng))
             digest = wrapping_add(wrapping_mul(digest, 131), i64(world.player_x * 4.0))
             digest = wrapping_add(wrapping_mul(digest, 131), i64(world.player_y * 4.0))
+            var hp: i64 = -1
+            match get(world.enemies, enemy) {
+                Some(e) {
+                    hp = e.hp
+                }
+                None {}
+            }
+            digest = wrapping_add(wrapping_mul(digest, 131), hp)
+            var life: i64 = -1
+            match get(world.shots, shot) {
+                Some(s) {
+                    life = s.life
+                }
+                None {}
+            }
+            digest = wrapping_add(wrapping_mul(digest, 131), life)
             for i in 0..world.enemies.rows.len {
                 let e = world.enemies.rows[i]
                 var v = i64(e.x * 4.0)
@@ -199,6 +239,26 @@ fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i6
                 v = wrapping_add(wrapping_mul(v, 17), thp)
                 digest = wrapping_add(wrapping_mul(digest, 131), v)
             }
+        }
+        // The last insert of each pool came after the save. It stays stale
+        // both just after restore and when this frame number is reached again.
+        if rewinding or world.frame == abandoned.frame {
+            var hp: i64 = -1
+            match get(world.enemies, abandoned.enemy) {
+                Some(e) {
+                    hp = e.hp
+                }
+                None {}
+            }
+            digest = wrapping_add(wrapping_mul(digest, 131), hp)
+            var life: i64 = -1
+            match get(world.shots, abandoned.shot) {
+                Some(s) {
+                    life = s.life
+                }
+                None {}
+            }
+            digest = wrapping_add(wrapping_mul(digest, 131), life)
         }
     }
     return digest
@@ -249,9 +309,14 @@ fn main() {
 
         var kept: i64 = 0
         var ops: i64 = 0
+        var abandoned = Abandoned{
+            frame: -1,
+            enemy: handle_at(world.enemies, 0),
+            shot: handle_at(world.shots, 0),
+        }
         for frame in 0..(warmup_frames + measured_frames) {
             let t0 = clock_ns()
-            let d = run_steps(mut world, mut saves, count, mut kept, mut ops)
+            let d = run_steps(mut world, mut saves, count, mut kept, mut ops, mut abandoned)
             let t1 = clock_ns()
             total = wrapping_add(wrapping_mul(total, 131), d)
             if frame >= warmup_frames {
