@@ -477,6 +477,102 @@ func TestLeftOver(t *testing.T) {
 	}
 }
 
+// A program can leave the process group, and clear its environment or make it
+// unreadable. It is ended all the same (#1078).
+func TestLeftOverWithoutMark(t *testing.T) {
+	linuxOnly(t)
+	const child = `package interp
+
+import (
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const file, clear = FILE, CLEAR
+
+func TestStart(t *testing.T) {
+	if os.Getenv("CHILD") != "" {
+		const setDumpable = 4 // PR_SET_DUMPABLE of linux/prctl.h
+		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, setDumpable, 0, 0); !clear && errno != 0 {
+			t.Fatal(errno)
+		}
+		_ = os.WriteFile(file+".new", []byte(strconv.Itoa(os.Getpid())), 0o600)
+		_ = os.Rename(file+".new", file)
+		time.Sleep(5 * time.Minute)
+		return
+	}
+	c := exec.Command(os.Args[0], "-test.run=TestStart")
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Env = []string{"CHILD=1"}
+	if !clear {
+		c.Env = append(os.Environ(), c.Env...)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3000 {
+		if _, err := os.Stat(file); err == nil {
+			text, err := os.ReadFile("/proc/" + strconv.Itoa(c.Process.Pid) + "/environ")
+			if os.Getuid() != 0 && (err == nil) != clear || strings.Contains(string(text), "MARKER=") && clear {
+				t.Fatalf("environment %q, error %v", text, err)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the child did not start")
+}
+`
+	for name, clear := range map[string]bool{"unreadable": false, "cleared": true} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "pid")
+			text := strings.NewReplacer("FILE", strconv.Quote(file), "CLEAR", strconv.FormatBool(clear), "MARKER", marker).Replace(child)
+			g := &goCommand{ctx: context.Background(), root: module(t, map[string]string{"interp/i_test.go": text})}
+			if outcome, by, err := g.test([]string{"./interp/..."}); outcome != passed || err != nil {
+				t.Errorf("outcome %v, %s, error %v", outcome, by, err)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// run has waited for its end and taken its result.
+			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				t.Errorf("the child is still there: %v", err)
+			}
+		})
+	}
+}
+
+// A process that does not end is an error, not left without a word.
+func TestKillRefused(t *testing.T) {
+	proc, killWait = t.TempDir(), 50*time.Millisecond
+	defer func() { proc, killWait = "/proc", 10*time.Second }()
+	if err := killMarked("M=1"); err != nil {
+		t.Errorf("without a process: %v", err)
+	}
+	// No process has this number, so ending it changes nothing in the list.
+	dir := filepath.Join(proc, strconv.Itoa(1<<30))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "environ"), []byte("M=1\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := killMarked("M=1"); err == nil || !strings.Contains(err.Error(), "do not end") {
+		t.Errorf("error %v", err)
+	}
+}
+
 // Only a failed test or a crash of the test program notices a fault.
 func TestOutcomes(t *testing.T) {
 	const head = "package interp\n\nimport (\n\t\"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar _, _ = os.Exit, syscall.Kill\n\n"
@@ -679,8 +775,8 @@ func TestWatchOfEndlessTest(t *testing.T) {
 	}
 }
 
-// A process whose parent ends stays below this one, so that it counts if it
-// cannot be read, and leaves nothing behind once it has ended.
+// A process whose parent ends stays below this one, so it is ended after a
+// command, also without the mark, and leaves nothing behind.
 func TestOrphans(t *testing.T) {
 	linuxOnly(t)
 	g := &goCommand{ctx: context.Background(), root: module(t, nil)}
@@ -700,20 +796,13 @@ func TestOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if above, err := parent(orphan); above != os.Getpid() || err != nil || !mayDescend(orphan) {
-		t.Errorf("the parent of the orphan is %d, error %v", above, err)
+	above, err := parent(orphan)
+	if ours, unread := descends(orphan); above != os.Getpid() || err != nil || !ours || unread != nil {
+		t.Errorf("the parent of the orphan is %d, errors %v, %v", above, err, unread)
 	}
-	if err := syscall.Kill(orphan, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; ; i++ {
-		run()
-		if err := syscall.Kill(orphan, 0); errors.Is(err, syscall.ESRCH) {
-			return
-		}
-		if i == 20 {
-			t.Fatal("the orphan has ended, but is still listed")
-		}
+	run()
+	if err := syscall.Kill(orphan, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the orphan is still listed: %v", err)
 	}
 }
 
@@ -802,30 +891,54 @@ func TestMemoryOf(t *testing.T) {
 	}
 	write(two, "statm", "100 3 7 6 0 5 0\n")
 	// The environment cannot be read: a directory in its place fails for every
-	// user. That matters only if this process started it or an ancestor of it.
+	// user. The process counts if this one started it or an ancestor of it.
 	// The session, the fourth entry, says nothing: GitHub's runner has another
 	// process in the session of a job that cannot be read.
 	const unread, middle, lost = 1<<30 + 4, 1<<30 + 5, 1<<30 + 6
 	self := os.Getpid()
 	write(1, "stat", "1 (init) S 0 1 1 0\n")
 	write(middle, "stat", fmt.Sprintf("%d (a) S %d 9 77 0\n", middle, self))
-	if err := os.MkdirAll(filepath.Join(proc, strconv.Itoa(unread), "environ"), 0o700); err != nil {
+	write(unread, "statm", "100 4 7 6 0 5 0\n")
+	environ := filepath.Join(proc, strconv.Itoa(unread), "environ")
+	if err := os.MkdirAll(environ, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for stat, fails := range map[string]bool{
-		"9 (a) S 1 9 77 0\n":                            false, // of the system, in this session
-		"9 (a) b) S 1 9 77 0\n":                         false,
-		fmt.Sprintf("9 (a) S %d 9 77 0\n", self):        true,
-		fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):     true,  // in a session of its own
-		fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):      true,  // started by what this one started
-		fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):        false, // its parent has just ended
-		fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):        false, // ended, so without memory
-		fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)): true,  // a circle: not to be told
-		"9 (a) S\n": true,
-	} {
-		write(unread, "stat", stat)
-		if got, err := memoryOf("M=1"); (err != nil) != fails || got != 23*page {
-			t.Errorf("a process that cannot be read, %q: %d, error %v", stat, got, err)
+	type origin int
+	const (
+		foreign origin = iota
+		ours
+		unknown
+	)
+	for _, cleared := range []bool{false, true} {
+		if cleared {
+			if err := os.Remove(environ); err != nil {
+				t.Fatal(err)
+			}
+			write(unread, "environ", "")
+		}
+		for stat, want := range map[string]origin{
+			"9 (a) S 1 9 77 0\n":                            foreign, // of the system, in this session
+			"9 (a) b) S 1 9 77 0\n":                         foreign,
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", self):        ours,
+			fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):     ours,    // in a session of its own
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):      ours,    // started by what this one started
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):        foreign, // its parent stays hidden
+			fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):        foreign, // ended, so without memory
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)): unknown, // a circle
+			"9 (a) S\n": unknown,
+		} {
+			write(unread, "stat", stat)
+			sum := 23 * page
+			if want == ours {
+				sum += 4 * page
+			}
+			if got, err := memoryOf("M=1"); (err != nil) != (want == unknown) || got != sum {
+				t.Errorf("cleared %t, %q: %d, error %v; want %d", cleared, stat, got, err, sum)
+			}
+			pids, _ := marked("M=1")
+			if slices.Contains(pids, unread) != (want == ours) {
+				t.Errorf("cleared %t, %q: processes %v", cleared, stat, pids)
+			}
 		}
 	}
 }

@@ -272,7 +272,7 @@ var errMemory = errors.New("the limit on memory")
 // run writes the output of the command to stdout. It returns an
 // *exec.ExitError if the command ended with a failure, the error of the
 // context if the time is over, errMemory at the limit on memory, and another
-// error if the memory could not be watched.
+// error if the memory could not be watched or a process could not be ended.
 func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err error) {
 	cmd := exec.CommandContext(g.ctx, "go", args...)
 	cmd.Dir = g.root
@@ -306,8 +306,11 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 	if s := cmd.ProcessState; s != nil {
 		g.cpu += s.UserTime() + s.SystemTime()
 	}
-	killMarked(mark)
+	left := killMarked(mark)
 	reapOrphans()
+	if stopped == nil || errors.Is(stopped, errMemory) && left != nil {
+		stopped = left
+	}
 	return errOut.Bytes(), first(err, stopped, g.ctx.Err())
 }
 
@@ -325,8 +328,8 @@ func first(ended, stopped, over error) error {
 	return ended
 }
 
-// watch looks ten times a second at how much memory the processes with the
-// mark take. It ends them all, and returns an error, at the limit or if it
+// watch looks ten times a second at how much memory the processes of the
+// command take. It ends them all, and returns an error, at the limit or if it
 // cannot look three times in a row (a process that starts a program may not be
 // readable for a moment): without a limit one fault could end the whole run
 // (#1078). The group of the command is ended also if /proc cannot be read.
@@ -352,7 +355,7 @@ func (g *goCommand) watch(group int, mark string, ended <-chan struct{}) error {
 			default:
 				_ = syscall.Kill(-group, syscall.SIGKILL)
 			}
-			killMarked(mark)
+			_ = killMarked(mark) // run does it again and tells what is left.
 			return err
 		}
 		select {
@@ -377,7 +380,7 @@ func (g *goCommand) look(mark string) error {
 	return err
 }
 
-// memoryOf adds up the memory of the processes with the mark, in bytes, those
+// memoryOf adds up the memory of the processes of a command, in bytes, those
 // that it can read also with an error. What two of them share counts twice;
 // what is swapped out does not count.
 func memoryOf(mark string) (int64, error) {
@@ -409,29 +412,42 @@ func memoryOf(mark string) (int64, error) {
 
 // killMarked ends what a command left running, also one that passed. The tests
 // start programs in process groups of their own, so the group of the go
-// command is not enough.
-func killMarked(mark string) {
-	for range 100 {
-		found := false
-		pids, _ := marked(mark) // watch has said what cannot be read.
+// command is not enough. It returns an error if one does not end: it would
+// take memory beside the next command, and nothing would watch it.
+func killMarked(mark string) error {
+	for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		// watch has said what cannot be read.
+		pids, _ := marked(mark)
+		if len(pids) == 0 {
+			return nil
+		}
+		why := errors.New("they are still there")
 		for _, pid := range pids {
 			// Again and again, since it may start another one meanwhile.
-			found = syscall.Kill(pid, syscall.SIGKILL) == nil || found
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !gone(err) {
+				why = err
+			}
 		}
-		if !found {
-			return
+		// The system can take a while to free much memory.
+		if time.Since(began) > killWait {
+			return fmt.Errorf("processes %v do not end: %w", pids, why)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// killWait is how long killMarked waits. Only a test changes it.
+var killWait = 10 * time.Second
 
 // gone says whether reading failed because the process has ended.
 func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) }
 
-// marked lists the other processes with the mark in their environment, those
-// that it can read also with an error. It looks in /proc, so main refuses to run
-// on other systems. A process that cannot be read is an error only if this one
-// started it or an ancestor of it: a system has others, also in this session.
+// marked lists the processes of a command: those with the mark in their
+// environment and those that come from this process, those that it can tell also
+// with an error. A program can clear its environment, or change its user or its
+// settings so that no other can read it, so the mark alone is not enough. This
+// process starts nothing but commands, one at a time. It looks in /proc, so
+// main refuses to run on other systems. A process whose origin is unknown is an
+// error, but not in the list: it could be another program of the system.
 func marked(mark string) (pids []int, err error) {
 	entries, err := os.ReadDir(proc)
 	for _, entry := range entries {
@@ -439,35 +455,42 @@ func marked(mark string) (pids []int, err error) {
 		if notNumber != nil || pid == os.Getpid() {
 			continue
 		}
-		environment, unread := os.ReadFile(filepath.Join(proc, entry.Name(), "environ"))
-		if unread != nil {
-			if !gone(unread) && mayDescend(pid) {
+		environment, _ := os.ReadFile(filepath.Join(proc, entry.Name(), "environ"))
+		ours := slices.Contains(strings.Split(string(environment), "\x00"), mark)
+		if !ours {
+			var unread error
+			if ours, unread = descends(pid); unread != nil {
 				err = unread
 			}
-			continue
 		}
-		if slices.Contains(strings.Split(string(environment), "\x00"), mark) {
+		if ours {
 			pids = append(pids, pid)
 		}
 	}
 	return pids, err
 }
 
-// mayDescend says whether a process comes from this one, or cannot be told
-// apart from one that does. If an ancestor ends, its children become those of
-// this process (adoptOrphans).
-func mayDescend(pid int) bool {
+// descends says whether a process comes from this one. If an ancestor ends, its
+// children become those of this process (adoptOrphans), so it looks again from
+// the start, up to three times: an ancestor of another user can stay hidden.
+// One that has ended itself does not count.
+func descends(pid int) (bool, error) {
+	at, tries := pid, 0
 	for range 1000 { // Numbers used again meanwhile could make a circle.
-		above, err := parent(pid)
+		above, err := parent(at)
 		switch {
+		case gone(err) && at != pid && tries < 3:
+			above, tries = pid, tries+1
 		case gone(err) || err == nil && above == 0:
-			return false
-		case err != nil || above == os.Getpid():
-			return true
+			return false, nil
+		case err != nil:
+			return false, err
+		case above == os.Getpid():
+			return true, nil
 		}
-		pid = above
+		at = above
 	}
-	return true
+	return false, fmt.Errorf("the ancestors of process %d make a circle", pid)
 }
 
 // parent reads the number of the parent of a process, the second entry after

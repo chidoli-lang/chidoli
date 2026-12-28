@@ -7,7 +7,7 @@ import (
 
 // adoptOrphans makes the system give this process the children of a process
 // that ends, if it comes from this one. So each process that a command
-// started stays below this one, also when it is left alone (mayDescend).
+// started stays below this one, also when it is left alone (descends).
 func adoptOrphans() error {
 	const setChildSubreaper = 36 // PR_SET_CHILD_SUBREAPER of linux/prctl.h
 	_, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, setChildSubreaper, 1, 0)
