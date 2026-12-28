@@ -15,17 +15,17 @@ input. Games and simulations are the first targets.
 > a file, has one owner, and the compiler checks that it is closed exactly
 > once, unless the program stops with an error first. It also checks that a
 > function marked `@noalloc` takes no new memory from the system or an arena;
-> for a C function the mark is a promise, and [section
-> 29](spec/v0.2.0/29-noalloc.md) names what does not count. Checks that ranges
+> for a C function the mark is a promise, and [section 29](spec/v0.2.0/29-noalloc.md) names what does not count. Checks that ranges
 > of integers prove needless are left out. The state of pools, or of a struct
 > that holds them, can be kept in memory and put back later, and an old handle
-> never finds an element that took the place of its own. Values without handles
-> can be turned into bytes and read back, with the same bytes on every machine.
-> Slices (column slices included), lists, maps, strings and saved states cannot
-> be stored in a struct; neither they nor pools, nor structs that hold pools,
-> can be returned from a function. Resources cannot be stored in other types
-> than `Option` and `Result`. One column of a structure of arrays can be passed
-> as a slice, but a whole element of it cannot be passed by reference. The
+> never finds an element that took the place of its own. Values of [byte
+> types](spec/v0.2.0/33-bytes.md), which hold no handles, can be turned into
+> bytes and read back, with the same bytes on every machine. Slices (column
+> slices included), lists, maps, strings and saved states cannot be stored in a
+> struct; neither they nor pools, nor structs that hold pools, can be returned
+> from a function. Resources cannot be stored in other types than `Option` and
+> `Result`. One column of a structure of arrays can be passed as a slice, but a
+> whole element of it cannot be passed by reference. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
