@@ -251,6 +251,46 @@ func checkStopAtCall(stderr, baseName string, source []byte, cName string) (stri
 	return checkStopAtCallInModules(stderr, []programModule{{file: baseName, src: source}}, cName)
 }
 
+// prevQualModule returns the module name in `<mod>.` directly before the end
+// of prefix, skipping whitespace, line ends, and line comments.
+func prevQualModule(prefix []byte) string {
+	var prev3, prev2, prev1 string
+	for i := 0; i < len(prefix); {
+		if end, ok := skipChidoliLiteralOrComment(prefix, i); ok {
+			if prefix[i] != '/' {
+				prev3, prev2, prev1 = prev2, prev1, ""
+			}
+			i = end
+			continue
+		}
+		c := prefix[i]
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+			i++
+			continue
+		}
+		if c == '.' {
+			prev3, prev2, prev1 = prev2, prev1, "."
+			i++
+			continue
+		}
+		if isIdentPart(c) {
+			j := i + 1
+			for j < len(prefix) && isIdentPart(prefix[j]) {
+				j++
+			}
+			prev3, prev2, prev1 = prev2, prev1, string(prefix[i:j])
+			i = j
+			continue
+		}
+		prev3, prev2, prev1 = prev2, prev1, ""
+		i++
+	}
+	if prev1 == "." && prev3 != "." && modPrefixRe.MatchString(prev2+".") {
+		return prev2
+	}
+	return ""
+}
+
 // checkStopAtCallInModules checks that stderr is one stop line with R0601 (18.4)
 // at a call (in any module of modules, local or module-qualified) of the external
 // function that has the given name in C, and returns its place ("line:col" for the
@@ -303,8 +343,7 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 		}
 	}
 	declSrc := mod.src
-	if m := modPrefixRe.FindStringSubmatch(text[:column-1]); m != nil {
-		targetName := m[1]
+	if targetName := prevQualModule(mod.src[:offset]); targetName != "" {
 		declSrc = nil
 		for i := range modules {
 			if modules[i].name == targetName {
@@ -1120,6 +1159,24 @@ func TestRecordHelpers(t *testing.T) {
 	nlAfterName := []byte("extern \"abs\" fn absolute\n    (x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
 	if _, err := checkStopAtCall("stop[R0601] n.chi:5:11: no line left\n", "n.chi", nlAfterName, "abs"); err == nil {
 		t.Error("checkStopAtCall accepted an extern declaration with a newline after the function name (2.12)")
+	}
+	// Module-qualified external call continued on the next line after `ext.` and a comment.
+	qualMods := []programModule{
+		{
+			file: "main.chi",
+			src:  []byte("import ext\n\nfn main() {\n    print(ext.\n        // comment\n        absolute(-3))\n}\n"),
+		},
+		{
+			name: "ext",
+			file: "ext.chi",
+			src:  []byte("pub extern \"abs\" fn absolute(x: i32) -> i32\n"),
+		},
+	}
+	if place, err := checkStopAtCallInModules("stop[R0601] main.chi:6:9: no line left\n", qualMods, "abs"); err != nil || place != "6:9" {
+		t.Errorf("checkStopAtCallInModules with newline and comment after ext. = (%q, %v), want 6:9", place, err)
+	}
+	if _, err := checkStopAtCallInModules("stop[R0601] main.chi:6:9: no line left\n", qualMods, "labs"); err == nil {
+		t.Error("checkStopAtCallInModules accepted wrong C name after multiline ext.")
 	}
 
 	for _, tc := range []struct{ body, wantCut, wantName string }{

@@ -177,24 +177,32 @@ func TestCompilerStopAgreement(t *testing.T) {
 			})
 		}
 
-		// Rule 14.11: also compare the R0601 stop of a replay cut before the
-		// first external call across builds with and without --sanitize.
+		// Rule 14.11: also compare recording runs, full replays, and the R0601
+		// stop of a replay cut before the first external call across builds.
 		if hasCut {
 			t.Run(relPath+"/cut_replay", func(t *testing.T) {
 				t.Parallel()
 				baseName := filepath.Base(relPath)
-				recDir := t.TempDir()
-				if _, err := stageTestProgram(recDir, relPath, raw); err != nil {
-					t.Fatalf("%s: %v", relPath, err)
+				recRuns := make([]stopRun, 0, len(configs))
+				var recDir0 string
+				for i, cfg := range configs {
+					recDir := t.TempDir()
+					if _, err := stageTestProgram(recDir, relPath, raw); err != nil {
+						t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
+					}
+					recRunner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
+					recRuns = append(recRuns, stopRun{config: cfg.name, res: recRunner.recordRun(recDir, baseName)})
+					if i == 0 {
+						recDir0 = recDir
+					}
 				}
-				recRunner := testRunner{kind: implCompiler, bin: bin, cc: configs[0].cc, timeout: configs[0].timeout, env: []string{"CC=" + configs[0].cc}}
-				if err := recRunner.checkRuntime(recRunner.recordRun(recDir, baseName), baseName, hdr); err != nil {
+				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, recRuns); err != nil {
 					if !listed {
 						t.Skipf("%s (record): %v", relPath, err)
 					}
 					t.Fatalf("%s (record): %v", relPath, err)
 				}
-				recRaw, err := os.ReadFile(filepath.Join(recDir, recordName))
+				recRaw, err := os.ReadFile(filepath.Join(recDir0, recordName))
 				if err != nil {
 					t.Fatalf("%s: %v", relPath, err)
 				}
@@ -209,12 +217,14 @@ func TestCompilerStopAgreement(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: %v", relPath, err)
 				}
-				runs := make([]stopRun, 0, len(configs))
+				fullRuns := make([]stopRun, 0, len(configs))
+				cutRuns := make([]stopRun, 0, len(configs))
 				for _, cfg := range configs {
 					workDir := t.TempDir()
 					if _, err := stageTestProgram(workDir, relPath, raw); err != nil {
 						t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
 					}
+					writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaw))
 					writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
 					runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
 					rp := runner.replayersFor(versionOf(relPath))[0]
@@ -223,10 +233,16 @@ func TestCompilerStopAgreement(t *testing.T) {
 					if got, want := slices.Contains(rp.args, "--sanitize"), cfg.sanitize == sanitizeUBSan; got != want {
 						t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
 					}
-					res := runner.replay(rp, workDir, baseName, cutRecordName)
-					runs = append(runs, stopRun{config: cfg.name, res: res})
+					fullRuns = append(fullRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, recordName)})
+					cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
 				}
-				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, runs); err != nil {
+				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, fullRuns); err != nil {
+					if !listed {
+						t.Skipf("%s (replay): %v", relPath, err)
+					}
+					t.Fatalf("%s (replay): %v", relPath, err)
+				}
+				if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, cutRuns); err != nil {
 					if !listed {
 						t.Skip(err.Error())
 					}

@@ -783,18 +783,15 @@ func checkHashMismatchMessage(sameStderr, diffStderr string) error {
 		}
 	}
 	hasDiff := false
-	for _, w := range []string{"differ", "mismatch", "chang", "modif", "edit", "other", "another", "wrong", "stale", "doesn't", "isn't", "wasn't"} {
+	for _, w := range []string{"differ", "distinct", "mismatch", "chang", "modif", "edit", "other", "another", "wrong", "stale", "doesn't", "isn't", "wasn't"} {
 		if strings.Contains(low, w) {
 			hasDiff = true
 			break
 		}
 	}
 	if !hasDiff {
-		for _, w := range []string{"not", "no"} {
-			if containsWord([]byte(low), w) {
-				hasDiff = true
-				break
-			}
+		if containsWord([]byte(low), "not") {
+			hasDiff = true
 		}
 	}
 	if !hasSubject || !hasDiff || saysUnchanged.MatchString(low) {
@@ -1279,8 +1276,9 @@ func TestReplayChecks(t *testing.T) {
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the program was modified after the recording)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the executable differs from the recording)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program hash mismatch, not a change to the record)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (this program is distinct from the recorded program)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, baseStop), "18.4")
-	for _, note := range []string{"the program has not changed", "the program is unchanged", "the program is no different from the recorded one", "the program does not differ", "the program never changed", "the program hasn't been modified", "no mismatch in program hash", "there is no hash mismatch for this program", "there is no program hash mismatch", "this is not a different program", "this is not a mismatch of the program hash", "this isn't a modified program"} {
+	for _, note := range []string{"the program has not changed", "the program is unchanged", "the program is no different from the recorded one", "the program does not differ", "the program never changed", "the program hasn't been modified", "no mismatch in program hash", "there is no hash mismatch for this program", "there is no program hash mismatch", "this is not a different program", "this is not a mismatch of the program hash", "this isn't a modified program", "the program matches the recording, no line left"} {
 		checkErrSubstr(t, checkHashMismatchMessage(baseStop, strings.TrimSuffix(baseStop, "\n")+" ("+note+")\n"), "18.4")
 	}
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program is identical to the one recorded)\n"), "18.4")

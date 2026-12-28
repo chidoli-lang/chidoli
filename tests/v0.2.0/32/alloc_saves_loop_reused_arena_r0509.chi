@@ -1,0 +1,22 @@
+// rule: 32.3, 32.2, 32.8, 11.2
+// expect: stop R0509 line 18 column 17
+// stdout:
+// saved
+// end
+fn main() {
+    for turn in 0..2 {
+        arena a(312) {
+            var p: Pool[u8] = alloc_pool(mut a, 3)
+            var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 3)
+            if turn == 0 {
+                let h = insert(mut p, 9)
+                save(mut s, 0, p)
+                save(mut s, 1, p)
+                save(mut s, 2, p)
+                print("saved")
+            } else {
+                restore(mut p, s, 2)
+            }
+        }
+    }
+}
