@@ -15,6 +15,8 @@ import (
 // 24 (generic functions and types) and 25 (maps). Each program is a directory
 // of two files, main.chi and <mod>.chi, deterministic from seed and index.
 
+const mapRowWriteMarker = "map_row_write"
+
 type (
 	modProgram struct {
 		modName, modFile, modSrc, mainSrc string
@@ -1560,7 +1562,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		"let m%d_vals: [%d]%s = [%s]\nvar %s: Map[%s, %s] = alloc_map(mut ar, %d)\n"+
 			"for st%d in 0..%d {\n    let op = %s[st%d]\n    let ak = %s[st%d]\n"+
 			"    if op == 0 {\n        %s\n    } else if op == 1 {\n        %s\n    } else if op == 2 {\n        %s\n"+
-			"    } else if op == 3 {\n        %s.values[ak] = %s\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
+			"    } else if op == 3 {\n        %s.values[ak] = %s\n        print(%q)\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
 			"    } else if op == 5 {\n        for ri in 0..%s.keys.len {\n            %s\n        }\n"+
 			"    } else if op == 6 {\n        let gv = %s(%s, m%d_keys[ak], %s)\n        %s\n    } else {\n        %s\n    }\n}\n"+
 			"print(%s.keys.len)\nfor ef%d in 0..%s.keys.len {\n    %s\n    %s\n}",
@@ -1570,7 +1572,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		g.emitPrintCall(optValT, fmt.Sprintf("put(mut %s, m%d_keys[ak], %s)", mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("get(%s, m%d_keys[ak])", mpName, mi), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("remove(mut %s, m%d_keys[ak])", mpName, mi), true),
-		mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)),
+		mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)), mapRowWriteMarker,
 		mpName, mpName, mpName, keyPrint(fmt.Sprintf("%s.keys[ri]", mpName)),
 		getFn, mpName, mi, valAt("0"), g.emitPrintCall(valTyp, "gv", true),
 		g.emitPrintCall(optValT, fmt.Sprintf("%s(mut %s, m%d_keys[ak], %s)", putFn, mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
@@ -1907,7 +1909,8 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	compRunner, interpRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}, testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
 	var kindHits [7]atomic.Int64
-	var k5R0501, k5Tiny, k5ExactBad atomic.Int64
+	var k5R0501, k5Tiny, k5ExactBad, mapRowWriteRan atomic.Int64
+	reExactBadArena := regexp.MustCompile(`arena exact_bad\(([0-9]+)\) \{`)
 	t.Run("check_fmt_and_stops", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
 			i, idx := i, i*4
@@ -1922,15 +1925,20 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 				if cr := compRunner.execCmd(dir, compBin, "check", "main.chi"); compRunner.checkExecOK(cr, 0, "check", nil) != nil || cr.stderr != "" {
 					t.Fatalf("compiler check failed seed=1 index=%d: stderr=%q", idx, cr.stderr)
 				}
-				for _, fn := range []string{"main.chi", p.modFile} {
-					if err := checkCleanSuccess(compRunner, compRunner.execCmd(dir, compBin, "fmt", "--check", fn), "fmt --check "+fn); err != nil {
-						t.Fatalf("non-canonical layout (%s, seed=1 index=%d): %v", fn, idx, err)
+				for _, f := range []struct{ name, src string }{{"main.chi", p.mainSrc}, {p.modFile, p.modSrc}} {
+					if err := checkFmtCheckClean(compRunner, dir, f.name, []byte(f.src)); err != nil {
+						t.Fatalf("non-canonical layout (%s, seed=1 index=%d): %v", f.name, idx, err)
 					}
 				}
 				res := interpRunner.execCmd(dir, interpBin, "main.chi", "--virtual-clock")
 				code, err := validateRandomRunFiles("interp", res, "main.chi", p.modFile)
 				if err != nil {
 					t.Fatalf("seed=1 index=%d: %v", idx, err)
+				}
+				if strings.Contains("\n"+res.stdout, "\n"+mapRowWriteMarker+"\n") {
+					mapRowWriteRan.Add(1)
+				} else if p.stats.mapRowWrite {
+					t.Fatalf("seed=1 index=%d: model marked mapRowWrite but branch never printed %q", idx, mapRowWriteMarker)
 				}
 				if code != p.stats.stopWantCode {
 					t.Fatalf("seed=1 index=%d: stop kind %d got code=%q (%q), want %q", idx, p.stats.stopKind, code, firstLine(res.stderr), p.stats.stopWantCode)
@@ -1946,7 +1954,32 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 						} else if code == "R0503" {
 							if strings.Contains(p.mainSrc, "arena tiny(16)") {
 								k5Tiny.Add(1)
-							} else if strings.Contains(p.mainSrc, "arena exact_bad(") {
+							} else if m := reExactBadArena.FindStringSubmatchIndex(p.mainSrc); m != nil {
+								// Check the exact line and column of `alloc_map` in `exact_bad`.
+								callOff := strings.Index(p.mainSrc[m[1]:], "alloc_map(mut exact_bad,")
+								if callOff < 0 {
+									t.Fatalf("seed=1 index=%d: missing alloc_map(mut exact_bad, ...) in main.chi", idx)
+								}
+								wantLine, wantCol := lineColAt([]byte(p.mainSrc), m[1]+callOff)
+								wantPrefix := fmt.Sprintf("stop[R0503] main.chi:%d:%d:", wantLine, wantCol)
+								if gotLine := firstLine(res.stderr); !strings.HasPrefix(gotLine, wantPrefix) {
+									t.Fatalf("seed=1 index=%d: exact_bad stop %q does not start with %q", idx, gotLine, wantPrefix)
+								}
+								// Verify the arena is exactly one byte too small: adding 1 byte must exit 0.
+								capVal, err := strconv.ParseInt(p.mainSrc[m[2]:m[3]], 10, 64)
+								if err != nil {
+									t.Fatalf("seed=1 index=%d: parse exact_bad cap: %v", idx, err)
+								}
+								plusOne := p.mainSrc[:m[2]] + strconv.FormatInt(capVal+1, 10) + p.mainSrc[m[3]:]
+								if err := os.WriteFile(filepath.Join(dir, "main.chi"), []byte(plusOne), 0o644); err != nil {
+									t.Fatal(err)
+								}
+								resPlus := interpRunner.execCmd(dir, interpBin, "main.chi", "--virtual-clock")
+								codePlus, errPlus := validateRandomRunFiles("interp", resPlus, "main.chi", p.modFile)
+								if errPlus != nil || codePlus != "" {
+									t.Fatalf("seed=1 index=%d: exact_bad with +1 byte (%d) did not succeed cleanly: code=%q err=%v stderr=%q",
+										idx, capVal+1, codePlus, errPlus, firstLine(resPlus.stderr))
+								}
 								k5ExactBad.Add(1)
 							}
 						}
@@ -1955,6 +1988,9 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 			})
 		}
 	})
+	if ran := mapRowWriteRan.Load(); ran < 80 {
+		t.Errorf("executed map_row_write branch in %d/%d programs (want >= 80)", ran, sampleN)
+	}
 	var kSummary []string
 	for k := 1; k <= 6; k++ {
 		n := kindHits[k].Load()
@@ -1966,6 +2002,6 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	if k5R0501.Load() == 0 || k5Tiny.Load() == 0 || k5ExactBad.Load() == 0 {
 		t.Errorf("stop kind 5 missing subcase: R0501=%d tiny=%d exact_bad=%d", k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load())
 	}
-	t.Logf("module generator stops over %d programs: %s (k5: R0501=%d tiny=%d exact_bad=%d)",
-		sampleN, strings.Join(kSummary, " "), k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load())
+	t.Logf("module generator stops over %d programs: %s (k5: R0501=%d tiny=%d exact_bad=%d, mapRowWriteRan=%d)",
+		sampleN, strings.Join(kSummary, " "), k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load(), mapRowWriteRan.Load())
 }
