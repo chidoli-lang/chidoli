@@ -1005,6 +1005,98 @@ fn main() {
 `, "503\n", 0, "R0503:10:13")
 }
 
+// 34.5. A discarded phase uses up generations in every pool of a state, so a
+// handle from inside it finds no later element.
+func TestAttemptLowInEveryPool(t *testing.T) {
+	runAttempts(t, `struct World {
+    a: Pool[i64]
+    b: Pool[i64]
+    c: Pool[i64]
+}
+
+struct Made {
+    a: Handle[i64]
+    b: Handle[i64]
+    c: Handle[i64]
+}
+
+fn fill(w: mut World, v: i64) -> Made {
+    let a = insert(mut w.a, v)
+    let b = insert(mut w.b, v + 1)
+    let c = insert(mut w.c, v + 2)
+    return Made{a: a, b: b, c: c}
+}
+
+fn refused(w: mut World) -> Result[i64, Made] {
+    return Err(fill(mut w, 10))
+}
+
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_all(w: ref World, m: Made) {
+    show(get(w.a, m.a))
+    show(get(w.b, m.b))
+    show(get(w.c, m.c))
+}
+
+fn main() {
+    arena mem(1024) {
+        var w = World{a: alloc_pool(mut mem, 1), b: alloc_pool(mut mem, 1), c: alloc_pool(mut mem, 1)}
+        match attempt(mut mem, refused(mut w)) {
+            Ok(r) {
+                match r {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(old) {
+                        let made = fill(mut w, 20)
+                        show_all(w, old)
+                        show_all(w, made)
+                    }
+                }
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}
+`, "none\nnone\nnone\n20\n21\n22\n", 0)
+}
+
+// 34.5. The copy, not what the phase left, says how many rows go back.
+func TestAttemptShorterPool(t *testing.T) {
+	runAttempts(t, `fn shorten(p: mut Pool[i64]) -> Option[i64] {
+    let h = handle_at(p, 2)
+    p.rows[2] = 99
+    let gone = remove(mut p, h)
+    return None
+}
+
+fn main() {
+    arena mem(1024) {
+        var p: Pool[i64] = alloc_pool(mut mem, 3)
+        for i in 1..4 {
+            let h = insert(mut p, i * 10)
+        }
+        let r = attempt(mut mem, shorten(mut p))
+        for i in 0..p.rows.len {
+            print(p.rows[i])
+        }
+    }
+}
+`, "10\n20\n30\n", 0)
+}
+
 // 34.4, 34.9. The stack charge must not accumulate on normal returns.
 func TestAttemptKeptStack(t *testing.T) {
 	runAttempts(t, `fn big() -> i64 {

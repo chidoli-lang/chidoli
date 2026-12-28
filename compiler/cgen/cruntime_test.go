@@ -408,7 +408,7 @@ fn main() {}
 	if got := frames.Costs["chdu_keep"]; got != cost {
 		t.Fatalf("frame = %d, want %d", got, cost)
 	}
-	for _, name := range []string{"chd_alloc_saves", "chd_save", "chd_restore", "chd_transfer", "chd_next_low"} {
+	for _, name := range []string{"chd_alloc_saves", "chd_save", "chd_restore", "chd_save_world", "chd_world_data", "chd_next_low"} {
 		if !frames.Runtime[name] {
 			t.Errorf("unregistered runtime symbol %s", name)
 		}

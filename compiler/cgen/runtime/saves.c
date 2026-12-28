@@ -90,8 +90,8 @@ static void chd_world_data(uint8_t *place, const uint8_t *from, bool back, const
     }
 }
 
-// The header goes last: right after the program has written its fields,
-// reading them in larger pieces makes the processor wait.
+// The header goes last: copied first, right after the program has written
+// its fields, an attempt measured about 2 % slower.
 static void chd_save_world(uint8_t *place, const uint8_t *world, const chd_world *w) {
     chd_world_data(place, world, false, w);
     memcpy(place, world, w->size);
