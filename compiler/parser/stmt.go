@@ -255,25 +255,41 @@ func (p *parser) matchStmt() ast.Stmt {
 
 func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
+	fallback, message := p.next, "expected identifier"
+	outerError := false
+	defer func() {
+		if err := recover(); err != nil {
+			if _, ok := err.(parseFailure); ok && fallback >= 0 && !outerError {
+				p.next = fallback
+				p.expected(message)
+			}
+			panic(err)
+		}
+	}()
+
+	// An invalid operand can still have an outer method or index-call error.
+	// Errors encountered while reading its parts yield to the defer error.
 	first := p.peek()
-	if first.Kind != lexer.Identifier {
-		if startsExpr(first.Kind) {
-			p.postfix(p.primary(false))
+	if first.Kind == lexer.Identifier {
+		fallback = -1
+		ref := p.qualify(p.take())
+		at := p.exprAt(first.Position)
+		if p.peek().Kind == "(" {
+			call := p.call(ref, at)
+			fallback, message = p.next, "expected a call after defer"
+			if p.postfix(call, &outerError) == call {
+				return &ast.Defer{At: ast.At(start.Position), Call: call}
+			}
+		} else {
+			fallback, message = p.next, "expected ("
+			p.postfix(p.namedOperand(ref, at, false), &outerError)
 		}
-		fail(first, "E2001", "expected a call after defer", "")
+	} else if startsExpr(first.Kind) {
+		p.postfix(p.primary(false), &outerError)
 	}
-	ref := p.qualify(p.take())
-	next := p.peek()
-	e := p.namedOperand(ref, p.exprAt(first.Position), false)
-	if call, ok := e.(*ast.Call); ok {
-		next = p.peek()
-		if p.postfix(call) == call {
-			return &ast.Defer{At: ast.At(start.Position), Call: call}
-		}
-	} else {
-		p.postfix(e)
-	}
-	fail(next, "E2001", "expected a call after defer", "")
+	p.next = fallback
+	fallback = -1
+	p.expected(message)
 	panic("unreachable")
 }
 

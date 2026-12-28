@@ -82,6 +82,22 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer @{\n}"), "E2001", ""},
 		{body("defer x @= 1"), "E2001", ""},
 		{body("defer ok_or(a, b)@?"), "E2001", ""},
+		// 3.14: modes outside a parameter type or call argument.
+		{body("defer @mut a.f()"), "E2010", "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."},
+		{body("defer @ref a"), "E2010", "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."},
+		{body("defer @move a"), "E2010", "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`."},
+		{body("defer @soa.f()"), "E2001", "`soa` stands before an array or slice type: `soa [N]T` or `soa []T`."},
+		// 3.1 and 13.3: skip inserted line breaks and report the earlier error.
+		{body("defer a\n\n// comment\n@print(1)"), "E2001", ""},
+		{"import m\n\n" + body("defer m.a\n\n// comment\n@print(1)"), "E2001", ""},
+		{body("defer S\n\n// comment\n@print(1)"), "E2001", ""},
+		{body("defer @(a b)"), "E2001", ""},
+		{body("defer @(if a)"), "E2001", ""},
+		{body("defer a@[0 1]"), "E2001", ""},
+		{body("defer @(a.f())"), "E2001", ""},
+		{body("defer S @{\n}"), "E2001", ""},
+		{body("defer f()@.x"), "E2001", ""},
+		{body("defer f()@[0]"), "E2001", ""},
 		// 3.2 and 3.19: method syntax after defer.
 		{body("defer file@.close()"), "E2002", methodHelp + " To call a function of the file `file.chi`, write `import file` at the top of this file."},
 		{body("defer file@.len()"), "E2002", lenHelp},

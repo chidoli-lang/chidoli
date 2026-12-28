@@ -13,6 +13,9 @@ const (
 	byteParameterHelp = "Bytes need a type that is known. Write a function for each type."
 	byteSequenceHelp  = "Write its length first, then its elements in a loop."
 	byteReadTypeHelp  = "Write the type: `let x: Option[T] = read_bytes(data, mut at)`."
+	byteMutHelp       = "The function changes this argument. Write `mut x`."
+	byteOverlapHelp   = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."
+	byteRowHelp       = "An element of a column array or column slice is no single piece of memory. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back."
 )
 
 // Rules 33.1–33.5 and 33.7. @ marks the diagnostic anchor.
@@ -29,6 +32,15 @@ struct Tag[T] {
     number: i64
 }
 
+struct Box[T] {
+    value: T
+}
+
+struct Two[A, B] {
+    a: A
+    b: B
+}
+
 struct Bad {
     handle: Handle[Enemy]
     number: u8
@@ -43,12 +55,12 @@ type Raw = distinct u8
 
 resource File
 
-fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: ref []u8, at: mut i64, h: Handle[Enemy], ps: ref soa [2]Dot, x: ref T, arr: ref [4]T, result: ref Result[Handle[Enemy], u8], mixed: ref Result[T, Handle[Enemy]]) {
+fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: ref []u8, at: mut i64, h: Handle[Enemy], ps: ref soa [2]Dot, x: ref T, arr: ref [4]T, result: ref Result[Handle[Enemy], u8], mixed: ref Result[T, Handle[Enemy]], handle: Handle[u8], two: ref Two[u8, Handle[u8]], open: ref Two[u8, T]) {
     let data: [6]u8 = [2, 1, 0, 0, 0, 1]
     `
 	const read = "let b: Option[bool] = "
 	for _, tc := range []struct{ stmt, code, help string }{
-		{"append_bytes(@out, 1)", "E4021", ""},
+		{"append_bytes(@out, 1)", "E4021", byteMutHelp},
 		{"append_bytes(mut out, @None)", "E4009", ""},
 		{"append_bytes(mut @numbers, 1)", "E4001", ""},
 		{"append_bytes(mut out, @\"x\")", "E4001", byteSequenceHelp},
@@ -59,20 +71,23 @@ fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: r
 		{"@append_bytes(mut out, Some(h))", "E4020", byteHandleHelp},
 		{"append_bytes(mut @raw, 1)", "E4001", ""},
 		{"@append_bytes(mut out, Bad{handle: h, number: 0})", "E4020", byteHandleHelp},
+		{"@append_bytes(mut out, Box{value: handle})", "E4020", byteHandleHelp},
+		{"@append_bytes(mut out, two)", "E4020", byteHandleHelp},
+		{"@append_bytes(mut out, open)", "E4020", byteParameterHelp},
 		{"@append_bytes(mut out, Choice.Live(h))", "E4020", byteHandleHelp},
 		{"@append_bytes(mut out, result)", "E4020", byteHandleHelp},
 		{"@append_bytes(mut out, mixed)", "E4020", byteHandleHelp},
 		{"let a: [0]Handle[Enemy] = []\n    @append_bytes(mut out, a)", "E4020", byteHandleHelp},
 		{"@append_bytes(mut out, x)", "E4020", byteParameterHelp},
 		{"@append_bytes(mut out, arr)", "E4020", byteParameterHelp},
-		{"append_bytes(@mut out, out[0])", "E5009", ""},
-		{"append_bytes(mut out, @ps[0])", "E5012", ""},
+		{"append_bytes(@mut out, out[0])", "E5009", byteOverlapHelp},
+		{"append_bytes(mut out, @ps[0])", "E5012", byteRowHelp},
 		{"let z = @append_bytes(mut out, 1)", "E4017", ""},
 		{"let b = @read_bytes(data, mut at)", "E4009", byteReadTypeHelp},
 		{"let b: bool = @read_bytes(data, mut at)", "E4001", ""},
 		{"let b: bool = @read_bytes(\"ab\", at)", "E4001", ""},
 		{"let b = @filled(read_bytes(data, mut at))", "E4009", ""},
-		{read + "read_bytes(data, @at)", "E4021", ""},
+		{read + "read_bytes(data, @at)", "E4021", byteMutHelp},
 		{read + "read_bytes(@\"ab\", mut at)", "E4001", ""},
 		{read + "read_bytes(data, mut @numbers[0])", "E4001", ""},
 		{"let b: Option[Handle[Enemy]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
@@ -94,7 +109,7 @@ fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: r
 		t.Run(tc.stmt, func(t *testing.T) {
 			src := head + tc.stmt + "\n}\n\nfn main() {}\n"
 			if strings.Contains(tc.stmt, "file") || strings.Contains(tc.stmt, "File") {
-				src = strings.NewReplacer("probe[T]", "probe", "x: ref T, arr: ref [4]T", "file: ref File", "Result[T, Handle[Enemy]]", "Result[u8, Handle[Enemy]]").Replace(src)
+				src = strings.NewReplacer("probe[T]", "probe", "x: ref T, arr: ref [4]T", "file: ref File", "Result[T, Handle[Enemy]]", "Result[u8, Handle[Enemy]]", "Two[u8, T]", "Two[u8, u8]").Replace(src)
 			}
 			if tc.code == "" {
 				if d := Check(parse(t, src)); d != nil {
@@ -107,7 +122,7 @@ fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: r
 			if d == nil || d.Code != tc.code || d.Position != at {
 				t.Fatalf("got %+v, want %s at %v", d, tc.code, at)
 			}
-			if tc.help != "" && d.Help != tc.help {
+			if d.Help != tc.help {
 				t.Errorf("help = %q, want %q", d.Help, tc.help)
 			}
 		})
