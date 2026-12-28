@@ -4,8 +4,9 @@
 
 Failures come in two kinds, and there are no exceptions. Recoverable failures
 are propagated with `Result` / `Option` and `?`. Rule violations (out of
-bounds, overflow, out of capacity, failed assertions) are stops: they end the
-program or, since v0.3.0, the attempt around them (34.4).
+bounds, overflow, out of capacity, failed assertions) are stops. A stop
+ends the program (11.1). Since v0.3.0, one that can be caught ends the
+innermost attempt that has begun instead (34.3–34.6).
 
 ### Typing of `?`
 
@@ -31,7 +32,7 @@ per kind of processing:
 | Bulk updates such as particles | Check up front that nothing can fail, then update in place |
 | Spawning and deleting | Queue in a command buffer, validate, apply at the phase boundary |
 | Processing that needs the previous state, such as physics | Write the next state to a separate buffer, swap on success |
-| A step that may fail at any point, by a stop as well | `attempt` (v0.3.0), for the price of a copy of what the step may change |
+| A step that may return `Err` or `None`, or stop with a stop that can be caught (34.6) | `attempt` (v0.3.0), for the price of a copy of its `mut` arguments (34.3) |
 | Loading assets and save data | Validate in a temporary arena, copy to the persistent side on success |
 
 The idea is to **stop failures at phase boundaries**, not to isolate
@@ -40,7 +41,7 @@ design.
 
 `attempt` ([section 34](../../spec/v0.3.0/34-attempts.md),
 [syntax](syntax-v0.3.0.md)) puts back what a failed step changed through its
-`mut` arguments. What `print` wrote and what external functions did stay.
+`mut` arguments; used-up pool generations stay used up (34.5). What `print` wrote and what external functions did stay.
 
 ### Rules from the start
 

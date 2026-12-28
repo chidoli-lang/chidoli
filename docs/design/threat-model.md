@@ -26,9 +26,11 @@ function (3.21, 10.9) and is built without `--link`, run on a platform of 1.3,
 assuming that everything in 1.2 is correct:
 
 - **No undefined behavior,** for any input. Every violation of the rules is
-  a compile error (section 13) or a defined stop at run time (11.1), which
-  ends the attempt around it (34.4) or the program, with exit code 101; the C
-  relies only on what 14.1 allows. This is the meaning of "memory safe" in [safety.md](safety.md).
+  a compile error (section 13) or a defined stop at run time (11.1). A stop
+  that can be caught ends the innermost attempt that has begun (34.3–34.6);
+  every other one ends the program with exit code 101. The C relies only on
+  what 14.1 allows. This is the meaning of "memory safe" in
+  [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
   passed as `mut` or given away with `move` is used nowhere else in the same
   statement, nor any place that overlaps it, its own indices included (8.7,
@@ -41,7 +43,8 @@ assuming that everything in 1.2 is correct:
   slot whose generations have run out (5.17, 10.10). After a `restore`,
   a stale handle finds its own element again if the state holds it (32.4, D35).
 - **A discarded attempt** puts back all that its function got as `mut`, and
-  closes the arenas opened in it. A handle made in it finds nothing (34.5).
+  closes the arenas opened in it. A handle that `insert` made in it finds nothing.
+  Generations used up stay used up (34.5, D36), and `restore` works as above.
   What `print` wrote and external functions did stays. A function that uses
   resources cannot be attempted (34.7); 34.6 says what is never caught.
 - **The run-time checks of 11.2** stop where an integer
@@ -60,8 +63,8 @@ assuming that everything in 1.2 is correct:
   budget is rejected (11.5). The arenas open at the same time may hold at most
   1 GiB together; an `arena` that would exceed it stops with R0502 (11.6).
 - **The compiler and the reference interpreter agree** on the exit code,
-  standard output and the line of every stop, caught or not, up to its column
-  (not the message text), under the conditions of 12.5: with
+  standard output and the stop lines on standard error, caught or not, in order
+  and each up to its column (the message text after it may differ), under the conditions of 12.5: with
   `--virtual-clock` and no external call, or with `--replay` of the same
   record; a run with `--virtual-clock` that calls an external function agrees
   on standard output up to that call. Exit codes 103 and 104 (an output or memory failure of the
@@ -102,8 +105,8 @@ Not claimed: anything about time, memory use beyond the budgets of section
 - **The stored results** (12.9): only its time tells a build that uses one from
   one that does not.
 
-The reference interpreter, which the tests compare the compiler with, is not
-part of a build.
+The reference interpreter is not part of a build. It is the independent
+second implementation that the tests compare the compiler with.
 
 ### 1.3 Outside these guarantees
 
@@ -132,9 +135,10 @@ part of a build.
   step of `run` with exit code 0, 1, 2 or 3 (12.3). The compiler never
   crashes or hangs, and within the limits of 12.6 its own work (not the C
   compiler's) stays below 1 GiB of memory and 60 seconds; checking a record
-  takes time linear in its size and memory that does not grow with it. After
-  its build step, `run` exits as the program does, or with code 2 if it cannot
-  start the program or empty the file of `--record` (18.1).
+  takes time linear in its size and memory that does not grow with it. Once
+  `run` has built the program, it exits as the program does, which may run
+  forever, or with code 2 if the file of `--record` cannot be created or
+  emptied after the build (18.1) or the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
   the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`,
   never the modules it imports; the file of `--record`; a temporary directory of
@@ -171,8 +175,8 @@ part of a build.
 - **Setting the clock back** so that a changed file gets its old times
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
-- **The benchmarks** (`bench/`) and the test scripts, which run only here
-  and in CI, on its own inputs.
+- **The benchmarks** (`bench/`) and the test scripts, which run only on the
+  maintainer's machine and in CI, on inputs of this repository.
 
 ## Known holes and bugs
 
@@ -181,28 +185,5 @@ audit (#397) names the risks left.
 
 ## How it has been tested
 
-For the programs that Chidoli builds:
-
-- **Conformance tests** with the coverage that 15.4 and 15.5 require, run
-  with Clang, with GCC and with the undefined behavior sanitizer (14.11), and
-  in CI also under the address sanitizer, which skips the cases of 14.7 and
-  10.9 that it cannot run.
-- **Random programs** run by both the compiler and the interpreter, which
-  agree (12.5), with the checks of 30.2 left out and with all of them (15.7).
-  `tests/README.md` lists the generators.
-- **Searches for holes** in the safety rules, by agents that read only the
-  specification, for every version since v0.0.2 (the last: #1131).
-
-For the compiler and its tools:
-
-- **Fuzzing** of the path from source to C (15.6) and of the formatter, in
-  the nightly runs.
-- **The limits of 12.6,** on both sides of each, through `build`, `check`
-  and `fmt --check`.
-- **The cases of 15.7 and 15.8:** usage errors, failures of the C compiler,
-  changed or damaged stored results, external functions and records.
-- **A codebase review** of each version (`docs/codebase-review.md`; for v0.2.0,
-  #1082).
-
-The audit (#397) attacked the compiler and its tools. Every search so far found
-something to fix, so expect more.
+[testing-claims.md](testing-claims.md) lists the tests, searches and reviews
+behind these claims.
