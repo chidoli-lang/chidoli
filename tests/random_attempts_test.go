@@ -512,7 +512,7 @@ func emitProfileDump(b *strings.Builder, ind string, caller, prof attProfile) {
 }
 
 func emitScratchFill(b *strings.Builder, ind, scratchName string, tag string) {
-	fmt.Fprintf(b, "%slet fill_%s: []i64 = alloc_zeroed(mut %s, 8)\n", ind, tag, scratchName)
+	fmt.Fprintf(b, "%slet fill_%s: []i64 = alloc_zeroed(mut %s, 16)\n", ind, tag, scratchName)
 	fmt.Fprintf(b, "%sprint(fill_%s.len)\n", ind, tag)
 }
 
@@ -521,7 +521,7 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 	openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
 	if openScratch {
 		scratchName = fmt.Sprintf("sc_%d%s", c.id, suffix)
-		fmt.Fprintf(b, "%sarena %s(64) {\n", ind, scratchName)
+		fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
 		ind += "    "
 	}
 	args := attCallArgs(caller, c.fn.prof, scratchName)
@@ -644,7 +644,7 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 		openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
 		if openScratch {
 			scratchName = fmt.Sprintf("sc_%d", c.id)
-			fmt.Fprintf(b, "%sarena %s(64) {\n", ind, scratchName)
+			fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
 			ind += "    "
 		}
 		args := attCallArgs(caller, c.fn.prof, scratchName)
@@ -699,6 +699,8 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 	}
 	emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, "")
 	if inMain && (c.roomMode == attRoomExact || c.roomMode == attRoomExactPadded) {
+		// The second attempt may write the same places for handles.
+		emitProfileDump(b, ind+"    ", caller, attProfFull)
 		emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, "_2")
 	}
 	fmt.Fprintf(b, "%s}\n", ind)
