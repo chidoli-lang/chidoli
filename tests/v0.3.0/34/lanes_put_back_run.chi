@@ -1,0 +1,40 @@
+// rule: 34.5, 34.6, 28.4
+// expect: run
+// caught: stop R0201 line 17 column 15
+// stdout:
+// 201
+// true
+// end
+
+fn simd8(xs: mut []f32) -> i64 {
+    let v = load8(xs, 0)
+    let half: f32x8 = filled(0.5)
+    if any_of(v > half) {
+        let high: f32x8 = filled(99.0)
+        let low: f32x8 = filled(0.0)
+        store8(mut xs, 0, select(v > half, high, low))
+    }
+    let bad = load8(xs, 1)
+    return count_of(bad > half)
+}
+
+fn main() {
+    arena mem(256) {
+        var xs: []f32 = alloc_filled(mut mem, 8, 1.0)
+        match attempt(mut mem, simd8(mut xs)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        var same = true
+        for i in 0..xs.len {
+            if xs[i] != 1.0 {
+                same = false
+            }
+        }
+        print(same)
+    }
+}
