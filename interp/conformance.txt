@@ -3450,6 +3450,8 @@ v0.3.0/34/frame_cost_512_over_stop.chi
 v0.3.0/34/handles_all_cases_run.chi
 v0.3.0/34/lanes_put_back_run.chi
 v0.3.0/34/locals_across_attempts_run.chi
+v0.3.0/34/map_handle_keys_order_put_back_run.chi
+v0.3.0/34/map_handle_keys_put_back_run.chi
 v0.3.0/34/module_call_run/main.chi
 v0.3.0/34/nested_arenas_budget_run.chi
 v0.3.0/34/nested_example_run.chi
@@ -3463,8 +3465,11 @@ v0.3.0/34/order_book_run.chi
 v0.3.0/34/order_book_short_stop.chi
 v0.3.0/34/pay_example_run.chi
 v0.3.0/34/pay_example_short_stop.chi
+v0.3.0/34/pending_places_and_args_run.chi
 v0.3.0/34/pool_example_run.chi
 v0.3.0/34/pool_example_short_stop.chi
+v0.3.0/34/pool_free_places_put_back_run.chi
+v0.3.0/34/pool_rows_to_slots_put_back_run.chi
 v0.3.0/34/put_back_pool_map_saves_arena_run.chi
 v0.3.0/34/put_back_values_slices_run.chi
 v0.3.0/34/r0401_self_and_reuse_run.chi
