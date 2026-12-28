@@ -8,70 +8,166 @@ import (
 	"testing"
 )
 
-// TestAttemptRestoreState checks 34.5 and 32.4: discarding an attempt restores
-// every reachable field of every kind of attemptSnapshot, for single and nested
-// attempts, under both direct in-place mutations and interpreter operations.
+// TestAttemptRestoreState checks 34.5 and 32.4: discarding an attempt via
+// abortAttempt restores every reachable field (and pointer identity) of every
+// kind of attemptSnapshot, plus the evaluator's own state (attempt arena used,
+// stackUsed, frames, operands, places, callArgs, borrows, openArenas, attempts),
+// for single, nested, and multi-parameter attempts, under both direct in-place
+// mutations and interpreter operations.
+//
+// Not covered here: discard by a returned Err or None, and an inner attempt
+// that is kept (covered by other tests and the random programs).
 func TestAttemptRestoreState(t *testing.T) {
 	t.Parallel()
-	kinds := []string{
-		"value", "slice", "soa_slice", "list", "pool", "pool_struct",
-		"map_i64", "map_handle", "saves", "saves_empty", "arena",
+	cases := []struct {
+		name  string
+		kinds []string
+	}{
+		{"value", []string{"value"}},
+		{"struct", []string{"struct"}},
+		{"slice", []string{"slice"}},
+		{"soa_slice", []string{"soa_slice"}},
+		{"list", []string{"list"}},
+		{"pool", []string{"pool"}},
+		{"pool_struct", []string{"pool_struct"}},
+		{"map_i64", []string{"map_i64"}},
+		{"map_handle", []string{"map_handle"}},
+		{"saves", []string{"saves"}},
+		{"saves_empty", []string{"saves_empty"}},
+		{"saves_struct", []string{"saves_struct"}},
+		{"arena", []string{"arena"}},
+		{"multi_param", []string{"slice", "pool"}},
 	}
-	for _, kind := range kinds {
+	for _, tc := range cases {
 		for _, ops := range []bool{false, true} {
 			for _, nested := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/ops=%v/nested=%v", kind, ops, nested), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/ops=%v/nested=%v", tc.name, ops, nested), func(t *testing.T) {
 					t.Parallel()
 					ev, snapAr := &evaluator{}, newTestArena(64*1024)
-					pt, root, slot := makeAttemptObj(ev, kind)
+					n := len(tc.kinds)
+					params := make([]Param, n)
+					paramTypes := make([]*Type, n)
+					roots := make([]any, n)
+					slots := make([]localSlot, n)
 					var pools []*poolObj
-					if p, ok := root.(*poolObj); ok {
-						pools = []*poolObj{p}
-					} else if ps, ok := root.(*poolStructObj); ok {
-						pools = []*poolObj{ps.pools[0], ps.pools[1]}
+					var arenas []*arenaObj
+					for i, k := range tc.kinds {
+						params[i] = Param{Mode: ModeMut}
+						paramTypes[i], roots[i], slots[i] = makeAttemptObj(ev, k)
+						switch r := roots[i].(type) {
+						case *poolObj:
+							pools = append(pools, r)
+						case *poolStructObj:
+							pools = append(pools, r.pools[0], r.pools[1])
+						case *arenaObj:
+							arenas = append(arenas, r)
+						}
 					}
 					prevLow := map[uintptr]uint32{}
 					for _, p := range pools {
 						prevLow[ptrAddr(p)] = p.lowGen
 					}
-					snap := func() (any, map[uintptr][][2]int64, *memObj) {
-						img, ig := takeImage(root), ignoreFor(root)
-						fn := &FnDecl{Params: []Param{{Mode: ModeMut}}, ParamTypes: []*Type{pt}, NumSlotParams: 1, NumSlots: 1, ReturnType: TypeI64}
-						ev.callArgs = append(ev.callArgs, localSlot{ref: snapAr}, slot)
-						ev.startAttempt(instr{typ: NewResultType(TypeI64, TypeStop), extra: &instrExtra{fn: fn}})
-						if ar, ok := root.(*arenaObj); ok {
-							return img, ig, ar.mem
-						}
-						return img, ig, nil
+					type snapRecord struct {
+						evState   evState
+						imgs      []any
+						igs       []map[uintptr][][2]int64
+						childMems []*memObj
 					}
-					discard := func(before any, ig map[uintptr][][2]int64, childMem *memObj) {
+					snap := func() snapRecord {
+						rec := snapRecord{
+							evState: captureEvState(ev, snapAr),
+							imgs:    make([]any, n),
+							igs:     make([]map[uintptr][][2]int64, n),
+						}
+						for i, root := range roots {
+							rec.imgs[i], rec.igs[i] = takeImage(root), ignoreFor(root)
+						}
+						fn := &FnDecl{
+							Params:        params,
+							ParamTypes:    paramTypes,
+							NumSlotParams: n,
+							NumSlots:      n,
+							FrameCost:     64,
+							ReturnType:    TypeI64,
+						}
+						ev.callArgs = append(ev.callArgs, localSlot{ref: snapAr})
+						ev.callArgs = append(ev.callArgs, slots...)
+						ev.startAttempt(instr{typ: NewResultType(TypeI64, TypeStop), extra: &instrExtra{fn: fn}})
+						for _, ar := range arenas {
+							rec.childMems = append(rec.childMems, ar.mem)
+						}
+						return rec
+					}
+					discard := func(rec snapRecord) {
 						t.Helper()
 						wantLow := map[uintptr]uint32{}
 						for _, p := range pools {
 							want := expectedLowGen(p, prevLow[ptrAddr(p)])
 							wantLow[ptrAddr(p)], prevLow[ptrAddr(p)] = want, want
 						}
+						wantAlloc := map[uintptr]uint64{}
+						for _, ar := range arenas {
+							wantAlloc[ptrAddr(ar)] = ar.allocCount
+						}
 						ev.abortAttempt(&StopError{Code: "R0101"})
 						ev.popOp()
-						if d := diffImage(kind, "", 0, "", before, takeImage(root), wantLow, ig); d != "" {
-							t.Fatalf("state mismatch after discard: %s", d)
+						if got := captureEvState(ev, snapAr); got != rec.evState {
+							t.Fatalf("evaluator state mismatch after discard:\n got: %+v\nwant: %+v", got, rec.evState)
 						}
-						if childMem != nil && (!childMem.discarded || childMem.buf != nil) {
-							t.Fatalf("discarded arena memObj not invalidated: discarded=%v bufNil=%v", childMem.discarded, childMem.buf == nil)
+						for i, root := range roots {
+							if d := diffImage(tc.kinds[i], "", 0, "", rec.imgs[i], takeImage(root), wantLow, wantAlloc, rec.igs[i]); d != "" {
+								t.Fatalf("state mismatch after discard: %s", d)
+							}
+						}
+						for _, cm := range rec.childMems {
+							if !cm.discarded || cm.buf != nil {
+								t.Fatalf("discarded arena memObj not invalidated: discarded=%v bufNil=%v", cm.discarded, cm.buf == nil)
+							}
 						}
 					}
-					img0, ig0, outerMem := snap()
-					mutateAttemptObj(ev, root, ops, 0)
+					mutateAll := func(step int) {
+						for i, root := range roots {
+							mutateAttemptObj(ev, paramTypes[i], slots[i], root, ops, step)
+						}
+					}
+					rec0 := snap()
+					mutateAll(0)
 					if nested {
-						img1, ig1, innerMem := snap()
-						mutateAttemptObj(ev, root, ops, 1)
-						discard(img1, ig1, innerMem)
-						mutateAttemptObj(ev, root, ops, 2)
+						rec1 := snap()
+						mutateAll(1)
+						discard(rec1)
+						mutateAll(2)
 					}
-					discard(img0, ig0, outerMem)
+					discard(rec0)
 				})
 			}
 		}
+	}
+}
+
+type evState struct {
+	arUsed         int64
+	stackUsed      int64
+	attempts       int
+	frames         int
+	operands       int
+	places         int
+	callArgs       int
+	pendingBorrows int
+	openArenas     int
+}
+
+func captureEvState(ev *evaluator, ar *arenaObj) evState {
+	return evState{
+		arUsed:         ar.used,
+		stackUsed:      ev.stackUsed,
+		attempts:       len(ev.attempts),
+		frames:         len(ev.frames),
+		operands:       len(ev.operands),
+		places:         len(ev.places),
+		callArgs:       len(ev.callArgs),
+		pendingBorrows: len(ev.pendingBorrows),
+		openArenas:     len(ev.openArenas),
 	}
 }
 
@@ -83,12 +179,35 @@ var (
 	typeOfType      = reflect.TypeOf((*Type)(nil))
 )
 
+func makeAttemptPoolStruct(ev *evaluator, base0, base1 int64) *poolStructObj {
+	ar := newTestArena(1024)
+	p0, p1 := populateTestPool(ev, ar, base0), populateTestPool(ev, ar, base1)
+	ps := &poolStructObj{
+		typ:   attemptWorldTyp,
+		mem:   &memObj{buf: make([]byte, attemptWorldTyp.Size)},
+		pools: []*poolObj{p0, p1, nil},
+	}
+	writeVal(ps.mem.buf, attemptWorldTyp.Fields[2].Offset, TypeI64, Value{u: uint64(base0 + 42)})
+	return ps
+}
+
 func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
 	switch kind {
 	case "value":
 		m := &memObj{buf: make([]byte, 40)}
+		for i := range 8 {
+			m.buf[i] = byte(0xb0 + i)
+		}
 		writeI64s(m.buf, 8, 3, 11)
 		return NewArrayType(TypeI64, 3), m, localSlot{mem: m, off: 8}
+	case "struct":
+		m := &memObj{buf: make([]byte, 16+attemptPairTyp.Size+8)}
+		for i := range 16 {
+			m.buf[i] = byte(0xb0 + i)
+		}
+		writeVal(m.buf, 16+attemptPairTyp.Fields[0].Offset, TypeI64, Value{u: 31})
+		writeVal(m.buf, 16+attemptPairTyp.Fields[1].Offset, TypeI32, Value{u: 41})
+		return attemptPairTyp, m, localSlot{mem: m, off: 16}
 	case "slice":
 		mem, off := ev.allocArena(newTestArena(128), 3, 8, 8, Pos{})
 		sv := &sliceView{mem: mem, off: off, elemType: TypeI64, length: 3}
@@ -108,10 +227,7 @@ func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
 		p := populateTestPool(ev, newTestArena(512), 10)
 		return attemptPoolTyp, p, localSlot{ref: p}
 	case "pool_struct":
-		ar := newTestArena(1024)
-		p0, p1 := populateTestPool(ev, ar, 100), populateTestPool(ev, ar, 200)
-		ps := &poolStructObj{typ: attemptWorldTyp, mem: &memObj{buf: make([]byte, attemptWorldTyp.Size)}, pools: []*poolObj{p0, p1, nil}}
-		writeVal(ps.mem.buf, attemptWorldTyp.Fields[2].Offset, TypeI64, Value{u: 42})
+		ps := makeAttemptPoolStruct(ev, 100, 200)
 		return attemptWorldTyp, ps, localSlot{ref: ps}
 	case "map_i64", "map_handle":
 		kt := TypeI64
@@ -136,6 +252,13 @@ func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
 			ev.saveWorld(sv, Value{u: 2}, true, w, Pos{}) // places 0 & 2 filled, 1 empty
 		}
 		return NewSavesType(attemptPoolTyp), sv, localSlot{ref: sv}
+	case "saves_struct":
+		ps := makeAttemptPoolStruct(ev, 300, 400)
+		sv := ev.allocSaves(newTestArena(4096), attemptWorldTyp, ps, 3, Pos{})
+		ev.saveWorld(sv, Value{u: 0}, true, ps, Pos{})
+		mutateAttemptObj(ev, attemptWorldTyp, localSlot{ref: ps}, ps, true, 0)
+		ev.saveWorld(sv, Value{u: 2}, true, ps, Pos{}) // places 0 & 2 filled, 1 empty
+		return NewSavesType(attemptWorldTyp), sv, localSlot{ref: sv}
 	case "arena":
 		ar := newTestArena(1024)
 		for i := range int64(3) {
@@ -147,13 +270,16 @@ func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
 	panic(kind)
 }
 
-func mutateAttemptObj(ev *evaluator, root any, ops bool, s int) {
+func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops bool, s int) {
 	switch o := root.(type) {
 	case *memObj:
 		if !ops {
-			flipBytes(o.buf[8:32], byte(0x5a+s))
+			flipBytes(o.buf[slot.off:slot.off+pt.Size], byte(0x5a+s))
+		} else if pt.Kind == TyStruct {
+			writeVal(o.buf, slot.off+pt.Fields[0].Offset, TypeI64, Value{u: uint64(900 + s*10)})
+			writeVal(o.buf, slot.off+pt.Fields[1].Offset, TypeI32, Value{u: uint64(950 + s*10)})
 		} else {
-			writeI64s(o.buf, 8, 3, int64(900+s*10))
+			writeI64s(o.buf, slot.off, 3, int64(900+s*10))
 		}
 	case *sliceView:
 		if !ops {
@@ -215,14 +341,27 @@ func mutateAttemptObj(ev *evaluator, root any, ops bool, s int) {
 		if !ops {
 			flipBytes(o.mem.buf[o.off:o.off+o.count*o.layout.placeSize], byte(0xcc+s))
 			for _, sp := range o.places {
-				pm := &sp.pools[0]
-				pm.length = int64(s + 1)
-				mutatePoolTables(pm.slots, pm.rowToSlot, pm.freeStack, s)
+				for i := range sp.pools {
+					pm := &sp.pools[i]
+					pm.length = int64(s + 1 + i)
+					mutatePoolTables(pm.slots, pm.rowToSlot, pm.freeStack, s+i)
+				}
 			}
 			if o.places == nil {
 				o.places = map[int64]*savedPlace{}
 			}
-			o.places[1] = &savedPlace{pools: []savedPoolMeta{{length: int64(s + 1)}}}
+			o.places[1] = &savedPlace{pools: make([]savedPoolMeta, len(o.poolIDs))}
+		} else if o.elemType.Kind == TyStruct {
+			ps := makeAttemptPoolStruct(ev, 400+int64(s*10), 500+int64(s*10))
+			ps.pools[0].id = o.poolIDs[0]
+			ps.pools[1].id = o.poolIDs[1]
+			if o.places[0] != nil {
+				ev.restoreWorld(ps, o, Value{u: 0}, true, Pos{})
+				mutateAttemptObj(ev, attemptWorldTyp, localSlot{ref: ps}, ps, true, s+1)
+			}
+			for idx := range uint64(o.count) {
+				ev.saveWorld(o, Value{u: idx}, true, ps, Pos{})
+			}
 		} else {
 			w := populateTestPool(ev, newTestArena(512), 400+int64(s*10))
 			w.id = o.poolIDs[0]
@@ -248,8 +387,12 @@ func mutateAttemptObj(ev *evaluator, root any, ops bool, s int) {
 }
 
 func newTestArena(cap int64) *arenaObj {
-	ar := &arenaObj{capacity: cap}
-	ar.mem = &memObj{arena: ar, buf: make([]byte, cap)}
+	ar := &arenaObj{capacity: cap, used: 16}
+	buf := make([]byte, cap)
+	for i := range 16 {
+		buf[i] = byte(0xa0 + i)
+	}
+	ar.mem = &memObj{arena: ar, buf: buf}
 	return ar
 }
 
@@ -448,26 +591,35 @@ func snapValue(v reflect.Value, seen map[[2]uintptr]int) any {
 	}
 }
 
-func diffImage(path, parentType string, parentAddr uintptr, field string, a, b any, wantLow map[uintptr]uint32, ignoreBuf map[uintptr][][2]int64) string {
-	// Explicit allowlist of fields permitted to differ after restore, by type and field name:
+func diffImage(path, parentType string, parentAddr uintptr, field string, a, b any, wantLow map[uintptr]uint32, wantAlloc map[uintptr]uint64, ignoreBuf map[uintptr][][2]int64) string {
+	// Explicit allowlist of fields and pointer identities permitted to differ after restore:
+	//   - poolObj.lowGen: 32.4, raised on restore, never lowered.
+	//   - mapObj.version: internal mutation counter incremented on restore; only grows.
+	//   - arenaObj.allocCount: internal allocation counter; not rolled back on discard, stays at pre-discard value.
+	//   - memObj.buf: bytes beyond current length of list/pool/map, empty Saves places, or arena.used.
+	//   - savedPlace pointer address: snapSaves.restore allocates new savedPlace structs.
 	switch parentType + "." + field {
-	case "poolObj.lowGen": // 32.4: raised on restore, never lowered.
+	case "poolObj.lowGen":
 		bv, av, want := a.(uint64), b.(uint64), uint64(wantLow[parentAddr])
 		if av < bv || av != want {
 			return fmt.Sprintf("%s: lowGen = %d, before=%d want=%d (32.4)", path, av, bv, want)
 		}
 		return ""
-	case "mapObj.version": // internal mutation counter incremented on restore; only grows.
+	case "mapObj.version":
 		if b.(uint64) <= a.(uint64) {
 			return fmt.Sprintf("%s: version = %d, want > %d", path, b.(uint64), a.(uint64))
 		}
 		return ""
-	case "arenaObj.allocCount": // 34.5: allocation counter is not part of arena state; only grows.
-		if b.(uint64) < a.(uint64) {
-			return fmt.Sprintf("%s: allocCount = %d, want >= %d", path, b.(uint64), a.(uint64))
+	case "arenaObj.allocCount":
+		want, ok := wantAlloc[parentAddr]
+		if !ok {
+			want = a.(uint64)
+		}
+		if b.(uint64) != want {
+			return fmt.Sprintf("%s: allocCount = %d, want %d", path, b.(uint64), want)
 		}
 		return ""
-	case "memObj.buf": // bytes beyond current length of list/pool/map, empty Saves places, or arena.used.
+	case "memObj.buf":
 		return diffBytes(path, a.([]byte), b.([]byte), ignoreBuf[parentAddr])
 	}
 	if reflect.TypeOf(a) != reflect.TypeOf(b) {
@@ -482,12 +634,15 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 		if av.id != bv.id || av.typ != bv.typ {
 			return fmt.Sprintf("%s: ptr #%d/%s != #%d/%s", path, av.id, av.typ, bv.id, bv.typ)
 		}
-		return diffImage(path, av.typ, av.addr, "", av.elem, bv.elem, wantLow, ignoreBuf)
+		if av.typ != "savedPlace" && av.addr != bv.addr {
+			return fmt.Sprintf("%s: ptr %s addr 0x%x != 0x%x", path, av.typ, av.addr, bv.addr)
+		}
+		return diffImage(path, av.typ, av.addr, "", av.elem, bv.elem, wantLow, wantAlloc, ignoreBuf)
 	case imgStruct:
 		bv := b.(imgStruct)
 		for i := range av.fields {
 			name := av.typ.Field(i).Name
-			if d := diffImage(path+"."+name, av.typ.Name(), parentAddr, name, av.fields[i], bv.fields[i], wantLow, ignoreBuf); d != "" {
+			if d := diffImage(path+"."+name, av.typ.Name(), parentAddr, name, av.fields[i], bv.fields[i], wantLow, wantAlloc, ignoreBuf); d != "" {
 				return d
 			}
 		}
@@ -497,7 +652,7 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 			return fmt.Sprintf("%s: len %d != %d", path, len(av), len(bv))
 		}
 		for i := range av {
-			if d := diffImage(fmt.Sprintf("%s[%d]", path, i), "", 0, "", av[i], bv[i], wantLow, ignoreBuf); d != "" {
+			if d := diffImage(fmt.Sprintf("%s[%d]", path, i), "", 0, "", av[i], bv[i], wantLow, wantAlloc, ignoreBuf); d != "" {
 				return d
 			}
 		}
@@ -511,7 +666,7 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 			if !ok {
 				return fmt.Sprintf("%s: missing map key %s", path, k)
 			}
-			if d := diffImage(fmt.Sprintf("%s[%s]", path, k), "", 0, "", v, bvVal, wantLow, ignoreBuf); d != "" {
+			if d := diffImage(fmt.Sprintf("%s[%s]", path, k), "", 0, "", v, bvVal, wantLow, wantAlloc, ignoreBuf); d != "" {
 				return d
 			}
 		}
