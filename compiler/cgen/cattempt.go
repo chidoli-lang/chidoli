@@ -69,6 +69,7 @@ func (g *generator) attemptCall(n *ast.Call, t check.Type) string {
 // The cursor is local. A failed reservation leaves used unchanged, and
 // earlier copies are in the unused tail where no live view can reach them.
 // On discard the same walk restores headers before using their lengths.
+// Nothing in this frame is changed between setjmp and a stop.
 func (g *generator) emitAttempt(n *ast.Call) {
 	call, fn, b, names := g.attempted(g.body, n)
 	result := g.body.Expression(n).Type
