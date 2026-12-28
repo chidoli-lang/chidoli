@@ -88,7 +88,7 @@ arguments and then, in this order:
 The numbers of step 2 are exact, as if integers had no limit, so a request too large for an
 `i64` is one that does not fit. A request for no elements follows the same steps. Elements never
 move, nothing is freed before the arena closes, and no request takes
-space from an earlier one. The unused capacity of a list cannot be read.
+space from an earlier one, except what the end of an attempt frees (34.5). The unused capacity of a list cannot be read.
 
 Accepted, uses bytes 0 to 2 for `a` and 8 to 15 for `b`:
 
@@ -272,7 +272,7 @@ this order:
 
 The numbers of step 2 are exact, as in 10.5. Pool ids are never used again,
 also after the arena closes. A pool lives as long as the arena it was taken
-from, and nothing else takes space from it.
+from (or less, 34.5), and nothing else takes space from it.
 
 `insert(mut p, v)` evaluates the place `p`, then `v`, and then takes a slot:
 the free slot freed most recently, if there is one, otherwise the free slot

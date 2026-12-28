@@ -8,12 +8,20 @@ Rejected: `struct Stop {` and `let attempt = 1` (E3002), `print(stop)` (E4001), 
 
 **34.2** The call. `attempt(mut a, f(...))` calls the function `f` and gives a `Result[T, Stop]`, where `T` is the result type of `f` in this call, with its type arguments in it. `a` is a `mut Arena`.
 
-- The second argument is a call of a function declared in the program with `fn`, of this module or as `m.f(...)`, generic or not, without parentheses around it. Anything else, such as a literal, a place, `f(1) + 1`, `f(1)?`, `(f(1))`, a conversion or a call of a built-in or
-  external function, is error **E4036**, at the first token of the argument, and nothing else is checked in it. A name that is not declared is E3001 as anywhere.
-- That call is checked as every other call, with no expected type. If `f` has no result, that is **E4017**, at the name of `f`; if its result type is a resource type, **E4020** there. The type of the attempt is then unknown (13.3), as it is if the type of the call is.
-- The wrong number of arguments of `attempt` is E4007, a first argument of another type E4001, and one without `mut` E4021, as for `alloc_list`.
-- An attempt is an expression like the call of a function with a result: as a statement and after `defer` it is E4017.
-- All arguments, also those of `f`, belong to one statement (8.7). So `f` cannot get `a` or anything else that is passed as `mut` twice (E5009).
+An attempt is an expression like the call of a function with a result. It is checked in this order:
+
+1. As a statement and after `defer` it is E4017 at `attempt`, and nothing in it is checked (7.4).
+2. With a number of arguments other than two it is E4007 at `attempt`. The arguments are then checked as 10.2 says for every built-in, and none of the errors of the next points is reported.
+3. The first argument without `mut` is E4021, and one of another type E4001, as for `alloc_list`.
+4. The second argument with a `mut` in front is E4021 at the `mut`, and nothing else in it is checked.
+5. It is a call `f(...)` or `m.f(...)`, without parentheses around it and with nothing after it. Anything else, such as a literal, a name, `f(1) + 1`, `f(1)?`, `(f(1))` or a conversion such as `i64(1)`, is error **E4036** at the first token of the argument, which is here the `(` if it begins with one, and nothing in it is checked, its names neither.
+6. The name before the `(` is looked up as in every other call, with the same errors. If it is that of a built-in, of an external function or of anything else that is not a function declared with `fn` and that a call can name, the argument is E4036 too, at its first token, and nothing else in it is checked. A name with an error of its own has no E4036.
+7. The call is checked as every other one, with no expected type.
+8. If `f` has no result, that is **E4017**, at the name of `f`. If its result type is a resource type, it is **E4020** there.
+
+After an error of points 4 to 6 or 8, or if the type of the call of `f` is unknown, the type of the attempt is unknown (13.3). Otherwise it is checked for 5.6: a `Result[T, Stop]` that is too large or too deep is **E4012** at `attempt`, or, if a type parameter stands in it, at the origin in phase 7 (24.6).
+
+All arguments, also those of `f`, belong to one statement (8.7). So `f` cannot get `a` or anything else that is passed as `mut` twice (E5009).
 
 Accepted, prints `40`, `-110`, `101`, `90`, `504`, `90` and `2`:
 
@@ -62,8 +70,11 @@ fn main() {
 
 The second attempt is discarded because `pay` returns an `Err`, the third by a stop at `+=` and the fifth by one at `append`. These two write their lines to standard error (34.6). The program ends with exit code 0.
 Stops with R0503 at the first `attempt`: the same with `arena storage(47) {` (34.3).
-Rejected there: `attempt(mut storage, 1)` and `attempt(mut storage, print(1))` (E4036), `attempt(mut storage, (pay(mut total, mut amounts, 1)))` (E4036 at `(`), `attempt(storage, pay(mut total, mut amounts, 1))` (E4021),
-`let x = attempt(mut storage, show(paid))` (E4017 at `show`), `attempt(mut storage, pay(mut total, mut amounts, total))` (E5009 at the `mut` before `total`), and `attempt(mut storage, fill(mut storage))` with `fn fill(a: mut Arena) -> i64` (E5009 at the first `mut`).
+Rejected there, each after `let x = `: `attempt(mut storage, 1)`, `attempt(mut storage, missing)` and `attempt(mut storage, print(missing))` (E4036), `attempt(mut storage, missing(1))` (E3001), `attempt(mut storage, print(1), 0)` (E4007 at `attempt`, and E4017 at `print`), `attempt(mut storage, (pay(mut total, mut amounts, 1)))` (E4036 at `(`), `attempt(storage, pay(mut total, mut amounts, 1))` (E4021), `attempt(mut storage, show(Err(Stop{code: 1})))` (E4017 at `show`),
+ `attempt(mut storage, pay(mut total, mut amounts, total))` (E5009 at the `mut` before `total`), and `attempt(mut storage, fill(mut storage))` with `fn fill(a: mut Arena) -> i64` (E5009 at the first `mut`).
+Rejected as statements: `attempt(mut storage, missing(1))` and `defer attempt(mut storage, 1)` (E4017 at `attempt` alone).
+Rejected (E4020 at `open_file`): `let x = attempt(mut storage, open_it(path))` with `fn open_it(path: ref str) -> Option[File]` of a `resource File`.
+Rejected (E4012 at `attempt`): `let x = attempt(mut storage, large())` with `fn large() -> [16777216]u8`, since the `Result` takes 16,777,224 bytes.
 
 **34.3** What happens before `f` runs, in this order. A stop in one of these steps is outside this attempt.
 
@@ -163,6 +174,8 @@ And of what the program does not pass:
 5. Every arena that was opened in the attempt and is still open is closed, and no longer counts for 11.6.
 6. The `used` of 11.3 is as it was before the call of `f`.
 
+What was taken from an arena in a discarded attempt, and the copy of 34.3 at the end of every attempt, lives no longer than that attempt: later requests get its bytes. No view of it is left, since views cannot leave the function that took them (5.10). For everything else, what 10.5, 10.10, 25.4 and 32.3 say of the life of memory from an arena holds as it is.
+
 Nothing else is put back. What `print` wrote and what an external function did stay. The next pool id is not one that was given in the attempt (10.10), the next call of `clock_ns` takes the next value (10.4), and the next call that a record holds is the next line of it (18).
 
 Accepted, prints `false`, `1` and `gone`:
@@ -248,12 +261,13 @@ fn load(path: ref str) -> i64 {
 
 **34.9** Translation to C. `Stop` is a struct with one `int64_t`. A program that has no attempt has nothing of this rule in its C.
 
-- **The function for an attempt.** Each attempt, in each use of a generic function (24.9), has one C function of its own, marked `noinline` in every compilation of 11.8. It gets the addresses of what `f` takes as `mut` and the values of its other arguments, makes the copy, keeps the place to come back to, calls `f`, and puts back if needed. It comes back from a stop with
+- **The function for an attempt.** Each attempt, in each use of a generic function (24.9), has one C function of its own, marked `noinline` in every compilation of 11.8. It has three parameters: pointers to the arena, to the parameter struct of `f` that the function around it has built as 14.7 says (none if `f` has no parameters), and to the place for the `Result` in the frame of that function. It hands the same struct on to `f`. So no argument is copied again or passed in the C argument area, and the largest thing in its own frame is one result of `f`.
+  It makes the copy, keeps the place to come back to, does the check of R0401 and the call of 14.7, and puts back if needed. It comes back from a stop with
   `_setjmp` and `_longjmp`, which leave the signal mask alone. No variable of it that is set between the two is read after coming back, unless it is `volatile`. The variables of the function around it are reached through their addresses, so what they hold at the stop is defined in C.
-- **The stop.** The runtime has one pointer to the innermost attempt, or none. After writing its line, a stop other than R0601 and R0602 goes to this attempt if there is one, and exits otherwise. The functions that stop keep `noreturn`, and get no attribute that lets the C compiler assume that they neither read nor write memory or that they do not come back elsewhere.
+- **The stop.** The runtime has one pointer to the innermost attempt, or none. After writing its line, `chd_stop` (14.8) goes to this attempt with `_longjmp` if there is one and the code is neither R0601 nor R0602, and calls `_Exit(101)` otherwise. The functions that stop keep `noreturn`, and get no attribute that lets the C compiler assume that they neither read nor write memory or that they do not come back elsewhere.
 - **The copy.** Only what counts has to be copied: of a list the elements up to its length, of a pool the rows and the entries of all slots that were ever used, of a `Saves` the places that are not empty. An implementation may keep and put back in any other way that has the results of 34.3 to 34.5, the exact room and R0503 included.
 - **The lowest generation.** It is kept out of what is put back, and the new one is found as in 32.7, in the state that ends.
-- **The arenas.** A program with an attempt keeps a chain of its open arenas, so that those opened inside can be closed, the last one first.
+- **The arenas and the stack budget.** The function for the attempt keeps `chd_open`, `chd_top` (14.13) and `chd_used` (14.7) before the call of `f`, and sets them back after a stop. That closes the arenas opened inside. It reads nothing of the frames that the stop left, whose objects no longer exist.
 - **The frames.** Each attempt adds 512 to the cost of the function that it stands in (11.3). The reports of the function for the attempt belong to that function: in item 1 of 11.8 they are added to its own. A function that an attempt calls, and one that has an attempt in it, is none to inline.
 
 **34.10** Codes and help texts, beside 13.4 and 13.5. A row of the second table goes before those of 13.5.
@@ -276,7 +290,7 @@ fn load(path: ref str) -> i64 {
 - *Nested:* a stop in the inner and in the outer attempt, before, between and after the inner one; an inner attempt that is kept, or discarded by a stop, an `Err` or a `None`, inside an outer one that is kept or discarded in each of these ways; three levels; attempts in a recursion and in a loop; a stop in an argument.
 - *Handles:* those from before the attempt, those given in it and returned in an `Err`, and those given after it, for a slot that was free, used, freed in the attempt or never used, after one and after several discarded attempts, nested ones too, and together with `save` and `restore` inside, outside and across an attempt.
   The end of the generations as for saves.
-- *Allocations that fail:* R0501, R0502 and R0503 in `f` from every function that allocates; the room of the attempt itself for every type of 34.3, exact and one byte short, for empty and full lists, pools, maps and saves, for slices of the length 0; the same arena used again after a kept and a discarded attempt; arenas left open at different depths, and the arena budget after them.
+- *Allocations that fail:* each stop that each allocation can have: R0501 and R0502 of `arena`, R0501 and R0503 of the `alloc_` functions, R0503 of `copy_string`, R0507 as 15.5 allows; the room of the attempt itself for every type of 34.3, exact and, where the end is above 0, one byte short, for empty and full lists, pools, maps and saves and for slices of the length 0; no room at all with a `used` that is and is not a multiple of 8, also where the rounding alone does not fit; the same arena used again after a kept and a discarded attempt; arenas left open at different depths, and the arena budget after them.
 - *What is put back:* every type of 34.3 changed in every way that the language has, then compared as a whole, also by what later calls give; two arguments that are fields or elements of one variable; what is not put back (34.5).
 - *Every stop code* of 11.2, caught where it can be, with its line on standard error, several in one run in their order; R0601 and R0602 not caught; R0401 of `f` itself and deep inside, and the same depth reached again after it; the results of 34.4 with type parameters, `Ok(Err(e))`, `Some(None)` and a `union` with a case `Err`.
 - The same run once with the failing attempts and once without them, compared by a checksum.

@@ -64,7 +64,7 @@ fn main() {
 | --- | --- |
 | `compile-error` | The compiler exits 1, and standard error without its `help:` lines has exactly one line for each expected error, in order, that starts with `error[<code>] <path>:<line>:<column>:`, and then exactly the line of 17.3 if the test expects it |
 | `stop` | Building succeeds, the program exits 101, standard error has exactly one line for each `caught:` and then one for the `expect:`, in order, that starts with `stop[<code>] <path>:<line>:<column>:`, and standard output matches |
-| `run` | Building succeeds, the program exits 0, standard error has exactly the lines for each `caught:`, or is empty, and standard output matches |
+| `run` | Building succeeds, the program exits 0, standard error has exactly one line for each `caught:`, compared in the same way, and standard output matches |
 
 `stop` and `run` tests are also run on the reference interpreter with the same
 pass conditions. `compile-error` tests are not run on the interpreter. External functions change how
@@ -266,6 +266,6 @@ the interpreter replay it, without the `--virtual-clock` of 15.3. The run and bo
 each as an argument and as a result.
 
 Records that do not fit are made by changing one that the compiler wrote, and are compared as strictly, on the compiler and the interpreter: no line left at a call; lines left at the end of `main`; another kind of line, another name, another argument, another number
-of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop of the program with lines left,
+of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop that ends the program with lines left,
 which stays the stop that is reported. For each, the test states the standard output, exit code, stop code and place that 11.2 and 18.4 ask for, and both must give exactly these. A record that 18.4 refuses gives exit code 2 and no standard
 output on both. A function that ends the process is tested on its own: the record ends in an incomplete line, and both replays stop with R0601 at that call.

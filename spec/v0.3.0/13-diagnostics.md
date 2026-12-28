@@ -118,7 +118,7 @@ E3001, and `let z: i32 = filled(zeroed())` is E4001 at `filled` only (the
 expected type of `zeroed()` is unknown). A call that 7.4 or
 6.9 does not check gives no error from its parts.
 
-The anchor is the location reported. Outside syntax errors and limits,
+The anchor is the location reported. Outside syntax errors, limits and 34.2,
 the opening parentheses at the start of an expression are not part of it
 for its anchor, even around a prefix: `let b = (a)[0]` with
 `a: [1][1]i32` is E6001 at `a`, and
@@ -197,7 +197,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (and at the ends of 23 to 29, 31 and 34; not all rules named):
+**13.4** Compile error codes (and at the ends of 23 to 29, 31, 34; not all rules named):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |

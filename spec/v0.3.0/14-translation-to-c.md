@@ -187,7 +187,7 @@ written), and after `EINTR` the same call again, until every byte
 is written; any other failure calls `_Exit(103)`. The runtime holds no
 output between calls. It ignores `SIGPIPE` and `SIGXFSZ`, set before
 `chdu_main` runs, so a closed pipe or a file size limit is such a failure. `chd_stop(code, line, column, message)`
-writes the line from 13.2 to standard error and calls `_Exit(101)`. Floating-point
+writes the line from 13.2 to standard error and calls `_Exit(101)`, or see 34.9. Floating-point
 printing uses `snprintf` with `%.9g` (f32, converted to `double`) or `%.17g`
 (f64), after handling NaN, infinity and negative zero as in 12.4.
 

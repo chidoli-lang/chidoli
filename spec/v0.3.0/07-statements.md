@@ -164,7 +164,7 @@ Rejected: a bare `return` in `sign` (E4016), `return 1` in `main` (E4016),
 **7.9** `arena name(capacity) {}` opens an arena, runs the block once, and closes the
 arena when the block is left, whether at its end or by `break`, `continue`, `return` or
 `?`, after the registered calls of the block (7.12). `capacity` is evaluated once, as an
-`i64` (**E4001**), and is the number of bytes the arena has. A negative one stops the program
+`i64` (**E4001**), and is the number of bytes the arena has. A negative one is a stop
 with **R0501**; 11.6 limits the capacities of all open arenas together. Each time the
 statement runs, the arena starts empty.
 

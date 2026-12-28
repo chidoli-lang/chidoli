@@ -111,7 +111,7 @@ Accepted: the same function without `b`.
 
 **11.6** Arena budget. The capacities of all arenas open at the same time, in
 the whole program, are at most 1 GiB (1,073,741,824 bytes) together. An
-`arena` statement whose capacity would make the sum larger stops the program
+`arena` statement whose capacity would make the sum larger is a stop
 with **R0502**. The sum is exact, as in 10.5, and 11.3 does not count it.
 
 Accepted: `arena a(1073741824) {}`. Stops with R0502 at `arena`:
