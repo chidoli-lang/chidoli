@@ -1,0 +1,39 @@
+// rule: 34.7, 13.3
+// expect: compile-error E5019 line 36 column 33
+
+resource File
+
+extern "op" fn open_file() -> Option[File]
+
+extern "cl" fn close_file(file: move File)
+
+fn first() -> i64 {
+    match open_file() {
+        Some(file) {
+            close_file(move file)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn second() -> i64 {
+    match open_file() {
+        Some(file) {
+            close_file(move file)
+            return 2
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {
+    arena a(0) {
+        let r1 = attempt(mut a, first())
+        let r2 = attempt(mut a, second())
+    }
+}

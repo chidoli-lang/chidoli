@@ -34,6 +34,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		t.Logf("%s: %s (target %s)", name, fmtDurNS(s.med), fmtDur(target))
 	}
 
+	appK := gen.AppendixK()
 	p1k := gen.Program(1000)
 	p10k := gen.Program(10000)
 	late10k := gen.LateError(10000)
@@ -66,6 +67,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		file string
 		src  []byte
 	}{
+		{"4 C ratio Appendix K", "cappk.chi", appK},
 		{"4 C ratio 1k", "c1k.chi", p1k},
 		{"4 C ratio 10k", "c10k.chi", p10k},
 	} {

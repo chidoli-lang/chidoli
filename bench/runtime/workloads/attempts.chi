@@ -1,0 +1,181 @@
+struct Item {
+    key: i64
+    value: i64
+    energy: i64
+}
+
+struct Entry {
+    step_num: i64
+    delta: i64
+}
+
+struct State {
+    items: Pool[Item]
+    total: i64
+    step_num: i64
+    rng: u32
+}
+
+let max_items: i64 = 64
+let max_log: i64 = 128
+let bucket_count: i64 = 32
+
+let count: i64 = 2400
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn run_step(state: mut State, log: mut List[Entry], buckets: mut []i64, discard: bool) -> Result[i64, i64] {
+    var r = state.rng
+    r = r ^ wrapping_shl(r, 13)
+    r = r ^ (r >> 17)
+    r = r ^ wrapping_shl(r, 5)
+    state.rng = r
+    state.step_num += 1
+
+    var delta: i64 = 0
+    let n = state.items.rows.len
+    if n > 0 {
+        for k in 0..4 {
+            let idx = (i64(r) + k * 7) % n
+            let inc = 1 + i64((r >> u32(k * 3)) & 7)
+            state.items.rows[idx].value += inc
+            state.items.rows[idx].energy -= 1
+            delta += inc
+        }
+    }
+
+    let b0 = i64(r) % buckets.len
+    let b1 = i64(r >> 5) % buckets.len
+    buckets[b0] += delta
+    buckets[b1] -= 1
+
+    if state.items.rows.len > 40 {
+        let rem_idx = i64(r >> 8) % state.items.rows.len
+        let h = handle_at(state.items, rem_idx)
+        let gone = remove(mut state.items, h)
+    }
+    if state.items.rows.len < 52 {
+        let it = Item{
+            key: state.step_num,
+            value: i64(r & 255),
+            energy: 20 + i64((r >> 12) & 15),
+        }
+        let h = insert(mut state.items, it)
+        match get(state.items, h) {
+            Some(added) {
+                delta += added.value
+            }
+            None {}
+        }
+    }
+
+    state.total += delta
+    append(mut log, Entry{step_num: state.step_num, delta: delta})
+    if discard {
+        return Err(delta)
+    }
+    return Ok(delta)
+}
+
+fn run_batch(room: mut Arena, state: mut State, log: mut List[Entry], buckets: mut []i64, steps: i64, kept: mut i64, discarded: mut i64) -> i64 {
+    var digest: i64 = 0
+    for s in 0..steps {
+        if log.len >= 96 {
+            clear(mut log)
+        }
+        let discard = (s & 7) == 3
+        match attempt(mut room, run_step(mut state, mut log, mut buckets, discard)) {
+            Ok(res) {
+                match res {
+                    Ok(v) {
+                        kept += 1
+                        digest += v
+                    }
+                    Err(v) {
+                        discarded += 1
+                        digest += v & 1023
+                    }
+                }
+            }
+            Err(stop) {
+                digest += stop.code
+            }
+        }
+    }
+    return digest
+}
+
+fn mix(h: i64, v: i64) -> i64 {
+    return wrapping_mul(wrapping_add(h, v), 6364136223846793005)
+}
+
+fn main() {
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    var times: [measured_frames]i64 = zeroed()
+    var checksum: i64 = 0
+
+    arena storage(8192) {
+        arena room(4696) {
+            var state = State{
+                items: alloc_pool(mut storage, max_items),
+                total: bias,
+                step_num: 0,
+                rng: u32(2463534242) ^ u32(bias),
+            }
+            var log: List[Entry] = alloc_list(mut storage, max_log)
+            var buckets: []i64 = alloc_zeroed(mut storage, bucket_count)
+
+            for i in 0..48 {
+                let it = Item{
+                    key: i,
+                    value: (i * 13 + 7) % 100 + bias,
+                    energy: 25 + (i % 10),
+                }
+                let h = insert(mut state.items, it)
+            }
+            for i in 0..bucket_count {
+                buckets[i] = i * 3 + bias
+            }
+
+            var kept: i64 = 0
+            var discarded: i64 = 0
+            var digest: i64 = 0
+
+            for frame in 0..(warmup_frames + measured_frames) {
+                let t0 = clock_ns()
+                let d = run_batch(mut room, mut state, mut log, mut buckets, count, mut kept, mut discarded)
+                let t1 = clock_ns()
+                digest = wrapping_add(digest, d)
+                if frame >= warmup_frames {
+                    times[frame - warmup_frames] = t1 - t0
+                }
+            }
+
+            var h: i64 = mix(state.total, state.step_num)
+            h = mix(h, i64(state.rng))
+            h = mix(h, kept)
+            h = mix(h, discarded)
+            h = mix(h, digest)
+            h = mix(h, state.items.rows.len)
+            for i in 0..state.items.rows.len {
+                h = mix(h, state.items.rows[i].key)
+                h = mix(h, state.items.rows[i].value)
+                h = mix(h, state.items.rows[i].energy)
+            }
+            h = mix(h, log.len)
+            for i in 0..log.len {
+                h = mix(h, log[i].step_num)
+                h = mix(h, log[i].delta)
+            }
+            for i in 0..buckets.len {
+                h = mix(h, buckets[i])
+            }
+            checksum = h
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(checksum)
+}

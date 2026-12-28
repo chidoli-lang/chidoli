@@ -1,0 +1,28 @@
+// rule: 34.7
+// expect: compile-error E5019 line 26 column 32
+
+resource File
+
+extern "cl" fn close_file(file: move File)
+
+fn keep(x: move Option[File]) -> i64 {
+    match move x {
+        Some(file) {
+            close_file(move file)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn load() -> i64 {
+    return keep(None)
+}
+
+fn main() {
+    arena a(0) {
+        let r = attempt(mut a, load())
+    }
+}

@@ -330,7 +330,7 @@ func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarge
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeStackRetry(single, path, frames.Costs, marked); err != nil {
+	if err := writeStackRetry(single, path, frames, marked); err != nil {
 		t.Fatal(err)
 	}
 	object := filepath.Join(dir, "program.o")

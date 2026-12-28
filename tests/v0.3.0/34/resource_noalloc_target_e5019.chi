@@ -1,0 +1,29 @@
+// rule: 34.7, 34.8, 29.1
+// expect: compile-error E5019 line 27 column 32
+
+resource File
+
+@noalloc
+extern "op" fn open_file() -> Option[File]
+
+@noalloc
+extern "cl" fn close_file(file: move File)
+
+@noalloc
+fn g() -> i64 {
+    match open_file() {
+        Some(file) {
+            close_file(move file)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {
+    arena a(0) {
+        let r = attempt(mut a, g())
+    }
+}

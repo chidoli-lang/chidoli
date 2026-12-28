@@ -45,6 +45,7 @@ live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists 
 | `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
 | `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
+| `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | none | none |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -55,7 +56,8 @@ cannot be compared across the v0.1.0 length-0 guard change, which changed its
 inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
+workload except `attempts`, which is recorded only
+([why](../../docs/design/syntax-v0.3.0.md#what-it-costs)). The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
@@ -104,6 +106,7 @@ source or section 30 changes, compare the two again:
 | `maps` | overflow of `found`, `absent`, `offset + k`, `batch - 1 - k`, `offset + rev`, `frame + k`; zero check of `% n`; bounds of `live_keys[pos]`; map capacity in `put` | bounds of `lookup_keys[i]` and `values[i]` (7); overflow of `% n` (3); `i64(key)` (5) |
 | `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
+| `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
 
 ## Differences between Chidoli and C baselines
 
@@ -116,7 +119,7 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  `particles_lanes`, `sprites`, `maps`, `saves` and `bytes`; other workloads call no user function when timed, and
+  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
@@ -133,4 +136,6 @@ sections 14.7 and 14.9 not replicated in C:
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
   lets the compiler do the same.
+- In `attempts`, C copies and restores by hand. Checked C catches no stop: the
+  ratio includes `_setjmp` and a call that is not inlined (34.9).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

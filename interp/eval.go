@@ -72,6 +72,7 @@ type evaluator struct {
 	places          []placeRef
 	callArgs        []localSlot
 	openArenas      []*arenaObj
+	attempts        []activeAttempt
 	virtualClock    bool
 	replay          *Record
 	clockCalls      uint64

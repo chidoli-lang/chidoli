@@ -45,9 +45,10 @@ func run(args []string, stderr io.Writer) int {
 	}
 	var signals interrupts
 	if options.command != "check" {
-		ch := make(chan os.Signal, 3)
-		signal.Notify(ch, syscall.SIGTERM)
-		// Go records inherited ignored dispositions only for SIGHUP and SIGINT.
+		ch := make(chan os.Signal, 4)
+		// Go replaces inherited ignored dispositions for SIGTERM and SIGQUIT
+		// at startup. It preserves them for SIGHUP and SIGINT.
+		signal.Notify(ch, syscall.SIGTERM, syscall.SIGQUIT)
 		for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
 			if !signal.Ignored(sig) {
 				signal.Notify(ch, sig)
