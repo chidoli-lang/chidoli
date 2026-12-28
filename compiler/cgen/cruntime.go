@@ -16,6 +16,12 @@ var cPreambleSource string
 var cFeatureMacros, cPreambleTemplate = cutRuntimeMarker(cPreambleSource, "CHD_FEATURE_MACROS_END")
 var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1), 2)
 
+//go:embed runtime/attempt.c
+var attemptSource string
+
+//go:embed runtime/attempt_pools.c
+var attemptPools string
+
 //go:embed runtime/abi.c
 var cABIPrologue string
 
@@ -161,13 +167,25 @@ func (g *generator) runtime() (string, string) {
 		poolRuntime = cPoolRuntime
 		pools = cPoolHead + cABIPool + cPoolTyped
 	}
-	if g.hasSaves {
+	if g.hasSaves || len(g.attemptWorlds) > 0 {
 		pools += cSavesHead
 		poolRuntime += cSavesRuntime
 	}
 	if g.mapCount != 0 {
 		mapRuntime = cMapRuntime
 		maps = cMapHead + cABIMap + cMapTyped
+	}
+	if g.hasAttempts {
+		head, rest := cutRuntimeMarker(attemptSource, "CHD_ATTEMPT_STOP")
+		stop, defs := cutRuntimeMarker(rest, "CHD_ATTEMPT_RUNTIME")
+		pools += head
+		preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stop+"    _Exit(101);", 1)
+		poolRuntime += defs
+		if len(g.attemptWorlds) > 0 {
+			head, defs := cutRuntimeMarker(attemptPools, "CHD_ATTEMPT_POOL_RUNTIME")
+			pools += head
+			poolRuntime += defs
+		}
 	}
 	var earlyTrace string
 	if g.Hash != "" {

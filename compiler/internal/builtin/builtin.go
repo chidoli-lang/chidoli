@@ -60,6 +60,7 @@ const (
 	MaskReduce
 	AppendBytes
 	ReadBytes
+	Attempt
 )
 
 type Param uint8
@@ -131,6 +132,7 @@ func (f Function) ForwardsResource() bool {
 }
 
 var functions = map[string]Function{
+	"attempt":        {Allocation: TakesMemory, Op: Attempt, Arity: 2, Params: [3]Param{MutArena}},
 	SomeCase:         {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Option: true, Tag: 1},
 	OkCase:           {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true},
 	ErrCase:          {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Tag: 1},
@@ -219,6 +221,7 @@ var Types = map[string]Type{
 	"u64":          {Primitive: true},
 	"f32":          {Primitive: true},
 	"f64":          {Primitive: true},
+	"Stop":         {},
 	"Vec2":         {VectorWidth: 2},
 	"Vec3":         {VectorWidth: 3},
 	"Vec4":         {VectorWidth: 4},

@@ -88,6 +88,15 @@ func TestBuiltinDispatch(t *testing.T) {
 					t.Fatalf("expected a body for %s", test.function)
 				}
 				for _, stmt := range fn.Body.List {
+					// Some operations return before ordinary argument evaluation.
+					if branch, ok := stmt.(*ast.IfStmt); ok {
+						if cond, ok := branch.Cond.(*ast.BinaryExpr); ok && cond.Op == token.EQL && types.ExprString(cond.X) == "b.Op" {
+							op := requireBuiltinNode[*ast.SelectorExpr](t, cond.Y)
+							if types.ExprString(op.X) == "builtin" {
+								handled[op.Sel.Name] = true
+							}
+						}
+					}
 					sw, ok := stmt.(*ast.SwitchStmt)
 					if !ok {
 						continue
@@ -111,7 +120,7 @@ func TestBuiltinDispatch(t *testing.T) {
 				}
 				expected[e.op] = true
 				if !handled[e.op] {
-					t.Errorf("%s has no switch case for operation %q", e.name, e.op)
+					t.Errorf("%s has no dispatch for operation %q", e.name, e.op)
 				}
 			}
 			for _, op := range slices.Sorted(maps.Keys(handled)) {

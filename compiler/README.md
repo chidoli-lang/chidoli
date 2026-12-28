@@ -5,7 +5,7 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
+Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 
 | Package | Rules |
 | --- | --- |
@@ -23,6 +23,7 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | File | Rules |
 | --- | --- |
 | `check/arguments.go` | Argument modes, borrows, and whole columns and rows (§§6.20, 20.1, 21.10, 25.2, 26.2) |
+| `check/attempt.go` | Stop, attempted calls and resource reachability (§34) |
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–28) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
@@ -64,6 +65,7 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | File | Rules |
 | --- | --- |
 | `cgen/cabi.go` | C type names, declarations and signatures (§§19, 27.2, 27.5–27.6) |
+| `cgen/cattempt.go` | Attempt functions, snapshots and recovery (§34) |
 | `cgen/cbytes.go` | Byte sizing, writing and reading (§33) |
 | `cgen/cbytes_fixed.go` | Bytes of small types of a fixed form (§33.6) |
 | `cgen/ccolumns.go` | Column layout, access, borrows and loop functions (§21) |

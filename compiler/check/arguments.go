@@ -46,9 +46,17 @@ func (c *checker) uncheckedArgument(arg ast.Argument) {
 	}
 }
 
-func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
+func (c *checker) unexpectedMode(arg ast.Argument) {
 	if moving(arg.Value) {
 		c.error(arg.Position(), "E4021", "unexpected move", "The function does not take this over. Write `x`, or `mut x` for a `mut` parameter.")
+	} else {
+		c.error(arg.Mut, "E4021", "unexpected mut", "The function does not change this argument. Write it without `mut`.")
+	}
+}
+
+func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
+	if moving(arg.Value) {
+		c.unexpectedMode(arg)
 		return false
 	}
 	marked := arg.Mut.Line != 0
@@ -58,7 +66,7 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 	if mutable {
 		c.error(anchor(arg.Value), "E4021", "missing mut", "The function changes this argument. Write `mut x`.")
 	} else {
-		c.error(arg.Mut, "E4021", "unexpected mut", "The function does not change this argument. Write it without `mut`.")
+		c.unexpectedMode(arg)
 	}
 	// The wrong marker supplies no expected type or mutable target (6.20).
 	// Still check the expression, allowing rows as with an unknown borrow type.

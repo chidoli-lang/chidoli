@@ -22,6 +22,7 @@ type Body struct {
 	columnLoops  map[*ast.For]ColumnLoop
 	columnValues int // What maxColumnLoopValues limits, in the loops of columnLoops.
 	calls        []CallTarget
+	attempts     []*ast.Call
 	copies       map[lexer.Position]*checkedType
 	bindingCount int
 	frameCost    int64
@@ -108,6 +109,11 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		} else if e.swizzle != "" {
 			info.token = &node.(*ast.Field).Name
 		}
+		// A parenthesized ref parameter is still a name. All other
+		// resource names are covered by their declarations (34.7).
+		if _, name := node.(*ast.Name); !name && c.resources != nil && e.typ.owns() {
+			c.resources.function(c.function.body.fn).direct(memorySite{at: node.Position()})
+		}
 		c.planExpression(node, &e)
 	}
 	return e
@@ -128,6 +134,7 @@ type flowCheck struct {
 	places          []ast.Expr
 	muts            []ast.Argument
 	restoreMut      lexer.Position
+	attemptConflict map[lexer.Position]bool
 	restoreIndex    []ast.Expr
 	sharedArena     map[ast.Expr]bool
 	rangeEnd        bool
@@ -150,6 +157,7 @@ type flowLoop struct {
 }
 
 func (c *checker) checkFlow(program *ast.Program) {
+	c.resources.reachSources(false)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
@@ -160,7 +168,8 @@ func (c *checker) checkFlow(program *ast.Program) {
 				setDepth:   bits.Len(uint(body.bindingCount)),
 				localDepth: make([]int, body.bindingCount),
 			}
-			f.frameCost = 256
+			f.frameCost = 256 + 512*int64(len(body.attempts))
+			f.checkAttempts(c.resources, program)
 			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
@@ -473,6 +482,17 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 		count := !b.ReuseArgSlot && !(info.borrowed && info.place.IsPlace())
 		first := len(f.places)
 		f.expr(arg.Value, path, count, true)
+		if b.Op == builtin.Attempt && i == 1 {
+			root := f.managedRoot(call.Args[0].Value)
+			for _, p := range f.places[first:] {
+				if name, ok := ungroup(p).(*ast.Name); ok && f.placeRoot(name) == root {
+					if f.attemptConflict == nil {
+						f.attemptConflict = make(map[lexer.Position]bool)
+					}
+					f.attemptConflict[call.Args[0].Mut] = true
+				}
+			}
+		}
 		if b.Op == builtin.Restore && i == 2 {
 			f.restoreIndex = f.places[first:]
 		}

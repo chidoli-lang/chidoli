@@ -19,6 +19,7 @@ import (
 // StackFrames describes the symbols in the generated C. A zero cost denotes
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
+	Attempts     map[string]string // Attempt symbol to enclosing function.
 	Costs        map[string]int64
 	HelperFrames map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
 	Runtime      map[string]bool
@@ -114,6 +115,10 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.cType(checked.Composite(i))
 	}
 	g.cType(checked.ByteSlice())
+	inline := make(inlineGraph, len(functions))
+	for _, f := range functions {
+		g.prepareAttempts(f.fn, f.body, &frames, inline)
+	}
 	clock := 0
 	if virtualClock {
 		clock = 1
@@ -140,6 +145,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.types.Reset(out)
 	for _, t := range g.typeOrder {
 		g.emitType(t)
+		if g.attemptWorlds[t] {
+			g.emitWorld(t)
+		}
 	}
 	if err := g.types.Flush(); err != nil {
 		return frames, err
@@ -156,13 +164,16 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.globalInit.Reset()
 	var body functionBuffer
 	var pass bodyState
-	inline := make(inlineGraph, len(functions))
 	buffered := bufio.NewWriter(&body)
 	for _, function := range functions {
 		fn := function.fn
 		g.body = function.body
 		names := g.functionNames(fn.Name, g.body.UseNumber())
 		g.singleLoops = singleLoops[names.symbol]
+		g.owner = names.symbol
+		for _, n := range g.body.Attempts() {
+			g.emitAttempt(n)
+		}
 		// Buffer one body to learn which shared storage it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
@@ -228,9 +239,13 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 }
 
 type generator struct {
-	program check.Program
-	tree    *ast.Program
-	body    *check.Body
+	hasAttempts   bool
+	attemptWorlds map[check.Type]bool
+	worlds        map[check.Type]bool
+	owner         string
+	program       check.Program
+	tree          *ast.Program
+	body          *check.Body
 	Recording
 	bodyState
 	lastLoopNumber int

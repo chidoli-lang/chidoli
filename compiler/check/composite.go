@@ -226,7 +226,10 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	var fields []*ast.Member
 	var record *ast.Struct
 	if c.available(n.Name) {
-		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared.vector() {
+		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared != nil && predeclared.record != nil {
+			if predeclared == stopType {
+				c.useStop()
+			}
 			record, t = predeclared.record, predeclared
 		} else if declared, ok := c.lookup(n.Name).(*ast.Struct); ok {
 			record, t = declared, c.records[declared]
@@ -248,7 +251,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t = unknown
 		}
 	}
-	if c.lengthLiteral != nil && !t.vector() {
+	if c.lengthLiteral != nil && !t.vector() && t != stopType {
 		// A struct literal cannot contribute to an integer constant length.
 		// Keep its type for the enclosing checks without sizing it or its fields.
 		*c.lengthLiteral = true

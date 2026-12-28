@@ -23,6 +23,10 @@ struct World {
     things: Pool[u8]
 }
 
+fn step() -> i64 {
+    return 1
+}
+
 fn main() {
     arena a(1024) {
         var out: List[u8] = alloc_list(mut a, 16)
@@ -68,6 +72,7 @@ fn main() {
 		"string view":           "let value = \"{([\"",
 	}
 	args := map[builtin.Operation]string{
+		builtin.Attempt:        "mut a, step()",
 		builtin.OptionOr:       "o, n",
 		builtin.Checked:        "n, n",
 		builtin.Saturating:     "n, n",

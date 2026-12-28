@@ -41,6 +41,10 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *
 }
 
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
+	return c.checkCall(n, want, statement, false)
+}
+
+func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted bool) expression {
 	name := n.Callee.Unqualified()
 	if !c.available(n.Callee) {
 		c.uncheckedArguments(n)
@@ -64,9 +68,22 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.uncheckedArguments(n)
 		return invalid()
 	}
+	if attempted {
+		if _, ok := decl.(*ast.Function); !ok {
+			return c.badAttempt(n)
+		}
+	}
 	info := c.function.body.expression(n)
 	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
 	if info.index == 0 {
+		if b.Op == builtin.Attempt {
+			body := c.function.body
+			body.attempts = append(body.attempts, n)
+		}
+		// External resource calls already have a resource argument or result (34.7).
+		if callee, ok := decl.(*ast.Function); ok && c.resources != nil {
+			c.resources.function(callee).addCaller(c.resources.function(c.function.body.fn), n.Callee.Position)
+		}
 		if c.memory != nil {
 			c.memory.call(c.function.body.fn, n.Callee, target)
 		}
@@ -82,7 +99,11 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		return invalid()
 	}
 	if !statement && noResult {
-		c.error(n.Callee.Position, "E4017", "call does not return a value", "")
+		help := ""
+		if attempted {
+			help = "Give the function a result, such as the number of rows that it changed."
+		}
+		c.error(n.Callee.Position, "E4017", "call does not return a value", help)
 	}
 
 	if conversion != nil {
@@ -131,6 +152,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 
 func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checkedType) expression {
 	switch entry.Op {
+	case builtin.Attempt:
+		return c.attempt(n, entry)
 	case builtin.Dot:
 		a, b := c.argumentPair(n.Args[0], n.Args[1], nil, false)
 		if a.known() && b.known() {
