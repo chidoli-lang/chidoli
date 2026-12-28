@@ -142,12 +142,9 @@ func (c *checker) finishColumnRange(r *columnRange) {
 			return
 		}
 		// Plan while the enclosing locals are in scope, but wait until
-		// all checked loops have had their share of the budget. A loop
-		// that costs nothing takes no share.
-		if values != 0 {
-			c.function.provedLoops = append(c.function.provedLoops, provedColumnLoop{r.loop, plan, values})
-			return
-		}
+		// all checked loops have had their share of the budget.
+		c.function.provedLoops = append(c.function.provedLoops, provedColumnLoop{r.loop, plan, values})
+		return
 	}
 	body.addColumnLoop(r.loop, plan, values)
 }
@@ -358,14 +355,11 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 			}
 			pending = append(pending, operand{n.Base, write})
 		case *ast.Index:
-			if in.indices[n.Open] {
-				in.whole = true
-				continue
-			}
-			if c.function.body.checks[n.Open] != 0 {
+			// Arrays and slices are unavailable as standalone values in the loop helper.
+			if !in.indices[n.Open] {
 				return false
 			}
-			pending = append(pending, operand{n.Base, write}, operand{n.Index, false})
+			in.whole = true
 		case *ast.Group:
 			pending = append(pending, operand{n.Value, write})
 		case *ast.Unary:

@@ -88,6 +88,12 @@ func generatedCFlags(linkFlags []string, family cCompilerFamily) []string {
 	return flags
 }
 
+func userGeneratedCFlags(linkFlags []string, family cCompilerFamily) []string {
+	// Stack checks read the .su files. Warnings about generated C would
+	// otherwise be mixed with the program's diagnostics.
+	return append(generatedCFlags(linkFlags, family), "-w")
+}
+
 func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, args, links []string) ([]string, int, error) {
 	inputs := make([]string, 0, len(links))
 	for i, path := range links {

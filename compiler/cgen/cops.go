@@ -969,8 +969,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 			g.stackCounterAlias = true
 			counter = "*chd_used_ptr"
 		}
-		g.guard(counter+" + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
-		g.emit(at, "%s += %s;", counter, cost)
+		g.chargeCall(at, counter, cost, g.emit)
 	}
 	call := fmt.Sprintf("%s(%s)", names.symbol, arg)
 	var r string
@@ -983,6 +982,12 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		g.emit(at, "%s -= %s;", counter, cost)
 	}
 	return r
+}
+
+// Charge the callee's frame before entering it (11.4).
+func (g *generator) chargeCall(at lexer.Position, counter, cost string, emit func(lexer.Position, string, ...any)) {
+	emit(at, "if (%s + %s > CHD_BUDGET) chd_stop(\"R0401\", %d, %d, \"stack budget exceeded\");", counter, cost, g.stopLine(at), at.Column)
+	emit(at, "%s += %s;", counter, cost)
 }
 
 // The destination width of the overflow builtin is the operand width,

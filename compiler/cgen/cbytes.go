@@ -256,12 +256,20 @@ func (g *generator) needByteRuntime() {
 // even a field that calls another helper adds control flow.
 const byteChunkSize = 128
 
+func wideUnion(t check.Type) bool {
+	return t.Kind() == check.UnionKind && splitByteChunks(t.CaseCount())
+}
+
+func splitByteChunks(count int) bool {
+	return count > byteChunkSize
+}
+
 // Keep the chunks at the same call depth (33.6). Their caller walks a
 // struct's table or, after checking the tag, selects one union switch.
 func (g *generator) byteInvocation(t check.Type, fn, args, value string) (loop, call string) {
 	t = t.Underlying()
 	args = "(" + args + ")"
-	if t.Kind() == check.UnionKind && t.CaseCount() > byteChunkSize {
+	if wideUnion(t) {
 		return "", fmt.Sprintf("(%s_tag%s && %s[(%s)->tag / %d]%s)", fn, args, fn, value, byteChunkSize, args)
 	}
 	if t.Kind() == check.StructKind && !g.encodingOf(t).fixed() {
@@ -271,7 +279,7 @@ func (g *generator) byteInvocation(t check.Type, fn, args, value string) (loop, 
 }
 
 func byteFieldCall(count int, fn, args string) (loop, call string) {
-	if count <= byteChunkSize {
+	if !splitByteChunks(count) {
 		return "", fn + args
 	}
 	n := (count + byteChunkSize - 1) / byteChunkSize
@@ -325,8 +333,8 @@ func (g *generator) byteHelper(t check.Type) string {
 			line("(void)b; (void)s; (void)d;")
 		}
 	}
-	chunks := func(symbol, extra string, count int, emit func(int, int)) {
-		if count <= byteChunkSize {
+	chunks := func(symbol, extra string, count int, split bool, emit func(int, int)) {
+		if !split {
 			start(symbol, extra)
 			emit(0, count)
 			line("return true; }")
@@ -356,12 +364,14 @@ func (g *generator) byteHelper(t check.Type) string {
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.StructKind:
-		chunks(name, "", g.program.FieldCount(t), func(lo, hi int) { fields(t, "", lo, hi) })
+		count := g.program.FieldCount(t)
+		chunks(name, "", count, splitByteChunks(count), func(lo, hi int) { fields(t, "", lo, hi) })
 	case check.ArrayKind:
 		// Keep column addresses out of the loop's frame. The row is a
 		// level of its own (5.6), so this stays within the depth of 33.6.
 		if t.Columns() && encoding.size != 0 {
-			chunks(name+"_row", ", int64_t i", g.program.FieldCount(t.Elem()), func(lo, hi int) {
+			count := g.program.FieldCount(t.Elem())
+			chunks(name+"_row", ", int64_t i", count, splitByteChunks(count), func(lo, hi int) {
 				fields(t.Elem(), "[i]", lo, hi)
 			})
 		}
@@ -386,6 +396,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		}
 		line("return true; }")
 	case check.UnionKind, check.OptionKind, check.ResultKind:
+		split := wideUnion(t)
 		tag := func() {
 			line("uint64_t tag;")
 			line("if (d) {")
@@ -393,13 +404,13 @@ func (g *generator) byteHelper(t check.Type) string {
 			line("d->tag = (uint32_t)tag;")
 			line("} else { tag = s->tag; chd_put_bytes(b, 4, tag); }")
 		}
-		if t.CaseCount() > byteChunkSize {
+		if split {
 			start(name+"_tag", "")
 			tag()
 			line("return true; }")
 		}
-		chunks(name, "", t.CaseCount(), func(lo, hi int) {
-			if t.CaseCount() > byteChunkSize {
+		chunks(name, "", t.CaseCount(), split, func(lo, hi int) {
+			if split {
 				line("uint32_t tag = (s ? s : d)->tag;")
 			} else {
 				tag()

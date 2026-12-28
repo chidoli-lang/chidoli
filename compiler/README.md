@@ -23,11 +23,12 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | File | Rules |
 | --- | --- |
 | `check/arguments.go` | Argument modes, borrows, and whole columns and rows (§§6.20, 20.1, 21.10, 25.2, 26.2) |
-| `check/attempt.go` | Stop, attempted calls and resource reachability (§34) |
+| `check/attempt.go` | Stop, attempted calls and resource diagnostics (§34) |
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–29, 32–34) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
 | `check/bytes.go` | Byte type eligibility and diagnostics (§33) |
+| `check/call_graph.go` | Call graph, source reachability and diagnostic routes (§29, §34.7) |
 | `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
 | `check/composite.go` | Constant calls, conversions, and aggregate literals (§§5.13–5.15, 6.14–6.19, 10, 21.5) |
@@ -50,7 +51,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `check/maps.go` | Map types and map and pool row types (§§20.1, 25) |
 | `check/match.go` | Match patterns and exhaustiveness (§7.10) |
 | `check/modules.go` | Imported names, public interfaces and external declarations (§23) |
-| `check/noalloc.go` | No-allocation checks on the call graph (§29) |
+| `check/noalloc.go` | No-allocation sources and diagnostics (§29) |
 | `check/notices.go` | Copy, remaining-check and layout reports (§§9, 12, 24.8) |
 | `check/owners.go` | Resource ownership across control flow (§26) |
 | `check/placement.go` | Resource placement and shared diagnostics (§§5.14, 6.16, 7.3, 10.1–10.2, 13.3, 24.2, 24.4–24.5, 26.1–26.3) |

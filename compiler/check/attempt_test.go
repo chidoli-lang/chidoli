@@ -12,7 +12,7 @@ import (
 const resourceHelp = "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
 
 // 12.6, 29.6, 34.10. Count the function sites read when formatting a route.
-func TestMemoryRouteSteps(t *testing.T) {
+func TestCallRouteSteps(t *testing.T) {
 	const head, tail = "`f9` calls `f8`, which calls `f7`, which calls `f6`", ", which calls `f4`, which calls `f3`, which calls `f2`, which calls `f1`"
 	for _, tc := range []struct {
 		functions int
@@ -27,20 +27,24 @@ func TestMemoryRouteSteps(t *testing.T) {
 		{8, "take", "`f8` calls `f7`, which calls `f6`, which calls `f5`, which calls …, which calls `f3`, which calls `f2`, which calls `f1`, which calls `take`."},
 		{1000, "take", "`f1000` calls `f999`, which calls `f998`, which calls `f997`, which calls …, which calls `f3`, which calls `f2`, which calls `f1`, which calls `take`."},
 	} {
-		graph := make(memoryGraph)
-		var first *memoryFunction
+		rule := noAllocRule
+		if tc.source == "" {
+			rule = resourceRule
+		}
+		graph := make(callGraph)
+		var first *callNode
 		for i := 1; i <= tc.functions; i++ {
 			node := graph.function(&ast.Function{Name: lexer.Token{Text: fmt.Sprintf("f%d", i)}})
 			if first == nil {
-				node.direct(memorySite{name: lexer.Token{Text: tc.source}})
+				node.direct(callSite{name: lexer.Token{Text: tc.source}})
 			} else {
-				first.addCaller(node, lexer.Position{Line: 1})
+				graph.addCaller(first.fn, node.fn, lexer.Position{Line: 1}, rule)
 			}
 			first = node
 		}
-		graph.reachSources(false)
+		graph.reachSources(rule)
 		steps := 0
-		if got := (memorySite{callee: first}).route(&ast.Program{}, 0, tc.source == "", &steps); got != tc.help {
+		if got := (callSite{callee: first}).route(&ast.Program{}, 0, rule, &steps); got != tc.help {
 			t.Errorf("%d functions, %q: got %q, want %q", tc.functions, tc.source, got, tc.help)
 		}
 		if steps > 8 {

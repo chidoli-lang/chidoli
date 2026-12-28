@@ -251,6 +251,8 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t = unknown
 		}
 	}
+	// Stop has a known field type here. Check it so an invalid field
+	// leaves the literal's type unknown for the enclosing checks (13.3).
 	if c.lengthLiteral != nil && !t.vector() && t != stopType {
 		// A struct literal cannot contribute to an integer constant length.
 		// Keep its type for the enclosing checks without sizing it or its fields.

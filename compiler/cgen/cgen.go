@@ -239,8 +239,8 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 }
 
 type generator struct {
-	hasAttempts   bool
-	attemptWorlds map[check.Type]bool
+	hasAttempts   bool                // At least one emitted function uses attempt.
+	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
 	worlds        map[check.Type]bool
 	owner         string
 	program       check.Program

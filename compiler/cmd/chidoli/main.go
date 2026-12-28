@@ -193,7 +193,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		family, interrupted, err = signals.cCompilerFamily(cc, dir, stderr)
 	}
 	linkFlags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
-	generatedFlags := generatedCFlags(linkFlags, family)
+	generatedFlags := userGeneratedCFlags(linkFlags, family)
 	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, generatedFlags}
 	var key resultKey
 	var eligible bool

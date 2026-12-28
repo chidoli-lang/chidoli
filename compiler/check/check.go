@@ -307,8 +307,8 @@ type checker struct {
 	current            ast.Decl
 	evaluating         *global
 	doubtful           map[declarationKey]bool
-	memory             memoryGraph
-	resources          memoryGraph
+	noAllocCalls       callGraph
+	resources          callGraph
 	stopRegistered     bool
 	cyclic             map[ast.Decl]bool
 	importCycles       map[declarationKey]bool
