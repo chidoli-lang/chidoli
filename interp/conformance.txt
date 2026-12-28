@@ -3248,14 +3248,21 @@ v0.2.0/31/constants_generics_and_ranges_run.chi
 v0.2.0/31/contexts_and_numbers_run.chi
 v0.2.0/31/delimiters_and_comments_run.chi
 v0.2.0/31/overflow_r0101.chi
+v0.2.0/32/alloc_count_max_i64_r0503.chi
+v0.2.0/32/alloc_count_min_i64_r0501.chi
 v0.2.0/32/alloc_count_overflow_r0503.chi
 v0.2.0/32/alloc_exact_pool_u8_run.chi
 v0.2.0/32/alloc_exact_two_pools_run.chi
 v0.2.0/32/alloc_neg_count_r0501.chi
 v0.2.0/32/alloc_pool_u8_short_one_byte_r0503.chi
 v0.2.0/32/alloc_saves_direct_alloc_pool_run.chi
+v0.2.0/32/alloc_saves_loop_reused_arena_r0509.chi
+v0.2.0/32/alloc_saves_reused_arena_r0509.chi
 v0.2.0/32/alloc_short_one_byte_r0503.chi
 v0.2.0/32/alloc_two_pools_short_one_byte_r0503.chi
+v0.2.0/32/alloc_zero_align_exact_run.chi
+v0.2.0/32/alloc_zero_align_next_short_r0503.chi
+v0.2.0/32/alloc_zero_align_short_r0503.chi
 v0.2.0/32/alloc_zero_restore_r0201.chi
 v0.2.0/32/alloc_zero_save_r0201.chi
 v0.2.0/32/borrow_and_loop_accepted_run.chi
@@ -3265,6 +3272,8 @@ v0.2.0/32/defer_save_restore_run.chi
 v0.2.0/32/empty_and_full_pool_run.chi
 v0.2.0/32/empty_pools_same_place_r0510.chi
 v0.2.0/32/eval_order_stop_r0201.chi
+v0.2.0/32/eval_order_world_alloc_fits_r0201.chi
+v0.2.0/32/eval_order_world_alloc_short_r0503.chi
 v0.2.0/32/example_32_2_run.chi
 v0.2.0/32/free_slots_after_restore_run.chi
 v0.2.0/32/generic_saves_run.chi
@@ -3282,6 +3291,7 @@ v0.2.0/32/noalloc_save_restore_run.chi
 v0.2.0/32/restore_direct_alloc_saves_r0510.chi
 v0.2.0/32/restore_empty_r0509.chi
 v0.2.0/32/restore_oob_high_r0201.chi
+v0.2.0/32/restore_oob_max_u64_r0201.chi
 v0.2.0/32/restore_oob_u64_above_32_bits_r0201.chi
 v0.2.0/32/restore_other_world_empty_r0510.chi
 v0.2.0/32/restore_other_world_saved_r0510.chi
@@ -3311,6 +3321,7 @@ v0.2.0/33/generic_unused_arg_run.chi
 v0.2.0/33/integers_run.chi
 v0.2.0/33/lanes_and_masks_run.chi
 v0.2.0/33/module_bytes_run/main.chi
+v0.2.0/33/most_negative_f32_run.chi
 v0.2.0/33/no_copy_e6001_run.chi
 v0.2.0/33/noalloc_run.chi
 v0.2.0/33/numbers_every_byte_run.chi

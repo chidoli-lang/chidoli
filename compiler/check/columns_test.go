@@ -9,6 +9,94 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+func TestRecursiveColumnLoop(t *testing.T) {
+	genericError(t, `struct @Row {
+    next: Row
+    n: u8
+}
+
+fn step(rows: mut soa []Row, n: i64) {
+    for i in 0..n {
+        rows[i].n = 1
+    }
+}
+
+fn main() {}
+`, "E4011")
+}
+
+// The loop planner should inspect the declaration graph without specializing
+// the exponentially many row member types.
+func TestGenericColumnTypeWork(t *testing.T) {
+	const depth = 40
+	source := genericStorageTree(depth, false, "u8") + `fn step(rows: ref soa []S0[u8], n: i64) {
+    for i in 0..n {
+        let row = rows[i].a
+    }
+}
+
+fn main() {}
+`
+	tree := parse(t, source)
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	var steps int
+	c.testCounts.columnTypeStep = func() {
+		steps++
+		if steps > 4*depth {
+			t.Fatalf("visited %d types at depth %d, limit %d", steps, depth, 4*depth)
+		}
+	}
+	c.checkTypes(tree, nil)
+	if steps < depth {
+		t.Fatalf("visited %d types at depth %d", steps, depth)
+	}
+	fn := tree.Decls[len(tree.Decls)-2].(*ast.Function)
+	if plan := c.bodies[fn].ColumnLoop(fn.Body.Stmts[0].(*ast.For)); plan.Function == nil {
+		t.Fatal("expected an independent column loop")
+	}
+}
+
+// Rule 21.9 item 1 requires a plain element type for a loop function.
+func TestNonPlainGenericColumnLoop(t *testing.T) {
+	const head = `struct Two[A, B] {
+    a: A
+    b: B
+    n: u8
+}
+
+struct Fixed[T] {
+    value: T
+    handle: Handle[u8]
+    n: u8
+}
+
+`
+	for _, tc := range []struct{ name, row string }{
+		{"step", "Two[u8, Handle[u8]]"},
+		{"step", "Fixed[u8]"},
+		{"step[T]", "Two[u8, T]"},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			source := head + "fn " + tc.name + "(rows: mut soa []" + tc.row + `, n: i64) {
+    for i in 0..n {
+        rows[i].n = 1
+    }
+}
+
+fn main() {}
+`
+			tree := parse(t, source)
+			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+			c.checkTypes(tree, nil)
+			fn := tree.Decls[2].(*ast.Function)
+			plan := c.bodies[fn].ColumnLoop(fn.Body.Stmts[0].(*ast.For))
+			if len(plan.Slices) != 1 || plan.Function != nil {
+				t.Fatalf("expected one loop slice and no loop function, got %+v", plan)
+			}
+		})
+	}
+}
+
 func TestColumnLoopCannotAssignSlice(t *testing.T) {
 	source, at := marked(t, `fn step(ps: mut soa []Vec2, other: ref soa []Vec2, n: i64) {
     for i in 0..n {

@@ -1,0 +1,14 @@
+// rule: 3.2, 3.19
+// expect: compile-error E2002 line 13 column 18
+struct Items {
+    n: i64
+}
+
+struct Pack {
+    items: Items
+}
+
+fn main() {
+    let p = Pack{items: Items{n: 1}}
+    defer p.items.f()
+}

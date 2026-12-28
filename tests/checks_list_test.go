@@ -778,4 +778,28 @@ func TestCompilerChecksListOfBytePrograms(t *testing.T) {
 			})
 		}
 	}
+	t.Run(currentVersion()+"/32/index_u8_expr_run", func(t *testing.T) {
+		src, err := os.ReadFile(filepath.Join(currentVersion(), "32", "index_u8_expr_run.chi"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), string(src))
+		res := runner.execCmd(dir, runner.bin, "check", "--checks", "a.chi")
+		if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
+			t.Fatal(err)
+		}
+		const want = "a.chi:18:9: bounds check\n" +
+			"a.chi:20:9: bounds check\n" +
+			"a.chi:22:9: bounds check\n" +
+			"a.chi:25:9: bounds check\n" +
+			"a.chi:27:9: bounds check\n" +
+			"a.chi:29:9: bounds check\n"
+		if res.stdout != want {
+			t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, want)
+		}
+		if res.stderr != "" {
+			t.Fatalf("stderr = %q, want none", res.stderr)
+		}
+	})
 }

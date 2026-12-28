@@ -1883,6 +1883,50 @@ func TestRunnerGoTraceback(t *testing.T) {
 	}
 }
 
+func TestRunnerStripsChidoliFrames(t *testing.T) {
+	outer := t.TempDir()
+	keepFile := filepath.Join(outer, "keep.ppm")
+	if err := os.WriteFile(keepFile, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHIDOLI_FRAMES", outer)
+
+	var r testRunner
+	script := `if [ -n "${CHIDOLI_FRAMES:-}" ]; then printf 'overwritten' > "$CHIDOLI_FRAMES/keep.ppm"; fi; printf '%s' "${CHIDOLI_FRAMES:-}"`
+	res := r.execCmd(t.TempDir(), "sh", "-c", script)
+	if err := r.checkExecOK(res, 0, "check CHIDOLI_FRAMES stripped", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != "" {
+		t.Fatalf("CHIDOLI_FRAMES = %q, want empty", res.stdout)
+	}
+	got, err := os.ReadFile(keepFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "keep" {
+		t.Fatalf("outer file = %q, want %q", string(got), "keep")
+	}
+
+	// Explicit r.env and extraEnv still pass CHIDOLI_FRAMES through.
+	explicit := t.TempDir()
+	rWithEnv := testRunner{env: []string{"CHIDOLI_FRAMES=" + explicit}}
+	res = rWithEnv.execCmd(t.TempDir(), "sh", "-c", `printf '%s' "${CHIDOLI_FRAMES:-}"`)
+	if err := rWithEnv.checkExecOK(res, 0, "check explicit r.env CHIDOLI_FRAMES", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != explicit {
+		t.Fatalf("r.env CHIDOLI_FRAMES = %q, want %q", res.stdout, explicit)
+	}
+	res = r.execCmdEnv(t.TempDir(), []string{"CHIDOLI_FRAMES=" + explicit}, "sh", "-c", `printf '%s' "${CHIDOLI_FRAMES:-}"`)
+	if err := r.checkExecOK(res, 0, "check explicit extraEnv CHIDOLI_FRAMES", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != explicit {
+		t.Fatalf("extraEnv CHIDOLI_FRAMES = %q, want %q", res.stdout, explicit)
+	}
+}
+
 func TestRunnerExecOutputLimit(t *testing.T) {
 	t.Parallel()
 	r := testRunner{timeout: 5 * time.Second, waitDelay: time.Second, maxOutput: 16}

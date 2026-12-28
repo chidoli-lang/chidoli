@@ -1,3 +1,5 @@
+// Contiguous integer arrays already have the wire representation (33.1).
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "integer bytes require little endian");
 
 // A null output counts bytes. On input, pos is private until the entire
 // value has been checked. Both cursors use indices even for empty views.
