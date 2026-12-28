@@ -158,8 +158,7 @@ func (signals interrupts) invokeCC(cc, dir string, stderr io.Writer, args []stri
 	cmd := exec.Command(cc, args...)
 	// The driver can also pass paths for its own temporary files to tools.
 	cmd.Env = append(os.Environ(), "TMPDIR="+dir)
-	cmd.Stdout, cmd.Stderr = stderr, stderr
-	code, err := signals.runChild(cmd)
+	code, err := signals.runCCompiler(cmd, stderr)
 	if code != 0 {
 		return code, nil
 	}

@@ -217,6 +217,15 @@ func TestInterruptedCommand(t *testing.T) {
 }
 
 func TestBuildInheritsIgnoredSIGINT(t *testing.T) {
+	testBuildInheritsIgnoredSignal(t, "INT")
+}
+
+func TestBuildInheritsIgnoredSIGHUP(t *testing.T) {
+	testBuildInheritsIgnoredSignal(t, "HUP")
+}
+
+func testBuildInheritsIgnoredSignal(t *testing.T, name string) {
+	t.Helper()
 	bin := testCLI(t)
 	dir := t.TempDir()
 	source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
@@ -224,16 +233,17 @@ func TestBuildInheritsIgnoredSIGINT(t *testing.T) {
 	cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
-kill -INT "$$"
-kill -INT "$PPID"
+kill -"$CHIDOLI_IGNORED_SIGNAL" "$$"
+kill -"$CHIDOLI_IGNORED_SIGNAL" "$PPID"
 while [ "$1" != -o ]; do shift; done
 printf 'compiled' > "$2"
 printf 'main.chi:1:chdu_main\t0\tstatic\n' > "$2.su"
 `, 0700)
 	t.Setenv("CC", cc)
-	cmd := testCommand(t, "/bin/sh", "-c", `trap '' INT; exec "$@"`, "sh", bin, "build", source, "-o", output)
+	t.Setenv("CHIDOLI_IGNORED_SIGNAL", name)
+	cmd := testCommand(t, "/bin/sh", "-c", `trap '' "$CHIDOLI_IGNORED_SIGNAL"; exec "$@"`, "sh", bin, "build", source, "-o", output)
 	if data, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build with ignored SIGINT: %v, %s", err, data)
+		t.Fatalf("build with ignored SIG%s: %v, %s", name, err, data)
 	}
 	requireFileContents(t, output, "compiled")
 }
