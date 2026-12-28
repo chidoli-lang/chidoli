@@ -1059,12 +1059,13 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	)
 	g.emitLine("true")
 
-	// 3. Shortened bytes: pick a non-empty value and read from a slice 1 byte too short.
-	shortIdx := 6 // BStruct is always non-empty
+	// 3. Shortened bytes: cut any of the bytes of a non-empty value.
+	shortIdx := g.rng.intn(len(vals))
 	if offsets[shortIdx][1] <= offsets[shortIdx][0] {
-		shortIdx = 0
+		shortIdx = 6 // BStruct is always non-empty
 	}
 	sStart, sEnd := offsets[shortIdx][0], offsets[shortIdx][1]
+	sEnd = sStart + 1 + g.rng.intn(sEnd-sStart)
 	g.cov[sbCovReadShort]++
 	lines = append(lines,
 		fmt.Sprintf("var short_buf: List[u8] = alloc_list(mut ar, %d)", sEnd),
@@ -1129,6 +1130,26 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	g.emitLine(strconv.Itoa(len(allBytes)))
 	g.emitLine("past_none")
 	g.emitLine(strconv.Itoa(len(allBytes) + 1))
+	// The same places for a value that has bytes.
+	for i, at := range []int{-1, len(allBytes) + 1} {
+		name := fmt.Sprintf("outside_%d", i)
+		typ := vals[shortIdx].typ
+		lines = append(lines,
+			fmt.Sprintf("at = %d", at),
+			fmt.Sprintf("let %s: Option[%s] = read_bytes(out, mut at)", name, typ.name),
+			fmt.Sprintf("match %s {", g.matchTarget(typ, name)),
+			"    Some(u) {",
+			"        print(\"outside_some\")",
+			"    }",
+			"    None {",
+			"        print(\"outside_none\")",
+			"    }",
+			"}",
+			"print(at)",
+		)
+		g.emitLine("outside_none")
+		g.emitLine(strconv.Itoa(at))
+	}
 
 	// 4. Corrupt one byte of each encoding that has an invalid replacement.
 	// Restore the original byte before trying the next value.
@@ -1526,6 +1547,8 @@ func (g *sbGen) emitSavesSection(twoPools, useMap, poolSaves bool, stopKind, oth
 		lines = append(lines, "save(mut pool_saves, 0, world.pa)")
 		savedPool := world.pa.clone()
 		doSet(handles[0])
+		doRemove(handles[0])
+		doInsert(0)
 		lines = append(lines, "restore(mut world.pa, pool_saves, 0)")
 		world.pa = savedPool
 		hasRestored = true
