@@ -5,7 +5,6 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1592,10 +1591,8 @@ func TestChecksGeneratorModel(t *testing.T) {
 	}
 }
 
-var (
-	declNameRe = regexp.MustCompile(`\b(?:let|var|fn|for|arena|type)\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*):\s`)
-	// predeclaredNames are the predeclared names of rule 2.6.
-	predeclaredNames = strings.Fields(`
+// predeclaredNames are the predeclared names of rule 2.6.
+var predeclaredNames = strings.Fields(`
 		i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
 		Option Result Some None Ok Err ok_or Pool Handle Vec2 Vec3 Vec4
 		print assert select copy zeroed filled clock_ns
@@ -1612,7 +1609,6 @@ var (
 		append_bytes read_bytes
 		Stop attempt
 	`)
-)
 
 // TestPredeclaredNamesMatchSpec checks that predeclaredNames matches the
 // predeclared names listed in rule 2.6 of the current spec version.
@@ -1652,14 +1648,119 @@ func TestPredeclaredNamesMatchSpec(t *testing.T) {
 }
 
 // predeclaredDecls returns the names that src declares and that are predeclared.
+// Field names in struct declarations and labels in struct literals are allowed
+// to be predeclared names (rules 2.6, 4.5, 15.5) and are not reported.
 func predeclaredDecls(src string) []string {
+	raw := []byte(src)
+	var toks []string
+	for i := 0; i < len(raw); {
+		if end, ok := skipChidoliLiteralOrComment(raw, i); ok {
+			i = end
+			continue
+		}
+		if isIdentStart(raw[i]) {
+			start := i
+			for i < len(raw) && isIdentPart(raw[i]) {
+				i++
+			}
+			toks = append(toks, string(raw[start:i]))
+			continue
+		}
+		switch raw[i] {
+		case '(', ')', '[', ']', '{', '}', ':', ',':
+			toks = append(toks, string(raw[i]))
+		}
+		i++
+	}
 	var bad []string
-	for _, m := range declNameRe.FindAllStringSubmatch(src, -1) {
-		if n := m[1] + m[2]; slices.Contains(predeclaredNames, n) {
-			bad = append(bad, n)
+	check := func(name string) {
+		if len(name) > 0 && isIdentStart(name[0]) && slices.Contains(predeclaredNames, name) {
+			bad = append(bad, name)
+		}
+	}
+	for i := 0; i < len(toks); i++ {
+		switch toks[i] {
+		case "let", "var", "for", "arena", "type", "const", "struct", "union", "resource":
+			if i+1 < len(toks) {
+				check(toks[i+1])
+			}
+		case "fn":
+			if i+1 < len(toks) {
+				check(toks[i+1])
+				j := i + 2
+				if j < len(toks) && toks[j] == "[" {
+					for j++; j < len(toks) && toks[j] != "]"; j++ {
+						if toks[j] != "," {
+							check(toks[j])
+						}
+					}
+					if j < len(toks) {
+						j++
+					}
+				}
+				if j < len(toks) && toks[j] == "(" {
+					depth := 1
+					for j++; j < len(toks) && depth > 0; j++ {
+						switch toks[j] {
+						case "(":
+							depth++
+						case ")":
+							depth--
+						default:
+							if depth == 1 && j+1 < len(toks) && toks[j+1] == ":" {
+								check(toks[j])
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 	return bad
+}
+
+func TestPredeclaredDecls(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "field_names_allowed",
+			src:  "struct Box {\n    put: i64\n    get: i64\n}\n",
+			want: nil,
+		},
+		{
+			name: "literal_labels_allowed",
+			src:  "fn main() {\n    let b = Box{put: 1, get: 2}\n}\n",
+			want: nil,
+		},
+		{
+			name: "struct_name_caught",
+			src:  "struct Stop {\n    x: i64\n}\n",
+			want: []string{"Stop"},
+		},
+		{
+			name: "union_name_caught",
+			src:  "union Result {\n    A\n    B\n}\n",
+			want: []string{"Result"},
+		},
+		{
+			name: "fn_params_and_locals_caught",
+			src:  "fn f(put: i64, get: mut i64) {\n    let attempt = 1\n}\n",
+			want: []string{"put", "get", "attempt"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := predeclaredDecls(tc.src)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("predeclaredDecls(%q) = %v, want %v", tc.src, got, tc.want)
+			}
+		})
+	}
 }
 
 // TestChecksStoreProbe checks the required probe that stores 7 at index 3 of

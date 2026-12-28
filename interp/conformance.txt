@@ -3438,10 +3438,12 @@ v0.3.0/33/wrong_case_option_result_run.chi
 v0.3.0/33/zero_byte_types_run.chi
 v0.3.0/34/all_stop_codes_run.chi
 v0.3.0/34/alloc_stops_run.chi
+v0.3.0/34/clock_and_pool_always_stop_run.chi
 v0.3.0/34/columns_loop_stop_run.chi
 v0.3.0/34/defer_not_run_on_stop_run.chi
 v0.3.0/34/extern_after_caught_stop_run.chi
 v0.3.0/34/extern_in_attempt_after_caught_stop_run.chi
+v0.3.0/34/extern_modf_put_back_run.chi
 v0.3.0/34/extern_record_replay_run.chi
 v0.3.0/34/frame_cost_512_fit_run.chi
 v0.3.0/34/frame_cost_512_over_stop.chi
@@ -3466,6 +3468,7 @@ v0.3.0/34/pool_example_short_stop.chi
 v0.3.0/34/put_back_pool_map_saves_arena_run.chi
 v0.3.0/34/put_back_values_slices_run.chi
 v0.3.0/34/r0401_self_and_reuse_run.chi
+v0.3.0/34/read_bytes_cursor_put_back_run.chi
 v0.3.0/34/resource_ref_run.chi
 v0.3.0/34/result_exact_16mib_run.chi
 v0.3.0/34/result_shapes_run.chi
@@ -3473,6 +3476,8 @@ v0.3.0/34/room_before_stack_stop.chi
 v0.3.0/34/room_exact_run.chi
 v0.3.0/34/saves_empty_again_run.chi
 v0.3.0/34/slice_param_room_put_back_run.chi
+v0.3.0/34/stack_limit_exact_fit_run.chi
+v0.3.0/34/stack_limit_exact_over_run.chi
 v0.3.0/34/stop_in_arg_caught_outer_run.chi
 v0.3.0/34/stop_in_arg_stop.chi
 v0.3.0/34/stop_literal_only_run.chi

@@ -1,0 +1,34 @@
+// rule: 34.5, 27.4, 18.5
+// expect: run
+// caught: stop R0301 line 17 column 5
+// stdout:
+// 0.75
+// 3
+// 301
+// 12.5
+// end
+
+extern "modf" fn split_f64(x: f64, whole: mut f64) -> f64
+
+fn split_then_stop(whole: mut f64, x: f64) -> f64 {
+    let frac = split_f64(x, mut whole)
+    print(frac)
+    print(whole)
+    assert(false)
+    return frac
+}
+
+fn main() {
+    var whole: f64 = 12.5
+    arena room(16) {
+        match attempt(mut room, split_then_stop(mut whole, 3.75)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    print(whole)
+}
