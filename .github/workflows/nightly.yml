@@ -71,9 +71,9 @@ jobs:
             suite)
               go test -count=1 -timeout 9m -skip "$all" ./tests/
               exit ;;
-            "random programs") filter=(-run "$all") kinds="idx checks mod" ;;
+            "random programs") filter=(-run "$all") kinds="idx checks mod attempt" ;;
             "plain random programs") filter=(-run "$plain") kinds="idx" ;;
-            "other random programs") filter=(-run "$all" -skip "$plain") kinds="checks mod" ;;
+            "other random programs") filter=(-run "$all" -skip "$plain") kinds="checks mod attempt" ;;
             *) echo "unknown part: $PART" >&2; exit 1 ;;
           esac
           set -o pipefail
@@ -82,14 +82,14 @@ jobs:
             awk '!/^=== / && !/^ *--- PASS: /'
           # go test passes when a filter matches nothing or a test is skipped.
           # So exactly these programs must have passed, each once, all with this
-          # run's seed: idx and checks for every index below the count, mod for
-          # every fourth. (checks has more programs than a count below its number
-          # of required cases, 138 today; then this fails, and says so.)
+          # run's seed: idx and checks for every index below the count, mod and
+          # attempt for every fourth. (checks has more programs than a count below
+          # its number of required cases, 138 today; then this fails, and says so.)
           awk -v seed="$CHIDOLI_RANDOM_SEED" -v count="$CHIDOLI_RANDOM_COUNT" -v kinds="$kinds" '
             BEGIN {
               n = split(kinds, kind, " ")
               for (i = 1; i <= n; i++)
-                for (k = 0; k < count; k += kind[i] == "mod" ? 4 : 1) {
+                for (k = 0; k < count; k += kind[i] == "mod" || kind[i] == "attempt" ? 4 : 1) {
                   want["TestRandomDifferential/seed_" seed "/" kind[i] "_" k] = 1
                   total++
                 }

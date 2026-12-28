@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when a document grows past its size limit ("Budgets" in
 # docs/workflow.md). Files every session loads get the tightest limits.
-# Also checks the inbox files' format and the languages used, and runs the
+# Also checks the inbox files' format, the languages used and that the hook of
+# the sandbox refuses when it fails, and runs the
 # orchestration scripts' tests: with a base, only if scripts/ changed since
 # then (scripts/needs-script-tests.sh) or that cannot be told; without one,
 # always.
@@ -63,7 +64,9 @@ done < "$files"
 [ "$status" -eq 0 ] && echo "Document sizes are within their limits."
 "$here/check-inbox.sh" || status=1
 "$here/check-languages.sh" || status=1
-"$here/test-needs-script-tests.sh" > "$files" 2>&1 || { cat "$files"; status=1; }
+for t in test-needs-script-tests test-sandbox-hook; do
+  "$here/$t.sh" > "$files" 2>&1 || { cat "$files"; status=1; }
+done
 run=true
 [ -z "$base" ] || run=$("$here/needs-script-tests.sh" "$base" 2> /dev/null) || run=true
 if [ "$run" = false ]; then

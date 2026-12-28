@@ -1,4 +1,7 @@
+#define _XOPEN_SOURCE 700
+#define CHD_CUSTOM_STOP
 #include "common.h"
+#include <setjmp.h>
 #include <stddef.h>
 
 #define MAX_ITEMS 64
@@ -24,6 +27,21 @@
 static int64_t chd_used = 0;
 static int64_t chd_open = 0;
 static uint32_t chd_pool_count = 0;
+
+typedef struct chd_attempt_frame {
+    jmp_buf env;
+    struct chd_attempt_frame *prev;
+} chd_attempt_frame;
+
+static chd_attempt_frame *chd_attempt = NULL;
+
+static _Noreturn void stop_now(void) {
+    fflush(stdout);
+    if (chd_attempt != NULL) {
+        _longjmp(chd_attempt->env, 1);
+    }
+    _Exit(101);
+}
 
 typedef struct {
     uint32_t id;
@@ -81,6 +99,12 @@ typedef struct {
     int64_t *data;
     int64_t len;
 } I64Slice;
+
+enum {
+    STEP_ERR = 0,
+    STEP_OK = 1,
+    STEP_STOP = 2,
+};
 
 typedef struct {
     uint32_t ok;
@@ -300,15 +324,16 @@ static ResI64 run_step(State *state, EntryList *log, I64Slice buckets, int disca
     chd_used -= COST_RUN_STEP;
     ResI64 out;
     if (discard) {
-        out.ok = 0;
+        out.ok = STEP_ERR;
         out.val = delta;
         return out;
     }
-    out.ok = 1;
+    out.ok = STEP_OK;
     out.val = delta;
     return out;
 }
 
+__attribute__((noinline))
 static ResI64 attempt_run_step(Arena *room, State *state, EntryList *log, I64Slice buckets, int discard) {
     int64_t saved_used = room->used;
     int64_t state_sz = align_up((int64_t)sizeof(State), 8);
@@ -344,9 +369,21 @@ static ResI64 attempt_run_step(Arena *room, State *state, EntryList *log, I64Sli
         memcpy(saved_buckets, buckets.data, (size_t)buckets.len * sizeof(int64_t));
     }
 
-    ResI64 res = run_step(state, log, buckets, discard);
+    int64_t saved_chd_used = chd_used;
+    chd_attempt_frame frame;
+    frame.prev = chd_attempt;
+    ResI64 res;
+    if (_setjmp(frame.env) == 0) {
+        chd_attempt = &frame;
+        res = run_step(state, log, buckets, discard);
+    } else {
+        chd_used = saved_chd_used;
+        res.ok = STEP_STOP;
+        res.val = 0;
+    }
+    chd_attempt = frame.prev;
 
-    if (!res.ok) {
+    if (res.ok != STEP_OK) {
         uint32_t next_low = pool_next_low(state->items.slots, state->items.fresh, state->items.low);
         *state = saved_state;
         state->items.low = next_low;
@@ -380,12 +417,14 @@ static int64_t run_batch(Arena *room, State *state, EntryList *log, I64Slice buc
         }
         int discard = (s & 7) == 3;
         ResI64 res = attempt_run_step(room, state, log, buckets, discard);
-        if (res.ok) {
+        if (res.ok == STEP_OK) {
             *kept = chk_add_i64(*kept, 1);
             digest = chk_add_i64(digest, res.val);
-        } else {
+        } else if (res.ok == STEP_ERR) {
             *discarded = chk_add_i64(*discarded, 1);
             digest = chk_add_i64(digest, res.val & 1023);
+        } else {
+            digest = chk_add_i64(digest, res.val);
         }
     }
 
