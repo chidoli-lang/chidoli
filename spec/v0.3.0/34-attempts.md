@@ -14,8 +14,8 @@ An attempt is an expression like the call of a function with a result. It is che
 2. With a number of arguments other than two it is E4007 at `attempt`. The arguments are then checked as 10.2 says for every built-in, and none of the errors of the next points is reported.
 3. The first argument without `mut` is E4021, and one of another type E4001, as for `alloc_list`.
 4. The second argument with a `mut` or `move` in front is E4021 at that word, and nothing else in it is checked.
-5. It is a call `f(...)` or `m.f(...)`, without parentheses around it and with nothing after it. Anything else, such as a literal, a name, `f(1) + 1`, `f(1)?`, `(f(1))` or a conversion such as `i64(1)`, is error **E4036** at the first token of the argument, which is here the `(` if it begins with one, and nothing in it is checked, its names neither.
-6. The name before the `(` is looked up as in every other call, with the same errors. If it is that of a built-in, of an external function or of anything else that is not a function declared with `fn` and that a call can name, the argument is E4036 too, at its first token, and nothing else in it is checked. A name with an error of its own has no E4036.
+5. It is a call `f(...)` or `m.f(...)`, without parentheses around it and with nothing after it. Anything else, such as a literal, a name, `f(1) + 1`, `f(1)?` or `(f(1))`, is error **E4036** at the first token of the argument, which is here the `(` if it begins with one, and nothing in it is checked, its names neither.
+6. The name before the `(` is looked up as in every other call, with the same errors. If it is that of a built-in, of a type, as in the conversion `i64(1)`, of an external function or of anything else that is not a function declared with `fn` and that a call can name, the argument is E4036 too, at its first token, and nothing else in it is checked. 17.2 goes before this: a name with an error, or a doubtful one, has no E4036, and the arguments are checked in point 7 as for every unknown function.
 7. The call is checked as every other one, with no expected type.
 8. If `f` has no result, that is **E4017**, at the name of `f`. If its result type is a resource type, it is **E4020** there.
 
@@ -89,7 +89,7 @@ The room is the sum of these parts for each argument that `f` takes as `mut`, ea
 | Type of the parameter | Parts |
 | --- | --- |
 | A value type | Its size |
-| `[]E`, `soa []E` | The size of its elements: length × the size of `E`, or that of 21.6 for its length, from a start of 0 |
+| `[]E`, `soa []E` | The size of its elements: length × the size of `E`; for `soa []E` the size of `soa [n]E` (21.2) for the length `n`, and 0 if `n` is 0 |
 | `List[E]` | 24, and capacity × the size of `E` |
 | `Pool[E]`, a pool struct | The size of one place of a `Saves` of this type (32.3) |
 | `Map[K, V]` | The size of the map (5.11), 4 × the `b` of 25.4, capacity × the size of `K`, and capacity × the size of `V` |
@@ -164,7 +164,7 @@ The first `grow` stops at `arena`, since two arenas are open already (11.6), and
 
 1. A value, the elements of a slice, the length and the elements of a list, the entries of a map and their order: exactly. A map also gives later calls the same results and the same order as if the attempt had not been.
 2. A pool, and each pool of a pool struct, has the state (32.4) that it had, and its lowest generation is set as `restore` sets it (32.4). The other fields of a pool struct are exactly as before. So the first and third point of 32.4 hold for discarded attempts as for restores: a handle that `insert` gave in the attempt, and that `f` returned in an `Err`,
-   finds nothing and is equal to no later handle, and a pool whose generations were used up in the attempt stops every later `insert` with R0506. No later step lowers a lowest generation, also not an outer attempt that is discarded.
+   finds nothing and is equal to no handle that a later `insert` gives, and a pool whose generations were used up in the attempt stops every later `insert` with R0506. No later step lowers a lowest generation, also not an outer attempt that is discarded.
 3. Each place of a `Saves` is empty or has the state that it had.
 4. `used` of an arena.
 
@@ -173,7 +173,7 @@ And of what the program does not pass:
 5. Every arena that was opened in the attempt and is still open is closed, and no longer counts for 11.6.
 6. The `used` of 11.3 is as it was before the call of `f`.
 
-What was taken from an arena in a discarded attempt, and the copy of 34.3 at the end of every attempt, lives no longer than that attempt: later requests get its bytes. No view of it is left, since views cannot leave the function that took them (5.10). For everything else, what 10.5, 10.10, 25.4 and 32.3 say of the life of memory from an arena holds as it is.
+What was taken from an arena in a discarded attempt, and the copy of 34.3 at the end of every attempt, lives no longer than that attempt: later requests get its bytes. No view of it is left, since views cannot leave the function that took them (5.10). For everything else, what 10.5, 10.10 and 32.3 say of the life of memory from an arena holds as it is.
 
 Nothing else is put back. What `print` wrote and what an external function did stay. The next pool id is not one that was given in the attempt (10.10), the next call of `clock_ns` takes the next value (10.4), and the next call that a record holds is the next line of it (18).
 
@@ -219,7 +219,7 @@ fn main() {
 
 `old` and `h` have the same slot, `old` with the generation 1 and `h` with 2. The pool takes 40 bytes, and the room is 40 + 24 + 16 = 80. With `arena storage(119) {` it stops with R0503 at `attempt`.
 
-**34.6** What a discarded attempt writes, and what is not caught. A stop inside an attempt does what 11.1 says up to its line: everything written to standard output before it is flushed, and the line of 13.2 is written to standard error. Then the program goes on instead of ending. An attempt that is discarded without a stop writes nothing.
+**34.6** What a discarded attempt writes, and what is not caught. A stop inside an attempt does what 11.1 says up to its line: everything written to standard output before it is flushed, and the line of 13.2 is written to standard error. Then the program goes on instead of ending. An attempt that is discarded because of an `Err` or a `None` writes no such line. What `print` wrote stays in every case (34.5).
 
 These end the program as if no attempt were there: **R0601** and **R0602**, and the exits with the codes 103 (12.4) and 104 (11.7).
 
@@ -289,10 +289,10 @@ fn load(path: ref str) -> i64 {
   It makes the copy, keeps the place to come back to, does the check of R0401 and the call of 14.7, and puts back if needed. It comes back from a stop with
   `_setjmp` and `_longjmp`, which leave the signal mask alone. No variable of it that is set between the two is read after coming back, unless it is `volatile`. The variables of the function around it are reached through their addresses, so what they hold at the stop is defined in C.
 - **The stop.** The runtime has one pointer to the innermost attempt, or none. After writing its line, `chd_stop` (14.8) goes to this attempt with `_longjmp` if there is one and the code is neither R0601 nor R0602, and calls `_Exit(101)` otherwise. The functions that stop keep `noreturn`, and get no attribute that lets the C compiler assume that they neither read nor write memory or that they do not come back elsewhere.
-- **The copy.** Only what counts has to be copied: of a list the elements up to its length, of a pool the rows and the entries of all slots that were ever used, of a `Saves` the places that are not empty. An implementation may keep and put back in any other way that has the results of 34.3 to 34.5, the exact room and R0503 included.
+- **The copy.** Only what counts has to be copied: of a list the elements up to its length, of a pool the rows and the entries of all slots that were ever used, of a `Saves` which places are empty, and the state in each other one. An implementation may keep and put back in any other way that has the results of 34.3 to 34.5, the exact room and R0503 included.
 - **The lowest generation.** It is kept out of what is put back, and the new one is found as in 32.7, in the state that ends.
 - **The arenas and the stack budget.** The function for the attempt keeps `chd_open`, `chd_top` (14.13) and `chd_used` (14.7) before the call of `f`, and sets them back after a stop. That closes the arenas opened inside. It reads nothing of the frames that the stop left, whose objects no longer exist.
-- **The frames.** Each attempt adds 512 to the cost of the function that it stands in (11.3). The reports of the function for the attempt belong to that function: in item 1 of 11.8 they are added to its own. A function that an attempt calls, and one that has an attempt in it, is none to inline.
+- **The frames.** Each attempt adds 512 to the cost of the function that it stands in (11.3). The reports of the function for the attempt belong to that function: in item 1 of 11.8 they are added to its own, and those of its copies and pieces are found by its name in C as there. If item 3 has that function not optimized, the functions for its attempts are marked in the same way. A function that an attempt calls, and one that has an attempt in it, is none to inline.
 
 The examples of 34.1 to 34.7 apply to this translation.
 
@@ -305,10 +305,10 @@ The examples of 34.1 to 34.7 apply to this translation.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| A call of a built-in or an external function, a conversion, or a longer expression | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
-| Parentheses around the call | E4036 | Leave out the parentheses. |
+| Parentheses around a call, and nothing else | E4036 | Leave out the parentheses. |
+| Any other argument with E4036 | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
 | `f` has no result | E4017 | Give the function a result, such as the number of rows that it changed. |
-| `f` uses resources | E5019 | A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`. If `f` itself does not use one, but calls a function that does, one way to it follows by the names of the functions, as for E5018; it ends with the function whose head or body has the resource, or with the external function. |
+| `f` uses resources | E5019 | A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`. If only the third point of 34.7 holds for `f`, one way follows by the names of the functions, as for E5018, with the module of a function in another module than the attempt; it ends with the first function for which one of the first two points holds. |
 | `a` is also an argument of `f` | E5009 | The attempt keeps its copy in this arena. Use another arena for one of the two. |
 
 **34.11** Coverage that the conformance tests need, in addition to 15.4 and 15.5:

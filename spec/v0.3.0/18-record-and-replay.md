@@ -38,7 +38,7 @@ with its name in C (4.8), its arguments in order, if it has any, `=`, its result
 
 **18.3** When it is written. The first two lines are in the file before `main` starts. Of a `call` line, everything up to and with the `=` is in the file before the function is
 called, and the rest before the program goes on after it; a `clock` line is there before the program goes on. "In the file" means given to the
-operating system. So after a stop, a crash of C code or an interruption from outside, the record has every call up to that point, and what
+operating system. So after a stop that ends the program, a crash of C code or an interruption from outside, the record has every call up to that point, and what
 follows its last LF, if anything, is an **incomplete** line: a call that did not return, or a line that was being written. If the record cannot be written, the program ends at once as in 12.4 if standard output
 cannot be written, with exit code **103**.
 

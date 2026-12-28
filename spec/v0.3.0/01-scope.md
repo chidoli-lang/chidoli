@@ -41,7 +41,7 @@ errors.
 | Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
 | A second pool as a copy of a first one, saving lists and maps with a pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
 | An allocation that fails without a stop | reconsidered when a sample needs it |
-| An attempt around a block of statements, resources in an attempt, the place of a stop as a value | not scheduled |
+| An attempt around a block of statements, an attempt that holds or gets a resource other than by `ref`, the place of a stop as a value | not scheduled |
 | Bytes of handles, lists, maps and pools, bytes that say which type and version they are from | not scheduled |
 | Pools and lists stored by column, a column in a variable, passing a whole element of such an array as `ref` or `mut` | not scheduled |
 | Matrices, quaternions, vectors of other types than `f32`, sine and cosine | not scheduled |
