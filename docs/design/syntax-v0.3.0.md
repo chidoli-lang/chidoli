@@ -1,8 +1,8 @@
-# Syntax of v0.3.0 (proposed)
+# Syntax of v0.3.0
 
 v0.3.0 lets a program go on after a stop (D7): a phase that fails is discarded, as if it had never
-run. This page proposes one addition, `attempt`. Nothing here is confirmed yet. Error codes and exact
-sizes belong to the specification.
+run. This page brings one addition, `attempt`, as confirmed in
+[#1112](https://github.com/tkakkie/chidoli/pull/1112). Error codes and exact sizes belong to the specification.
 
 ## What the trial showed
 
