@@ -18,9 +18,12 @@ import (
 // Every attempt also has a scalar and a ref parameter before the mut ones.
 // Kinds ending in _wide have elements of 16 bytes, those in _empty none.
 //
-// Not covered here: discard by a returned Err or None, and an inner attempt
-// that is kept; closing the arenas and releasing the borrows that a stop
-// leaves open (covered by other tests and the random programs).
+// The few fields that may differ afterwards are listed in diffImage.
+//
+// Not covered here: the result of the attempt and its room (34.3); discard by
+// a returned Err or None, and an inner attempt that is kept; closing the
+// arenas and releasing the borrows that a stop leaves open (covered by other
+// tests and the random programs).
 func TestAttemptRestoreState(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -391,7 +394,9 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 			if o.places == nil {
 				o.places = map[int64]*savedPlace{}
 			}
-			o.places[1] = &savedPlace{pools: make([]savedPoolMeta, len(o.poolIDs))}
+			sp := &savedPlace{pools: make([]savedPoolMeta, len(o.poolIDs))}
+			sp.pools[0].length = int64(s + 1)
+			o.places[1] = sp
 		} else if o.elemType.Kind == TyStruct {
 			ps := makeAttemptPoolStruct(ev, 400+int64(s*10), 500+int64(s*10))
 			ps.pools[0].id = o.poolIDs[0]
