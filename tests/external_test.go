@@ -406,14 +406,13 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 // external function by its C name, and as standard output what
 // the program prints before the call. The rules ask only for a message; the one line
 // and the name are a convention of this repository (see checkUsageStderr). Before
-// that line stand those of the stops caught so far (15.3): wantCaught of them, or
-// any number if it is negative.
+// that line stand those of the stops caught so far (15.3), wantCaught of them.
 func (r testRunner) checkReachedCall(res execResult, baseName string, hdr testHeader, cName string, wantCaught int) error {
 	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
 		return err
 	}
 	nCaught, rest := cutStopLines(res.stderr)
-	if nCaught > len(hdr.caught) || (wantCaught >= 0 && nCaught != wantCaught) {
+	if nCaught > len(hdr.caught) || nCaught != wantCaught {
 		return errors.New(formatFailure(fmt.Sprintf("%d stop line(s) before the external call, expected %d of the test's %d caught ones (15.3)", nCaught, wantCaught, len(hdr.caught)), res, nil))
 	}
 	if nCaught > 0 {
@@ -1398,14 +1397,13 @@ func TestCaughtBeforeExternalCall(t *testing.T) {
 	}{
 		{call, 0, ""},
 		{first + call, 1, ""},
-		{first + call, -1, ""},
 		{first + second + call, 2, ""},
 		{call, 1, "0 stop line(s) before the external call"},
 		{first + call, 0, "1 stop line(s) before the external call"},
 		{first + call, 2, "1 stop line(s) before the external call"},
 		{moved + call, 1, "does not start with"},
-		{second + call, -1, "does not start with"},
-		{first + second + second + call, -1, "3 stop line(s) before the external call"},
+		{second + call, 1, "does not start with"},
+		{first + second + second + call, 3, "3 stop line(s) before the external call"},
 		{first, 1, "no message on stderr"},
 		{call + first, 0, "not a single error line"},
 	} {
