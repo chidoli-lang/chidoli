@@ -29,7 +29,7 @@ workflow.
 The check reads these records (#392). It fails on a record that
 is missing, doubled, edited, unreadable or not settled by these rules, and
 on any error reading GitHub; it never passes on doubt. It checks the
-records, not the work.
+records, not the work, which stays the orchestrator's duty.
 
 - **The search for holes.** When step 4 of the loop starts, the App opens an
   issue "Hole search <version>" with the milestone and the label
@@ -183,9 +183,8 @@ duplicates. It is a pull request of its own, reviewed by its tier:
   same version only if the maintainer asks.
 - The App closes the review's issue, by *Settled issues* or *Closing decided
   issues* in [`workflow.md`](workflow.md), only once every finding is settled
-  as [Findings](#findings) allows and its fix merged, each deferral has its
-  [record](#records), and the final checks above have run with every binding
-  target met. If the acceptance pull request decides a deferral, the issue
+  as [Findings](#findings) allows, every fix is merged, each deferral has its
+  [record](#records), and the final checks above have passed, with every
+  binding target met. If the acceptance pull request decides a deferral, the issue
   stays open until that has merged and the record is written; once all else
   holds, it does not block the question of acceptance.
-  Closing defers no finding and accepts no version.
