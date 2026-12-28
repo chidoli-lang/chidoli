@@ -117,6 +117,7 @@ type events struct {
 	ran      map[string]bool   // packages with a test that ran and passed
 	first    string            // the first test or package that failed
 	inSource map[string]bool   // packages with an error at a place in the source
+	wrong    string            // the first of them
 	broken   []string          // packages that could not be built
 }
 
@@ -147,6 +148,9 @@ func (e *events) read(line []byte) {
 	case "build-output":
 		if inSource(event.Output) {
 			e.inSource[event.ImportPath] = true
+			if e.wrong == "" {
+				e.wrong = event.ImportPath
+			}
 		}
 		e.output = keepEnd(e.output, event.Output)
 	case "output":
@@ -175,13 +179,12 @@ func (e *events) read(line []byte) {
 }
 
 // atLimit is the outcome of tests with a fault that were ended at the limit on
-// memory. A package that does not compile goes first, as without the limit. One
-// that could not be built for another reason was ended with the rest.
+// memory. A package that does not compile goes first, as without the limit, also
+// if the go command was ended before it said that the build failed. One that
+// could not be built for another reason was ended with the rest.
 func (e *events) atLimit() (outcome, string) {
-	for _, name := range e.broken {
-		if e.inSource[name] {
-			return notBuilt, name + "\n" + tail(e.output)
-		}
+	if e.wrong != "" {
+		return notBuilt, e.wrong + "\n" + tail(e.output)
 	}
 	return failed, errMemory.Error()
 }
@@ -289,6 +292,9 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
+	if err := adoptOrphans(); err != nil {
+		return nil, err
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -301,6 +307,7 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 		g.cpu += s.UserTime() + s.SystemTime()
 	}
 	killMarked(mark)
+	reapOrphans()
 	return errOut.Bytes(), first(err, stopped, g.ctx.Err())
 }
 
@@ -330,13 +337,12 @@ func (g *goCommand) watch(group int, mark string, ended <-chan struct{}) error {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for unread := 0; ; {
-		used, err := memoryOf(mark)
-		g.peak = max(g.peak, used)
+		err := g.look(mark)
 		switch {
+		case err == errMemory:
+			unread = 3
 		case err != nil:
 			unread++
-		case g.memory > 0 && used > g.memory:
-			err, unread = errMemory, 3
 		default:
 			unread = 0
 		}
@@ -360,13 +366,22 @@ func (g *goCommand) watch(group int, mark string, ended <-chan struct{}) error {
 	}
 }
 
-// memoryOf adds up the memory of the processes with the mark, in bytes. What
-// two of them share counts twice; what is swapped out does not count.
-func memoryOf(mark string) (int64, error) {
-	pids, err := marked(mark)
-	if err != nil {
-		return 0, fmt.Errorf("the memory of a process: %w", err)
+// look returns errMemory if the processes that can be read are over the limit,
+// whatever the others take, and otherwise the error of those that cannot.
+func (g *goCommand) look(mark string) error {
+	used, err := memoryOf(mark)
+	g.peak = max(g.peak, used)
+	if g.memory > 0 && used > g.memory {
+		return errMemory
 	}
+	return err
+}
+
+// memoryOf adds up the memory of the processes with the mark, in bytes, those
+// that it can read also with an error. What two of them share counts twice;
+// what is swapped out does not count.
+func memoryOf(mark string) (int64, error) {
+	pids, unread := marked(mark)
 	var sum int64
 	// This process is there for certain, so if it cannot be read, none can.
 	for i, pid := range append([]int{os.Getpid()}, pids...) {
@@ -374,16 +389,20 @@ func memoryOf(mark string) (int64, error) {
 		if i > 0 && gone(err) {
 			continue // It has ended.
 		}
-		if err != nil {
-			return 0, fmt.Errorf("the memory of a process: %w", err)
-		}
 		var size, resident int64
-		if _, err := fmt.Sscan(string(text), &size, &resident); err != nil {
-			return 0, fmt.Errorf("the memory of a process: %q: %w", text, err)
+		if err == nil {
+			if _, err = fmt.Sscan(string(text), &size, &resident); err != nil {
+				err = fmt.Errorf("%q: %w", text, err)
+			}
 		}
-		if i > 0 {
+		if err != nil {
+			unread = err
+		} else if i > 0 {
 			sum += resident * int64(os.Getpagesize())
 		}
+	}
+	if unread != nil {
+		return sum, fmt.Errorf("the memory of a process: %w", unread)
 	}
 	return sum, nil
 }
@@ -435,8 +454,8 @@ func marked(mark string) (pids []int, err error) {
 }
 
 // mayDescend says whether a process comes from this one, or cannot be told
-// apart from one that does. If an ancestor ends, the system gives its children
-// to another process, so one that is left alone and cannot be read is missed.
+// apart from one that does. If an ancestor ends, its children become those of
+// this process (adoptOrphans).
 func mayDescend(pid int) bool {
 	for range 1000 { // Numbers used again meanwhile could make a circle.
 		above, err := parent(pid)
