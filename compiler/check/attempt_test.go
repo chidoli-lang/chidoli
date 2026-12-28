@@ -101,6 +101,10 @@ fn identity(n: i64) -> i64 {
     return n
 }
 
+fn add(a: i32, b: i64) -> i64 {
+    return b
+}
+
 fn pay(total: mut i32, amounts: mut List[i32], amount: i32) -> Result[i32, i32] {
     return Ok(amount)
 }
@@ -141,6 +145,7 @@ fn large() -> [16777216]u8 {
 		{"let x = attempt(mut storage, pay(@mut total, mut amounts, total))", "E5009", "Nothing else"},
 		{"let x = attempt(@mut storage, fill(mut storage))", "E5009", "Use another arena"},
 		{"let x = attempt(@mut storage, identity(fill(mut storage)))", "E5009", "Nothing else"},
+		{"let x = attempt(@mut storage, add(total, fill(mut storage)))", "E5009", "Nothing else"},
 		{"@attempt(mut storage, missing(1))", "E4017", ""},
 		{"defer @attempt(mut storage, 1)", "E4017", ""},
 		{"let x = attempt(mut storage, @open_it(path))", "E4020", ""},
