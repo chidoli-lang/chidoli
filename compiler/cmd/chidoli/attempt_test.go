@@ -734,6 +734,32 @@ func TestAttemptReports(t *testing.T) {
 	}
 }
 
+// The first compilation inlines the helpers of a snapshot with the flags of a
+// real build, which lower Clang's limit for inlining.
+func TestAttemptHelpersInlined(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+set -eu
+"$REAL_CC" "$@"
+if [ "$1" = --version ]; then exit; fi
+while [ "$1" != -o ]; do shift; done
+cat "$2"*.su >> reports
+`, 0700))
+	path := testFile(t, "program.chi", "fn step(x: mut i64) -> i64 {\n    x += 1\n    return x\n}\n\nfn main() {\n    arena a(16) {\n        var x = 0\n        let r = attempt(mut a, step(mut x))\n        print(x)\n    }\n}\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", path, "-o", "out", "--no-cache"}, &stderr); code != 0 {
+		t.Fatalf("build exit %d, stderr %q", code, &stderr)
+	}
+	reports, err := os.ReadFile("reports")
+	if err != nil || !bytes.Contains(reports, []byte(":chd_attempt_")) {
+		t.Fatalf("no report of the attempt: %v\n%s", err, reports)
+	}
+	if line := regexp.MustCompile(`(?m)^.*:chd_(room|snapshot_part)[.\t].*$`).Find(reports); line != nil {
+		t.Errorf("a helper is out of line: %s", line)
+	}
+}
+
 // Rules 11.8 and 34.9. The third compilation must fit many snapshots even
 // when the attempt functions are marked unoptimized.
 func TestAttemptManyMutStackRetry(t *testing.T) {
