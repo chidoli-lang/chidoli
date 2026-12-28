@@ -7,7 +7,7 @@
 // 258
 // 258
 // 258
-// 258
+// 1027
 // 258
 // end
 struct Cell {
@@ -74,11 +74,12 @@ fn main() {
                 assert(false)
             }
         }
+        assert(at == 2)
 
         // 6. Map keys and values
         var m: Map[u8, u8] = alloc_map(mut a, 4)
-        let o1 = put(mut m, 2, 2)
-        let o2 = put(mut m, 1, 1)
+        let o1 = put(mut m, 2, 3)
+        let o2 = put(mut m, 1, 4)
         at = 0
         let rkeys: Option[u16] = read_bytes(m.keys, mut at)
         match rkeys {
@@ -89,6 +90,7 @@ fn main() {
                 assert(false)
             }
         }
+        assert(at == 2)
         at = 0
         let rvals: Option[u16] = read_bytes(m.values, mut at)
         match rvals {
@@ -99,6 +101,7 @@ fn main() {
                 assert(false)
             }
         }
+        assert(at == 2)
 
         // 7. Column of a soa array
         var cells: soa [2]Cell = zeroed()
@@ -114,5 +117,6 @@ fn main() {
                 assert(false)
             }
         }
+        assert(at == 2)
     }
 }

@@ -1,0 +1,11 @@
+// rule: 32.2, 10.10, 11.2
+// expect: stop R0503 line 8 column 29
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
+        arena b(79) {
+            save(mut s, -1, alloc_pool(mut b, 4))
+        }
+    }
+}
