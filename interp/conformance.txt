@@ -3428,6 +3428,7 @@ v0.3.0/33/soa_array_run.chi
 v0.3.0/33/soa_nested_run.chi
 v0.3.0/33/structs_vectors_arrays_run.chi
 v0.3.0/33/unions_option_result_run.chi
+v0.3.0/33/wide_struct_union_run.chi
 v0.3.0/33/world_with_handles_written_and_read_run.chi
 v0.3.0/33/wrong_case_option_result_run.chi
 v0.3.0/33/zero_byte_types_run.chi
