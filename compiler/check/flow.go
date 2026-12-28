@@ -128,6 +128,7 @@ type flowCheck struct {
 	places          []ast.Expr
 	muts            []ast.Argument
 	restoreMut      lexer.Position
+	restoreIndex    []ast.Expr
 	sharedArena     map[ast.Expr]bool
 	rangeEnd        bool
 	rowReads        []placeStep
@@ -448,7 +449,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 
 func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	b := f.Call(call).Builtin
-	for _, arg := range call.Args {
+	for i, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
 			f.frameCost += 16
@@ -470,7 +471,11 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 			}
 		}
 		count := !b.ReuseArgSlot && !(info.borrowed && info.place.IsPlace())
+		first := len(f.places)
 		f.expr(arg.Value, path, count, true)
+		if b.Op == builtin.Restore && i == 2 {
+			f.restoreIndex = f.places[first:]
+		}
 	}
 }
 

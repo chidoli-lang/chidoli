@@ -216,6 +216,28 @@ func TestModuleImportNamedMain(t *testing.T) {
 	}
 }
 
+// Rule 23.2 requires an exact directory entry even for the main file.
+func TestModuleImportMainCaseMismatch(t *testing.T) {
+	const source = "import score\n\nfn main() {}\n"
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "Score.chi"), source, 0600)
+	alias := filepath.Join(dir, "score.chi")
+	if _, err := os.Stat(alias); errors.Is(err, os.ErrNotExist) {
+		t.Skip("test directory is on a case-sensitive file system")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path, alias} {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			var stderr bytes.Buffer
+			if code := run([]string{"check", name}, &stderr); code != 1 ||
+				!strings.Contains(stderr.String(), "error[E3008] "+name+":1:8: no file for import score\n") {
+				t.Fatalf("check exited %d with %q, want E3008 at the import", code, &stderr)
+			}
+		})
+	}
+}
+
 func TestModuleScopeAndErrorOrder(t *testing.T) {
 	const source = `import a
 import b
