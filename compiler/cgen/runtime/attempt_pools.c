@@ -1,6 +1,11 @@
 static void chd_snapshot_world(chd_snapshot *, void *, const chd_world *);
 static void chd_snapshot_saves(chd_snapshot *, chd_saves *, const chd_world *);
 /* CHD_ATTEMPT_POOL_RUNTIME */
+// Keep the generation scan out of the copy path.
+static __attribute__((noinline)) void chd_restore_snapshot_world(uint8_t *place, void *world, const chd_world *w) {
+    chd_transfer(place, world, w);
+}
+
 static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w) {
     uint8_t *place = chd_room(s, w->size);
     for (int64_t j = 0; j < w->count; ++j) {
@@ -12,8 +17,8 @@ static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w)
     if (s->phase == CHD_COPY) {
         memcpy(place, world, w->size);
         chd_transfer(place, NULL, w);
-    } else if (s->phase == CHD_DISCARD) {
-        chd_transfer(place, world, w);
+    } else {
+        chd_restore_snapshot_world(place, world, w);
     }
 }
 
@@ -22,7 +27,6 @@ static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w)
 static void chd_snapshot_saves(chd_snapshot *s, chd_saves *v, const chd_world *w) {
     chd_snapshot_part(s, v, sizeof *v, sizeof *v);
     uint8_t *copy = chd_room(s, v->count * v->stride);
-    if (s->phase == CHD_MEASURE) return;
     int64_t marker = w->pools[0].offset + offsetof(chd_pool_layout, id);
     for (int64_t i = 0; i < v->count; ++i) {
         uint8_t *live = v->base + i * v->stride, *saved = copy + i * v->stride;

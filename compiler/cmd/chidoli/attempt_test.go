@@ -616,6 +616,7 @@ static void check_limits(void) {
     trial_pool p = trial_pool_alloc(&a, 2, 1, 1);
     const chd_saved_pool desc = {0, 1};
     const chd_world w = {sizeof p, 1, &desc};
+    a.used = chd_align_up(a.used, 8);
     chd_snapshot outer = {a, 1, 1, CHD_COPY};
     chd_snapshot_world(&outer, &p, &w);
     chd_snapshot inner = {outer.cursor, 1, 1, CHD_COPY};
@@ -644,6 +645,14 @@ static void check_limits(void) {
         abort();
     }
     if (chd_caught != 507) abort();
+
+    // The largest end of a part, 2^31, is no negative number.
+    chd_snapshot full = {{a.base, CHD_ARENA_BUDGET, CHD_ARENA_BUDGET}, 9, 5, CHD_COPY};
+    if (_setjmp(here) == 0) {
+        chd_room(&full, CHD_ARENA_BUDGET);
+        abort();
+    }
+    if (chd_caught != 503) abort();
     chd_handler = NULL;
     free(a.base);
 }
@@ -661,7 +670,7 @@ int main(void) {
 			t.Fatalf("%v: %s", err, &stderr)
 		}
 		out, err := exec.Command(exe).CombinedOutput()
-		if err != nil || string(out) != "stop[R0506] "+path+":7:3: pool generations exhausted\nstop[R0507] "+path+":8:4: no pool id left\n" {
+		if err != nil || string(out) != "stop[R0506] "+path+":7:3: pool generations exhausted\nstop[R0507] "+path+":8:4: no pool id left\nstop[R0503] "+path+":9:5: allocation exceeds arena capacity\n" {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
@@ -903,6 +912,97 @@ fn main() {
     }
 }
 `, "42\n", 0, "R0301:3:9", "R0301:3:9", "R0301:3:9")
+}
+
+// 34.3–34.5. The scalar copies fit before the final slice is checked.
+func TestAttemptPartialRoom(t *testing.T) {
+	const source = `fn step(x: mut i64, y: mut i64, z: mut []u8) -> i64 {
+    x += 1
+    y += 1
+    z[0] += 1
+    print(z[0])
+    return x + y
+}
+
+fn run(a: mut Arena) -> i64 {
+    var x = 41
+    var y = 42
+    var z: [%d]u8 = filled(3)
+    let r = attempt(mut a, step(mut x, mut y, mut z))
+    return x + y
+}
+
+fn main() {
+    arena outer(8) {
+        arena work(%d) {
+            var first: []u8 = alloc_filled(mut work, 1, 77)
+            match attempt(mut outer, run(mut work)) {
+                Ok(n) {
+                    print(n)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(first[0])
+            let reuse: []u8 = alloc_zeroed(mut work, 15)
+            for i in 0..reuse.len {
+                assert(reuse[i] == 0)
+            }
+            var v: [15]u8 = filled(9)
+            let cleared = attempt(mut work, clear_bytes(mut v))
+            print(v[0])
+        }
+    }
+}
+
+fn clear_bytes(v: mut []u8) -> i64 {
+    v[0] = 0
+    return v.len
+}
+`
+	runAttempts(t, fmt.Sprintf(source, 9, 32), "503\n77\n0\n", 0, "R0503:13:13")
+	runAttempts(t, fmt.Sprintf(source, 1, 32), "4\n85\n77\n0\n", 0)
+	runAttempts(t, fmt.Sprintf(source, 1, 31), "503\n77\n", 101, "R0503:13:13", "R0503:35:27")
+}
+
+// 34.3. A part that does not fit is not written into the arena behind it.
+// All arenas lie in one mapping, so the sanitizer would not see it.
+func TestAttemptRoomLeavesNextArena(t *testing.T) {
+	runAttempts(t, `fn step(x: mut i64, y: mut []u8) -> i64 {
+    y[0] += 1
+    x += 1
+    return x
+}
+
+fn run(a: mut Arena) -> i64 {
+    var x = 41
+    var y: [32]u8 = filled(3)
+    let r = attempt(mut a, step(mut x, mut y))
+    return x
+}
+
+fn main() {
+    arena outer(48) {
+        arena room(16) {
+            arena next(32) {
+                let z: []u8 = alloc_filled(mut next, 32, 7)
+                match attempt(mut outer, run(mut room)) {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+                for i in 0..z.len {
+                    assert(z[i] == 7)
+                }
+            }
+        }
+    }
+}
+`, "503\n", 0, "R0503:10:13")
 }
 
 // 34.4, 34.9. The stack charge must not accumulate on normal returns.
