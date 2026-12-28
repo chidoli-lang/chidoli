@@ -2,7 +2,7 @@
 
 What Chidoli claims, what those claims rest on, and what they do not cover.
 It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.1.0 as of 2026-12-26; the security audit is #397.
+to them. It describes v0.2.0 as of 2026-12-28.
 
 Two subjects are apart, because their attackers and their harms differ:
 
@@ -39,7 +39,8 @@ assuming that everything in 1.2 is correct:
 - **A handle finds its own element or none.** `get`, `set` and `remove` check its
   pool and slot, that the slot holds an element, and its generation, and give
   `None` for a stale one; within a run, pool ids are never used again, nor is a
-  slot whose generations have run out (5.17, 10.10).
+  slot whose generations have run out (5.17, 10.10). After a `restore`,
+  a stale handle finds its own element again if the state holds it (32.4, D35).
 - **The run-time checks of 11.2** stop the program where an integer
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
@@ -117,6 +118,8 @@ second implementation that the tests compare the compiler with.
   their form, or with a later complete line not of its form. At a call, a line
   that is missing, incomplete or does not fit stops the program with R0601;
   if `main` returns and lines are left, it stops with R0602.
+- **The meaning of bytes from outside.** `read_bytes` checks the form of
+  one value (33.3), not what follows it, its version or its sense.
 - **A program that the compiler rejects** has no guarantee.
 
 ## 2. The compiler and its tools
@@ -172,8 +175,8 @@ second implementation that the tests compare the compiler with.
 
 ## Known holes and bugs
 
-On 2026-12-26 no issue labeled `safety-hole` is open. How the findings of
-the audit are handled is decided in #397.
+On 2026-12-28 no issue labeled `safety-hole` is open. The report of the
+security audit (#397) names the risks left.
 
 ## How it has been tested
 
@@ -184,11 +187,10 @@ For the programs that Chidoli builds:
   in CI also under the address sanitizer, which skips the cases of 14.7 and
   10.9 that it cannot run.
 - **Random programs** run by both the compiler and the interpreter, which
-  agree (12.5), with the checks of 30.2 left out and with all of them; each
-  check left out is tested next to one that is kept (15.7). `tests/README.md`
-  lists the generators.
-- **Searches for holes** in the safety rules, by agents reading only the
-  specification, for every version from v0.0.2 on (the last: #947).
+  agree (12.5), with the checks of 30.2 left out and with all of them (15.7).
+  `tests/README.md` lists the generators.
+- **Searches for holes** in the safety rules, by agents that read only the
+  specification, for every version since v0.0.2 (the last: #1065).
 
 For the compiler and its tools:
 
@@ -196,13 +198,10 @@ For the compiler and its tools:
   the nightly runs.
 - **The limits of 12.6,** on both sides of each, through `build`, `check`
   and `fmt --check`.
-- **The cases of 15.7 and 15.8:** every usage error and C compiler failure
-  of section 12, stored results after a change to each thing they depend on
-  and after damage, external functions at the limits of each type, and
-  records that do not fit.
+- **The cases of 15.7 and 15.8:** usage errors, failures of the C compiler,
+  changed or damaged stored results, external functions and records.
 - **A codebase review** of each version (`docs/codebase-review.md`; for
   v0.1.0, the deep one of #961).
 
-These test the cases that the specification names. No one has yet attacked the
-compiler and its tools, which is what #397 is for. Every search so far has found
+The audit (#397) attacked the compiler and its tools. Every search so far found
 something to fix, so expect more.
