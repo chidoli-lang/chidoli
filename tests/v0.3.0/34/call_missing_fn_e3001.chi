@@ -1,0 +1,8 @@
+// rule: 34.2
+// expect: compile-error E3001 line 6 column 38
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, missing(1))
+    }
+}

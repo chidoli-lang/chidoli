@@ -105,6 +105,7 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallCountOf:       {name: "count_of", params: values(1)},
 	CallAppendBytes:   {name: "append_bytes", params: []builtinParam{mutOwn, refOwn}},
 	CallReadBytes:     {name: "read_bytes", params: []builtinParam{refBytes, mutI64}},
+	CallAttempt:       {name: "attempt", params: []builtinParam{mutArena, value}},
 }
 
 var builtinByName = func() map[string]CallKind {

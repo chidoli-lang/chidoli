@@ -1,0 +1,10 @@
+// rule: 34.2, 34.10
+// expect: compile-error E4036 line 8 column 38
+
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, absolute(-1))
+    }
+}

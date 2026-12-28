@@ -644,3 +644,120 @@ func TestGameSample(t *testing.T) {
 		})
 	}
 }
+
+func extractSingleCodeBlock(t *testing.T, path string) (src string, prose string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	prose = string(raw)
+	const openFence = "```text\n"
+	const closeFence = "\n```\n"
+	i := strings.Index(prose, openFence)
+	if i < 0 {
+		t.Fatalf("missing ```text block in %s", path)
+	}
+	rest := prose[i+len(openFence):]
+	j := strings.Index(rest, "\n```")
+	if j < 0 {
+		t.Fatalf("unterminated ```text block in %s", path)
+	}
+	return rest[:j] + "\n", prose
+}
+
+func orderBookExpectations() (wantRun testHeader, wantShort testHeader) {
+	wantRun = testHeader{
+		kind: expectRun,
+		caught: []expectedError{
+			{code: "R0301", line: 40, column: 13},
+			{code: "R0506", line: 37, column: 13},
+			{code: "R0101", line: 50, column: 30},
+			{code: "R0301", line: 40, column: 13},
+			{code: "R0506", line: 37, column: 13},
+			{code: "R0101", line: 50, column: 30},
+		},
+		stdout: "40\n0\n0\n40\n4\n6\n13387340002287522798\ntrue\n",
+	}
+	wantShort = testHeader{
+		kind:   expectStop,
+		code:   "R0503",
+		line:   120,
+		column: 11,
+	}
+	return wantRun, wantShort
+}
+
+// TestOrderBookSampleInterp tests Appendix K (book.chi) on the reference interpreter.
+func TestOrderBookSampleInterp(t *testing.T) {
+	requireImplDir(t, "interpreter", "../interp/cmd/interp")
+	bin := buildInterp(t)
+	r := testRunner{kind: implInterp, bin: bin}
+
+	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.3.0", "appendix-k-order-book-sample.md"))
+	if !strings.Contains(prose, "13387340002287522798") {
+		t.Fatalf("Appendix K prose does not state expected checksum")
+	}
+	wantRun, wantShort := orderBookExpectations()
+
+	t.Run("run", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), src)
+		res := r.execCmd(dir, r.bin, "book.chi", "--virtual-clock")
+		if err := r.checkRuntime(res, "book.chi", wantRun); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("room_one_byte_short", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		shortSrc := replaceOnce(t, "Appendix K room arena", src, "arena room(1656) {", "arena room(1655) {")
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), shortSrc)
+		res := r.execCmd(dir, r.bin, "book.chi", "--virtual-clock")
+		if err := r.checkRuntime(res, "book.chi", wantShort); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestOrderBookSampleCompiler tests Appendix K (book.chi) on the compiler:
+// fmt --check, run with checksum and caught stops, and 1655-byte R0503.
+func TestOrderBookSampleCompiler(t *testing.T) {
+	r, _, _ := setupCHeaderTest(t)
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	req, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
+	if err != nil {
+		t.Fatalf("reading compiler conformance list: %v", err)
+	}
+	listed := req["v0.3.0/34/order_book_run.chi"]
+	if !listed && os.Getenv("CHIDOLI_RUN_ALL") != "1" {
+		t.Skip("v0.3.0/34/order_book_run.chi not listed in compiler/conformance.txt")
+	}
+
+	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.3.0", "appendix-k-order-book-sample.md"))
+	wantRun, wantShort := orderBookExpectations()
+
+	t.Run("fmt_and_run", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), src)
+		fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", "book.chi")
+		checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "book.chi"))
+		res := r.execCmd(dir, r.bin, "run", "book.chi", "--virtual-clock")
+		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "book.chi", wantRun))
+	})
+
+	t.Run("room_one_byte_short", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		shortSrc := replaceOnce(t, "Appendix K room arena", src, "arena room(1656) {", "arena room(1655) {")
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), shortSrc)
+		res := r.execCmd(dir, r.bin, "run", "book.chi", "--virtual-clock")
+		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "book.chi", wantShort))
+	})
+}

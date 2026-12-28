@@ -1,0 +1,34 @@
+// rule: 34.3, 34.4, 34.11
+// expect: run
+// caught: stop R0102 line 15 column 34
+// stdout:
+// 102
+// 10
+// end
+
+fn id(n: i64) -> i64 {
+    return n
+}
+
+fn outer(a: mut Arena, x: mut i64, z: i64) -> i64 {
+    x += 5
+    let r = attempt(mut a, id(10 / z))
+    return x
+}
+
+fn main() {
+    arena a1(64) {
+        arena a2(64) {
+            var x: i64 = 10
+            match attempt(mut a1, outer(mut a2, mut x, 0)) {
+                Ok(v) {
+                    print(v)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(x)
+        }
+    }
+}

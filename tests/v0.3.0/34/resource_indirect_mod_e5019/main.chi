@@ -1,0 +1,10 @@
+// rule: 34.7, 34.10, 23.12
+// expect: compile-error E5019 line 8 column 45
+
+import helper
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, helper.entry("a.txt"))
+    }
+}

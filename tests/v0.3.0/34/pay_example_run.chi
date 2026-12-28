@@ -1,0 +1,54 @@
+// rule: 34.2, 34.3, 34.4, 34.6
+// expect: run
+// caught: stop R0101 line 17 column 11
+// caught: stop R0504 line 16 column 5
+// stdout:
+// 40
+// -110
+// 101
+// 90
+// 504
+// 90
+// 2
+// end
+
+fn pay(total: mut i32, amounts: mut List[i32], amount: i32) -> Result[i32, i32] {
+    append(mut amounts, amount)
+    total += amount
+    if total > 100 {
+        return Err(total)
+    }
+    return Ok(total)
+}
+
+fn show(paid: Result[Result[i32, i32], Stop]) {
+    match paid {
+        Ok(done) {
+            match done {
+                Ok(total) {
+                    print(total)
+                }
+                Err(total) {
+                    print(-total)
+                }
+            }
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+}
+
+fn main() {
+    arena storage(48) {
+        var amounts: List[i32] = alloc_list(mut storage, 2)
+        var total: i32 = 0
+        show(attempt(mut storage, pay(mut total, mut amounts, 40)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 70)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 2147483647)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 50)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 1)))
+        print(total)
+        print(amounts.len)
+    }
+}

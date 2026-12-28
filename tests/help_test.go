@@ -415,6 +415,8 @@ var helpDueEntries = map[string]bool{
 	"33/append_ok_handle_e4020.chi":             true,
 	"33/read_soa_handle_e4020.chi":              true,
 	"33/read_match_no_expected_e4009.chi":       true,
+	// Rule 34.10: f in attempt has no result (E4017)
+	"34/call_void_fn_e4017.chi": true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -947,6 +949,12 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_wrong_at_type_e4001.chi":             true,
 	"33/read_option_resource_e4020.chi":           true,
 	"33/read_call_result_e4001.chi":               true,
+
+	// Rule 34: no row in 13.5, 27.7 or 34.10
+	"34/call_defer_e4017.chi":              true,
+	"34/call_stmt_e4017.chi":               true,
+	"34/call_too_many_args_e4007.chi:7:38": true,
+	"34/stop_extern_e4020.chi":             true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2063,6 +2071,16 @@ var helpContentCases = []helpContentCase{
 	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", []string{"length"}, nil, nil, nil},
 	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", []string{"length"}, nil, nil, nil},
 	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
+
+	// Rule 34.10
+	{"34.10", "attempt_paren_e4036", "E4036", "34/call_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
+	{"34.10", "attempt_double_paren_e4036", "E4036", "34/call_double_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
+	{"34.10", "attempt_other_e4036", "E4036", "34/call_literal_e4036.chi", "", []string{"attempt("}, nil, nil, nil},
+	{"34.10", "attempt_void_fn_e4017", "E4017", "34/call_void_fn_e4017.chi", "", []string{"result"}, nil, nil, nil},
+	{"34.10", "attempt_resource_direct_e5019", "E5019", "34/resource_body_e5019.chi", "", []string{"defer", "ref"}, nil, nil, nil},
+	{"34.10", "attempt_resource_indirect_e5019", "E5019", "34/resource_indirect_e5019.chi", "", []string{"defer", "ref", "outer", "load"}, nil, nil, nil},
+	{"34.10", "attempt_resource_indirect_mod_e5019", "E5019", "34/resource_indirect_mod_e5019/main.chi", "", []string{"defer", "ref", "helper.entry", "helper.load"}, nil, nil, nil},
+	{"34.10", "attempt_arena_overlap_e5009", "E5009", "34/call_overlap_arena_e5009.chi", "", []string{"arena"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the

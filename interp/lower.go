@@ -51,6 +51,7 @@ const (
 	opPushArgRefSlice
 	opCallUser
 	opCallExtern
+	opAttempt
 	opQuestion
 	opReturnVal
 	opReturnVoid
@@ -71,6 +72,7 @@ type matchTarget struct {
 type instrExtra struct {
 	callKind CallKind
 	pos      Pos
+	pos2     Pos
 	typ2     *Type
 	fn       *FnDecl
 	ext      *ExternDecl
@@ -607,6 +609,41 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		} else {
 			l.emit(instr{op: opCallExtern, arg: borrows, extra: &instrExtra{ext: call.Extern, pos: call.NamePos}})
 		}
+	case CallAttempt:
+		inner := call.Args[1].(*CallExpr)
+		params, paramTypes := callSignature(inner)
+		l.lowerPlace(call.Args[0])
+		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, extra: &instrExtra{name: "attempt"}})
+		borrows := 1
+		for i, arg := range inner.Args {
+			mode := params[i].Mode
+			pt := paramTypes[i]
+			if mode == ModeNone || mode == ModeMove {
+				l.lowerExpr(arg)
+				if pt.storage() != storeScalar {
+					l.emit(instr{op: opPushArgVal, typ: pt})
+				}
+				continue
+			}
+			if isPlace(arg, l.placeVisits) {
+				l.lowerPlace(arg)
+				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, extra: &instrExtra{name: inner.Name}})
+				borrows++
+			} else {
+				l.lowerExpr(arg)
+				l.emit(instr{op: opPushArgRefVal, typ: pt, extra: &instrExtra{typ2: arg.GetType()}})
+			}
+		}
+		l.emit(instr{
+			op:  opAttempt,
+			arg: borrows,
+			typ: call.Typ,
+			extra: &instrExtra{
+				fn:   inner.Fn,
+				pos:  call.NamePos,
+				pos2: inner.NamePos,
+			},
+		})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), extra: &instrExtra{typ2: call.ConvType, pos: call.NamePos}})

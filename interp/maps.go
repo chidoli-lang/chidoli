@@ -27,16 +27,20 @@ func checkMap(m *mapObj) {
 	checkArena(m.mem)
 }
 
-func (ev *evaluator) allocMap(ar *arenaObj, n int64, keyTyp, valTyp *Type, pos Pos) *mapObj {
-	var tableBytes uint64
-	if n > 0 {
-		if n > math.MaxInt64/8 {
-			tableBytes = math.MaxUint64
-		} else {
-			b := uint64(1) << bits.Len64(uint64(2*n-1))
-			tableBytes = 4 * b
-		}
+// mapTableBytes returns 4 * b for a map of capacity n (25.4, 34.3).
+func mapTableBytes(n int64) uint64 {
+	if n <= 0 {
+		return 0
 	}
+	if n > math.MaxInt64/8 {
+		return math.MaxUint64
+	}
+	b := uint64(1) << bits.Len64(uint64(2*n-1))
+	return 4 * b
+}
+
+func (ev *evaluator) allocMap(ar *arenaObj, n int64, keyTyp, valTyp *Type, pos Pos) *mapObj {
+	tableBytes := mapTableBytes(n)
 	starts := ev.reserveArena(ar, n, "negative map capacity", pos,
 		arenaRange{align: 4, extra: tableBytes},
 		arenaRange{align: keyTyp.Align, elem: keyTyp.Size},

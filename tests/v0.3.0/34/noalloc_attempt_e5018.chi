@@ -1,0 +1,14 @@
+// rule: 34.8, 29.2
+// expect: compile-error E5018 line 10 column 13
+
+fn zero() -> i64 {
+    return 0
+}
+
+@noalloc
+fn f(a: mut Arena) -> i64 {
+    let x = attempt(mut a, zero())
+    return 0
+}
+
+fn main() {}

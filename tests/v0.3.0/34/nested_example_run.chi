@@ -1,0 +1,55 @@
+// rule: 34.4, 34.5, 34.6
+// expect: run
+// caught: stop R0502 line 14 column 5
+// caught: stop R0101 line 37 column 14
+// stdout:
+// 502
+// 2
+// 101
+// 0
+// end
+
+fn grow(n: mut i64, bytes: i64) -> i64 {
+    n += 1
+    arena work(bytes) {
+        n += 1
+    }
+    return n
+}
+
+fn twice(a: mut Arena, n: mut i64, step: i64) -> i64 {
+    match attempt(mut a, grow(mut n, 1073741824)) {
+        Ok(now) {
+            print(now)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    match attempt(mut a, grow(mut n, 16)) {
+        Ok(now) {
+            print(now)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    return n + step
+}
+
+fn main() {
+    var n: i64 = 0
+    arena outer(64) {
+        arena inner(64) {
+            match attempt(mut outer, twice(mut inner, mut n, 9223372036854775807)) {
+                Ok(now) {
+                    print(now)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+    print(n)
+}

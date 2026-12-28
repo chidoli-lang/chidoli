@@ -1,0 +1,116 @@
+// rule: 34.4, 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 66 column 9
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 66 column 9
+// caught: stop R0301 line 66 column 9
+// caught: stop R0301 line 66 column 9
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 27 column 9
+// stdout:
+// 111 101 101 101
+// 0 0 0 0
+// 0 0 0 0
+// 0 0 0 0
+// end
+
+// Inner modes: 0=kept(Ok), 1=stop(R0301), 2=Err, 3=None.
+// Outer modes: 0=kept(Ok), 1=stop(R0301), 2=Err, 3=None.
+// Outer adds 1 before inner, inner adds 10, outer adds 100 after inner.
+// Result: if outer is kept -> 111 when inner kept, 101 otherwise;
+// if outer is discarded -> 0 in all cases.
+
+fn inner_res(x: mut i64, mode: i64) -> Result[i64, i64] {
+    x += 10
+    if mode == 1 {
+        assert(false)
+    }
+    if mode == 2 {
+        return Err(mode)
+    }
+    return Ok(x)
+}
+
+fn inner_opt(x: mut i64) -> Option[i64] {
+    x += 10
+    return None
+}
+
+fn run_inner(a: mut Arena, x: mut i64, im: i64) -> i64 {
+    if im == 3 {
+        match attempt(mut a, inner_opt(mut x)) {
+            Ok(v) {
+                return 0
+            }
+            Err(stop) {
+                return stop.code
+            }
+        }
+    }
+    match attempt(mut a, inner_res(mut x, im)) {
+        Ok(v) {
+            return 0
+        }
+        Err(stop) {
+            return stop.code
+        }
+    }
+}
+
+fn outer_res(a: mut Arena, x: mut i64, im: i64, om: i64) -> Result[i64, i64] {
+    x += 1
+    let r = run_inner(mut a, mut x, im)
+    x += 100
+    if om == 1 {
+        assert(false)
+    }
+    if om == 2 {
+        return Err(om)
+    }
+    return Ok(x)
+}
+
+fn outer_opt(a: mut Arena, x: mut i64, im: i64) -> Option[i64] {
+    x += 1
+    let r = run_inner(mut a, mut x, im)
+    x += 100
+    return None
+}
+
+fn run_case(om: i64, im: i64) -> i64 {
+    var x: i64 = 0
+    arena outer_a(64) {
+        arena inner_a(64) {
+            if om == 3 {
+                let r = attempt(mut outer_a, outer_opt(mut inner_a, mut x, im))
+            } else {
+                let r = attempt(mut outer_a, outer_res(mut inner_a, mut x, im, om))
+            }
+        }
+    }
+    return x
+}
+
+fn main() {
+    for om in 0..4 {
+        let a = run_case(om, 0)
+        let b = run_case(om, 1)
+        let c = run_case(om, 2)
+        let d = run_case(om, 3)
+        // Check each combination directly against its expected value.
+        if om == 0 {
+            assert(a == 111)
+            assert(b == 101)
+            assert(c == 101)
+            assert(d == 101)
+            print("111 101 101 101")
+        } else {
+            assert(a == 0)
+            assert(b == 0)
+            assert(c == 0)
+            assert(d == 0)
+            print("0 0 0 0")
+        }
+    }
+}

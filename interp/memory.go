@@ -12,12 +12,13 @@ const (
 )
 
 type memObj struct {
-	arena    *arenaObj
-	buf      []byte
-	words    []wordState // non-nil for a frame's scalar or byte-local block
-	slotOffs []int64     // nil for scalar block (off>>3); sorted offsets for frame byte block
-	uninit   bool        // whole-block uninit flag (unused when words != nil)
-	moved    bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
+	arena     *arenaObj
+	buf       []byte
+	words     []wordState // non-nil for a frame's scalar or byte-local block
+	slotOffs  []int64     // nil for scalar block (off>>3); sorted offsets for frame byte block
+	uninit    bool        // whole-block uninit flag (unused when words != nil)
+	moved     bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
+	discarded bool        // true for arena memObjs created inside a discarded attempt
 }
 
 func newScalarMem(n int) *memObj {

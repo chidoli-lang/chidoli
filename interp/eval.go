@@ -37,6 +37,7 @@ type RunOptions struct {
 	VirtualClock bool
 	Replay       *Record            // nil for a run without --replay (18)
 	WriteLine    func([]byte) error // the bytes are valid only during the call
+	OnStop       func(*StopError)   // called for each stop caught by an attempt (34.6)
 	AllocArena   func(size int64) ([]byte, error)
 	FreeArena    func([]byte)
 }
@@ -88,6 +89,7 @@ type evaluator struct {
 	typeEqCalls     uint64 // Type.Equal calls made by the evaluator
 	equalTypes      map[typePair]struct{}
 	writeLine       func([]byte) error
+	onStop          func(*StopError)
 	printBuf        []byte
 	allocArenaMem   func(int64) ([]byte, error)
 	freeArenaMem    func([]byte)
@@ -146,6 +148,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		poolsMade:      startPoolsMade,
 		initialSlotGen: startSlotGen,
 		writeLine:      opts.WriteLine,
+		onStop:         opts.OnStop,
 		allocArenaMem:  allocFn,
 		freeArenaMem:   freeFn,
 	}

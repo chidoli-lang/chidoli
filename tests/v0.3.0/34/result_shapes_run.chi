@@ -1,0 +1,197 @@
+// rule: 34.4, 34.11
+// expect: run
+// stdout:
+// ok
+// end
+
+union Custom {
+    Err(i64)
+    None
+}
+
+fn give[T](x: mut i64, val: T) -> T {
+    x += 10
+    return copy(val)
+}
+
+fn give_ok_err(x: mut i64) -> Result[Result[i64, i64], i64] {
+    x += 10
+    let inner: Result[i64, i64] = Err(1)
+    return Ok(inner)
+}
+
+fn give_some_none(x: mut i64) -> Option[Option[i64]] {
+    x += 10
+    let inner: Option[i64] = None
+    return Some(inner)
+}
+
+fn main() {
+    arena a(64) {
+        var x: i64 = 1
+
+        // Generic T = Result[i64, i64]: Err discards, Ok keeps.
+        let r_err: Result[i64, i64] = Err(5)
+        match attempt(mut a, give(mut x, r_err)) {
+            Ok(inner) {
+                match inner {
+                    Ok(v) {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 5)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 1)
+
+        let r_ok: Result[i64, i64] = Ok(5)
+        match attempt(mut a, give(mut x, r_ok)) {
+            Ok(inner) {
+                match inner {
+                    Ok(v) {
+                        assert(v == 5)
+                    }
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 11)
+
+        // Generic T = Option[i64]: None discards, Some keeps.
+        let o_none: Option[i64] = None
+        match attempt(mut a, give(mut x, o_none)) {
+            Ok(inner) {
+                match inner {
+                    Some(v) {
+                        assert(false)
+                    }
+                    None {}
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 11)
+
+        let o_some: Option[i64] = Some(5)
+        match attempt(mut a, give(mut x, o_some)) {
+            Ok(inner) {
+                match inner {
+                    Some(v) {
+                        assert(v == 5)
+                    }
+                    None {
+                        assert(false)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 21)
+
+        // Generic T = i64: keeps.
+        match attempt(mut a, give(mut x, 99)) {
+            Ok(v) {
+                assert(v == 99)
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 31)
+
+        // Nested Ok(Err(1)) and Some(None): outer is Ok/Some, so both keep!
+        match attempt(mut a, give_ok_err(mut x)) {
+            Ok(outer_res) {
+                match outer_res {
+                    Ok(inner_res) {
+                        match inner_res {
+                            Ok(v) {
+                                assert(false)
+                            }
+                            Err(e) {
+                                assert(e == 1)
+                            }
+                        }
+                    }
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 41)
+
+        match attempt(mut a, give_some_none(mut x)) {
+            Ok(outer_opt) {
+                match outer_opt {
+                    Some(inner_opt) {
+                        match inner_opt {
+                            Some(v) {
+                                assert(false)
+                            }
+                            None {}
+                        }
+                    }
+                    None {
+                        assert(false)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 51)
+
+        // User union with cases named Err and None: never discards!
+        match attempt(mut a, give(mut x, Custom.Err(1))) {
+            Ok(c) {
+                match c {
+                    Custom.Err(e) {
+                        assert(e == 1)
+                    }
+                    Custom.None {
+                        assert(false)
+                    }
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 61)
+
+        match attempt(mut a, give(mut x, Custom.None)) {
+            Ok(c) {
+                match c {
+                    Custom.Err(e) {
+                        assert(false)
+                    }
+                    Custom.None {}
+                }
+            }
+            Err(stop) {
+                assert(false)
+            }
+        }
+        assert(x == 71)
+    }
+    print("ok")
+}
