@@ -190,7 +190,8 @@ var functions = map[string]Function{
 // Lookup returns a function with operation Unknown for an undeclared name.
 func Lookup(name string) Function { return functions[name] }
 
-// Names returns the spellings in the builtin function table.
+// Names returns the builtin function spellings so the C bracket depth test can
+// check that every builtin has a test case.
 func Names() iter.Seq[string] { return maps.Keys(functions) }
 
 func (f Function) Param(i int) Param {

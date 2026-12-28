@@ -13,17 +13,21 @@ import (
 //go:embed runtime/bytes.c
 var cBytes string
 
+const byteCursorName = "chd_byte_cursor"
+
 func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {
 	at := n.Callee.Position
 	a, p := args[0], args[1]
-	b := g.temp()
+	// Deferred calls share the enclosing function's cursor too. Extracted
+	// column-loop functions allow only conversion calls.
+	g.byteCursor = true
+	b := byteCursorName
 	g.calls++
 	switch op {
 	case builtin.AppendBytes:
 		typ := g.body.Expression(n.Args[1].Value).Type
 		fn := g.byteHelper(typ)
 		size := g.encodingOf(typ).size
-		g.emit(at, "chd_bytes %s;", b)
 		count := fmt.Sprint(size)
 		if size < 0 {
 			g.emit(at, "%s.output = 0; %s.pos = 0; %s(&%s, %s, 0);", b, b, fn, b, p)
@@ -36,7 +40,7 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		fn := g.byteHelper(t.Elem())
 		r := g.storage(at, t, "")
 		dst := g.elementAddress(t.Elem(), cLvalue(r).member(g.taggedPayload(t, 1).access()), false)
-		g.emit(at, "chd_bytes %s; %s.input = %s.p; %s.pos = *%s; %s.len = %s.len;", b, b, a, b, p, b, a)
+		g.emit(at, "%s.input = %s.p; %s.pos = *%s; %s.len = %s.len;", b, a, b, p, b, a)
 		g.emit(at, "%s.tag = %s.pos >= 0 && %s.pos <= %s.len && %s(&%s, 0, %s);", r, b, b, b, fn, b, dst)
 		g.emit(at, "if (%s.tag) *%s = %s.pos;", r, p, b)
 		return r

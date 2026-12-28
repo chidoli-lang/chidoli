@@ -7,6 +7,39 @@ import (
 	"testing"
 )
 
+// 11.8 and 14.5. Byte calls share one cursor per function without a block.
+func TestByteCursorPerFunction(t *testing.T) {
+	source := `fn append_later() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        defer append_bytes(mut out, u8(1))
+    }
+}
+
+fn empty() {}
+
+fn main() {
+    arena a(512) {
+        var out: List[u8] = alloc_list(mut a, 512)
+        var at: i64 = 0
+` + strings.Repeat("        append_bytes(mut out, u8(1))\n", 400) + `        let first: Option[u8] = read_bytes(out, mut at)
+        let second: Option[u8] = read_bytes(out, mut at)
+    }
+    append_later()
+}
+`
+	code := translateConstantData(t, source)
+	for _, fn := range []struct {
+		name    string
+		cursors int
+	}{{"main", 1}, {"append_later", 1}, {"empty", 0}} {
+		body := generatedFunction(t, code, fn.name)
+		if got := strings.Count(body, "chd_bytes "); got != fn.cursors {
+			t.Errorf("%s declares %d byte cursors, want %d", fn.name, got, fn.cursors)
+		}
+	}
+}
+
 // 33.1 and 33.6. Only integer array storage has the wire representation.
 func TestByteArrayEncoding(t *testing.T) {
 	for _, tc := range []struct {
@@ -20,6 +53,10 @@ func TestByteArrayEncoding(t *testing.T) {
 		{"[2][4]Count", 16, true},
 		{"[4]f32", 16, false},
 		{"[4]bool", 4, false},
+		{"[1]boolx4", 4, false},
+		{"[1]boolx8", 8, false},
+		{"[1]f32x4", 16, false},
+		{"[1]f32x8", 32, false},
 		{"[4]Row", 36, false},
 		{"soa [4]Row", 36, false},
 		{"[4]Tagged", -1, false},

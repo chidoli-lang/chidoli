@@ -194,6 +194,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		for _, name := range laneBitNames[:pass.laneBits] {
 			g.emit(fn.Position(), "int32_t %s __attribute__((vector_size(16)));", name)
 		}
+		if pass.byteCursor {
+			g.emit(fn.Position(), "chd_bytes %s;", byteCursorName)
+		}
 		for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
 			for _, slot := range pass.callSlots[callee].names {
 				g.emit(fn.Position(), "%s %s;", callee, slot)
@@ -279,6 +282,7 @@ type bodyState struct {
 	live, peak               placeSlots
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
+	byteCursor               bool
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock

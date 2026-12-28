@@ -33,7 +33,7 @@ fn main() {
         let quad: f32x4 = zeroed()
         let mask: boolx8 = zeroed()
         let n = clock_ns()
-    let shift: u64 = 1
+        let shift: u64 = 1
         let yes = n >= 0
         let o = Some(n)
         let raw: [1]u8 = filled(u8(1))
@@ -156,7 +156,35 @@ fn main() {
 	}
 }
 
-func compileBracketLimitedC(t *testing.T, code string, run bool) {
+// 12.6, 14.5 and 28.5. Evaluate distinct lanes at the source bracket limit.
+func TestCLaneConditionAtBracketLimit(t *testing.T) {
+	const levels = 254
+	var source strings.Builder
+	source.WriteString(`fn main() {
+    let a: [8]f32 = [1.0, 4.0, 9.0, 16.0, 25.0, 36.0, 49.0, 64.0]
+    let x = load8(a, 0)
+    var k: i64 = 0
+`)
+	for depth := 1; depth <= levels; depth++ {
+		source.WriteString(strings.Repeat("    ", depth) + "if true {\n")
+	}
+	indent := strings.Repeat("    ", levels+1)
+	source.WriteString(indent + "for k < 3 and sqrt(x)[7] > 7.0 {\n")
+	source.WriteString(indent + "    k += 1\n")
+	source.WriteString(indent + "}\n")
+	for depth := levels; depth > 0; depth-- {
+		source.WriteString(strings.Repeat("    ", depth) + "}\n")
+	}
+	source.WriteString(`    print(k)
+}
+`)
+	code := translateConstantData(t, source.String())
+	if got := compileBracketLimitedC(t, code, true); got != "3\n" {
+		t.Errorf("output = %q, want %q", got, "3\n")
+	}
+}
+
+func compileBracketLimitedC(t *testing.T, code string, run bool) string {
 	t.Helper()
 	clang, err := exec.LookPath("clang")
 	if err != nil {
@@ -177,8 +205,11 @@ func compileBracketLimitedC(t *testing.T, code string, run bool) {
 		t.Fatalf("Clang: %v\n%s", err, out)
 	}
 	if run {
-		if out, err := exec.CommandContext(t.Context(), output).CombinedOutput(); err != nil {
+		out, err := exec.CommandContext(t.Context(), output).CombinedOutput()
+		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
 		}
+		return string(out)
 	}
+	return ""
 }
