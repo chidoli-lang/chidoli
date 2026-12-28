@@ -92,6 +92,8 @@ fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: r
 		{read + "read_bytes(data, mut @numbers[0])", "E4001", ""},
 		{"let b: Option[Handle[Enemy]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
 		{"let b: Option[Bad] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
+		{"let b: Option[Two[Handle[u8], u8]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
+		{"let b: Option[Two[T, u8]] = @read_bytes(data, mut at)", "E4020", byteParameterHelp},
 		{"let b: Option[Choice] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
 		{"let b: Option[Result[Handle[Enemy], u8]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
 		{"let b: Option[Result[T, Handle[Enemy]]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
@@ -147,6 +149,23 @@ func genericStorageTree(depth int, unions bool, leaf string) string {
 // many different applications, even though the leaf uses no parameter.
 func TestGenericByteTypeWork(t *testing.T) {
 	const depth = 40
+	checkTree := func(t *testing.T, source string, report func(lexer.Diagnostic)) *checker {
+		t.Helper()
+		tree := parse(t, source)
+		c := newChecker(tree, report)
+		steps := 0
+		c.testCounts.byteTypeStep = func() {
+			steps++
+			if steps > 4*depth {
+				t.Fatalf("visited %d types at depth %d, limit %d", steps, depth, 4*depth)
+			}
+		}
+		c.checkTypes(tree, nil)
+		if steps < depth {
+			t.Fatalf("visited %d types at depth %d", steps, depth)
+		}
+		return c
+	}
 	const write = "fn f[T](out: mut List[u8], v: ref S0[T]) {\n    append_bytes(mut out, v)\n}\n"
 	const read = "fn f[T](data: ref []u8, at: mut i64, marker: Handle[T]) {\n    let v: Option[S0[T]] = read_bytes(data, mut at)\n}\n"
 	for _, tc := range []struct {
@@ -166,32 +185,25 @@ func TestGenericByteTypeWork(t *testing.T) {
 			if tc.anchor != "" {
 				source, at = marked(t, strings.Replace(source, tc.anchor+"(", "@"+tc.anchor+"(", 1))
 			}
-			tree := parse(t, source)
-			var diagnostics, steps int
-			c := newChecker(tree, func(d lexer.Diagnostic) {
+			diagnostics := 0
+			checkTree(t, source, func(d lexer.Diagnostic) {
 				diagnostics++
 				if d.Code != tc.code || d.Position != at || d.Help != byteHandleHelp {
 					t.Fatalf("unexpected diagnostic %+v", d)
 				}
 			})
-			c.testCounts.byteTypeStep = func() {
-				steps++
-				if steps > 4*depth {
-					t.Fatalf("visited %d types at depth %d, limit %d", steps, depth, 4*depth)
-				}
-			}
-			c.checkTypes(tree, nil)
 			if (diagnostics == 1) != (tc.code != "") || diagnostics > 1 {
 				t.Fatalf("got %d diagnostics, want %q", diagnostics, tc.code)
-			}
-			if steps < depth {
-				t.Fatalf("visited %d types at depth %d", steps, depth)
 			}
 		})
 	}
 	t.Run("concrete-budget", func(t *testing.T) {
 		source := genericStorageTree(depth, true, "u8") +
 			"fn f(out: mut List[u8], v: ref @S0[u8]) {\n    append_bytes(mut out, v)\n}\n\nfn main() {}\n"
-		genericError(t, source, "E9001")
+		source, at := marked(t, source)
+		c := checkTree(t, source, func(d lexer.Diagnostic) { t.Fatal(d) })
+		if d := c.collectUses(); d == nil || d.Code != "E9001" || d.Position != at {
+			t.Fatalf("expected E9001 at %+v, got %+v", at, d)
+		}
 	})
 }
