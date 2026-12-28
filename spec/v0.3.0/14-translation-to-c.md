@@ -187,7 +187,7 @@ written), and after `EINTR` the same call again, until every byte
 is written; any other failure calls `_Exit(103)`. The runtime holds no
 output between calls. It ignores `SIGPIPE` and `SIGXFSZ`, set before
 `chdu_main` runs, so a closed pipe or a file size limit is such a failure. `chd_stop(code, line, column, message)`
-writes the line from 13.2 to standard error and calls `_Exit(101)`. Floating-point
+writes the line from 13.2 to standard error and calls `_Exit(101)`, or see 34.9. Floating-point
 printing uses `snprintf` with `%.9g` (f32, converted to `double`) or `%.17g`
 (f64), after handling NaN, infinity and negative zero as in 12.4.
 
@@ -219,8 +219,8 @@ runtime defines `__ubsan_default_options` to return
 conformance suite with AddressSanitizer (14.7).
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
-`--sanitize`. Any difference in output, standard error's whole first line
-(message included) or exit code between them, or any exit code 102, is a compiler bug,
+`--sanitize`. Any difference in output, standard error
+(messages included) or exit code between them, or any exit code 102, is a compiler bug,
 except what 12.5 leaves to the machine (exit codes 103 and 104).
 
 **14.12** Source positions. The C contains `#line <n> "<path>"` directives so

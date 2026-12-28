@@ -124,7 +124,7 @@ value types.
 
 The error is reported only for the innermost such type, at the anchor of 13.3: a struct
 whose field type is already too large or too deep is not E4012 itself. The type an array literal gets
-without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set`, `remove` and `put` give, at their name. For generic functions and types see 24.6 too. Size computations must not overflow: an implementation stops
+without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set`, `remove` and `put` and the `Result` that `attempt` (34.2) give, at their name. For generic functions and types see 24.6 too. Size computations must not overflow: an implementation stops
 computing as soon as an intermediate size exceeds 16 MiB and reports E4012.
 
 Accepted: `[16777216]u8`, `[4194304]f32`. Rejected (E4012): `[16777217]u8`,
@@ -166,7 +166,7 @@ a call, in an array (6.20).
 type `T`, each reached by a handle (5.17). A struct with a field of a pool
 type is a **pool struct**. Pools and pool structs are **managed types**:
 they are never copied, assigned or returned. Each pool lives as long as the
-arena it was taken from (10.10), so a pool struct, whose pools may come from
+arena it was taken from (10.10; or less, 34.5), so a pool struct, whose pools may come from
 several arenas, cannot outlive any of them.
 
 **Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above and never copied, and settle no type parameter (24.4).
@@ -205,7 +205,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `worlds: Pool[World]` at `World`, a field `world: World`, and
 `var o: Option[World]` at `World`.
 
-**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3 and 32.3
+**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3, 32.3 and 34.3
 only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 32 for `Saves[T]`, 40 for
 `Pool[T]` and `Map[K, V]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The

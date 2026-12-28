@@ -24,6 +24,7 @@ fn main() {
 
 - an `arena` statement;
 - a call of `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map`, `alloc_saves` or `copy_string`;
+- an `attempt` (34.8);
 - a call of an external function whose declaration has no mark.
 
 A function **reaches** a source if its body has one, or has a call of a function without a mark that reaches one. Every call that is written in the body counts, in whatever expression or statement it stands, the call of a `defer` included,

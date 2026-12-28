@@ -98,7 +98,7 @@ and `restore(mut world, saves, 0)` after `let world = World{...}` (E5003).
 3. stops with **R0503** if the end is greater than the capacity of the arena;
 4. sets `used` to the end. All places are empty.
 
-The numbers of step 2 are exact, as in 10.5. The room is that for full pools, so `save` and `restore` never take memory, whatever the pools hold. A `Saves` lives as long as the arena it was taken from, whether its world still exists or not.
+The numbers of step 2 are exact, as in 10.5. The room is that for full pools, so `save` and `restore` never take memory, whatever the pools hold. A `Saves` lives as long as the arena it was taken from (or less, 34.5), whether its world still exists or not.
 
 Accepted: the program of 32.2. Its pool takes the bytes 0 to 159 (10.10); a place takes 48 + 96 + 64 = 208 bytes, so two places end at 576. Stops with R0503 at `alloc_saves`: the same with `arena storage(575) {`.
 With `p: Pool[u8]` of the capacity 3, a place of a `Saves[Pool[u8]]` takes 40 + 40 + 8 = 88 bytes. Stops with R0501: `alloc_saves(mut storage, world, -1)`. With `n` = 0 no place exists, so
@@ -111,7 +111,8 @@ Each pool also has a **lowest generation**, 1 when it is made. It is no part of 
 
 - `insert` stops with R0506 if the lowest generation is 4,294,967,295, also if a slot is free. Otherwise, if the generation of the slot that it takes is less than the lowest generation, it first becomes the lowest generation (10.10).
 - `restore` gives `world` the saved state, and sets the lowest generation of each of its pools to one more than the highest generation that a handle given by `insert` for this pool has had until then in this run; if there was
-  no such `insert`, it stays 1. So it never becomes less, and it stays the same if nothing was inserted into the pool since the last `restore`.
+  no such `insert`, it stays 1. So it never becomes less, and it stays the same if nothing was inserted into the pool since it was last set.
+- An attempt that is discarded sets the lowest generation of each pool that it puts back in the same way (34.5).
 - Nothing else changes a lowest generation.
 
 It follows, for every program and any order of calls:
@@ -120,8 +121,8 @@ It follows, for every program and any order of calls:
    handles find it, also those kept outside `world`, and also if it was removed in between. The handle of an element inserted after the `save` finds nothing after the `restore`, until another `restore` brings back a state that holds its element.
 2. **The same again.** After a `restore`, the same calls with the same values give the same rows in the same order, and give the same results as they did after the `save`, except that each `insert` gives a new handle, which then stands wherever the handle of the same `insert` stood the first time, in rows, values and results. A program can tell
    the two apart only by a handle from the first time that it kept outside `world`, by what is not saved, or, close to the end of the generations, by an R0506 that did not come the first time: the generations are higher now, so slots may be retired earlier (10.10), or point 3 applies. Generations cannot be seen otherwise: a handle has no fields (5.17).
-3. **The end of the generations.** The highest generation that `insert` gives is 4,294,967,294, as without saves (10.10). When a pool has given it and is restored after that, its lowest generation is 4,294,967,295, and from then on every `insert` into this pool stops with R0506; no `restore`
-   changes that. Everything else goes on: `save`, `restore`, `get`, `set`, `remove`, `handle_at` and the rows work as before, and so do other pools, also those of the same world. Without a `restore` after it, only the one slot is retired, when its element is removed (10.10).
+3. **The end of the generations.** The highest generation that `insert` gives is 4,294,967,294, as without saves (10.10). When a pool has given it and is after that restored, or put back by a discarded attempt, its lowest generation is 4,294,967,295, and from then on every `insert` into this pool stops with R0506; no `restore`
+   changes that. Everything else goes on: `save`, `restore`, `get`, `set`, `remove`, `handle_at` and the rows work as before, and so do other pools, also those of the same world. With neither after it, only the one slot is retired, when its element is removed (10.10).
 
 Accepted: in 32.2, `first` has the generation 1 and `second` the generation 2 of the slot 0. `restore` sets the slot back to the generation 1 and the lowest generation to 3. `remove` then gives the slot the generation 2, and `insert` the generation 3, so
 `third == second` is `false`. A second `restore(mut world, saves, 0)` directly after the first one leaves the lowest generation at 3.

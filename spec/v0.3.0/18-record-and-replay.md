@@ -19,7 +19,7 @@ with these values and calls no external function.
 **18.2** The record. It is a text file. Every line ends with LF, its parts are separated by exactly one space, and it has no other space or tab:
 
 ```text
-chidoli-record v0.2.0
+chidoli-record v0.3.0
 program <hash>
 clock <value>
 call <name> <argument> ... = <result> <written> ...
@@ -66,7 +66,7 @@ A hash that differs from that of the program is no error, so that a corrected pr
 such a replay stops with R0601 or R0602, the message (13.2) says that the program is not the one that was recorded.
 
 **18.5** What a replay reproduces. If the external functions keep to 10.9, a replay of a run of the same program gives
-the same output of `print`, the same exit code and the same stop as that run. With any accepted program and any record, whether the record is from that program or not, the compiler and the interpreter agree as 12.5 says. This leaves out runs that ended with the exit codes 103 and 104,
+the same output of `print`, the same exit code and the same stops, caught ones too, in the same order as that run. With any accepted program and any record, whether the record is from that program or not, the compiler and the interpreter agree as 12.5 says. This leaves out runs that ended with the exit codes 103 and 104,
 from outside, or in an external function; a replay of the last one stops with R0601 at that call. What external functions write or show themselves does not
 appear in a replay.
 
@@ -84,7 +84,7 @@ fn main() {
 ```
 
 ```text
-chidoli-record v0.2.0
+chidoli-record v0.3.0
 program <hash>
 call abs -3 = 3
 call sqrt 0x4002000000000000 = 0x3ff8000000000000

@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2), `append_bytes` and `read_bytes` (33) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2), `append_bytes` and `read_bytes` (33), `attempt` (34) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ arguments and then, in this order:
 The numbers of step 2 are exact, as if integers had no limit, so a request too large for an
 `i64` is one that does not fit. A request for no elements follows the same steps. Elements never
 move, nothing is freed before the arena closes, and no request takes
-space from an earlier one. The unused capacity of a list cannot be read.
+space from an earlier one, except what the end of an attempt frees (34.5). The unused capacity of a list cannot be read.
 
 Accepted, uses bytes 0 to 2 for `a` and 8 to 15 for `b`:
 
@@ -272,7 +272,7 @@ this order:
 
 The numbers of step 2 are exact, as in 10.5. Pool ids are never used again,
 also after the arena closes. A pool lives as long as the arena it was taken
-from, and nothing else takes space from it.
+from (or less, 34.5), and nothing else takes space from it.
 
 `insert(mut p, v)` evaluates the place `p`, then `v`, and then takes a slot:
 the free slot freed most recently, if there is one, otherwise the free slot
@@ -295,7 +295,7 @@ and reads the slot of `h` only if they are equal. If `h` is stale for `p`
   the last one, the element of the last row moves to row `r` and keeps its
   slot. The generation of the removed element's slot goes up by 1. If it is now 4,294,967,295,
   the slot is **retired**: it is not free, and no handle finds
-  anything in it, for as long as no `restore` gives back an earlier state (32.4). Otherwise the slot is freed.
+  anything in it, for as long as no `restore` or discarded attempt gives back an earlier state (32.4, 34.5). Otherwise the slot is freed.
 
 `handle_at(p, i)` evaluates `p`, then `i`, stops with **R0201** if `i < 0`
 or `i >= p.rows.len`, and otherwise gives the handle of the element at row

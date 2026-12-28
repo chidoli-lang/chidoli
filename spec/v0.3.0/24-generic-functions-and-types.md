@@ -135,7 +135,7 @@ Limits are checked where they are settled:
 
 - A type is checked for 5.6 at the place that writes it or gives it, as it is there: with what follows from the values at that place (24.4, 24.5), but before types are put into the generic
   declaration around it. These places write or give one: a type that is written; a call of a generic function, which gives the types of its parameters and its result, with the settled types in them; a struct literal or `case_value` of a
-  generic struct or union, with an expected type too; an array literal without an expected type (6.16) or for a slice parameter (6.20); and `Some`, `ok_or` and the calls of `get`, `set`, `remove` and `put` of 5.6. Nothing else in the body of a function is checked: a field, an element, a name
+  generic struct or union, with an expected type too; an array literal without an expected type (6.16) or for a slice parameter (6.20); and `Some`, `ok_or` and the calls of `get`, `set`, `remove`, `put` and `attempt` of 5.6. Nothing else in the body of a function is checked: a field, an element, a name
   in a pattern, `?` or `copy`, for example, only passes a type on. With a type, each type that stands in it, at any depth, is checked too, each on its
   own: every type argument, also of the built-in types of 3.15, and every element type of an array, a slice or a column type, whatever the length. The types of its fields and payloads do not stand in it; they only count for its size and depth.
 - One in which no type parameter stands is checked there as always, in phase 4 or 5, inside a generic declaration too, whether that has uses or not. The error E4012 for a type that a call gives, whatever its kind, is at the
