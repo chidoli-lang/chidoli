@@ -3434,6 +3434,8 @@ v0.3.0/33/zero_byte_types_run.chi
 v0.3.0/34/all_stop_codes_run.chi
 v0.3.0/34/alloc_stops_run.chi
 v0.3.0/34/defer_not_run_on_stop_run.chi
+v0.3.0/34/extern_after_caught_stop_run.chi
+v0.3.0/34/extern_in_attempt_after_caught_stop_run.chi
 v0.3.0/34/extern_record_replay_run.chi
 v0.3.0/34/handles_all_cases_run.chi
 v0.3.0/34/module_call_run/main.chi

@@ -6,6 +6,11 @@
 
 resource File
 
+// Ends a file without C: no path leaves it (26.5). Not called in this run.
+fn drop_file(file: move File) {
+    for {}
+}
+
 fn measure(file: ref File) -> i64 {
     return 42
 }
@@ -13,6 +18,7 @@ fn measure(file: ref File) -> i64 {
 fn use_it(opt: move Option[File]) -> i64 {
     match move opt {
         Some(file) {
+            defer drop_file(move file)
             arena mem(8) {
                 match attempt(mut mem, measure(file)) {
                     Ok(n) {

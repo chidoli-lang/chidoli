@@ -1,6 +1,6 @@
 // rule: 34.6, 18.5
 // expect: run
-// caught: stop R0301 line 18 column 5
+// caught: stop R0301 line 19 column 5
 // stdout:
 // 3
 // 301

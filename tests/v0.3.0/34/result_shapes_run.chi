@@ -11,7 +11,7 @@ union Custom {
 
 fn give[T](x: mut i64, val: T) -> T {
     x += 10
-    return val
+    return copy(val)
 }
 
 fn give_ok_err(x: mut i64) -> Result[Result[i64, i64], i64] {

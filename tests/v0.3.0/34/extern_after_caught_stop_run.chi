@@ -1,0 +1,28 @@
+// rule: 34.6, 15.3
+// expect: run
+// caught: stop R0301 line 12 column 5
+// stdout:
+// 301
+// 5
+// end
+
+extern "abs" fn absolute(x: i32) -> i32
+
+fn fail_first() -> i32 {
+    assert(false)
+    return 0
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, fail_first()) {
+            Ok(n) {
+                print(n)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    print(absolute(-5))
+}

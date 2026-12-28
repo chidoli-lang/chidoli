@@ -2,20 +2,20 @@
 // expect: run
 // caught: stop R0501 line 24 column 5
 // caught: stop R0502 line 24 column 5
-// caught: stop R0501 line 31 column 20
-// caught: stop R0503 line 31 column 20
-// caught: stop R0501 line 36 column 20
-// caught: stop R0503 line 36 column 20
-// caught: stop R0501 line 41 column 24
-// caught: stop R0503 line 41 column 24
-// caught: stop R0501 line 46 column 24
-// caught: stop R0503 line 46 column 24
-// caught: stop R0501 line 51 column 28
-// caught: stop R0503 line 51 column 28
-// caught: stop R0501 line 56 column 31
-// caught: stop R0503 line 56 column 31
-// caught: stop R0503 line 61 column 18
-// caught: stop R0301 line 69 column 17
+// caught: stop R0501 line 30 column 20
+// caught: stop R0503 line 30 column 20
+// caught: stop R0501 line 35 column 20
+// caught: stop R0503 line 35 column 20
+// caught: stop R0501 line 40 column 24
+// caught: stop R0503 line 40 column 24
+// caught: stop R0501 line 45 column 24
+// caught: stop R0503 line 45 column 24
+// caught: stop R0501 line 50 column 28
+// caught: stop R0503 line 50 column 28
+// caught: stop R0501 line 55 column 31
+// caught: stop R0503 line 55 column 31
+// caught: stop R0503 line 60 column 18
+// caught: stop R0301 line 68 column 17
 // stdout:
 // ok
 // end
@@ -24,7 +24,6 @@ fn bad_arena(cap: i64) -> i64 {
     arena x(cap) {
         return 1
     }
-    return 0
 }
 
 fn bad_zeroed(a: mut Arena, n: i64) -> i64 {
