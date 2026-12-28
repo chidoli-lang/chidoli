@@ -19,4 +19,4 @@ its row names the specification it keeps. Rules only; reasons live in
 | [v0.1.0](v0.1.0/README.md) | Accepted (revision 4); frozen 2026-12-26; syntax confirmed ([#925](https://github.com/tkakkie/chidoli/pull/925)) ([quick reference](v0.1.0-quick-reference.md)) |
 | v0.1.1 | Accepted; the language and the specification are those of [v0.1.0](v0.1.0/README.md) |
 | [v0.2.0](v0.2.0/README.md) | Accepted (revision 6); frozen 2026-12-28; syntax confirmed ([#1038](https://github.com/tkakkie/chidoli/pull/1038)) ([quick reference](v0.2.0-quick-reference.md)) |
-| [v0.3.0](v0.3.0/README.md) | Draft; syntax confirmed ([#1112](https://github.com/tkakkie/chidoli/pull/1112)) ([quick reference](v0.3.0-quick-reference.md)) |
+| [v0.3.0](v0.3.0/README.md) | Frozen for implementation 2026-12-28; syntax confirmed ([#1112](https://github.com/tkakkie/chidoli/pull/1112)) ([quick reference](v0.3.0-quick-reference.md)) |
