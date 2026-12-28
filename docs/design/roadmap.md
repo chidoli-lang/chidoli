@@ -16,7 +16,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
-| v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages and ends as if none had come |
+| v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 
 After it: calling Chidoli functions from a C program. An allocation that fails
 without a stop waits for a sample that needs it (D36). Parallelism and lanes of integers and `f64` come
@@ -24,7 +24,7 @@ later, and a few small conveniences per version that meet D14.
 
 Reasons for the order:
 
-- Saving comes before recovery, since recovery can put back a saved state.
+- Saving comes before recovery, since recovery can use it.
 - `Option` and `Result` come before handles, which need them to report a
   failed lookup.
 - Moves wait for the same version as FFI. While arenas free in bulk, every
@@ -62,8 +62,8 @@ representation for now:
 
 - One may be proposed if a concrete need is confirmed, such as safety
   checks that grow complicated or repeat work.
-- The design must not prevent introducing a separate representation or an LLVM
-  backend later.
+- The design must not prevent introducing a separate representation or, if needed,
+  an LLVM backend later.
 
 The first backend emits C and builds it with Clang. To avoid undefined
 behavior on the C side, argument evaluation order is fixed with temporaries,
@@ -87,9 +87,9 @@ Because the compiler is written by agents, three extra checks are added:
   programs, and its results are compared with the compiler's.
 
 To match the interpreter, fused multiply-add contraction is disabled
-(`-ffp-contract=off`). A stop flushes output and exits with a fixed exit
+(`-ffp-contract=off`). An uncaught stop flushes output and exits with a fixed exit
 code. The sanitizer uses a different exit code, so it is distinguishable from
-a rule-violation stop.
+a stop.
 
 The generated C carries `#line` directives for the original source, so
 debuggers and profilers show source locations.
@@ -165,7 +165,7 @@ types:
 type Hash = wrapping u32
 ```
 
-- Record inputs, results, layout, safety checks and optimization settings. State any differences that cannot be aligned.
+- Record inputs, results, layout, safety checks and optimization settings. State what cannot be aligned.
 - Frame time: mean, median, P95, P99, P99.9 and max. Also allocation count
   and peak memory.
 - CI measures every run. A 5% slowdown triggers a re-run; a reproduced 10%
