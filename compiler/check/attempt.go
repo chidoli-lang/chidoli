@@ -87,7 +87,7 @@ func (f *flowCheck) checkAttempts(graph memoryGraph, p *ast.Program) {
 	if first != nil {
 		help := "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
 		if first.best.callee != nil {
-			help += " " + (memorySite{callee: first}).route(p, f.fn.Name.File, true)
+			help += " " + (memorySite{callee: first}).route(p, f.fn.Name.File, true, nil)
 		}
 		f.errorWithHelp(pos, "E5019", "attempted function uses resources", help)
 	}

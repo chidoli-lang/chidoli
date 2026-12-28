@@ -129,7 +129,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 				return 0, err, nil
 			}
 		}
-		if err := writeStackRetry(unmarked, source, frames.Costs, marked); err != nil {
+		if err := writeStackRetry(unmarked, source, frames, marked); err != nil {
 			if errors.Is(err, errMissingRetryDefinition) {
 				return 0, nil, err
 			}
@@ -147,11 +147,11 @@ func writeInline(source, marked string, functions map[string]bool) error {
 	})
 }
 
-func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) error {
+func writeStackRetry(source, retry string, frames cgen.StackFrames, marked map[string]bool) error {
 	var missing bool
 	err := rewriteCFile(source, retry, func(in io.Reader, out io.Writer) error {
 		var err error
-		missing, err = cgen.WriteStackRetry(in, out, costs, marked)
+		missing, err = cgen.WriteStackRetry(in, out, frames, marked)
 		return err
 	})
 	if err == nil && missing {

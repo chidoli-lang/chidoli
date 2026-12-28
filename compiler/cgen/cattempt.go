@@ -12,14 +12,6 @@ func attemptName(owner string, n *ast.Call) string {
 	return fmt.Sprintf("chd_attempt_%d_%s", n.ExprID(), owner)
 }
 
-func attemptOwner(name string) string {
-	if rest, ok := strings.CutPrefix(name, "chd_attempt_"); ok {
-		_, owner, _ := strings.Cut(rest, "_")
-		return owner
-	}
-	return ""
-}
-
 func (g *generator) attempted(body *check.Body, n *ast.Call) (*ast.Call, *ast.Function, *check.Body, functionNames) {
 	call := n.Args[1].Value.(*ast.Call)
 	target := body.Call(call)
@@ -93,6 +85,7 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	g.emitColumnHelpers()
 	at := n.Callee.Position
 	out := g.code
+	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out) {\n", attemptName(g.owner, n), params, g.cType(result))
 	fmt.Fprintf(out, `chd_snapshot s = {*a, %d, %d, CHD_MEASURE};
 int64_t start = a->used, opened = chd_open, top = chd_top;

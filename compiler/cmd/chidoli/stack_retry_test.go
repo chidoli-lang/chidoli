@@ -23,10 +23,10 @@ func TestStackRetryReportsReadErrorBeforeMissingDefinition(t *testing.T) {
 	source := testFile(t, filepath.Join(dir, "empty.c"), "", 0600)
 	target := filepath.Join(dir, "retry.c")
 	costs := map[string]int64{"chdu_main": 256}
-	if err := writeStackRetry(source, target, costs, nil); err != errMissingRetryDefinition {
+	if err := writeStackRetry(source, target, cgen.StackFrames{Costs: costs}, nil); err != errMissingRetryDefinition {
 		t.Fatalf("retry with empty source: got %v, want missing definition", err)
 	}
-	if err := writeStackRetry(dir, target, costs, nil); !errors.Is(err, syscall.EISDIR) {
+	if err := writeStackRetry(dir, target, cgen.StackFrames{Costs: costs}, nil); !errors.Is(err, syscall.EISDIR) {
 		t.Fatalf("retry with directory as source: got %v, want a read error", err)
 	}
 }
@@ -748,7 +748,7 @@ exec "$REAL_CC" "$@"
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	if err := writeStackRetry(c, noinline, costs, nil); err != nil {
+	if err := writeStackRetry(c, noinline, cgen.StackFrames{Costs: costs}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
