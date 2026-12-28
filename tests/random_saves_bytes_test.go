@@ -1744,7 +1744,7 @@ func generateSavesBytesProgram(seed uint64, index int) sbProgram {
 }
 
 func checkSavesBytesRun(impl string, res execResult, fn string, p sbProgram) error {
-	code, err := validateRandomRun(impl, res, fn)
+	code, err := validateRandomRun(impl, res, false, fn)
 	if err != nil {
 		return err
 	}

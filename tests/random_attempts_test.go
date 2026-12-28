@@ -584,6 +584,15 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		}
 		fmt.Fprintf(b, "%s                match oh {\n", ind)
 		fmt.Fprintf(b, "%s                    Some(h) {\n", ind)
+		fmt.Fprintf(b, "%s                        match get(%s, h) {\n", ind, poolName)
+		fmt.Fprintf(b, "%s                            Some(v) {\n", ind)
+		fmt.Fprintf(b, "%s                                print(v)\n", ind)
+		fmt.Fprintf(b, "%s                            }\n", ind)
+		fmt.Fprintf(b, "%s                            None {\n", ind)
+		fmt.Fprintf(b, "%s                                print(-2)\n", ind)
+		fmt.Fprintf(b, "%s                            }\n", ind)
+		fmt.Fprintf(b, "%s                        }\n", ind)
+		fmt.Fprintf(b, "%s                        print(\"KEPT_HANDLE\")\n", ind)
 		if inMain {
 			fmt.Fprintf(b, "%s                        %s[%d] = Some(h)\n", ind, bankName, c.bankSlot)
 			fmt.Fprintf(b, "%s                        if %s.rows.len < 3 {\n", ind, poolName)
@@ -591,14 +600,6 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 			fmt.Fprintf(b, "%s                            %s[%d] = Some(nh)\n", ind, bankName, (c.bankSlot+1)%4)
 			fmt.Fprintf(b, "%s                        }\n", ind)
 		} else {
-			fmt.Fprintf(b, "%s                        match get(%s, h) {\n", ind, poolName)
-			fmt.Fprintf(b, "%s                            Some(v) {\n", ind)
-			fmt.Fprintf(b, "%s                                print(v)\n", ind)
-			fmt.Fprintf(b, "%s                            }\n", ind)
-			fmt.Fprintf(b, "%s                            None {\n", ind)
-			fmt.Fprintf(b, "%s                                print(-2)\n", ind)
-			fmt.Fprintf(b, "%s                            }\n", ind)
-			fmt.Fprintf(b, "%s                        }\n", ind)
 			fmt.Fprintf(b, "%s                        if %s.rows.len < 3 {\n", ind, poolName)
 			fmt.Fprintf(b, "%s                            let nh = insert(mut %s, 77)\n", ind, poolName)
 			fmt.Fprintf(b, "%s                            print(select(nh == h, 1, 0))\n", ind)
@@ -878,7 +879,6 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 			rk := attRetResultHandle
 			d := true
 			forceRet, forceDisc = &rk, &d
-			g.cov[attCovKeptHandle]++
 		}
 		fn := g.buildFn(prof, 1, forceRet, forceDisc, 0)
 		if i == 0 && fn.stopKind != 0 {
@@ -1162,6 +1162,8 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				if li+1 < len(lines) {
 					obsStops[lines[li+1]]++
 				}
+			case "KEPT_HANDLE":
+				tot[attCovKeptHandle]++
 			}
 		}
 	}
@@ -1209,6 +1211,9 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	}
 	if discStopCount < sampleN/2 {
 		t.Errorf("too few stop-discarded attempts (%d across %d programs)", discStopCount, sampleN)
+	}
+	if tot[attCovKeptHandle] < sampleN/2 {
+		t.Errorf("too few kept handles looked up (%d across %d programs)", tot[attCovKeptHandle], sampleN)
 	}
 	if !testing.Short() {
 		const compilerDir = "../compiler/cmd/chidoli"
