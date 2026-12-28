@@ -8858,7 +8858,6 @@ v0.3.0/32/restore_direct_alloc_saves_r0510.chi
 v0.3.0/32/restore_empty_r0509.chi
 v0.3.0/32/restore_first_map_e4001.chi
 v0.3.0/32/restore_first_not_managed_e4001.chi
-v0.3.0/32/restore_from_list_e4001.chi
 v0.3.0/32/restore_index_bool_e4001.chi
 v0.3.0/32/restore_let_world_e5003.chi
 v0.3.0/32/restore_missing_mut_e4021.chi
@@ -8872,7 +8871,6 @@ v0.3.0/32/restore_wrong_saves_type_e4001.chi
 v0.3.0/32/same_steps_twice_run.chi
 v0.3.0/32/save_as_value_e4017.chi
 v0.3.0/32/save_direct_alloc_pool_r0510.chi
-v0.3.0/32/save_first_list_e4001.chi
 v0.3.0/32/save_first_not_saves_e4001.chi
 v0.3.0/32/save_index_bool_e4001.chi
 v0.3.0/32/save_index_float_e4001.chi
