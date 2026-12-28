@@ -1,0 +1,43 @@
+// rule: 32.4, 10.10
+// expect: run
+// stdout:
+// true
+// true
+// 3
+// 60
+// true
+// gone
+// end
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[i64] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        let h0 = insert(mut p, 10)
+        let h1 = insert(mut p, 20)
+        let h2 = insert(mut p, 30)
+        let r0 = remove(mut p, h0)
+        save(mut s, 0, p)
+        let r2 = remove(mut p, h2)
+        let h3 = insert(mut p, 40)
+        let h4 = insert(mut p, 50)
+        restore(mut p, s, 0)
+
+        // One slot is free, and removing the row 0 moves the new row there.
+        print(handle_at(p, 0) == h2)
+        print(handle_at(p, 1) == h1)
+        let h5 = insert(mut p, 60)
+        print(p.rows.len)
+        let again = remove(mut p, h2)
+        print(p.rows[0])
+        print(handle_at(p, 0) == h5)
+        match get(p, h4) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print("gone")
+            }
+        }
+    }
+}

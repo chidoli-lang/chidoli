@@ -1,0 +1,14 @@
+// rule: 32.3, 10.10, 11.2
+// expect: stop R0503 line 12 column 31
+struct World {
+    tag: u8
+    p1: Pool[u8]
+    p2: Pool[i64]
+}
+
+fn main() {
+    arena a(439) {
+        var w = World{tag: 1, p1: alloc_pool(mut a, 3), p2: alloc_pool(mut a, 2)}
+        var s: Saves[World] = alloc_saves(mut a, w, 2)
+    }
+}

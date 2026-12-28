@@ -1,0 +1,32 @@
+// rule: 32.2
+// expect: run
+// stdout:
+// 10
+// 30
+// 20
+// end
+struct World {
+    items: Pool[i64]
+    tag: i64
+}
+
+fn main() {
+    arena a(1024) {
+        var world = World{items: alloc_pool(mut a, 4), tag: 10}
+        var saves: Saves[World] = alloc_saves(mut a, world, 3)
+        let i: u8 = 1
+        save(mut saves, 0, world)
+        world.tag = 20
+        save(mut saves, i, world)
+        world.tag = 30
+        save(mut saves, i + 1, world)
+        world.tag = 40
+
+        restore(mut world, saves, 0)
+        print(world.tag)
+        restore(mut world, saves, i + 1)
+        print(world.tag)
+        restore(mut world, saves, i)
+        print(world.tag)
+    }
+}

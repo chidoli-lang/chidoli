@@ -1,0 +1,58 @@
+// rule: 33.1, 33.2, 33.3, 24.2
+// expect: run
+// stdout:
+// 13
+// 42
+// 7
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct Tag[T] {
+    number: i64
+}
+
+union Marker[T] {
+    Empty
+    Byte(u8)
+}
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        let t: Tag[Handle[Enemy]] = Tag{number: 42}
+        let m: Marker[Handle[Enemy]] = Marker.Byte(7)
+        append_bytes(mut out, t)
+        append_bytes(mut out, m)
+        print(out.len)
+
+        var at: i64 = 0
+        let rt: Option[Tag[Handle[Enemy]]] = read_bytes(out, mut at)
+        match rt {
+            Some(v) {
+                print(v.number)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rm: Option[Marker[Handle[Enemy]]] = read_bytes(out, mut at)
+        match rm {
+            Some(v) {
+                match v {
+                    Marker.Empty {
+                        assert(false)
+                    }
+                    Marker.Byte(b) {
+                        print(b)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 13)
+    }
+}

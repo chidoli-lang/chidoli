@@ -1,0 +1,23 @@
+// rule: 33.1, 33.2, 24.2
+// expect: run
+// stdout:
+// 8
+// 5
+// end
+struct Tag[T] {
+    number: i64
+}
+
+fn dump[T](out: mut List[u8], tag: ref Tag[T]) {
+    append_bytes(mut out, tag)
+}
+
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        let tag: Tag[bool] = Tag{number: 5}
+        dump(mut out, tag)
+        print(out.len)
+        print(out[0])
+    }
+}

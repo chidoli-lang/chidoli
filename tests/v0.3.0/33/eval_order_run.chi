@@ -1,0 +1,42 @@
+// rule: 33.2, 33.3
+// expect: run
+// stdout:
+// make_val
+// low
+// pick_at
+// 258
+// 2
+// end
+fn make_val() -> u16 {
+    print("make_val")
+    return 258
+}
+
+fn low() -> u8 {
+    print("low")
+    return 2
+}
+
+fn pick_at() -> i64 {
+    print("pick_at")
+    return 1
+}
+
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut out, make_val())
+
+        var ats: [2]i64 = [99, 0]
+        let r: Option[u16] = read_bytes([low(), 1], mut ats[pick_at()])
+        match r {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        print(ats[1])
+    }
+}

@@ -1,0 +1,13 @@
+// rule: 32.2
+// expect: compile-error E4001 line 11 column 28
+struct World {
+    enemies: Pool[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{enemies: alloc_pool(mut a, 4)}
+        var pool_saves: Saves[Pool[i64]] = alloc_saves(mut a, world.enemies, 2)
+        restore(mut world, pool_saves, 0)
+    }
+}

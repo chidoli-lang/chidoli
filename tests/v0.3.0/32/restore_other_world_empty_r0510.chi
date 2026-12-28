@@ -1,0 +1,52 @@
+// rule: 32.2, 32.8, 11.2
+// expect: stop R0510 line 50 column 9
+// stdout:
+// 9
+// gone
+// 7
+// gone
+// 0
+// end
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    frame: i64
+}
+
+fn show(world: ref World, h: Handle[Enemy]) {
+    match get(world.enemies, h) {
+        Some(enemy) {
+            print(enemy.health)
+        }
+        None {
+            print("gone")
+        }
+    }
+}
+
+fn main() {
+    arena storage(736) {
+        var world = World{enemies: alloc_pool(mut storage, 8), frame: 0}
+        var saves: Saves[World] = alloc_saves(mut storage, world, 2)
+        let first = insert(mut world.enemies, Enemy{health: 7})
+        save(mut saves, world.frame % 2, world)
+
+        world.frame += 1
+        let dead = remove(mut world.enemies, first)
+        let second = insert(mut world.enemies, Enemy{health: 9})
+        show(world, second)
+        show(world, first)
+
+        restore(mut world, saves, 0)
+        show(world, first)
+        let again = remove(mut world.enemies, first)
+        let third = insert(mut world.enemies, Enemy{health: 5})
+        show(world, second)
+        print(world.frame)
+        var other = World{enemies: alloc_pool(mut storage, 8), frame: 0}
+        restore(mut other, saves, 1)
+    }
+}

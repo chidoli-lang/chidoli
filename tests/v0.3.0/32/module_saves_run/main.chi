@@ -1,0 +1,32 @@
+// rule: 32.1, 32.2, 23.6
+// expect: run
+// stdout:
+// 3
+// 100
+// end
+import state
+
+fn main() {
+    arena a(1024) {
+        var world = state.World{
+            items: alloc_pool(mut a, 4),
+            step: 3,
+        }
+        var saves: Saves[state.World] = alloc_saves(mut a, world, 2)
+        let h = insert(mut world.items, 100)
+        state.checkpoint(mut saves, 0, world)
+
+        world.step = 9
+        let dead = remove(mut world.items, h)
+        state.rollback(mut world, saves, 0)
+        print(world.step)
+        match get(world.items, h) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}

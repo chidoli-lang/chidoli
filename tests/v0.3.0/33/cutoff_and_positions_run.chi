@@ -1,0 +1,100 @@
+// rule: 33.3
+// expect: run
+// stdout:
+// 11
+// ok
+// end
+union Kind {
+    Zero
+    Full(f32)
+}
+
+struct Record {
+    tag: u8
+    flag: bool
+    kind: Kind
+    tail: u8
+}
+
+fn check_none(data: ref []u8, start: i64) {
+    var at: i64 = start
+    let r: Option[Record] = read_bytes(data, mut at)
+    match r {
+        Some(v) {
+            assert(false)
+        }
+        None {}
+    }
+    assert(at == start)
+}
+
+fn main() {
+    arena a(64) {
+        var full: List[u8] = alloc_list(mut a, 32)
+        let rec = Record{tag: 9, flag: true, kind: Kind.Full(2.5), tail: 42}
+        append_bytes(mut full, rec)
+        // 1 + 1 + (4 + 4) + 1 = 11 bytes.
+        print(full.len)
+
+        // Cut off at every prefix length 0..full.len - 1.
+        var prefix: List[u8] = alloc_list(mut a, 32)
+        for cut in 0..full.len {
+            clear(mut prefix)
+            for i in 0..cut {
+                append(mut prefix, full[i])
+            }
+            check_none(prefix, 0)
+        }
+
+        // The same after another byte: at goes back to 1, not to 0.
+        for cut in 0..full.len {
+            clear(mut prefix)
+            append(mut prefix, 200)
+            for i in 0..cut {
+                append(mut prefix, full[i])
+            }
+            check_none(prefix, 1)
+        }
+
+        // Positions: i64 min, -1, data.len - 1, data.len, data.len + 1, i64 max.
+        check_none(full, -9223372036854775808)
+        check_none(full, -1)
+        check_none(full, full.len - 1)
+        check_none(full, full.len)
+        check_none(full, full.len + 1)
+        check_none(full, 9223372036854775807)
+
+        // Valid read at 0 advances at to 11.
+        var at: i64 = 0
+        let ok_rec: Option[Record] = read_bytes(full, mut at)
+        match ok_rec {
+            Some(v) {
+                assert(v.tag == 9 and v.flag and v.tail == 42)
+                match v.kind {
+                    Kind.Zero {
+                        assert(false)
+                    }
+                    Kind.Full(x) {
+                        assert(x == 2.5)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 11)
+
+        // Reading again at 11 (= data.len) gives None and keeps at == 11.
+        let end_rec: Option[Record] = read_bytes(full, mut at)
+        match end_rec {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 11)
+
+        print("ok")
+    }
+}

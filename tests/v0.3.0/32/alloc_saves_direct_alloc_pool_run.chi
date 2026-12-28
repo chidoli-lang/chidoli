@@ -1,0 +1,13 @@
+// rule: 32.2
+// expect: run
+// stdout:
+// ok
+// end
+fn main() {
+    arena a(256) {
+        arena b(128) {
+            var s: Saves[Pool[i64]] = alloc_saves(mut a, alloc_pool(mut b, 4), 2)
+            print("ok")
+        }
+    }
+}

@@ -1,0 +1,122 @@
+// rule: 33.3, 6.20, 21.10
+// expect: run
+// stdout:
+// 258
+// 258
+// 258
+// 258
+// 258
+// 258
+// 1027
+// 258
+// end
+struct Cell {
+    b: u8
+    k: i32
+}
+
+fn read_one(src: ref []u8) {
+    var at: i64 = 0
+    let r: Option[u16] = read_bytes(src, mut at)
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {
+            assert(false)
+        }
+    }
+    assert(at == 2)
+}
+
+fn main() {
+    arena a(1024) {
+        // 1. Slice []u8
+        var sl: []u8 = alloc_zeroed(mut a, 2)
+        sl[0] = 2
+        sl[1] = 1
+        read_one(sl)
+
+        // 2. Array [N]u8
+        let arr: [2]u8 = [2, 1]
+        read_one(arr)
+
+        // 3. List[u8]
+        var list: List[u8] = alloc_list(mut a, 4)
+        append(mut list, 2)
+        append(mut list, 1)
+        read_one(list)
+
+        // 4. Array literal directly as data argument
+        var at: i64 = 0
+        let rlit: Option[u16] = read_bytes([2, 1], mut at)
+        match rlit {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 2)
+
+        // 5. Pool rows
+        var pool: Pool[u8] = alloc_pool(mut a, 4)
+        let h1 = insert(mut pool, 2)
+        let h2 = insert(mut pool, 1)
+        at = 0
+        let rpool: Option[u16] = read_bytes(pool.rows, mut at)
+        match rpool {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 2)
+
+        // 6. Map keys and values
+        var m: Map[u8, u8] = alloc_map(mut a, 4)
+        let o1 = put(mut m, 2, 3)
+        let o2 = put(mut m, 1, 4)
+        at = 0
+        let rkeys: Option[u16] = read_bytes(m.keys, mut at)
+        match rkeys {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 2)
+        at = 0
+        let rvals: Option[u16] = read_bytes(m.values, mut at)
+        match rvals {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 2)
+
+        // 7. Column of a soa array
+        var cells: soa [2]Cell = zeroed()
+        cells[0].b = 2
+        cells[1].b = 1
+        at = 0
+        let rcol: Option[u16] = read_bytes(cells.b, mut at)
+        match rcol {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 2)
+    }
+}

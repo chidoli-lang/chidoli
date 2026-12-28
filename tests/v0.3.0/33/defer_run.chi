@@ -1,0 +1,23 @@
+// rule: 33.2, 7.12
+// expect: run
+// stdout:
+// 2
+// 99
+// 42
+// end
+fn write_deferred(out: mut List[u8]) {
+    var x: u8 = 10
+    defer append_bytes(mut out, x)
+    x = 42
+    append_bytes(mut out, u8(99))
+}
+
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        write_deferred(mut out)
+        print(out.len)
+        print(out[0])
+        print(out[1])
+    }
+}

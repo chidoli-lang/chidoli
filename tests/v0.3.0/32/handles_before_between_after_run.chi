@@ -1,0 +1,84 @@
+// rule: 32.4, 32.2
+// expect: run
+// stdout:
+// 10
+// none
+// none
+// 10
+// 20
+// none
+// 10
+// none
+// false
+// 10
+// end
+struct Node {
+    val: i64
+    link: Option[Handle[Node]]
+}
+
+struct World {
+    nodes: Pool[Node]
+    hero: Option[Handle[Node]]
+}
+
+fn show(p: ref Pool[Node], h: Handle[Node]) {
+    match get(p, h) {
+        Some(n) {
+            print(n.val)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var w = World{nodes: alloc_pool(mut a, 4), hero: None}
+        var saves: Saves[World] = alloc_saves(mut a, w, 2)
+
+        // Handle from before save 0 (kept both inside and outside world)
+        let before = insert(mut w.nodes, Node{val: 10, link: None})
+        w.hero = Some(before)
+        save(mut saves, 0, w)
+
+        // Handle from between save 0 and save 1
+        let between = insert(mut w.nodes, Node{val: 20, link: Some(before)})
+        save(mut saves, 1, w)
+
+        // Remove pre-save element and insert handle after save 1
+        let dead = remove(mut w.nodes, before)
+        let after = insert(mut w.nodes, Node{val: 30, link: None})
+        w.hero = Some(after)
+
+        // Restore to save 0: before works again, between and after are none
+        restore(mut w, saves, 0)
+        show(w.nodes, before)
+        show(w.nodes, between)
+        show(w.nodes, after)
+
+        // Restore to save 1: before and between both work, after is none
+        restore(mut w, saves, 1)
+        show(w.nodes, before)
+        show(w.nodes, between)
+        show(w.nodes, after)
+
+        // Restore to save 0 again, insert into freed slot: never equals between
+        restore(mut w, saves, 0)
+        show(w.nodes, before)
+        let fresh = insert(mut w.nodes, Node{val: 40, link: None})
+        show(w.nodes, between)
+        print(fresh == between)
+
+        // Handle stored inside world.hero was also restored to before
+        match w.hero {
+            Some(h) {
+                show(w.nodes, h)
+            }
+            None {
+                print("none")
+            }
+        }
+    }
+}

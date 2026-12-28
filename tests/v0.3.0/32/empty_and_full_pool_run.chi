@@ -1,0 +1,77 @@
+// rule: 32.4, 32.2
+// expect: run
+// stdout:
+// 0
+// 3
+// 10
+// 20
+// 30
+// 0
+// gone
+// 0
+// 3
+// 100
+// 200
+// 300
+// gone
+// end
+fn show(p: ref Pool[i64], h: Handle[i64]) {
+    match get(p, h) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("gone")
+        }
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[i64] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 3)
+
+        // Place 0: empty never-used pool
+        save(mut s, 0, p)
+
+        // Fill to capacity and save in place 1
+        let h0 = insert(mut p, 10)
+        let h1 = insert(mut p, 20)
+        let h2 = insert(mut p, 30)
+        save(mut s, 1, p)
+
+        // Remove all elements: empty pool that was once full, save in place 2
+        let r0 = remove(mut p, h0)
+        let r1 = remove(mut p, h1)
+        let r2 = remove(mut p, h2)
+        save(mut s, 2, p)
+
+        // Restore never-used empty pool
+        restore(mut p, s, 0)
+        print(p.rows.len)
+
+        // Restore full pool
+        restore(mut p, s, 1)
+        print(p.rows.len)
+        show(p, h0)
+        show(p, h1)
+        show(p, h2)
+
+        // Restore never-used empty pool again
+        restore(mut p, s, 0)
+        print(p.rows.len)
+        show(p, h0)
+
+        // Restore empty pool that was once full, then fill to capacity again
+        restore(mut p, s, 2)
+        print(p.rows.len)
+        let n0 = insert(mut p, 100)
+        let n1 = insert(mut p, 200)
+        let n2 = insert(mut p, 300)
+        print(p.rows.len)
+        show(p, n0)
+        show(p, n1)
+        show(p, n2)
+        show(p, h0)
+    }
+}

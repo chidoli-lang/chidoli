@@ -1,0 +1,52 @@
+// rule: 32.5, 8.7, 8.8
+// expect: run
+// stdout:
+// 10
+// 100
+// 20
+// 100
+// 1
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct Shot {
+    dmg: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    shots: Pool[Shot]
+    frame: i64
+}
+
+fn main() {
+    arena a(2048) {
+        var world = World{
+            enemies: alloc_pool(mut a, 4),
+            shots: alloc_pool(mut a, 4),
+            frame: 1,
+        }
+        var saves: Saves[World] = alloc_saves(mut a, world, 2)
+        var old: Saves[Pool[Shot]] = alloc_saves(mut a, world.shots, 1)
+
+        let e1 = insert(mut world.enemies, Enemy{hp: 10})
+        let e2 = insert(mut world.enemies, Enemy{hp: 20})
+        let s1 = insert(mut world.shots, Shot{dmg: 100})
+        save(mut old, 0, world.shots)
+        save(mut saves, world.frame % 2, world)
+
+        let s2 = insert(mut world.shots, Shot{dmg: 200})
+        for i in 0..world.enemies.rows.len {
+            save(mut saves, 0, world)
+            restore(mut world.shots, old, 0)
+            print(world.enemies.rows[i].hp)
+            print(world.shots.rows[0].dmg)
+        }
+
+        // The second save replaced the first one, which had two shots.
+        restore(mut world, saves, 0)
+        print(world.shots.rows.len)
+    }
+}

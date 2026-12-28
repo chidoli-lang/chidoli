@@ -1,0 +1,21 @@
+// rule: 32.2, 32.8, 11.2
+// expect: stop R0201 line 19 column 9
+// stdout:
+// eval_idx
+// end
+struct World {
+    items: Pool[i64]
+}
+
+fn bad_index() -> i64 {
+    print("eval_idx")
+    return -1
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{items: alloc_pool(mut a, 4)}
+        var saves: Saves[World] = alloc_saves(mut a, world, 2)
+        save(mut saves, bad_index(), world)
+    }
+}

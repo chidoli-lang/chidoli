@@ -63,21 +63,19 @@ func compareStopRuns(r testRunner, program string, hdr testHeader, runs []stopRu
 		return nil
 	}
 	base := runs[0]
-	baseErr := firstLine(base.res.stderr)
 	for _, other := range runs[1:] {
-		otherErr := firstLine(other.res.stderr)
-		if baseErr != otherErr {
-			return fmt.Errorf("%s: stderr first line mismatch between %s and %s:\n  %s: %q\n  %s: %q",
-				program, base.config, other.config, base.config, baseErr, other.config, otherErr)
+		if base.res.stderr != other.res.stderr {
+			return fmt.Errorf("%s: stderr mismatch between %s and %s:\n  %s: %q\n  %s: %q",
+				program, base.config, other.config, base.config, base.res.stderr, other.config, other.res.stderr)
 		}
 	}
 	return nil
 }
 
-// TestCompilerStopAgreement checks rule 14.11: stop programs produce identical
-// stdout, exit code, and whole first line of stderr (message included) across
-// Clang, GCC (when real GCC is installed), and Clang with --sanitize, with no
-// exit code 102.
+// TestCompilerStopAgreement checks rule 14.11: stop programs and run programs
+// with caught stops produce identical stdout, exit code, and stderr (messages
+// included) across Clang, GCC (when real GCC is installed), and Clang with
+// --sanitize, with no exit code 102.
 func TestCompilerStopAgreement(t *testing.T) {
 	sanitize, err := parseSanitizeEnv()
 	if err != nil {
@@ -130,8 +128,9 @@ func TestCompilerStopAgreement(t *testing.T) {
 		if len(issues) > 0 {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
+		hasStops := hdr.kind == expectStop || len(hdr.caught) > 0
 		wantCut, hasCut := (testRunner{}).firstCall(relPath)
-		if hdr.kind != expectStop && !hasCut {
+		if !hasStops && !hasCut {
 			continue
 		}
 		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
@@ -145,7 +144,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 			continue
 		}
 
-		if hdr.kind == expectStop {
+		if hasStops {
 			t.Run(relPath, func(t *testing.T) {
 				t.Parallel()
 				baseName := filepath.Base(relPath)
@@ -236,6 +235,10 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 	if err != nil {
 		t.Fatalf("%s: %v", relPath, err)
 	}
+	if wantCut.caught > len(hdr.caught) {
+		t.Fatalf("%s: wantCut.caught (%d) exceeds header caught count (%d)", relPath, wantCut.caught, len(hdr.caught))
+	}
+	cutHdr.caught = hdr.caught[:wantCut.caught]
 	fullRuns := make([]stopRun, 0, len(configs))
 	cutRuns := make([]stopRun, 0, len(configs))
 	for i, cfg := range configs {
@@ -288,6 +291,7 @@ func TestCompareStopRuns(t *testing.T) {
 
 	cases := []struct {
 		name     string
+		hdr      *testHeader
 		runs     []stopRun
 		wantSubs []string
 	}{
@@ -324,6 +328,40 @@ func TestCompareStopRuns(t *testing.T) {
 						exitCode: 101,
 						stdout:   "1\n",
 						stderr:   "stop[R0201] sample.chi:9:12: different message\n",
+					},
+				},
+			},
+			wantSubs: []string{
+				prog, "clang", "gcc",
+				"stop[R0201] sample.chi:9:12: index out of bounds",
+				"stop[R0201] sample.chi:9:12: different message",
+			},
+		},
+		{
+			name: "equal_caught_different_second_message",
+			hdr: &testHeader{
+				kind:   expectStop,
+				code:   "R0201",
+				line:   9,
+				column: 12,
+				stdout: "1\n",
+				caught: []expectedError{{code: "R0102", line: 4, column: 11}},
+			},
+			runs: []stopRun{
+				{
+					config: "clang",
+					res: execResult{
+						exitCode: 101,
+						stdout:   "1\n",
+						stderr:   "stop[R0102] sample.chi:4:11: division by zero\nstop[R0201] sample.chi:9:12: index out of bounds\n",
+					},
+				},
+				{
+					config: "gcc",
+					res: execResult{
+						exitCode: 101,
+						stdout:   "1\n",
+						stderr:   "stop[R0102] sample.chi:4:11: division by zero\nstop[R0201] sample.chi:9:12: different message\n",
 					},
 				},
 			},
@@ -400,7 +438,11 @@ func TestCompareStopRuns(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := compareStopRuns(r, prog, hdr, tc.runs)
+			useHdr := hdr
+			if tc.hdr != nil {
+				useHdr = *tc.hdr
+			}
+			err := compareStopRuns(r, prog, useHdr, tc.runs)
 			if len(tc.wantSubs) == 0 {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -480,11 +522,11 @@ esac
 case " $* " in
     *" --record run.rec "*)
         if [ "$CC" = "fake-clang-san-bad" ] || [ "$CC" = "fake-clang-san-same-fault" ]; then
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
         elif [ "$CC" = "fake-clang-san" ]; then
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
         else
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
         fi
         printf '0\n3\n'
         exit 0
@@ -560,5 +602,58 @@ func TestStopAgreementCutReplay(t *testing.T) {
 			err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs)
 			checkErrSubstr(t, err, tc.want)
 		})
+	}
+}
+
+func makeCaughtStopAgreementFake(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fake-caught-stop-agreement")
+	const script = `#!/bin/sh
+case " $* " in
+    *" --record run.rec "*)
+        printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+        printf '0\n3\n'
+        printf 'stop[R0102] sample.chi:14:11: division by zero\nstop[R0201] sample.chi:16:11: index out of range\n' >&2
+        exit 0
+        ;;
+    *" --replay run.rec "*)
+        printf '0\n3\n'
+        printf 'stop[R0102] sample.chi:14:11: division by zero\nstop[R0201] sample.chi:16:11: index out of range\n' >&2
+        exit 0
+        ;;
+    *" --replay cut.rec "*)
+        printf '0\n'
+        printf 'stop[R0102] sample.chi:14:11: division by zero\nstop[R0601] sample.chi:15:11: no line left\n' >&2
+        exit 101
+        ;;
+esac
+printf 'unexpected args: %s\n' "$*" >&2
+exit 2
+`
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestCaughtStopAgreementCutReplay(t *testing.T) {
+	t.Parallel()
+	bin := makeCaughtStopAgreementFake(t)
+	raw := []byte(fakeCaughtCallSource)
+	hdr, issues := parseTestHeader(raw)
+	if len(issues) > 0 {
+		t.Fatal(issues)
+	}
+	relPath := currentVersion() + "/10/sample.chi"
+	wantCut := firstExternCall{place: "15:11", stdout: "0\n", caught: 1}
+	configs := []compilerConfig{
+		{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+		{name: "clang --sanitize", cc: "fake-clang-san", sanitize: sanitizeUBSan, timeout: processTimeout},
+	}
+	if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
