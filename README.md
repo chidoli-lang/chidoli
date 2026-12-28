@@ -5,7 +5,7 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.1.1 is accepted: programs of several
+> **Status:** early and experimental. v0.2.0 is accepted: programs of several
 > files, with numbers, booleans, vectors, lanes of 4 or 8 `f32` that are
 > computed together, with masks, loads and stores, structs, fixed-size arrays,
 > slices, structures of arrays, lists, maps, strings, bytes written as `'A'`,
@@ -15,19 +15,23 @@ input. Games and simulations are the first targets.
 > a file, has one owner, and the compiler checks that it is closed exactly
 > once, unless the program stops with an error first. It also checks that a
 > function marked `@noalloc` takes no new memory from the system or an arena;
-> for a C function the mark is a promise, and
-> [section 29](spec/v0.1.0/29-noalloc.md) names what does not count. Checks that
-> ranges of integers prove needless are left out. Slices (column slices included),
-> lists, maps and strings cannot be stored in a struct; neither they nor pools,
-> nor structs that hold pools, can be returned from a function. Resources
-> cannot be stored in other types than `Option` and `Result`. One column of a
-> structure of arrays can be passed as a slice, but a whole element of it
-> cannot be passed by reference. The [roadmap](docs/design/roadmap.md) says
-> what each later version adds, and everything may still change.
+> for a C function the mark is a promise, and [section
+> 29](spec/v0.2.0/29-noalloc.md) names what does not count. Checks that ranges
+> of integers prove needless are left out. The state of pools, or of a struct
+> that holds them, can be kept in memory and put back later, and an old handle
+> never finds an element that took the place of its own. Values without handles
+> can be turned into bytes and read back, with the same bytes on every machine.
+> Slices (column slices included), lists, maps, strings and saved states cannot
+> be stored in a struct; neither they nor pools, nor structs that hold pools,
+> can be returned from a function. Resources cannot be stored in other types
+> than `Option` and `Result`. One column of a structure of arrays can be passed
+> as a slice, but a whole element of it cannot be passed by reference. The
+> [roadmap](docs/design/roadmap.md) says what each later version adds, and
+> everything may still change.
 
 ## What it aims for
 
-These are the goals; v0.1.1 has only some of them.
+These are the goals; v0.2.0 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -96,8 +100,9 @@ computation over an array of structs and over a structure of arrays, the
 a level through a C file and remove rows from two pools with one generic
 function, the [lanes sample](spec/v0.0.7/appendix-g-lanes-sample.md), which
 runs the same update, search, count and sum for one dot at a time and for
-eight at once, and the [game sample](spec/v0.1.0/appendix-h-game-sample.md), a
-small 2D game of four modules whose C file draws into memory.
+eight at once, and the [game sample](spec/v0.2.0/appendix-h-game-sample.md), a
+small 2D game of five modules whose C file draws into memory; it goes back to
+earlier frames and writes its world into bytes.
 
 ## An AI-built language
 
