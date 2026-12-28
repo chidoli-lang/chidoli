@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -526,6 +527,8 @@ func TestCheckedCCosts(t *testing.T) {
 		"slices":            {"main", "axpy", "smooth3"},
 		"sprites":           {"main", "run", "update_sprites", "draw_sprites", "is_wall"},
 		"maps":              {"main", "lookup_pass", "replace_pass", "churn_pass", "decay_values"},
+		"saves":             {"main", "run_steps"},
+		"bytes":             {"main", "encode_pass", "decode_pass"},
 	} {
 		var linkFile string
 		for _, w := range defaultWorkloads {
@@ -1099,14 +1102,18 @@ func TestMapsBudgetBoundaries(t *testing.T) {
 		if bytes.Count(base, []byte(tc.before)) != 1 {
 			t.Fatalf("maps_checked.c: no single %q", tc.before)
 		}
-		// Reset chd_used after the helper returns in both cases (rule 11.3)
-		// so a later helper with a larger cost cannot trip the budget and
-		// mask a tested call that wrongly passed.
-		resetMarker := "        chd_used -= COST_" + strings.ToUpper(tc.name) + ";\n"
+		constName := "COST_" + strings.ToUpper(tc.name)
+		// Check the budget constant on its own and verify that, before
+		// chd_used is reset to COST_MAIN, the call that just fits gave back
+		// its cost (rule 11.3).
+		resetMarker := "        chd_used -= " + constName + ";\n"
 		if bytes.Count(base, []byte(resetMarker)) != 1 {
 			t.Fatalf("maps_checked.c: no single %q", resetMarker)
 		}
-		base = bytes.Replace(base, []byte(resetMarker), []byte(resetMarker+"        chd_used = COST_MAIN;\n"), 1)
+		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
+			constName, tc.cost, constName)
+		checkReturned := fmt.Sprintf("        if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
+		base = bytes.Replace(base, []byte(resetMarker), []byte(resetMarker+checkReturned+"        chd_used = COST_MAIN;\n"), 1)
 		for short, wantExit := range []int{0, 101} {
 			set := fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
 			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
@@ -1278,4 +1285,223 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 			t.Logf("%s: probes per key = %.4f (%d / %d)", file, probesPerKey, probes, count)
 		})
 	}
+}
+
+// TestSavesChecksumNoticesFaults removes one part of the pool state handling
+// at a time. The run crosses restores and replays them (32.4).
+func TestSavesChecksumNoticesFaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The free list of enemies shows only after more steps than the others need.
+	sizes := []struct{ steps, frames int }{{64, 1}, {800, 20}}
+	bases, sums := make([][]byte, len(sizes)), make([]string, len(sizes))
+	for i, size := range sizes {
+		base := readPatchedWorkloadC(t, "saves_checked.c", size.steps, 0, size.frames)
+		// Give omitted writes defined bytes in the fault trials.
+		bases[i] = bytes.ReplaceAll(base, []byte("malloc((size_t)cap_bytes)"), []byte("calloc(1, (size_t)cap_bytes)"))
+		sums[i] = runCChecksum(t, dir, fmt.Sprintf("saves_orig_%d", i), bases[i], size.frames)
+		unchecked := readPatchedWorkloadC(t, "saves_unchecked.c", size.steps, 0, size.frames)
+		if want := runCChecksum(t, dir, fmt.Sprintf("saves_ref_%d", i), unchecked, size.frames); sums[i] != want {
+			t.Fatalf("checked checksum = %s, unchecked checksum = %s", sums[i], want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		size int // index into sizes
+		omit []string
+	}{
+		{"restore_shot_slots", 0, []string{
+			"        memcpy(w->shots.slots, p, (size_t)w->shots.fresh * sizeof(chd_slot));",
+		}},
+		{"restore_low", 0, []string{
+			"    w->enemies.low = e_low;",
+			"    w->shots.low = s_low;",
+		}},
+		{"restore_enemy_free", 1, []string{
+			"    w->enemies.free = saved.enemies.free;",
+		}},
+		{"restore_shot_free", 0, []string{
+			"    w->shots.free = saved.shots.free;",
+		}},
+		{"insert_generation", 0, []string{
+			"    if (p->slots[s].gen < p->low) p->slots[s].gen = p->low;",
+		}},
+		{"save_shot_slots", 0, []string{
+			"        memcpy(p, w->shots.slots, (size_t)w->shots.fresh * sizeof(chd_slot));",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mut := bases[tc.size]
+			for _, line := range tc.omit {
+				want := 1
+				if tc.name == "insert_generation" {
+					want = 2
+				}
+				if n := bytes.Count(mut, []byte(line)); n != want {
+					t.Fatalf("saves_checked.c: found %d copies of %q, want %d", n, line, want)
+				}
+				mut = bytes.ReplaceAll(mut, []byte(line), nil)
+			}
+			if sum := runCChecksum(t, dir, tc.name, mut, sizes[tc.size].frames); sum == sums[tc.size] {
+				t.Fatalf("checksum stayed %s", sum)
+			}
+		})
+	}
+}
+
+// TestBytesCheckedValidation exercises 33.1, 33.3 and the stops R0504 of
+// append and append_bytes with inputs that the timed workload never produces.
+func TestBytesCheckedValidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "bytes_checked.c", 10, 0, 1)
+	const main = "int main(void) { return run_on_stack(bench_main); }"
+	if bytes.Count(base, []byte(main)) != 1 {
+		t.Fatal("bytes_checked.c: missing main")
+	}
+	for _, tc := range []struct {
+		name string
+		body string
+		exit int
+	}{
+		{"invalid_bool", `
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    data[1 + 11] = 2;
+    int64_t at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    return r.tag != 0 || at != 1;
+`, 0},
+		{"noncanonical_nan", `
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    int64_t at = 1;
+    put_u32_le(data + 1 + 24, 0x7FC00000u);
+    OptRecord canonical = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    if (canonical.tag != 1 || at != sizeof(data)) return 2;
+    put_u32_le(data + 1 + 24, 0x7FC00001u);
+    at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
+    return r.tag != 0 || at != 1;
+`, 0},
+		{"read_range", `
+    /* The storage goes on beyond the view, so no read leaves it. */
+    uint8_t data[3 * RECORD_BYTES] = {0};
+    int64_t len = RECORD_BYTES + 1;
+    int64_t outside[] = {-1, 2, len, len + 1};
+    for (int i = 0; i < 4; i++) {
+        int64_t at = outside[i];
+        OptRecord r = read_record_bytes((SliceU8){data + RECORD_BYTES, len}, &at);
+        if (r.tag != 0 || at != outside[i]) return 1;
+    }
+    int64_t at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data + RECORD_BYTES, len}, &at);
+    return r.tag != 1 || at != len;
+`, 0},
+		{"written_nan", `
+    uint8_t data[RECORD_BYTES] = {0};
+    ListU8 out = {data, 0, sizeof(data)};
+    Record r = {0};
+    uint32_t bits = 0xFFC00001u;
+    memcpy(&r.speed, &bits, 4);
+    append_record_bytes(&out, &r);
+    return get_u32_le(data + 24) != 0x7FC00000u;
+`, 0},
+		{"list_capacity", `
+    Record rows[2] = {0};
+    ListRecord l = {rows, 1, 1};
+    list_record_append(&l, rows[0]);
+    return 0;
+`, 101},
+		{"append_capacity", `
+    /* Backing storage fits the write even if the logical capacity check fails. */
+    uint8_t data[1 + RECORD_BYTES] = {0};
+    ListU8 out = {data, 1, sizeof(data) - 1};
+    Record r = {0};
+    append_record_bytes(&out, &r);
+    return 0;
+`, 101},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := bytes.Replace(base, []byte(main), []byte("int main(void) {"+tc.body+"}\n"), 1)
+			bin := compileC(t, dir, tc.name, src)
+			if got := runCExitCode(t, bin); got != tc.exit {
+				t.Fatalf("exit code = %d, want %d", got, tc.exit)
+			}
+		})
+	}
+}
+
+// TestSavesAndBytesBudgetBoundaries checks rule 11.3 stack-budget boundaries
+// for each call of a timed helper in saves_checked.c and bytes_checked.c.
+func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		file   string
+		name   string
+		cost   int
+		calls  int
+		before string
+		reset  string
+	}{
+		{
+			file:   "saves_checked.c",
+			name:   "run_steps",
+			cost:   5539,
+			calls:  1,
+			before: "        if (chd_used + COST_RUN_STEPS > CHD_BUDGET) stop_now();\n",
+			reset:  "        chd_used -= COST_RUN_STEPS;\n",
+		},
+		{
+			file:   "bytes_checked.c",
+			name:   "encode_pass",
+			cost:   368,
+			calls:  2,
+			before: "            if (chd_used + COST_ENCODE_PASS > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_ENCODE_PASS;\n",
+		},
+		{
+			file:   "bytes_checked.c",
+			name:   "decode_pass",
+			cost:   805,
+			calls:  2,
+			before: "            if (chd_used + COST_DECODE_PASS > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_DECODE_PASS;\n",
+		},
+	} {
+		// One frame reaches each call site, including both directions in bytes.
+		base := readPatchedWorkloadC(t, tc.file, 16, 0, 1)
+		constName := "COST_" + strings.ToUpper(tc.name)
+		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
+			constName, tc.cost, constName)
+		checkReturned := fmt.Sprintf("            if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
+		for call := range tc.calls {
+			checked := insertAtCall(t, base, tc.reset, call, tc.calls, len(tc.reset), checkReturned+"            chd_used = COST_MAIN;\n")
+			for short, wantExit := range []int{0, 101} {
+				set := fmt.Sprintf("            chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+				src := insertAtCall(t, checked, tc.before, call, tc.calls, 0, set)
+				bin := compileC(t, dir, fmt.Sprintf("%s_%s_%d_%d", strings.TrimSuffix(tc.file, ".c"), tc.name, call, short), src)
+				if got := runCExitCode(t, bin); got != wantExit {
+					t.Errorf("%s/%s, call %d, %d bytes short: exit code = %d, want %d", tc.file, tc.name, call, short, got, wantExit)
+				}
+			}
+		}
+	}
+}
+
+// insertAtCall puts text at an offset from one of the places where line stands
+// in src, which must be want places.
+func insertAtCall(t *testing.T, src []byte, line string, call, want, offset int, text string) []byte {
+	t.Helper()
+	parts := bytes.SplitAfter(src, []byte(line))
+	if len(parts) != want+1 {
+		t.Fatalf("%d places with %q, want %d", len(parts)-1, line, want)
+	}
+	at := len(bytes.Join(parts[:call+1], nil)) - len(line) + offset
+	return slices.Concat(src[:at], []byte(text), src[at:])
 }

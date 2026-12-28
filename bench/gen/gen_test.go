@@ -92,6 +92,9 @@ func TestLineCountsAndLimits(t *testing.T) {
 	for _, f := range AppendixH() {
 		checkCanonicalLayout(t, "AppendixH/"+f.Name, f.Src)
 	}
+	for _, f := range AppendixHToJ() {
+		checkCanonicalLayout(t, "AppendixHToJ/"+f.Name, f.Src)
+	}
 
 	for _, n := range []int{200, 1000} {
 		src := Lanes(n)
@@ -330,6 +333,57 @@ func TestAppendixHMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixHLink(), blocksI[2]) {
 		t.Fatalf("AppendixHLink() differs from third code block in %s", specI)
+	}
+}
+
+// TestAppendixHToJMatchesSpec checks that the sample of v0.2.0 and its C file
+// are the code blocks of Appendices H (level.chi, game.chi), I (draw.chi,
+// screen.c) and J (saved.chi, main.chi).
+func TestAppendixHToJMatchesSpec(t *testing.T) {
+	specH := filepath.Join("..", "..", "spec", "v0.2.0", "appendix-h-game-sample.md")
+	blocksH := fencedBlocks(t, specH)
+	if len(blocksH) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specH, len(blocksH))
+	}
+	specI := filepath.Join("..", "..", "spec", "v0.2.0", "appendix-i-game-sample-screen.md")
+	blocksI := fencedBlocks(t, specI)
+	if len(blocksI) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specI, len(blocksI))
+	}
+	specJ := filepath.Join("..", "..", "spec", "v0.2.0", "appendix-j-game-sample-saves.md")
+	blocksJ := fencedBlocks(t, specJ)
+	if len(blocksJ) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specJ, len(blocksJ))
+	}
+	files := AppendixHToJ()
+	if len(files) != 5 {
+		t.Fatalf("AppendixHToJ() returned %d files, want 5", len(files))
+	}
+	if files[0].Name != "main.chi" {
+		t.Fatalf("AppendixHToJ()[0].Name = %q, want main.chi", files[0].Name)
+	}
+	byName := map[string][]byte{}
+	for _, f := range files {
+		byName[f.Name] = f.Src
+	}
+	wantFiles := []struct {
+		name  string
+		spec  string
+		block []byte
+	}{
+		{"level.chi", specH, blocksH[0]},
+		{"game.chi", specH, blocksH[1]},
+		{"draw.chi", specI, blocksI[0]},
+		{"saved.chi", specJ, blocksJ[0]},
+		{"main.chi", specJ, blocksJ[1]},
+	}
+	for _, tc := range wantFiles {
+		if !bytes.Equal(byName[tc.name], tc.block) {
+			t.Fatalf("AppendixHToJ() %s differs from %s", tc.name, tc.spec)
+		}
+	}
+	if !bytes.Equal(AppendixHToJLink(), blocksI[1]) {
+		t.Fatalf("AppendixHToJLink() differs from second code block in %s", specI)
 	}
 }
 
@@ -801,6 +855,48 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		want := "4\n321\n50\n0\n27\n3458353707\n"
 		if string(out) != want {
 			t.Fatalf("appendix_h printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("appendix_h_to_j", func(t *testing.T) {
+		appDir := filepath.Join(tmp, "apphtoj")
+		if err := os.MkdirAll(appDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range AppendixHToJ() {
+			p := filepath.Join(appDir, f.Name)
+			if err := os.WriteFile(p, f.Src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "fmt", "--check", f.Name)
+			cmd.Dir = appDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, f.Src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", f.Name, err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(appDir, "screen.c"), AppendixHToJLink(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(appDir, "appendix_h_to_j")
+		cmd := exec.Command(bin, "build", "main.chi", "-o", exePath, "--link", "screen.c")
+		cmd.Dir = appDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendices H to J failed: %v\n%s", err, out)
+		}
+		runCmd := exec.Command(exePath)
+		runCmd.Env = append(os.Environ(), "CHIDOLI_FRAMES=")
+		out, err := runCmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_h_to_j failed: %v\n%s", err, out)
+		}
+		// The output that v0.2.0 Appendix H gives.
+		want := "4\n277\n85\n85\n792\n1200\n960\n11\n24\n301222018\n"
+		if string(out) != want {
+			t.Fatalf("appendix_h_to_j printed %q, want %q", out, want)
 		}
 	})
 

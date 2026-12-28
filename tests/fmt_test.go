@@ -1125,6 +1125,47 @@ func checkCleanSuccess(r testRunner, res execResult, phase string) error {
 	return nil
 }
 
+// checkFmtCheckClean runs `fmt --check <fileName>` in dir and verifies a
+// silent exit 0 and that the file's bytes are unchanged (rule 16.4).
+func checkFmtCheckClean(r testRunner, dir, fileName string, want []byte) error {
+	res := r.execCmd(dir, r.bin, "fmt", "--check", fileName)
+	checkErr := checkCleanSuccess(r, res, "fmt --check "+fileName)
+	after, err := os.ReadFile(filepath.Join(dir, fileName))
+	if err != nil || !bytes.Equal(after, want) {
+		if checkErr != nil {
+			return fmt.Errorf("%v; fmt --check modified %s (16.4, err=%v)", checkErr, fileName, err)
+		}
+		return fmt.Errorf("fmt --check modified %s (16.4, err=%v)", fileName, err)
+	}
+	return checkErr
+}
+
+func TestCheckFmtCheckClean(t *testing.T) {
+	t.Parallel()
+	bin := makeArgsFake(t)
+	src := []byte("fn main() {}\n")
+	for _, tc := range []struct {
+		name    string
+		env     []string
+		wantErr string
+	}{
+		{"ok", []string{"FAKE_ARGS=fmt --check a.chi", "FAKE_EXIT=0"}, ""},
+		{"modified_on_ok", []string{"FAKE_ARGS=fmt --check a.chi", "FAKE_EXIT=0", "FAKE_EMPTY=1"}, "fmt --check modified a.chi (16.4"},
+		{"modified_on_err", []string{"FAKE_ARGS=fmt --check a.chi", "FAKE_EXIT=1", "FAKE_ERR=layout a.chi:1: bad\n", "FAKE_EMPTY=1"}, "fmt --check modified a.chi (16.4"},
+		{"non_zero", []string{"FAKE_ARGS=fmt --check a.chi", "FAKE_EXIT=1", "FAKE_ERR=layout a.chi:1: bad\n"}, "exited with 1, want 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := testRunner{bin: bin, env: tc.env}
+			checkErrSubstr(t, checkFmtCheckClean(r, dir, "a.chi", src), tc.wantErr)
+		})
+	}
+}
+
 func checkDirFiles(dir string, want ...string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -1176,7 +1217,7 @@ func findMissingFmtVersions(allTests []string, required map[string]bool, pairsFo
 		}
 		pairs, err := pairsFor(entry)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+			if errors.Is(err, os.ErrNotExist) && v != currentVersion() {
 				continue
 			}
 			return nil, fmt.Errorf("discovering fmt pairs in %s: %w", entry, err)
@@ -1200,61 +1241,100 @@ func findMissingFmtPairs(sectionEntry string, pairs []string, listed bool) []str
 	return missing
 }
 
+// checkFmtPairsDir checks that sectionEntry contains only matching
+// <name>.in / <name>.out pairs following rule 15.1 naming. A missing directory
+// is allowed only when allowMissing is true (older versions).
+func checkFmtPairsDir(sectionEntry string, allowMissing bool) (bool, []string) {
+	entries, err := os.ReadDir(sectionEntry)
+	if errors.Is(err, os.ErrNotExist) {
+		if allowMissing {
+			return true, nil
+		}
+		return false, []string{fmt.Sprintf("missing fmt pairs directory %s", sectionEntry)}
+	}
+	if err != nil {
+		return false, []string{fmt.Sprintf("reading %s: %v", sectionEntry, err)}
+	}
+	var errs []string
+	hasIn := make(map[string]bool)
+	hasOut := make(map[string]bool)
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			errs = append(errs, fmt.Sprintf("%s%s: unexpected subdirectory", sectionEntry, name))
+			continue
+		}
+		switch {
+		case strings.HasSuffix(name, ".in"):
+			stem := strings.TrimSuffix(name, ".in")
+			if !fmtPairNameRe.MatchString(stem) {
+				errs = append(errs, fmt.Sprintf("%s%s: name must be lower case words joined by '_'", sectionEntry, name))
+			}
+			hasIn[stem] = true
+		case strings.HasSuffix(name, ".out"):
+			stem := strings.TrimSuffix(name, ".out")
+			if !fmtPairNameRe.MatchString(stem) {
+				errs = append(errs, fmt.Sprintf("%s%s: name must be lower case words joined by '_'", sectionEntry, name))
+			}
+			hasOut[stem] = true
+		default:
+			errs = append(errs, fmt.Sprintf("%s%s: unexpected file (only .in and .out allowed)", sectionEntry, name))
+		}
+	}
+	if len(hasIn) == 0 {
+		errs = append(errs, fmt.Sprintf("no .in files found in %s", sectionEntry))
+	}
+	for stem := range hasIn {
+		if !hasOut[stem] {
+			errs = append(errs, fmt.Sprintf("%s%s.in: missing matching .out file", sectionEntry, stem))
+		}
+	}
+	for stem := range hasOut {
+		if !hasIn[stem] {
+			errs = append(errs, fmt.Sprintf("%s%s.out: missing matching .in file", sectionEntry, stem))
+		}
+	}
+	return false, errs
+}
+
 // TestFmtPairsStructure always runs to verify tests/<version>/16/ contains only
 // matching <name>.in / <name>.out pairs following rule 15.1 naming.
 func TestFmtPairsStructure(t *testing.T) {
 	t.Parallel()
 
+	cur := currentVersion()
 	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
+		allowMissing := version != cur
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
-			entries, err := os.ReadDir(sectionEntry)
-			if errors.Is(err, os.ErrNotExist) {
-				t.Skipf("no pairs in %s yet", sectionEntry)
+			skipped, errs := checkFmtPairsDir(sectionEntry, allowMissing)
+			if skipped {
+				t.Skipf("no pairs in %s", sectionEntry)
 			}
-			if err != nil {
-				t.Fatalf("reading %s: %v", sectionEntry, err)
-			}
-			hasIn := make(map[string]bool)
-			hasOut := make(map[string]bool)
-			for _, e := range entries {
-				name := e.Name()
-				if e.IsDir() {
-					t.Errorf("%s%s: unexpected subdirectory", sectionEntry, name)
-					continue
-				}
-				switch {
-				case strings.HasSuffix(name, ".in"):
-					stem := strings.TrimSuffix(name, ".in")
-					if !fmtPairNameRe.MatchString(stem) {
-						t.Errorf("%s%s: name must be lower case words joined by '_'", sectionEntry, name)
-					}
-					hasIn[stem] = true
-				case strings.HasSuffix(name, ".out"):
-					stem := strings.TrimSuffix(name, ".out")
-					if !fmtPairNameRe.MatchString(stem) {
-						t.Errorf("%s%s: name must be lower case words joined by '_'", sectionEntry, name)
-					}
-					hasOut[stem] = true
-				default:
-					t.Errorf("%s%s: unexpected file (only .in and .out allowed)", sectionEntry, name)
-				}
-			}
-			if len(hasIn) == 0 {
-				t.Fatalf("no .in files found in %s", sectionEntry)
-			}
-			for stem := range hasIn {
-				if !hasOut[stem] {
-					t.Errorf("%s%s.in: missing matching .out file", sectionEntry, stem)
-				}
-			}
-			for stem := range hasOut {
-				if !hasIn[stem] {
-					t.Errorf("%s%s.out: missing matching .in file", sectionEntry, stem)
-				}
+			for _, msg := range errs {
+				t.Error(msg)
 			}
 		})
+	}
+}
+
+func TestFmtMissingPairsDir(t *testing.T) {
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "16") + "/"
+	if skipped, errs := checkFmtPairsDir(missing, true); !skipped || len(errs) != 0 {
+		t.Fatalf("older version missing dir: skipped=%v errs=%v, want skipped=true errs=nil", skipped, errs)
+	}
+	if skipped, errs := checkFmtPairsDir(missing, false); skipped || len(errs) == 0 {
+		t.Fatalf("current version missing dir: skipped=%v errs=%v, want failure", skipped, errs)
+	}
+	cur := currentVersion()
+	allTests := []string{cur + "/01/a.chi"}
+	_, err := findMissingFmtVersions(allTests, map[string]bool{}, func(dir string) ([]string, error) {
+		return nil, os.ErrNotExist
+	})
+	if err == nil {
+		t.Fatal("findMissingFmtVersions accepted missing pairs dir for current version, want error")
 	}
 }
 
@@ -1307,7 +1387,10 @@ func TestFmtPairs(t *testing.T) {
 		}
 		pairs, err := discoverFmtPairs(sectionEntry)
 		if errors.Is(err, os.ErrNotExist) {
-			continue
+			if version != currentVersion() {
+				continue
+			}
+			t.Fatalf("missing fmt pairs directory %s", sectionEntry)
 		}
 		if err != nil {
 			t.Fatalf("discovering fmt pairs in %s: %v", sectionEntry, err)
