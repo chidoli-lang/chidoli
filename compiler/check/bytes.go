@@ -13,45 +13,84 @@ const (
 	byteNonValue
 )
 
+// A declaration contributes its fixed class and the parameters that survive
+// type resolution in storage. In a rejected declaration these can be a subset
+// of the syntactically stored parameters.
+type byteShape struct {
+	class  byteClass
+	params uint64 // One bit per type parameter (at most 64).
+}
+
+func (s *byteShape) add(other byteShape) {
+	s.class = max(s.class, other.class)
+	s.params |= other.params
+}
+
 func (c *checker) byteType(t *checkedType) byteClass {
-	if kind, ok := c.byteTypes[t]; ok {
-		return kind
+	s := c.byteShape(t)
+	if s.params != 0 {
+		return max(s.class, byteParameter)
+	}
+	return s.class
+}
+
+func (c *checker) byteShape(t *checkedType) byteShape {
+	if c.testCounts.byteTypeStep != nil {
+		c.testCounts.byteTypeStep()
+	}
+	if s, ok := c.byteTypes[t]; ok {
+		return s
 	}
 	if c.byteTypes == nil {
-		c.byteTypes = make(map[*checkedType]byteClass)
+		c.byteTypes = make(map[*checkedType]byteShape)
 	}
-	c.byteTypes[t] = byteValue // Break cycles in already erroneous declarations.
-	kind := byteValue
+	c.byteTypes[t] = byteShape{} // Break cycles in already erroneous declarations.
+	var s byteShape
 	if !t.valueOrUnknown() {
-		kind = byteNonValue
+		s.class = byteNonValue
+	} else if t.generic != nil {
+		g := t.generic.decl
+		if g.bytes == nil {
+			g.bytes = new(byteShape)
+			c.recordTypes(g.decl, func(node ast.Type) {
+				g.bytes.add(c.byteShape(c.types[node]))
+			})
+		}
+		s.class = g.bytes.class
+		for _, i := range g.stored {
+			if g.bytes.params&(1<<i) != 0 {
+				s.add(c.byteShape(t.generic.args[i]))
+			}
+		}
 	} else {
 		// exhaustiveness: omit stringKind sliceKind listKind savesKind mapKind poolKind arenaKind resourceKind
 		switch t.kind {
 		case unknownKind, boolKind, integerKind, floatKind, distinctKind, laneKind:
 		case parameterKind:
-			kind = byteParameter
+			s.params = 1 << t.parameter
 		case handleKind:
-			kind = byteHandle
+			s.class = byteHandle
 		case arrayKind, optionKind:
-			kind = c.byteType(t.elem)
+			s = c.byteShape(t.elem)
 		case resultKind:
-			kind = max(c.byteType(t.elem), c.byteType(t.errType))
+			s = c.byteShape(t.elem)
+			s.add(c.byteShape(t.errType))
 		case structKind:
 			for i := range c.fields[t.record] {
-				kind = max(kind, c.byteType(c.fieldType(t, i)))
+				s.add(c.byteShape(c.fieldType(t, i)))
 			}
 		case unionKind:
 			for i, item := range t.cases {
 				if item.Payload != nil {
-					kind = max(kind, c.byteType(c.payloadType(t, i)))
+					s.add(c.byteShape(c.payloadType(t, i)))
 				}
 			}
 		default:
 			panic("unexpected byte type")
 		}
 	}
-	c.byteTypes[t] = kind
-	return kind
+	c.byteTypes[t] = s
+	return s
 }
 
 func (c *checker) checkByteType(n *ast.Call, t *checkedType, writing bool) bool {

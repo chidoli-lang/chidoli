@@ -4,7 +4,44 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
+
+func TestNoAllocExternalModuleHelp(t *testing.T) {
+	p := parse(t, `import native
+
+@noalloc
+fn main() {
+    work()
+}
+
+fn work() {
+    native.tick()
+}
+`)
+	tokens, d := lexer.ScanFile([]byte("pub extern \"native_tick\" fn tick()\n"), 1)
+	if d != nil {
+		t.Fatal(d)
+	}
+	module, d := parser.ParseModule(tokens, p.ExprCount, nil)
+	if d != nil {
+		t.Fatal(d)
+	}
+	p.Modules = []ast.Module{{}, {Name: "native"}}
+	p.Imports = map[*ast.Import]ast.ImportTarget{p.Decls[0].(*ast.Import): {File: 1}}
+	p.Public = module.Public
+	p.Decls = append(p.Decls, module.Decls...)
+	p.ExprCount = module.ExprCount
+	p.TokenCount += module.TokenCount
+	got := Check(p)
+	const help = "`work` calls `native.tick`."
+	if got == nil || got.Code != "E5018" || got.Line != 5 || got.Column != 5 || got.Help != help {
+		t.Fatalf("got %+v, want E5018 at 5:5 with help %q", got, help)
+	}
+}
 
 func TestNoAllocShortestHelp(t *testing.T) {
 	const source = `@noalloc
