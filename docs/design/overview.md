@@ -59,12 +59,12 @@ A target system matches all four of these:
 
 | Domain | Properties that help | What is still missing |
 | --- | --- | --- |
-| Games, especially netcode and game servers | Reproducibility, state snapshots, frame time | Parallelism, hot code reload |
+| Games, especially netcode and game servers | Reproducibility, state snapshots (`save` and `restore`, v0.2.0), frame time | Parallelism, hot code reload |
 | Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay | Recovery from a stop |
 | Real-time audio | No allocation while processing, stable timing | Integer and `f64` lanes (`@noalloc` and lanes of `f32` came in v0.0.7) |
 | Machine control loops | Fixed capacity, C output, periodic processing | Recovery from a stop, small runtime |
 | Simulation (logistics, traffic, factories, particles, flocks) | Reproducibility, save states, data layout | Parallelism |
-| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior | Conversion to bytes |
+| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0) | Recovery from a stop |
 
 ## Not targeted
 
