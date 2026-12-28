@@ -951,10 +951,9 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_call_result_e4001.chi":               true,
 
 	// Rule 34: no row in 13.5, 27.7 or 34.10
-	"34/call_defer_e4017.chi":              true,
-	"34/call_stmt_e4017.chi":               true,
-	"34/call_too_many_args_e4007.chi:7:38": true,
-	"34/stop_extern_e4020.chi":             true,
+	"34/call_defer_e4017.chi":  true,
+	"34/call_stmt_e4017.chi":   true,
+	"34/stop_extern_e4020.chi": true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
