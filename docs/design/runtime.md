@@ -36,6 +36,9 @@ The idea is to **stop failures at phase boundaries**, not to isolate
 processes and copy messages. Passing large arrays around by copy is not the
 design.
 
+[`syntax-v0.3.0.md`](syntax-v0.3.0.md) proposes `attempt`, which discards what
+a failed phase changed, after a stop as well.
+
 ### Rules from the start
 
 - Global mutable state is forbidden. Immutable constants may be global. Phase
