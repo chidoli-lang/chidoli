@@ -486,7 +486,7 @@ func cases(n int, typ string) string {
 // Rules 33.1–33.4, 33.6 and 11.8. Exercise both sides of the split,
 // including a short final chunk and a refusal after a successful chunk.
 func TestWideByteChunks(t *testing.T) {
-	source := "struct Row {\n" + fields(129, "bool") + "}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
+	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
 }
 
 fn main() {
@@ -518,6 +518,42 @@ fn main() {
             None {}
         }
         assert(at == 1)
+
+        // A wide struct as a field, an element and a payload.
+        clear(mut out)
+        append_bytes(mut out, Pair{row: row, last: 7})
+        let two: [2]Row = [zeroed(), row]
+        append_bytes(mut out, two)
+        let some: Option[Row] = Some(row)
+        append_bytes(mut out, some)
+        append_bytes(mut out, Holder.One(row))
+        assert(out.len == 654 and out[128] == 1 and out[129] == 7)
+        assert(out[258] == 0 and out[387] == 1 and out[520] == 1 and out[653] == 1)
+        at = 0
+        let pair: Option[Pair] = read_bytes(out, mut at)
+        match pair {
+            Some(v) {
+                assert(v.row.x128 and not v.row.x127 and v.last == 7)
+            }
+            None {
+                assert(false)
+            }
+        }
+        out[258] = 2
+        let refused: Option[[2]Row] = read_bytes(out, mut at)
+        assert(at == 130)
+        at = 388
+        let inner: Option[Option[Row]] = read_bytes(out, mut at)
+        let held: Option[Holder] = read_bytes(out, mut at)
+        match held {
+            Some(v) {
+                append_bytes(mut out, v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 654 and out.len == 787 and out[786] == 1)
 
         clear(mut out)
         var rows: soa [2]Row = zeroed()
