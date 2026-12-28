@@ -517,26 +517,23 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 
 ## Running the agents
 
-[`scripts/run-agent.sh`](../scripts/run-agent.sh) runs one task:
+[`scripts/run-agent.sh`](../scripts/run-agent.sh) runs one task (see its
+header). Every agent runs in the sandbox of `scripts/isolate.sh`, apart from
+the maintainer's credentials; a review cannot write the worktree. Prompts
+and reports stay in the session's scratch directory.
 
-```text
-scripts/run-agent.sh <codex|agy> <model> <review|write> <worktree> <prompt-file> <out-dir>
-```
+All code that is not merged runs there, also for the session and its
+subagents (their prompts say so): `scripts/isolate.sh check <worktree> --
+<command>` from the main checkout, be it `"$PWD/scripts/check.sh" <branch>`,
+one `go test`, or a program or script. A [hook](../.claude/hooks/sandbox.sh)
+refuses common cases, also of merged code; the rest is forbidden all the
+same.
 
-It writes the agent's answer to `<out-dir>/report.md`. Every agent runs in
-the sandbox of [`scripts/isolate.sh`](../scripts/isolate.sh), apart from the
-maintainer's credentials; a review cannot write the worktree. Checks of an
-agent's worktree run there too, with the main checkout's scripts
-(`scripts/isolate.sh check <worktree> -- "$PWD/scripts/check.sh" <branch>`,
-from the main checkout).
-Prompts and reports stay in the session's scratch directory.
-
-Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives the
-exact task and the paths it may change, and says what the report must
-contain. A review prompt also forbids edits, limits the review to the diff and
-caps the number of findings (but for the two exceptions in
-[Reviews](#reviews)), and asks for out-of-diff problems in a separate
-list.
+Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives
+the exact task, the paths it may change and what the report must contain. A
+review prompt also forbids edits, limits the review to the diff and caps the
+findings (two exceptions: [Reviews](#reviews)), and asks for out-of-diff
+problems separately.
 
 ## Budgets
 

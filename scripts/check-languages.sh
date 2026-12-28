@@ -69,6 +69,7 @@ trap 'rm -f "$files"' EXIT
 git ls-files -z --cached --others --exclude-standard > "$files"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
+  [ "$path" != .claude/settings.json ] || continue    # its one possible name
   case "${path##*/}" in
     *.go | go.mod | go.sum | *.sh | *.c | *.h | *.chi) ;;
     *.md | *.txt | *.yml | .gitignore | .gitkeep | LICENSE | CODEOWNERS) ;;
