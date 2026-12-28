@@ -174,6 +174,18 @@ func (e *events) read(line []byte) {
 	}
 }
 
+// atLimit is the outcome of tests with a fault that were ended at the limit on
+// memory. A package that does not compile goes first, as without the limit. One
+// that could not be built for another reason was ended with the rest.
+func (e *events) atLimit() (outcome, string) {
+	for _, name := range e.broken {
+		if e.inSource[name] {
+			return notBuilt, name + "\n" + tail(e.output)
+		}
+	}
+	return failed, errMemory.Error()
+}
+
 // test runs the tests of the packages and names the first one that failed.
 func (g *goCommand) test(packages []string) (outcome, string, error) {
 	// The go command does not know that some tests build the compiler, so a
@@ -192,7 +204,8 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 	// A fault can make a loop take memory without end, as one can make it
 	// run without end.
 	if errors.Is(err, errMemory) && g.overlay != "" {
-		return failed, errMemory.Error(), nil
+		outcome, by := e.atLimit()
+		return outcome, by, nil
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
@@ -255,7 +268,8 @@ var errMemory = errors.New("the limit on memory")
 
 // run writes the output of the command to stdout. It returns an
 // *exec.ExitError if the command ended with a failure, the error of the
-// context if the time is over, and errMemory at the limit on memory.
+// context if the time is over, errMemory at the limit on memory, and another
+// error if the memory could not be watched.
 func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err error) {
 	cmd := exec.CommandContext(g.ctx, "go", args...)
 	cmd.Dir = g.root
@@ -279,7 +293,7 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 		return nil, err
 	}
 	ended, watched := make(chan struct{}), make(chan error)
-	go func() { watched <- g.watch(mark, ended) }()
+	go func() { watched <- g.watch(cmd.Process.Pid, mark, ended) }()
 	err = cmd.Wait()
 	close(ended)
 	stopped := <-watched
@@ -287,50 +301,77 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 		g.cpu += s.UserTime() + s.SystemTime()
 	}
 	killMarked(mark)
-	if stopped != nil {
-		err = stopped
+	return errOut.Bytes(), first(err, stopped, g.ctx.Err())
+}
+
+// first chooses among the error of the command, of its watch and of the time.
+// A watch that failed goes first: the end of the time would hide it.
+func first(ended, stopped, over error) error {
+	switch {
+	case stopped != nil && !errors.Is(stopped, errMemory):
+		return stopped
+	case over != nil:
+		return over
+	case stopped != nil:
+		return stopped
 	}
-	if g.ctx.Err() != nil {
-		err = g.ctx.Err()
-	}
-	return errOut.Bytes(), err
+	return ended
 }
 
 // watch looks ten times a second at how much memory the processes with the
 // mark take. It ends them all, and returns an error, at the limit or if it
-// cannot look: without a limit one fault could end the whole run (#1078).
-func (g *goCommand) watch(mark string, ended <-chan struct{}) error {
+// cannot look three times in a row (a process that starts a program may not be
+// readable for a moment): without a limit one fault could end the whole run
+// (#1078). The group of the command is ended also if /proc cannot be read.
+func (g *goCommand) watch(group int, mark string, ended <-chan struct{}) error {
 	if runtime.GOOS != "linux" {
 		return nil // Only the tests of this package run there; main refuses.
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
-	for {
-		used, err := memoryOf(marked(mark))
+	for unread := 0; ; {
+		used, err := memoryOf(mark)
 		g.peak = max(g.peak, used)
-		if err == nil && g.memory > 0 && used > g.memory {
-			err = errMemory
+		switch {
+		case err != nil:
+			unread++
+		case g.memory > 0 && used > g.memory:
+			err, unread = errMemory, 3
+		default:
+			unread = 0
 		}
-		if err != nil {
+		if unread == 3 {
+			select {
+			case <-ended: // Its number may belong to another one now.
+			default:
+				_ = syscall.Kill(-group, syscall.SIGKILL)
+			}
 			killMarked(mark)
 			return err
 		}
 		select {
 		case <-ended:
-			return nil
+			if unread == 0 {
+				return nil
+			}
+			time.Sleep(10 * time.Millisecond) // Look again, up to three times.
 		case <-tick.C:
 		}
 	}
 }
 
-// memoryOf adds up the memory of the processes, in bytes. What two of them
-// share counts twice, so the sum is never too low.
-func memoryOf(pids []int) (int64, error) {
+// memoryOf adds up the memory of the processes with the mark, in bytes. What
+// two of them share counts twice; what is swapped out does not count.
+func memoryOf(mark string) (int64, error) {
+	pids, err := marked(mark)
+	if err != nil {
+		return 0, fmt.Errorf("the memory of a process: %w", err)
+	}
 	var sum int64
 	// This process is there for certain, so if it cannot be read, none can.
 	for i, pid := range append([]int{os.Getpid()}, pids...) {
 		text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "statm"))
-		if i > 0 && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)) {
+		if i > 0 && gone(err) {
 			continue // It has ended.
 		}
 		if err != nil {
@@ -353,7 +394,8 @@ func memoryOf(pids []int) (int64, error) {
 func killMarked(mark string) {
 	for range 100 {
 		found := false
-		for _, pid := range marked(mark) {
+		pids, _ := marked(mark) // watch has said what cannot be read.
+		for _, pid := range pids {
 			// Again and again, since it may start another one meanwhile.
 			found = syscall.Kill(pid, syscall.SIGKILL) == nil || found
 		}
@@ -364,19 +406,53 @@ func killMarked(mark string) {
 	}
 }
 
-// marked lists the other processes with the mark in their environment. It
-// looks in /proc, so main refuses to run on other systems.
-func marked(mark string) []int {
-	var pids []int
-	environments, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "environ"))
-	for _, path := range environments {
-		environment, err := os.ReadFile(path)
-		if err != nil || !slices.Contains(strings.Split(string(environment), "\x00"), mark) {
+// gone says whether reading failed because the process has ended.
+func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) }
+
+// marked lists the other processes with the mark in their environment, those
+// that it can read also with an error. It looks in /proc, so main refuses to run
+// on other systems. A process that cannot be read is an error only in the same
+// session, where what a command starts is.
+func marked(mark string) (pids []int, err error) {
+	entries, err := os.ReadDir(proc)
+	own, unknown := session(os.Getpid())
+	if err == nil {
+		err = unknown
+	}
+	for _, entry := range entries {
+		pid, notNumber := strconv.Atoi(entry.Name())
+		if notNumber != nil || pid == os.Getpid() {
 			continue
 		}
-		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(path))); err == nil && pid != os.Getpid() {
+		environment, unread := os.ReadFile(filepath.Join(proc, entry.Name(), "environ"))
+		if unread != nil {
+			if at, unknown := session(pid); !gone(unread) && !gone(unknown) && (unknown != nil || at == own) {
+				err = unread
+			}
+			continue
+		}
+		if slices.Contains(strings.Split(string(environment), "\x00"), mark) {
 			pids = append(pids, pid)
 		}
 	}
-	return pids
+	return pids, err
+}
+
+// session reads the number of the session of a process, the fourth entry after
+// its name, which is in brackets and can have any text. A program that a command
+// starts stays in the session of this one unless it asks for its own. One that
+// has ended and waits for its parent has no memory any more: as if not there.
+func session(pid int) (int, error) {
+	text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, err
+	}
+	fields := strings.Fields(string(text[bytes.LastIndexByte(text, ')')+1:]))
+	if len(fields) < 4 {
+		return 0, fmt.Errorf("the session of a process: %q", text)
+	}
+	if fields[0] == "Z" || fields[0] == "X" {
+		return 0, fs.ErrNotExist
+	}
+	return strconv.Atoi(fields[3])
 }

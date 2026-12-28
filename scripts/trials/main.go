@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,15 +63,15 @@ func main() {
 	seed := flag.Uint64("seed", 1, "the order of the faults")
 	limit := flag.Duration("time", 40*time.Minute, "the whole run ends after this time")
 	count := flag.Int("count", 0, "stop after this many faults (0: only the time counts)")
-	memory := flag.Int64("memory", 10, "end a command that takes more than this many GiB")
+	memory := flag.Int64("memory", 10, "end a command that is seen with more than this many GiB of memory")
 	out := flag.String("json", "", "also write the report to this file")
 	flag.Parse()
 	if runtime.GOOS != "linux" {
 		fmt.Fprintln(os.Stderr, "trials: only on Linux: elsewhere it could not end what a stopped test leaves running")
 		os.Exit(1)
 	}
-	if *memory < 1 {
-		fmt.Fprintln(os.Stderr, "trials: -memory must be at least 1")
+	if *memory < 1 || *memory > math.MaxInt64>>30 {
+		fmt.Fprintf(os.Stderr, "trials: -memory must be from 1 to %d\n", int64(math.MaxInt64>>30))
 		os.Exit(1)
 	}
 	save := func(r *report) error {
@@ -136,16 +137,12 @@ func try(r *report, g *goCommand, o options, update func()) error {
 	}
 	defer os.RemoveAll(dir)
 
-	// Without a fault all has to pass, or a failure says nothing.
-	if outcome, detail, err := g.build(); err != nil || outcome != passed {
-		return fmt.Errorf("the build without a fault: %s%w", detail, orFailed(err))
-	}
-	for _, stage := range stages {
-		if outcome, detail, err := g.test(stage); err != nil || outcome != passed {
-			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
-		}
-	}
+	g.peak = 0
+	err = g.withoutFault()
 	r.Memory = g.peak
+	if err != nil {
+		return err
+	}
 	if name, err := g.untested([]string{"compiler", "interp", "tests"}); err != nil {
 		return err
 	} else if name != "" {
@@ -187,6 +184,20 @@ func try(r *report, g *goCommand, o options, update func()) error {
 	}
 	if len(r.Results) == 0 {
 		return errors.New("no fault was tried to the end")
+	}
+	return nil
+}
+
+// withoutFault builds and tests all. It has to pass, or a failure with a fault
+// says nothing.
+func (g *goCommand) withoutFault() error {
+	if outcome, detail, err := g.build(); err != nil || outcome != passed {
+		return fmt.Errorf("the build without a fault: %s%w", detail, orFailed(err))
+	}
+	for _, stage := range stages {
+		if outcome, detail, err := g.test(stage); err != nil || outcome != passed {
+			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
+		}
 	}
 	return nil
 }
@@ -241,7 +252,7 @@ func (r *report) markdown() string {
 	if n := len(r.Results); n > 0 {
 		share = fmt.Sprintf("%d of %d noticed (%d %%)", noticed, n, 100*noticed/n)
 	}
-	fmt.Fprintf(&b, "## Trials of faults\n\n%s. Seed %d, %.0f minutes, %.0f minutes of computing time. %d places for a fault; %d drawn did not compile. Without a fault the build and the tests took up to %.1f GiB of memory.\n",
+	fmt.Fprintf(&b, "## Trials of faults\n\n%s. Seed %d, %.0f minutes, %.0f minutes of computing time. %d places for a fault; %d drawn did not compile. Without a fault the build and the tests were seen with up to %.1f GiB of memory.\n",
 		share, r.Seed, r.Seconds/60, r.CPUSeconds/60, r.Places, r.NoProgram, float64(r.Memory)/(1<<30))
 	block := func(title string, lines []string) {
 		if len(lines) > 0 {
