@@ -577,8 +577,14 @@ fn main() {
 	}
 }
 
-// TestReplayLongestLine replays the longest line that fits a call: a name of
-// 255 characters (4.8), 127 parameters (12.6) and the longest values.
+// TestReplayLongestLine replays long call lines at the limits of 4.8 and 12.6:
+// a name of 255 characters and 127 parameters. For primitive parameters without
+// a mode (18.2), 127 20-character integers plus a 20-character result is the
+// longest line. With ref/mut structs, slices, and ref str (18.2, 27.4), there
+// is no small fixed longest line (12.6: a record has no limit of its own; each
+// x-word grows with the byte length of the value, slice, or string, and mut
+// parameters also appear after `=`), so we also test a 255-character name with
+// 127 struct, slice, and string parameters and mut write-backs.
 func TestReplayLongestLine(t *testing.T) {
 	t.Parallel()
 	const least = "-9223372036854775808"
@@ -594,6 +600,62 @@ func TestReplayLongestLine(t *testing.T) {
 		{"fits", src, line, least + "\n", ""},
 		{"last argument differs", src, strings.Replace(line, "8 =", "7 =", 1), "", "R0601 5:11"},
 		{"one argument more", src, strings.Replace(line, " =", " 1 =", 1), "", "R0601 5:11"},
+	})
+
+	// 127 parameters mixing mut structs, ref struct, ref str, ref []u8, and
+	// mut []u8, with 124 mut write-backs plus result after `=`.
+	const (
+		nMutPair = 123
+		bufLen   = 64
+	)
+	var pDecls, pArgs, varDecls []string
+	for i := range nMutPair {
+		pDecls = append(pDecls, fmt.Sprintf("m%d: mut Pair", i))
+		pArgs = append(pArgs, fmt.Sprintf("mut v%d", i))
+		varDecls = append(varDecls, fmt.Sprintf("    var v%d = Pair{a: 1, b: 2}", i))
+	}
+	pDecls = append(pDecls, "rp: ref Pair", "s: ref str", "rs: ref []u8", "ms: mut []u8")
+	pArgs = append(pArgs, "vref", "text", "rslice", "mut mslice")
+	textLit := strings.Repeat("a", bufLen)
+	wideSrc := fmt.Sprintf(`struct Pair {
+    a: i64
+    b: i64
+}
+
+extern "%s" fn wide(%s) -> i64
+
+fn main() {
+%s
+    let vref = Pair{a: 1, b: 2}
+    let text = "%s"
+    let rslice: [%d]u8 = zeroed()
+    var mslice: [%d]u8 = zeroed()
+    let r = wide(%s)
+    print(r)
+    print(v%d.a)
+    print(mslice[0])
+}
+`, name, strings.Join(pDecls, ", "), strings.Join(varDecls, "\n"), textLit, bufLen, bufLen, strings.Join(pArgs, ", "), nMutPair-1)
+
+	pairBefore := "x01000000000000000200000000000000"
+	pairAfter := "x09000000000000000200000000000000"
+	textHex := "x" + strings.Repeat("61", bufLen)
+	zeroHex := "x" + strings.Repeat("00", bufLen)
+	afterSliceHex := "x2a" + strings.Repeat("00", bufLen-1)
+	var beforeWords, afterWords []string
+	for range nMutPair {
+		beforeWords = append(beforeWords, pairBefore)
+		afterWords = append(afterWords, pairAfter)
+	}
+	beforeWords = append(beforeWords, pairBefore, textHex, zeroHex, zeroHex)
+	afterWords = append(afterWords, afterSliceHex)
+	wideLine := "call " + name + " " + strings.Join(beforeWords, " ") + " = " + least + " " + strings.Join(afterWords, " ") + "\n"
+	wideCallPos := fmt.Sprintf("R0601 %d:13", 9+nMutPair+4)
+	runReplayCases(t, []replayCase{
+		{"wide fits", wideSrc, wideLine, least + "\n9\n42\n", ""},
+		{"wide last argument differs", wideSrc, strings.Replace(wideLine, "00 =", "01 =", 1), "", wideCallPos},
+		{"wide last written differs", wideSrc, strings.TrimSuffix(wideLine, "\n") + "00\n", "", wideCallPos},
+		{"wide one written more", wideSrc, strings.TrimSuffix(wideLine, "\n") + " x00\n", "", wideCallPos},
 	})
 }
 

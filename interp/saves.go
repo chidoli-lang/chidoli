@@ -4,51 +4,47 @@ import (
 	"fmt"
 )
 
-// savesPoolLayout describes the byte ranges of one pool within a single place
-// of a Saves[T] (32.3).
-type savesPoolLayout struct {
-	fieldIdx int   // -1 when T is a Pool[E] itself; field index when T is a pool struct
-	slotsOff int64 // offset of the slot table within a place
-	rowsOff  int64 // offset of the rows within a place
-	slotsLen int64 // capacity * 12
-	rowsLen  int64 // capacity * elemSize
-}
-
-// savesPlaceLayout is the single layout definition of one place in a Saves[T]
-// (32.3), used by allocation, save, restore, and borrow tracking.
+// savesPlaceLayout is the layout of one place in a Saves[T] (32.3), used by
+// allocation, save, restore, and borrow tracking.
 type savesPlaceLayout struct {
-	valueSize int64 // roundUp(T.Size, 8)
-	placeSize int64 // total byte size of one place, always a multiple of 8
-	pools     []savesPoolLayout
+	placeSize int64   // total byte size of one place, always a multiple of 8
+	rowsOff   []int64 // offset of each pool's rows within a place
 }
 
 func computeSavesPlaceLayout(typ *Type, pools []*poolObj) savesPlaceLayout {
 	cur := roundUp(typ.Size, 8)
-	layout := savesPlaceLayout{
-		valueSize: cur,
-		pools:     make([]savesPoolLayout, len(pools)),
-	}
+	rowsOff := make([]int64, len(pools))
 	for i, p := range pools {
-		fi := -1
-		if typ.Kind == TyStruct {
-			fi = typ.poolFieldIdx[i]
-		}
-		slotsOff := cur
-		slotsLen := p.capacity * 12
-		cur += roundUp(slotsLen, 8)
-		rowsOff := cur
-		rowsLen := p.capacity * p.elemSize
-		cur += roundUp(rowsLen, 8)
-		layout.pools[i] = savesPoolLayout{
-			fieldIdx: fi,
-			slotsOff: slotsOff,
-			rowsOff:  rowsOff,
-			slotsLen: slotsLen,
-			rowsLen:  rowsLen,
-		}
+		cur += roundUp(p.capacity*12, 8)
+		rowsOff[i] = cur
+		cur += roundUp(p.capacity*p.elemSize, 8)
 	}
-	layout.placeSize = cur
-	return layout
+	return savesPlaceLayout{
+		placeSize: cur,
+		rowsOff:   rowsOff,
+	}
+}
+
+func savesPlaceSize(typ *Type, pools []*poolObj) int64 {
+	cur := roundUp(typ.Size, 8)
+	for _, p := range pools {
+		cur += roundUp(p.capacity*12, 8)
+		cur += roundUp(p.capacity*p.elemSize, 8)
+	}
+	return cur
+}
+
+func copySliceReuse[T any](dst, src []T) []T {
+	if len(src) == 0 {
+		return dst[:0]
+	}
+	if cap(dst) < len(src) {
+		dst = make([]T, len(src))
+	} else {
+		dst = dst[:len(src)]
+	}
+	copy(dst, src)
+	return dst
 }
 
 type savedPoolMeta struct {
@@ -79,27 +75,45 @@ func checkSaves(s *savesObj) {
 	checkArena(s.mem)
 }
 
-func (ev *evaluator) extractWorldPools(typ *Type, ref any) (*poolStructObj, []*poolObj) {
+func (ev *evaluator) unpackWorld(typ *Type, ref any) (ps *poolStructObj, single *poolObj, n int) {
 	switch typ.Kind {
 	case TyPool:
 		p, _ := ref.(*poolObj)
 		checkPool(p)
-		return nil, []*poolObj{p}
+		return nil, p, 1
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
 		checkPoolStruct(ps, &ev.poolFieldVisits)
-		n := ps.poolCount()
-		pools := make([]*poolObj, n)
-		for i := range n {
-			pools[i] = ps.poolAt(i)
-		}
-		return ps, pools
+		return ps, nil, ps.poolCount()
 	default:
 		panic(fmt.Sprintf("unexpected saves target type kind %d", typ.Kind))
 	}
 }
 
+func (ev *evaluator) extractWorldPools(typ *Type, ref any) (*poolStructObj, []*poolObj) {
+	ps, single, n := ev.unpackWorld(typ, ref)
+	if ps == nil {
+		return nil, []*poolObj{single}
+	}
+	pools := make([]*poolObj, n)
+	for i := range n {
+		pools[i] = ps.poolAt(i)
+	}
+	return ps, pools
+}
+
 func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int64, pos Pos) *savesObj {
+	if n <= 0 {
+		ev.unpackWorld(elemTyp, worldRef)
+		starts := ev.reserveArena(ar, n, "negative saves count", pos,
+			arenaRange{align: 8, elem: 0},
+		)
+		return &savesObj{
+			mem:      ar.mem,
+			off:      starts[0],
+			elemType: elemTyp,
+		}
+	}
 	_, pools := ev.extractWorldPools(elemTyp, worldRef)
 	layout := computeSavesPlaceLayout(elemTyp, pools)
 	starts := ev.reserveArena(ar, n, "negative saves count", pos,
@@ -117,9 +131,7 @@ func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int
 		layout:   layout,
 		poolIDs:  ids,
 	}
-	if n > 0 {
-		ar.saves = appendWeak(ar.saves, s)
-	}
+	ar.saves = appendWeak(ar.saves, s)
 	return s
 }
 
@@ -127,11 +139,15 @@ func (s *savesObj) placeOff(idx int64) int64 {
 	return s.off + idx*s.layout.placeSize
 }
 
-func (s *savesObj) checkWorldIDs(pools []*poolObj, pos Pos) {
-	if len(pools) != len(s.poolIDs) {
+func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos Pos) {
+	if n != len(s.poolIDs) {
 		stopf("R0510", pos, "world does not match saves")
 	}
-	for i, p := range pools {
+	for i := range n {
+		p := single
+		if ps != nil {
+			p = ps.poolAt(i)
+		}
 		if p.id != s.poolIDs[i] {
 			stopf("R0510", pos, "world does not match saves")
 		}
@@ -140,39 +156,45 @@ func (s *savesObj) checkWorldIDs(pools []*poolObj, pos Pos) {
 
 func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any, pos Pos) {
 	checkSaves(s)
-	ps, pools := ev.extractWorldPools(s.elemType, worldRef)
+	ps, single, n := ev.unpackWorld(s.elemType, worldRef)
 	idx := checkIndex(iv, signed, s.count, pos)
-	s.checkWorldIDs(pools, pos)
+	s.checkWorldIDs(ps, single, n, pos)
 
 	base := s.placeOff(idx)
 	if ps != nil {
 		copy(s.mem.buf[base:base+int64(len(ps.mem.buf))], ps.mem.buf)
 	}
-	meta := make([]savedPoolMeta, len(pools))
-	for i, p := range pools {
-		pl := s.layout.pools[i]
-		rowBytes := p.length * p.elemSize
-		if rowBytes > 0 {
-			copy(s.mem.buf[base+pl.rowsOff:base+pl.rowsOff+rowBytes], p.mem.buf[p.rowsOff:p.rowsOff+rowBytes])
-		}
-		meta[i] = savedPoolMeta{
-			length:    p.length,
-			slots:     append([]poolSlot(nil), p.slots...),
-			rowToSlot: append([]uint32(nil), p.rowToSlot...),
-			freeStack: append([]uint32(nil), p.freeStack...),
-		}
-	}
 	if s.places == nil {
 		s.places = make(map[int64]*savedPlace)
 	}
-	s.places[idx] = &savedPlace{pools: meta}
+	place := s.places[idx]
+	if place == nil {
+		place = &savedPlace{pools: make([]savedPoolMeta, n)}
+		s.places[idx] = place
+	}
+	for i := range n {
+		p := single
+		if ps != nil {
+			p = ps.poolAt(i)
+		}
+		rowsOff := s.layout.rowsOff[i]
+		rowBytes := p.length * p.elemSize
+		if rowBytes > 0 {
+			copy(s.mem.buf[base+rowsOff:base+rowsOff+rowBytes], p.mem.buf[p.rowsOff:p.rowsOff+rowBytes])
+		}
+		m := &place.pools[i]
+		m.length = p.length
+		m.slots = copySliceReuse(m.slots, p.slots)
+		m.rowToSlot = copySliceReuse(m.rowToSlot, p.rowToSlot)
+		m.freeStack = copySliceReuse(m.freeStack, p.freeStack)
+	}
 }
 
 func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bool, pos Pos) {
 	checkSaves(s)
-	ps, pools := ev.extractWorldPools(s.elemType, worldRef)
+	ps, single, n := ev.unpackWorld(s.elemType, worldRef)
 	idx := checkIndex(iv, signed, s.count, pos)
-	s.checkWorldIDs(pools, pos)
+	s.checkWorldIDs(ps, single, n, pos)
 
 	saved := s.places[idx]
 	if saved == nil {
@@ -180,7 +202,11 @@ func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bo
 	}
 
 	// Update each pool's lowest generation before restoring its state (32.4, 32.7).
-	for _, p := range pools {
+	for i := range n {
+		p := single
+		if ps != nil {
+			p = ps.poolAt(i)
+		}
 		p.raiseLowGen()
 	}
 
@@ -188,16 +214,20 @@ func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bo
 	if ps != nil {
 		copy(ps.mem.buf, s.mem.buf[base:base+int64(len(ps.mem.buf))])
 	}
-	for i, p := range pools {
-		pl := s.layout.pools[i]
-		m := saved.pools[i]
+	for i := range n {
+		p := single
+		if ps != nil {
+			p = ps.poolAt(i)
+		}
+		rowsOff := s.layout.rowsOff[i]
+		m := &saved.pools[i]
 		rowBytes := m.length * p.elemSize
 		if rowBytes > 0 {
-			copy(p.mem.buf[p.rowsOff:p.rowsOff+rowBytes], s.mem.buf[base+pl.rowsOff:base+pl.rowsOff+rowBytes])
+			copy(p.mem.buf[p.rowsOff:p.rowsOff+rowBytes], s.mem.buf[base+rowsOff:base+rowsOff+rowBytes])
 		}
 		p.length = m.length
-		p.slots = append([]poolSlot(nil), m.slots...)
-		p.rowToSlot = append([]uint32(nil), m.rowToSlot...)
-		p.freeStack = append([]uint32(nil), m.freeStack...)
+		p.slots = copySliceReuse(p.slots, m.slots)
+		p.rowToSlot = copySliceReuse(p.rowToSlot, m.rowToSlot)
+		p.freeStack = copySliceReuse(p.freeStack, m.freeStack)
 	}
 }

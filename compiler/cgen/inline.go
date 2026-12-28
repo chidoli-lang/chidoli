@@ -19,6 +19,7 @@ const (
 type inlineGraph map[string]*inlineFunction
 
 type inlineFunction struct {
+	blocked    bool
 	name       string
 	cost, need int64
 	parts      int64
@@ -84,7 +85,7 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 	for i := 0; i < len(ready); i++ {
 		fn := ready[i]
 		// Marking both copies of one call in a doubled loop slowed particles_columns.
-		if fn.name == mainSymbol || fn.places > inlineMaxPlaces ||
+		if fn.blocked || fn.name == mainSymbol || fn.places > inlineMaxPlaces ||
 			(fn.places > 1 && (!fn.distinct || fn.tokens > inlineMaxTokens)) {
 			continue
 		}
@@ -151,6 +152,12 @@ func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked
 	seen := make(map[string]bool)
 	err = rewriteC(in, out, preamble, func(line string) string {
 		name, definition := stackRetryDefinition(line)
+		if owner := attemptOwner(name); owner != "" {
+			if marked[owner] {
+				return "CHD_STACK_UNOPTIMIZED " + definition
+			}
+			return line
+		}
 		if costs[name] <= 0 {
 			return line
 		}

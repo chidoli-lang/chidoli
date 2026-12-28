@@ -83,6 +83,8 @@ func (f *flowCheck) checkBorrows() {
 			if !f.sharedArena[ungroup(arg.Value)] && f.borrowPath(&root, arg.Value, false) {
 				if moving(arg.Value) {
 					f.errorWithHelp(arg.Position(), "E5009", "moved place used elsewhere in statement", "Nothing else in the statement may use what is given away. Do that in a statement before it.")
+				} else if f.attemptConflict[arg.Mut] {
+					f.errorWithHelp(arg.Mut, "E5009", "attempt arena used in its call", "The attempt keeps its copy in this arena. Use another arena for one of the two.")
 				} else if arg.Mut == f.restoreMut && f.restoreIndexOverlaps(arg.Value) {
 					f.errorWithHelp(arg.Mut, "E5009", "place passed as mut is used elsewhere in the statement", "Bind the index with `let` first.")
 				} else {

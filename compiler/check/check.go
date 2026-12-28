@@ -141,7 +141,7 @@ func (t *checkedType) indexable() bool {
 var unknown = &checkedType{kind: unknownKind}
 
 var namedBuiltinTypes = func() map[string]*checkedType {
-	types := map[string]*checkedType{ast.StringName: stringType, ast.ArenaName: arenaType}
+	types := map[string]*checkedType{"Stop": stopType, ast.StringName: stringType, ast.ArenaName: arenaType}
 	for _, t := range vectors[2:] {
 		types[t.record.Name.Text] = t
 	}
@@ -318,6 +318,8 @@ type checker struct {
 	evaluating         *global
 	doubtful           map[declarationKey]bool
 	memory             memoryGraph
+	resources          memoryGraph
+	stopRegistered     bool
 	cyclic             map[ast.Decl]bool
 	importCycles       map[declarationKey]bool
 	declared           map[ast.Decl]declarationKey
@@ -346,7 +348,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 		literals:   make([]literalClass, program.ExprCount),
 		diagnostic: diagnosticState{report: report},
 	}
-	c.predeclareVectors()
+	c.predeclareRecords()
 	return c
 }
 
@@ -858,6 +860,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = primitive
 		} else if builtin := namedBuiltinTypes[name]; builtin != nil {
 			t = builtin
+			if t == stopType {
+				c.useStop()
+			}
 		} else if named := c.records[c.lookup(n.Name)]; named != nil {
 			if c.generics[c.lookup(n.Name)] != nil {
 				c.typeArity(n.Name)

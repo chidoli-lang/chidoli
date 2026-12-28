@@ -189,9 +189,13 @@ func TestThirdAttemptPasses(t *testing.T) {
 
 // Rule 11.8. Except for the loops, a second translation is the first one.
 func TestSecondTranslationIsTheSame(t *testing.T) {
-	paths, err := filepath.Glob("../../../tests/v0.2.0/2[18]/*.chi")
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("no programs: %v", err)
+	var paths []string
+	for _, section := range []string{"21", "28", "34"} {
+		programs, err := filepath.Glob("../../../tests/v0.3.0/" + section + "/*.chi")
+		if err != nil || len(programs) == 0 {
+			t.Fatalf("no programs of section %s: %v", section, err)
+		}
+		paths = append(paths, programs...)
 	}
 	translated := 0
 	for _, path := range paths {
