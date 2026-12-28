@@ -92,6 +92,11 @@ build say `--no-cache` themselves.
 
 ## External functions and records
 
+In v0.3.0, a `run` or `stop` test may list stops caught by `attempt` (34.6) on
+`// caught: stop <code> [file] line <n> column <c>` header lines directly after
+`// expect:` (15.2), in order. Each run must write those lines to standard error
+in order (before the final stop line for a `stop` test).
+
 A run or stop test that declares external functions is run as rule 15.3
 says (`external_test.go`):
 
@@ -99,14 +104,17 @@ says (`external_test.go`):
   `--record`, checks the form and the hash of the record (18.2), and replays it on the
   compiler and on the interpreter. If the record has a `call` line, both also replay it
   cut off before the first one and must stop with R0601 at the same call of that
-  function (its name in C compared after escapes, 4.8), where they also stop when that
-  line is replaced by one that fits no call, so not at a later call; and the
-  interpreter without `--replay` must exit with code 2 after the same output, with one
-  line of standard error that has the C name of the function.
+  function (its name in C compared after escapes, 4.8) after the lines of the stops
+  caught before that call (their count given in `firstExternCalls`), where they also
+  stop with the same caught stops when that line is replaced by one that fits no call,
+  so not at a later call; and the interpreter without `--replay` must exit with code 2
+  after the same output, with the lines of the same caught stops on standard error
+  before one line that has the C name of the function.
   Otherwise the interpreter also runs the test as every other.
-- `TestInterpConformance` has no record, so it accepts exit code 2 with such a line and
-  the start of the expected output. Whether the interpreter was right to end there is checked
-  by `TestCompilerConformance`.
+- `TestInterpConformance` has no record, so it checks the test against
+  `firstExternCalls`: exit code 2 with the exact output and caught-stop lines before
+  the first external call, followed by one line of standard error naming the C function.
+  Tests not in `firstExternCalls` run as every other.
 
 Such a test uses only functions of the C library that macOS and Linux both have with
 exactly the declared types, that return, and that give the same result everywhere.
