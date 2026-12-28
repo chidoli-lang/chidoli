@@ -308,7 +308,7 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"accept with runs default", []string{"-accept", "-runs", "2"}},
+		{"accept with runs default", []string{"-accept", "-runs", "1"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
 		{"accept with only", []string{"-accept", "-only", "sprites"}},
@@ -1200,6 +1200,12 @@ func TestSelectWorkloads(t *testing.T) {
 	}
 	if one, err := selectWorkloads("sprites"); err != nil || len(one) != 1 || one[0].name != "sprites" {
 		t.Errorf("sprites: %v, %v", one, err)
+	}
+	if pair, err := selectWorkloads("saves,bytes"); err != nil || len(pair) != 2 || pair[0].name != "saves" || pair[1].name != "bytes" {
+		t.Errorf("saves,bytes: %v, %v", pair, err)
+	}
+	if _, err := selectWorkloads("saves,unknown"); err == nil {
+		t.Error("accepted an unknown workload in a list")
 	}
 }
 

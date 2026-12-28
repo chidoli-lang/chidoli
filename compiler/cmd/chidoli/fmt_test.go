@@ -34,6 +34,32 @@ func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
 	requireNoFormatReplacement(t, dir)
 }
 
+// Rule 16.4 preserves a source that changes before the replacement is published.
+func TestFormatPreservesSourceChangedDuringWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "main.chi"), "fn main(){}\n", 0600)
+	const changed = "fn main() {}\n\n// edited while formatting\n"
+	oldWrite := writeFormatReplacement
+	t.Cleanup(func() { writeFormatReplacement = oldWrite })
+	writeFormatReplacement = func(file *os.File, data []byte) (int, error) {
+		n, err := file.Write(data)
+		if err != nil {
+			return n, err
+		}
+		if err := os.WriteFile(path, []byte(changed), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return n, nil
+	}
+	var stderr strings.Builder
+	if code := run([]string{"fmt", path}, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "source changed during formatting") {
+		t.Errorf("fmt exited %d with %q, want source change error and exit 2", code, &stderr)
+	}
+	requireFileContents(t, path, changed)
+	requireNoFormatReplacement(t, dir)
+}
+
 // Rule 16.4 removes the new file after a partial write changes its file number.
 func TestFormatCleansReplacementAfterWriteFailure(t *testing.T) {
 	dir := t.TempDir()

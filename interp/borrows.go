@@ -55,8 +55,12 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 			return poolStructBorrowRec(p.ref.(*poolStructObj), isMut)
 		}
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
-	default:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
+	default:
+		panic(fmt.Sprintf("unexpected place type kind %d in borrowRec", p.typ.Kind))
 	}
 }
 

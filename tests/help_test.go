@@ -399,6 +399,7 @@ var helpDueEntries = map[string]bool{
 	"33/append_zero_array_handle_e4020.chi":     true,
 	"33/append_zero_soa_handle_e4020.chi":       true,
 	"33/append_struct_handle_e4020.chi":         true,
+	"33/append_struct_handle_first_e4020.chi":   true,
 	"33/append_handle_and_type_param_e4020.chi": true,
 	"33/read_handle_e4020.chi":                  true,
 	"33/append_type_param_e4020.chi":            true,
@@ -409,7 +410,9 @@ var helpDueEntries = map[string]bool{
 	"33/append_list_val_e4001.chi":              true,
 	"33/read_no_expected_e4009.chi":             true,
 	"33/append_union_handle_e4020.chi":          true,
+	"33/append_union_handle_first_e4020.chi":    true,
 	"33/append_err_handle_e4020.chi":            true,
+	"33/append_ok_handle_e4020.chi":             true,
 	"33/read_soa_handle_e4020.chi":              true,
 	"33/read_match_no_expected_e4009.chi":       true,
 }
@@ -486,6 +489,7 @@ var helpNotDueEntries = map[string]bool{
 	"23/pair_pattern_wrong_union_e4024/main.chi":           true,
 	// E5008: the length of an array of another module: no row
 	"23/pair_assign_len_e5008/main.chi": true,
+	"23/pair_move_e5008/main.chi":       true,
 
 	// E4020: a map where none may stand, or a value type of a map that cannot be one: no row (25.7)
 	"25/map_in_array_e4020.chi":        true,
@@ -933,6 +937,7 @@ var helpNotDueEntries = map[string]bool{
 	// Rule 33: no row in 13.5 or 33.7
 	"33/append_none_e4009.chi":                    true,
 	"33/append_list_i32_e4001.chi":                true,
+	"33/append_list_distinct_u8_e4001.chi":        true,
 	"33/append_not_list_e4001.chi":                true,
 	"33/append_resource_e4001.chi":                true,
 	"33/read_non_option_expected_e4001.chi":       true,
@@ -1196,15 +1201,19 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 			return helpNotDue
 		}
 	case "E4001":
-		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) && !containsWord(src, "soa") && !(containsWord(src, "print") && hasGenericFn(src)) {
+		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) && !containsWord(src, "soa") && !containsWord(src, "append_bytes") && !(containsWord(src, "print") && hasGenericFn(src)) {
 			return helpNotDue
 		}
 	case "E4002":
 		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) && !hasGenericFn(src) {
 			return helpNotDue
 		}
-	case "E4003", "E4009":
+	case "E4003":
 		return helpNotDue // only 28.7 has rows
+	case "E4009":
+		if !containsWord(src, "read_bytes") {
+			return helpNotDue
+		}
 	case "E4005":
 		if !hasGenericFn(src) && !containsWord(src, "Map") && !containsWord(src, "soa") {
 			return helpNotDue
@@ -1212,7 +1221,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	case "E4020":
 		trimmed := strings.TrimSpace(lineText)
 		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) &&
-			!containsWord(src, "soa") && !containsWord(src, "Map") &&
+			!containsWord(src, "soa") && !containsWord(src, "Map") && !containsWord(src, "Saves") && !containsWord(src, "append_bytes") && !containsWord(src, "read_bytes") &&
 			!(hasGenericFn(src) && (containsWord(src, "zeroed") || containsWord(src, "alloc_zeroed"))) {
 			return helpNotDue
 		}
@@ -1225,7 +1234,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 			return helpNotDue
 		}
 	case "E5011":
-		if !containsWord(src, "Map") {
+		if !containsWord(src, "Map") && !containsWord(src, "restore") {
 			return helpNotDue
 		}
 	}
@@ -1569,6 +1578,31 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 			t.Parallel()
 			if got := classifyHelp("", []byte(tc.src), tc.want, false); got != tc.got {
 				t.Fatalf("classifyHelp = %v, want %v", got, tc.got)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		src  string
+		want expectedError
+	}{
+		{"new_saves_elem_e4020", "v0.2.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
+		{"new_loop_restore_e5011", "v0.2.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
+		{"new_append_str_e4001", "v0.2.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_slice_e4001", "v0.2.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_list_e4001", "v0.2.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_read_no_expected_e4009", "v0.2.0/33/new_read_no_expected_e4009.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x = read_bytes(data, mut at)\n}\n", expectedError{code: "E4009", line: 2, column: 13}},
+		{"new_read_handle_e4020", "v0.2.0/33/new_read_handle_e4020.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x: Option[Handle[Enemy]] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 36}},
+		{"new_read_type_param_e4020", "v0.2.0/33/new_read_type_param_e4020.chi", "fn f[T](data: ref []u8, at: mut i64) {\n    let x: Option[T] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 24}},
+		{"new_append_handle_e4020", "v0.2.0/33/new_append_handle_e4020.chi", "fn f(out: mut List[u8], h: Handle[Enemy]) {\n    append_bytes(mut out, h)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+		{"new_append_type_param_e4020", "v0.2.0/33/new_append_type_param_e4020.chi", "fn f[T](out: mut List[u8], v: ref T) {\n    append_bytes(mut out, v)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := classifyHelp(tc.path, []byte(tc.src), tc.want, false); got != helpUnclassified {
+				t.Fatalf("classifyHelp(%q) = %v, want helpUnclassified", tc.path, got)
 			}
 		})
 	}
@@ -2011,18 +2045,18 @@ var helpContentCases = []helpContentCase{
 	{"32.8", "saves_elem_not_managed_e4020", "E4020", "32/type_elem_i64_e4020.chi", "", []string{"pool"}, nil, nil, nil},
 	{"32.8", "saves_copy_e6003", "E6003", "32/type_copy_let_e6003.chi", "", []string{"ref", "mut"}, nil, nil, nil},
 	{"32.8", "saves_uninit_e4022", "E4022", "32/type_uninit_e4022.chi", "", []string{"alloc_saves"}, nil, nil, nil},
-	{"32.8", "restore_own_index_e5009", "E5009", "32/restore_own_index_e5009.chi", "", []string{"let"}, nil, nil, nil},
+	{"32.8", "restore_own_index_e5009", "E5009", "32/restore_own_index_e5009.chi", "", []string{"let", "index"}, nil, nil, nil},
 	{"32.8", "loop_restore_e5011", "E5011", "32/loop_restore_world_e5011.chi", "", []string{"loop"}, nil, nil, nil},
 
 	// Rule 33.7
-	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", nil, nil, nil, nil},
-	{"33.7", "read_handle_e4020", "E4020", "33/read_handle_e4020.chi", "", nil, nil, nil, nil},
-	{"33.7", "append_handle_and_type_param_e4020", "E4020", "33/append_handle_and_type_param_e4020.chi", "", nil, nil, nil, nil},
-	{"33.7", "append_type_param_e4020", "E4020", "33/append_type_param_e4020.chi", "", nil, nil, nil, nil},
-	{"33.7", "read_type_param_e4020", "E4020", "33/read_type_param_e4020.chi", "", nil, nil, nil, nil},
-	{"33.7", "append_str_e4001", "E4001", "33/append_str_e4001.chi", "", nil, nil, nil, nil},
-	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", nil, nil, nil, nil},
-	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", nil, nil, nil, nil},
+	{"33.7", "append_handle_e4020", "E4020", "33/append_handle_e4020.chi", "", []string{"row"}, nil, nil, nil},
+	{"33.7", "read_handle_e4020", "E4020", "33/read_handle_e4020.chi", "", []string{"row"}, nil, nil, nil},
+	{"33.7", "append_handle_and_type_param_e4020", "E4020", "33/append_handle_and_type_param_e4020.chi", "", []string{"row"}, nil, nil, nil},
+	{"33.7", "append_type_param_e4020", "E4020", "33/append_type_param_e4020.chi", "", []string{"for each type"}, nil, nil, nil},
+	{"33.7", "read_type_param_e4020", "E4020", "33/read_type_param_e4020.chi", "", []string{"for each type"}, nil, nil, nil},
+	{"33.7", "append_str_e4001", "E4001", "33/append_str_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", []string{"length"}, nil, nil, nil},
+	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", []string{"length"}, nil, nil, nil},
 	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
 }
 
@@ -2131,6 +2165,11 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, checkExclusiveRange("write ... instead"), `does not contain ".."`)
 	_, _, missingErr := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\n", 0)
 	checkErrSubstr(t, missingErr, "has no help line")
+	for _, tc := range helpContentCases {
+		if len(tc.contains) == 0 && len(tc.absent) == 0 && len(tc.ordered) == 0 && tc.check == nil {
+			t.Errorf("helpContentCases row %s/%s has no expectation", tc.rule, tc.trigger)
+		}
+	}
 }
 
 // inOlderSuite says whether a suite before the current one has the program.
@@ -2168,6 +2207,9 @@ func TestCompilerHelpContent(t *testing.T) {
 			t.Parallel()
 			if tc.code == "" {
 				t.Fatalf("missing expected code for %s/%s", tc.rule, tc.trigger)
+			}
+			if len(tc.contains) == 0 && len(tc.absent) == 0 && len(tc.ordered) == 0 && tc.check == nil {
+				t.Fatalf("helpContentCases row %s/%s has no expectation", tc.rule, tc.trigger)
 			}
 			dir := t.TempDir()
 			var baseName string

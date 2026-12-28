@@ -984,26 +984,34 @@ func TestCBracketDepth(t *testing.T) {
 			if diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}
-			var c scanner.Scanner
-			c.Init(strings.NewReader(output.String()))
-			c.Mode = scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
-			var depth [3]int
-			for token := c.Scan(); token != scanner.EOF; token = c.Scan() {
-				if i := strings.IndexRune("{([", token); i >= 0 {
-					depth[i]++
-					if depth[i] > 256 {
-						t.Fatalf("more than 256 %q open at generated C line %d", token, c.Line)
-					}
-				}
-				if i := strings.IndexRune("})]", token); i >= 0 {
-					depth[i]--
-				}
-			}
-			if depth != [3]int{} || c.ErrorCount != 0 {
-				t.Fatalf("C scan ended at depth %v with %d errors", depth, c.ErrorCount)
-			}
+			scanBracketDepth(t, output.String(), true)
 		})
 	}
+}
+
+func scanBracketDepth(t *testing.T, source string, generatedC bool) int {
+	t.Helper()
+	var c scanner.Scanner
+	c.Init(strings.NewReader(source))
+	c.Mode = scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
+	var depth [3]int
+	var peak int
+	for token := c.Scan(); token != scanner.EOF; token = c.Scan() {
+		if i := strings.IndexRune("{([", token); i >= 0 {
+			depth[i]++
+			peak = max(peak, depth[0]+depth[1]+depth[2])
+			if generatedC && depth[i] > 256 {
+				t.Fatalf("more than 256 %q open at generated C line %d", token, c.Line)
+			}
+		}
+		if i := strings.IndexRune("})]", token); i >= 0 {
+			depth[i]--
+		}
+	}
+	if depth != [3]int{} || c.ErrorCount != 0 {
+		t.Fatalf("bracket scan ended at depth %v with %d errors", depth, c.ErrorCount)
+	}
+	return peak
 }
 
 func TestCParameterCopies(t *testing.T) {

@@ -11,11 +11,11 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
-| `check` | Static semantics and diagnostics (§§4–14, 17, 19–31) |
-| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30) |
+| `check` | Static semantics and diagnostics (§§4–14, 17, 19–33) |
+| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–33) |
 | `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27) |
 | `format` | Canonical layout (§16) |
-| `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29) |
+| `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29, 32–33) |
 | `internal/fuzzseed` | Seed inputs for compiler fuzz tests |
 
 ## Checker
@@ -25,8 +25,8 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | `check/arguments.go` | Argument modes, borrows, and whole columns and rows (§§6.20, 20.1, 21.10, 25.2, 26.2) |
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–28) |
-| `check/bytes.go` | Byte type eligibility and diagnostics (v0.2.0 §33) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
+| `check/bytes.go` | Byte type eligibility and diagnostics (§33) |
 | `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
 | `check/composite.go` | Constant calls, conversions, and aggregate literals (§§5.13–5.15, 6.14–6.19, 10, 21.5) |
@@ -64,6 +64,7 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | File | Rules |
 | --- | --- |
 | `cgen/cabi.go` | C type names, declarations and signatures (§§19, 27.2, 27.5–27.6) |
+| `cgen/cbytes.go` | Byte sizing, writing and reading (§33) |
 | `cgen/ccolumns.go` | Column layout, access, borrows and loop functions (§21) |
 | `cgen/cgen.go` | Translation entry point, declarations, statements, functions, and loops over columns (§§11, 14, 19, 21.9, 23–24) |
 | `cgen/clanes.go` | Lane and mask operators and memory transfers (§28.6) |
@@ -74,8 +75,7 @@ Section numbers refer to the [v0.2.0 specification](../spec/v0.2.0/README.md).
 | `cgen/cpool.go` | Pool built-in calls (§20) |
 | `cgen/crecord.go` | External call tracing and resource values (§§18, 19.5, 27) |
 | `cgen/cruntime.go` | Embedded runtime, entry point and stop locations (§§11, 14.8, 14.12, 18, 23, 27.5) |
-| `cgen/csaves.go` | Saved pool layouts and built-in calls (v0.2.0 §32) |
-| `cgen/cbytes.go` | Byte sizing, writing and reading (v0.2.0 §33) |
+| `cgen/csaves.go` | Saved pool layouts and built-in calls (§32) |
 | `cgen/csymbols.go` | Runtime symbol tracking for stack reports (§§11.8, 14) |
 | `cgen/ctagged.go` | Tagged types, case values and match translation (§§5.13–5.14, 7.10, 14) |
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"runtime"
 	"testing"
 )
 
@@ -100,14 +101,13 @@ func TestWriteReadCanonicalNaNs(t *testing.T) {
 }
 
 func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
-	t.Parallel()
-
-	// Huge tag values, extreme at positions, and malformed bytes never stop
-	// and never allocate in proportion to any decoded number (33.3).
-	optU := NewOptionType(NewUnionType("U", []UnionCase{
+	// 33.3: huge tag values, extreme at positions, and malformed bytes never
+	// stop. The allocation checks below are bounds on the interpreter, not 33.3.
+	uType := NewUnionType("U", []UnionCase{
 		{Name: "A"},
 		{Name: "B", Payload: TypeU64},
-	}))
+	})
+	optU := NewOptionType(uType)
 	data := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 	sv := &sliceView{mem: &memObj{buf: data}, off: 0, elemType: TypeU8, length: int64(len(data))}
 
@@ -123,6 +123,78 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 		if gotAt != p {
 			t.Fatalf("at=%d: at changed to %d after None", p, gotAt)
 		}
+	}
+
+	// Interpreter bound: reads with huge tags must not allocate more bytes than
+	// a read with a small invalid tag plus a small margin.
+	const rounds = 5
+	const reads = 1000
+	const byteMargin = 64
+	atMem := &memObj{buf: make([]byte, 8)}
+	measureBytesPerRead := func(name string, tag uint32) uint64 {
+		buf := make([]byte, 12)
+		binary.LittleEndian.PutUint32(buf[:4], tag)
+		caseSV := &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: int64(len(buf))}
+		writeVal(atMem.buf, 0, TypeI64, Value{u: 0})
+		// Warm up once before measuring.
+		if gotTag := caseTag(optU, readBytes(optU, caseSV, atMem, 0).bytes()); gotTag != 0 {
+			t.Fatalf("%s: warmup got Some, want None", name)
+		}
+		// TotalAlloc counts the whole process, so the smallest of several rounds
+		// counts: something else would have to allocate in each of them.
+		perRead := uint64(math.MaxUint64)
+		for range rounds {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			for range reads {
+				res := readBytes(optU, caseSV, atMem, 0)
+				if gotTag := caseTag(optU, res.bytes()); gotTag != 0 {
+					t.Fatalf("%s: got Some, want None", name)
+				}
+			}
+			runtime.ReadMemStats(&after)
+			perRead = min(perRead, (after.TotalAlloc-before.TotalAlloc)/reads)
+		}
+		t.Logf("%s: %d bytes/read", name, perRead)
+		return perRead
+	}
+	baseBytes := measureBytesPerRead("small_invalid_tag", 2)
+	if baseBytes > 256 {
+		t.Fatalf("small_invalid_tag: allocated %d bytes/read, want <= 256", baseBytes)
+	}
+	for _, tc := range []struct {
+		name string
+		tag  uint32
+	}{
+		{"tag_65535", 65535},
+		{"tag_max_u32", math.MaxUint32},
+	} {
+		perRead := measureBytesPerRead(tc.name, tc.tag)
+		if perRead > baseBytes+byteMargin {
+			t.Fatalf("%s: allocated %d bytes/read, want <= %d (base %d + margin %d)", tc.name, perRead, baseBytes+byteMargin, baseBytes, byteMargin)
+		}
+	}
+
+	// Interpreter bound: decoding a value with many tags must take O(1)
+	// allocations, so allocating per tag fails.
+	const tagCount = 100
+	const maxAllocs = 10
+	optMany := NewOptionType(NewArrayType(uType, tagCount))
+	manyBuf := make([]byte, tagCount*4) // tagCount copies of case 0 (A)
+	manySV := &sliceView{mem: &memObj{buf: manyBuf}, off: 0, elemType: TypeU8, length: int64(len(manyBuf))}
+	allocs := testing.AllocsPerRun(100, func() {
+		binary.LittleEndian.PutUint64(atMem.buf, 0)
+		res := readBytes(optMany, manySV, atMem, 0)
+		if caseTag(optMany, res.bytes()) != 1 {
+			t.Fatalf("many tags: got None, want Some")
+		}
+		if at := binary.LittleEndian.Uint64(atMem.buf); at != tagCount*4 {
+			t.Fatalf("many tags: at = %d after the read, want %d", at, tagCount*4)
+		}
+	})
+	t.Logf("many_tags (%d tags): %.1f allocs/run", tagCount, allocs)
+	if allocs > maxAllocs {
+		t.Fatalf("many tags (%d tags): %.1f allocs/run, want <= %d", tagCount, allocs, maxAllocs)
 	}
 }
 
@@ -200,11 +272,18 @@ fn main() {}
 		"f": 256 + 16 + 16 + (16 + 16),
 		"g": 256 + 16 + 16 + 8 + (8 + 16 + 16),
 	}
+	seen := make(map[string]bool, len(want))
 	for _, fn := range cp.Program.Funcs {
 		if w, ok := want[fn.Name]; ok {
+			seen[fn.Name] = true
 			if fn.FrameCost != w {
 				t.Errorf("cost(%s) = %d, want %d", fn.Name, fn.FrameCost, w)
 			}
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("function %s not found in program", name)
 		}
 	}
 }

@@ -1376,6 +1376,17 @@ func readStreamLimited(r io.Reader, limit int64, cancel func()) (string, bool, e
 	return buf.String(), false, nil
 }
 
+func stripEnvVar(env []string, name string) []string {
+	prefix := name + "="
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, prefix) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 	return r.execCmdEnv(dir, nil, name, args...)
 }
@@ -1428,7 +1439,7 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		}
 		return err
 	}
-	env := append([]string{}, os.Environ()...)
+	env := stripEnvVar(os.Environ(), "CHIDOLI_FRAMES")
 	env = append(env, r.env...)
 	env = append(env, extraEnv...)
 	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome, "GOTRACEBACK=single")

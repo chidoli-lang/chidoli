@@ -839,7 +839,7 @@ func TestStackReportLimits(t *testing.T) {
 				Costs: map[string]int64{"chdu_main": 256}, Runtime: map[string]bool{"chd_start": true},
 			}
 			if strings.HasPrefix(tc.name, "column") {
-				frames.Columns = map[string]bool{"chd_column": true}
+				frames.HelperFrames = map[string]bool{"chd_column": true}
 			}
 			failures, err := checkStackReports(frames, filepath.Join(dir, "program.c"), filepath.Join(dir, "program.su"))
 			if err == nil && len(failures) != 0 {

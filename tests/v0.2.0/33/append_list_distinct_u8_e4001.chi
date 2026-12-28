@@ -1,0 +1,10 @@
+// rule: 33.2
+// expect: compile-error E4001 line 8 column 26
+type Raw = distinct u8
+
+fn main() {
+    arena a(64) {
+        var out: List[Raw] = alloc_list(mut a, 8)
+        append_bytes(mut out, 1)
+    }
+}

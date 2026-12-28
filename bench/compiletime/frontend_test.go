@@ -752,8 +752,16 @@ func TestFrontEndResults(t *testing.T) {
 	if !foundItem {
 		t.Fatal("missing JSON item 1: Front end (Program/1000)")
 	}
-	if status["1: Front-end time linearity (max growth/r)"] != "miss" || status["1: Front-end bytes linearity (max growth/r)"] != "pass" {
+	if status[feTimeLinearityItem] != "miss" || status["1: Front-end bytes linearity (max growth/r)"] != "pass" {
 		t.Fatalf("statuses %v", status)
+	}
+	// The time linearity item returned by frontEndResults must be classified
+	// into confirm_on_reference, not missed_three_in_a_row.
+	prev := jsonReport{Items: items}
+	gotMissed, gotConfirm := missedThreeInARow(items, prev, prev)
+	if len(gotMissed) != 0 || len(gotConfirm) != 1 || gotConfirm[0] != feTimeLinearityItem {
+		t.Fatalf("missedThreeInARow on frontEndResults items: missed=%v confirm=%v, want [] [%s]",
+			gotMissed, gotConfirm, feTimeLinearityItem)
 	}
 	foundRow := false
 	for _, r := range rows {

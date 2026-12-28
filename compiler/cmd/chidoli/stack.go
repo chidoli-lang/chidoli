@@ -206,7 +206,7 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	for name, cost := range frames.Costs {
 		add(name, cost > 0)
 	}
-	for name := range frames.Columns {
+	for name := range frames.HelperFrames {
 		add(name, false)
 	}
 	slices.SortFunc(failures, func(a, b stackFrameFailure) int { return strings.Compare(a.name, b.name) })
@@ -230,11 +230,11 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		// Copies and pieces have a nonempty suffix after the first dot.
 		name, suffix, copy := strings.Cut(symbol, ".")
 		cost, checked := frames.Costs[name]
-		column := frames.Columns[name]
-		if copy && suffix == "" || !checked && !column && !frames.Runtime[name] {
+		helper := frames.HelperFrames[name]
+		if copy && suffix == "" || !checked && !helper && !frames.Runtime[name] {
 			return fmt.Errorf("unknown C stack usage symbol %s", symbol)
 		}
-		if !checked && !column {
+		if !checked && !helper {
 			continue
 		}
 		if len(fields) != 3 {
@@ -249,7 +249,7 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		u.seen = true
 		limit := 4 * cost
 		switch {
-		case column:
+		case helper:
 			limit = 4 << 10
 		case cost == 0:
 			limit = 16 << 10 // External wrapper (19.2).
@@ -257,7 +257,7 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if cost > 0 || column {
+			if cost > 0 || helper {
 				// Compare before adding so oversized reports cannot overflow.
 				if size > limit-u.total-16 {
 					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)

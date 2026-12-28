@@ -1,0 +1,18 @@
+// rule: 33.1, 33.2, 33.7
+// expect: compile-error E4020 line 16 column 9
+struct Enemy {
+    hp: i64
+}
+
+struct Link {
+    target: Handle[Enemy]
+    id: i64
+}
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        let s: Link = zeroed()
+        append_bytes(mut out, s)
+    }
+}

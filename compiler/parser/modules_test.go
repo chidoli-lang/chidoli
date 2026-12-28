@@ -6,6 +6,31 @@ import (
 	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
+// Rule 3.23 leaves qualified types in the ordinary named and applied forms.
+func TestQualifiedBuiltinTypeSpelling(t *testing.T) {
+	t.Run("named", func(t *testing.T) {
+		p := accepted(t, "import score\n\nfn f(a: score.List) {}\n")
+		typ := p.Decls[1].(*ast.Function).Params[0].Type
+		named, ok := typ.(*ast.NamedType)
+		if !ok || named.Name.Qualifier != "score" || named.Name.Text != "List" {
+			t.Fatalf("expected a named score.List, got %+v", typ)
+		}
+	})
+	t.Run("applied", func(t *testing.T) {
+		p := accepted(t, "import score\n\nfn f(a: score.Result[i32]) {}\n")
+		typ := p.Decls[1].(*ast.Function).Params[0].Type
+		applied, ok := typ.(*ast.AppliedType)
+		if !ok || applied.Name.Qualifier != "score" || applied.Name.Text != "Result" || len(applied.Args) != 1 {
+			t.Fatalf("expected an applied score.Result with one argument, got %+v", typ)
+		}
+	})
+}
+
+// Rule 23.4 makes the qualified operand a module member, not a local variable.
+func TestMoveQualifiedName(t *testing.T) {
+	rejected(t, "import m\n\n"+body("    let f = move @m.q"), "E5008", "")
+}
+
 func TestQualifiedPatternWithoutCase(t *testing.T) {
 	p := accepted(t, `import level
 

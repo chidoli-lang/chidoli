@@ -625,9 +625,9 @@ fn main() {
 		t.Fatalf("loop output = %q, want %q", out, "18475\n")
 	}
 
-	// Closing an arena clears every table on its pools and maps (both scalar
-	// and handle indexes, plus freeStack) and accessing them after close still
-	// stops with "access through closed arena".
+	// Closing an arena clears every table on its pools, maps, and saves (both
+	// scalar and handle indexes, freeStack, and saved places) and accessing
+	// them after close still stops with "access through closed arena".
 	ev := &evaluator{
 		allocArenaMem: func(n int64) ([]byte, error) { return make([]byte, n), nil },
 		freeArenaMem:  func([]byte) {},
@@ -638,17 +638,22 @@ fn main() {
 	p := ev.allocPool(ar, 16, TypeI64, Pos{})
 	m := ev.allocMap(ar, 16, TypeI64, TypeI64, Pos{})
 	mh := ev.allocMap(ar, 16, NewHandleType(TypeI64), TypeI64, Pos{})
+	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 2, Pos{})
 	optI64 := NewOptionType(TypeI64)
 	h1 := p.insert(Value{u: 7}, Pos{})
 	h2 := p.insert(Value{u: 8}, Pos{})
 	_ = p.remove(h1, optI64)
 	_ = m.put(Value{u: 1}, Value{u: 2}, optI64, Pos{})
 	_ = mh.put(h2, Value{u: 3}, optI64, Pos{})
+	ev.saveWorld(s, Value{u: 0}, true, p, Pos{})
 	if len(p.slots) == 0 || len(p.rowToSlot) == 0 || len(p.freeStack) == 0 {
 		t.Fatalf("pool tables not filled before close: slots=%d rowToSlot=%d freeStack=%d", len(p.slots), len(p.rowToSlot), len(p.freeStack))
 	}
 	if len(m.indexScalar) == 0 || len(mh.indexHandle) == 0 {
 		t.Fatalf("map indexes not filled before close: scalar=%d handle=%d", len(m.indexScalar), len(mh.indexHandle))
+	}
+	if len(s.places) == 0 || len(ar.saves) == 0 {
+		t.Fatalf("saves not populated before close: places=%d ar.saves=%d", len(s.places), len(ar.saves))
 	}
 	sv := p.rowsSlice()
 	ev.closeLastArena()
@@ -661,7 +666,10 @@ fn main() {
 	if mh.indexScalar != nil || mh.indexHandle != nil {
 		t.Fatalf("handle map indexes not nil after close: scalar=%v handle=%v", mh.indexScalar, mh.indexHandle)
 	}
-	if ar.pools != nil || ar.maps != nil {
+	if s.places != nil {
+		t.Fatalf("saves places not nil after close: %v", s.places)
+	}
+	if ar.pools != nil || ar.maps != nil || ar.saves != nil {
 		t.Fatalf("arena tracking slices not nil after close")
 	}
 	expectInternal(t, "small_pool_closed", "access through closed arena", func() {
@@ -672,6 +680,9 @@ fn main() {
 	})
 	expectInternal(t, "small_handle_map_closed", "access through closed arena", func() {
 		checkMap(mh)
+	})
+	expectInternal(t, "small_saves_closed", "access through closed arena", func() {
+		checkSaves(s)
 	})
 	expectInternal(t, "small_slice_closed", "access through closed arena", func() {
 		checkRef(TySlice, sv)

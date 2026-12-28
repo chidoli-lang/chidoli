@@ -393,7 +393,7 @@ func TestBorrowTypeEqualCached(t *testing.T) {
 	}
 	t.Logf("%d borrows of %d-level array: typeEqCalls = %d", calls, depth, st.typeEqCalls)
 	const maxEqCalls = 10
-	if st.typeEqCalls > maxEqCalls {
-		t.Fatalf("typeEqCalls = %d, want <= %d", st.typeEqCalls, maxEqCalls)
+	if st.typeEqCalls < 1 || st.typeEqCalls > maxEqCalls {
+		t.Fatalf("typeEqCalls = %d, want 1 to %d", st.typeEqCalls, maxEqCalls)
 	}
 }
