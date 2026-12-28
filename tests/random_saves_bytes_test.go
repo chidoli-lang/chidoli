@@ -1805,9 +1805,9 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	t.Logf("saves/bytes coverage over %d programs: %s", sampleN, strings.Join(summary, ", "))
 }
 
-// savesBytesProgramCount caps the program count because each program runs
-// several processes (fmt, check, compiler, interpreter, and sanitizers on a
-// subset), keeping large nightly counts within the suite time limit.
+// savesBytesProgramCount is at most 20 for counts up to 400 and count/20 above
+// that, since each program runs several processes (fmt, check, compiler,
+// interpreter, and sanitizers on a subset) and the suite has a time limit.
 func savesBytesProgramCount(count int) int {
 	return max(min(count, defaultRandomCount), count/20)
 }
