@@ -55,8 +55,11 @@ func TestByteArrayEncoding(t *testing.T) {
 		{"[4]i64", 32, true},
 		{"[4]Count", 8, true},
 		{"[2][4]Count", 16, true},
+		{"[17][2]u8", 34, true},
 		{"[4]f32", 16, false},
+		{"[17]f32", 68, false},
 		{"[4]bool", 4, false},
+		{"[17]bool", 17, false},
 		{"[1]boolx4", 4, false},
 		{"[1]boolx8", 8, false},
 		{"[1]f32x4", 16, false},
@@ -79,8 +82,8 @@ struct Tagged {
 }
 
 fn main() {
-    arena a(64) {
-        var out: List[u8] = alloc_list(mut a, 64)
+    arena a(80) {
+        var out: List[u8] = alloc_list(mut a, 80)
         var at: i64 = 0
         let value: %s = zeroed()
         append_bytes(mut out, value)
@@ -88,15 +91,17 @@ fn main() {
     }
 }
 `, tc.typ, tc.typ))
+			body := generatedFunction(t, code, "main")
 			helper := "chd_bytes_0"
-			if tc.size >= 0 && tc.typ != "soa [4]Row" {
+			copyCall := fmt.Sprintf("__builtin_memcpy(b->output + b->pos, s, %d);", tc.size)
+			if strings.Contains(body, "chd_bytes_0_write(") {
 				helper += "_write"
+				copyCall = fmt.Sprintf("__builtin_memcpy(o + 0, &(*s), %d);", tc.size)
 			}
 			writer := generatedSymbol(t, code, helper)
-			if got := strings.Contains(writer, fmt.Sprintf("__builtin_memcpy(o + 0, &(*s), %d);", tc.size)); got != tc.blockCopy {
+			if got := strings.Contains(writer, copyCall); got != tc.blockCopy {
 				t.Errorf("block copy = %t, want %t:\n%s", got, tc.blockCopy, writer)
 			}
-			body := generatedFunction(t, code, "main")
 			calls := strings.Count(body, "chd_bytes_0(") + strings.Count(body, "chd_bytes_0_write(") + strings.Count(body, "chd_bytes_0_read(")
 			if tc.size < 0 && calls != 3 || tc.size >= 0 && calls != 2 {
 				t.Errorf("got %d calls, fixed size = %d:\n%s", calls, tc.size, body)
@@ -111,10 +116,10 @@ fn main() {
 	}
 }
 
-// 33.1–33.3. Exercise the array copy path at every integer type's limits.
+// 33.1–33.3. [2]T uses the fixed form and [17][2]T the cursor block copy.
 func TestByteIntegerArrayRoundTrip(t *testing.T) {
 	var source strings.Builder
-	source.WriteString("fn main() {\n    arena a(16) {\n        var out: List[u8] = alloc_list(mut a, 16)\n")
+	source.WriteString("fn main() {\n    arena a(280) {\n        var out: List[u8] = alloc_list(mut a, 280)\n")
 	for _, tc := range []struct {
 		typ, min, max string
 		width         int
@@ -165,8 +170,33 @@ func TestByteIntegerArrayRoundTrip(t *testing.T) {
                 }
             }
             assert(at == out.len)
+            clear(mut out)
+            let pairs: [17][2]%[1]s = filled(copy(pair))
+            append_bytes(mut out, pairs)
+            assert(out.len == %[2]d)
+            at = 1
+            let truncated: Option[[17][2]%[1]s] = read_bytes(out, mut at)
+            match copy(truncated) {
+                Some(value) {
+                    assert(false)
+                }
+                None {
+                    assert(at == 1)
+                }
+            }
+            at = 0
+            let back: Option[[17][2]%[1]s] = read_bytes(out, mut at)
+            match copy(back) {
+                Some(value) {
+                    assert(value[16][0] == lo and value[16][1] == hi)
+                }
+                None {
+                    assert(false)
+                }
+            }
+            assert(at == out.len)
         }
-`, tc.typ)
+`, tc.typ, 34*tc.width)
 	}
 	source.WriteString("    }\n}\n")
 	compileBracketLimitedC(t, translateConstantData(t, source.String()), true)
@@ -177,8 +207,10 @@ func TestHelperFrameRegistration(t *testing.T) {
 	const source = `fn main() {
     arena a(64) {
         let rows: soa []Vec3 = alloc_zeroed(mut a, 1)
-        var out: List[u8] = alloc_list(mut a, 4)
+        var out: List[u8] = alloc_list(mut a, 8)
         append_bytes(mut out, rows[0].x)
+        let x: Option[u8] = None
+        append_bytes(mut out, x)
     }
 }
 `
@@ -187,7 +219,7 @@ func TestHelperFrameRegistration(t *testing.T) {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0_write", "chd_bytes_0_read"} {
+	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0_write", "chd_bytes_0_read", "chd_bytes_1"} {
 		generatedSymbol(t, out.String(), sym)
 		if !frames.HelperFrames[sym] || frames.Runtime[sym] {
 			t.Errorf("%s must be registered as a fixed-limit helper", sym)

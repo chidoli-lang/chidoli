@@ -95,6 +95,20 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer @(if a)"), "E2001", ""},
 		{body("defer a@[0 1]"), "E2001", ""},
 		{body("defer @(a.f())"), "E2001", ""},
+		{body("defer a@[g.h()]"), "E2001", ""},
+		{body("defer a@[b[g.h()].i()]"), "E2001", ""},
+		{body("defer a@[g.h()]\n.i()"), "E2001", ""},
+		{body("defer a@[g.h()].i\n()"), "E2001", ""},
+		{body("defer a@[g.h(].i()"), "E2001", ""},
+		{body("defer a@[g.h(]].i()"), "E2001", ""},
+		{body("defer a@. .i()"), "E2001", ""},
+		{body("defer a@.\"s\".i()"), "E2001", ""},
+		{body("defer a@[0].match.i()"), "E2001", ""},
+		{body("defer a@[f(mut 1)](x)"), "E2001", ""},
+		{body("defer a@[f(mut 1)](x).i()"), "E2001", ""},
+		{body("defer f(a)@[f(mut 1)].x"), "E2001", ""},
+		{"fn main() {\ndefer a@[g.h().i()", "E2001", ""},
+		{"fn main() {\ndefer a@[g.h()].i", "E2001", ""},
 		{body("defer S @{\n}"), "E2001", ""},
 		{body("defer f()@.x"), "E2001", ""},
 		{body("defer f()@[0]"), "E2001", ""},
@@ -110,6 +124,12 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer a.b@.close()"), "E2002", methodHelp},
 		{body("defer a[0]@.close()"), "E2002", methodHelp},
 		{body("defer (a)@.close()"), "E2002", methodHelp},
+		{body("defer S{a: 1}@.f()"), "E2002", methodHelp},
+		{body("defer a[g@.h()].i()"), "E2002", methodHelp + " To call a function of the file `g.chi`, write `import g` at the top of this file."},
+		{body("defer (a@.f()).g()"), "E2002", methodHelp + " To call a function of the file `a.chi`, write `import a` at the top of this file."},
+		{body("defer f(1)[g@.h()].i()"), "E2002", methodHelp + " To call a function of the file `g.chi`, write `import g` at the top of this file."},
+		{body("defer a[b[g@.len()].i()].x[0].j()"), "E2002", lenHelp},
+		{body("defer (S{a: [f()@.h()]}).g()"), "E2002", methodHelp},
 		{body("defer a[0]@(1)"), "E2001", "A call has no types in brackets; they follow from the arguments."},
 		{body("defer a@.b"), "E2001", ""},
 		{body("defer Shape@.Circle(1)"), "E2001", ""},
@@ -161,6 +181,24 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("@f(x)?"), "E2008", "A value cannot stand alone. To return it, write `return x`."},
 	} {
 		t.Run(tc.source, func(t *testing.T) { rejected(t, tc.source, tc.code, tc.help) })
+	}
+
+	// 3.19 and 13.3: an outer method leaves the same earlier error as in a binding.
+	for _, tc := range []struct{ operand, code, help string }{
+		{"a[f(mut @1)].i()", "E5008", ""},
+		{"f(a)[f(mut @1)].i()", "E5008", ""},
+		{"a[f(move @1)].i()", "E5008", ""},
+		{"a[b == c @== d].i()", "E2005", ""},
+		{"a[@if b].i()", "E2009", "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."},
+		{"a[f(\n1@)].i()", "E2007", listHelp},
+		{"a[0\n@1].i()", "E2007", listHelp},
+		{"a[0 @1].i()", "E2001", ""},
+		{"[1,\n2\n@].i()", "E2007", listHelp},
+	} {
+		for _, prefix := range []string{"let q = ", "defer "} {
+			source := body(prefix + tc.operand)
+			t.Run(source, func(t *testing.T) { rejected(t, source, tc.code, tc.help) })
+		}
 	}
 }
 

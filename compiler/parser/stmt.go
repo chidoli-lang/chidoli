@@ -259,7 +259,10 @@ func (p *parser) deferStmt() ast.Stmt {
 	outerError := false
 	defer func() {
 		if err := recover(); err != nil {
-			if _, ok := err.(parseFailure); ok && fallback >= 0 && !outerError {
+			// Under 3.19 and 13.3 an outer method puts the error at its
+			// dot, so an earlier error in the receiver takes precedence.
+			if f, ok := err.(parseFailure); ok && fallback >= 0 && !outerError &&
+				!p.outerMethodAfter(fallback, f.diagnostic.Position) {
 				p.next = fallback
 				p.expected(message)
 			}
@@ -267,8 +270,6 @@ func (p *parser) deferStmt() ast.Stmt {
 		}
 	}()
 
-	// An invalid operand can still have an outer method or index-call error.
-	// Errors encountered while reading its parts yield to the defer error.
 	first := p.peek()
 	if first.Kind == lexer.Identifier {
 		fallback = -1
@@ -291,6 +292,43 @@ func (p *parser) deferStmt() ast.Stmt {
 	fallback = -1
 	p.expected(message)
 	panic("unreachable")
+}
+
+// Match brackets around the error anchor, even if the parser already
+// consumed the closing token. Only fields and indices may follow outside.
+func (p *parser) outerMethodAfter(start int, anchor lexer.Position) bool {
+	var closes []lexer.Kind
+	for i := start; i < len(p.tokens); i++ {
+		t := p.tokens[i]
+		k := t.Kind
+		if len(closes) == 0 && t.Position == anchor {
+			return false
+		}
+		if len(closes) == 0 && anchor.Before(t.Position) && k != "[" {
+			if k != "." || i+2 >= len(p.tokens) || p.tokens[i+1].Kind != lexer.Identifier {
+				return false
+			}
+			if p.tokens[i+2].Kind == "(" {
+				return true
+			}
+			i++ // Skip the field name.
+			continue
+		}
+		switch k {
+		case "(":
+			closes = append(closes, ")")
+		case "[":
+			closes = append(closes, "]")
+		case "{":
+			closes = append(closes, "}")
+		case ")", "]", "}":
+			if len(closes) == 0 || closes[len(closes)-1] != k {
+				return false
+			}
+			closes = closes[:len(closes)-1]
+		}
+	}
+	return false
 }
 
 func (p *parser) exprStmt() ast.Stmt {

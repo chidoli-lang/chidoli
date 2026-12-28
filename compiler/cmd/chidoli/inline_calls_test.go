@@ -671,6 +671,7 @@ func TestInlineByteParts(t *testing.T) {
 		{"chain-over", leaf + mid, seven + "    mid(mut data, v)\n", "chdu_leaf"},
 		{"twice-fit", leaf, six + call + call, "chdu_leaf"},
 		{"twice-over", leaf, seven + call + call, ""},
+		{"twice-then-other", leaf + fn("other", appendV), six + call + call + "    other(mut data, v)\n", "chdu_leaf"},
 		{"two-callers-fit", leaf + mid, seven + call, "chdu_leaf"},
 		{"two-callers", leaf + mid, seven + one + call, ""},
 		{"competing", leaf + fn("other", appendV), seven + call + "    other(mut data, v)\n", "chdu_leaf"},
