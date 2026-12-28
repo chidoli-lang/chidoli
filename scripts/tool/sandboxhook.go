@@ -85,8 +85,10 @@ func unsandboxed(text string, at place) string {
 type place struct{ dir, sandbox string }
 
 // path returns the path of a file that a command names, or "". A name with a
-// variable is not known; one such as ~ exists nowhere, which is as good.
+// variable other than $PWD in front is not known; one such as ~ exists
+// nowhere, which is as good.
 func (at place) path(file string) string {
+	file = strings.TrimPrefix(file, "$PWD/")
 	switch {
 	case strings.Contains(file, "$"), !filepath.IsAbs(file) && at.dir == "":
 		return ""

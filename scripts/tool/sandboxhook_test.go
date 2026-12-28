@@ -74,6 +74,7 @@ func TestSandboxHook(t *testing.T) {
 		{"cd $X; scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
 		{"cd W/; (cd M/; ls); scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
 		{"cd W/; bash -c 'scripts/isolate.sh check . -- go test'", "scripts/isolate.sh"},
+		{"cd W/; $PWD/scripts/isolate.sh check . -- go test", "$PWD/scripts/isolate.sh"},
 		{"$X/scripts/isolate.sh check . -- go test", "$X/scripts/isolate.sh"},
 
 		{"cd W/; ../main/scripts/isolate.sh check . -- go test", ""},
@@ -81,6 +82,7 @@ func TestSandboxHook(t *testing.T) {
 		{"cd $X; cd M/ && scripts/isolate.sh check . -- go test", ""},
 		{"n=$(cd W/ && ls); (cd W/; ls); scripts/isolate.sh check . -- go test", ""},
 		{"L/scripts/isolate.sh check . -- go test", ""},
+		{"\"$PWD/scripts/isolate.sh\" check . -- go test", ""},
 		{"scripts/isolate.sh check $S/wt -- go test ./tests", ""},
 		{"M/scripts/isolate.sh check wt -- bash -c 'go build ./x && ./chidoli run a.chi; ./interp b'", ""},
 		{"scripts/orchestrate-lock.sh hold $T 60 -- env A=b scripts/isolate.sh check wt -- go test > log 2>&1; tail log", ""},

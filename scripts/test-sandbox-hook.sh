@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tests that the hook of the sandbox (.claude/hooks/sandbox.sh) refuses a
-# harmless command whenever it cannot work, in a throw-away repository, with
-# the command of .claude/settings.json. Run by scripts/check-docs.sh every
-# time, so CI notices a hook that would let everything through also when
-# neither scripts/ nor .claude/ changed; it takes a few seconds. What the
-# hook refuses when it works: scripts/tool/sandboxhook_test.go.
+# harmless command when something it needs is missing or fails, in a
+# throw-away repository, with the command of .claude/settings.json; and runs
+# scripts/tool/sandboxhook_test.go: what the hook refuses when it works, and
+# the settings. That Claude Code obeys them cannot be tested here. Run by
+# scripts/check-docs.sh every time, so by CI for every pull request, also
+# when nothing of the hook changed; it takes a few seconds.
 # Usage: scripts/test-sandbox-hook.sh
 set -euo pipefail
 
@@ -24,6 +25,7 @@ git worktree add -q --detach "$linked"
 command=$(sed -n 's/^ *"command": "\(.*\)",$/\1/p' "$src/.claude/settings.json" | sed 's/\\"/"/g')
 
 failed=0
+if (cd "$src" && go test ./scripts/tool -run '^TestSandboxHook'); then echo "ok   the tests in Go"; else echo "FAIL the tests in Go"; failed=1; fi
 # expect <status> <name> <shell command> [<project folder>]: what the command
 # of the settings makes of it, started in that folder (default: the main one).
 expect() { expect_input "$1" "$2" "{\"cwd\":\"${4:-$main}\",\"tool_input\":{\"command\":\"$3\"}}" "${4:-$main}"; }
