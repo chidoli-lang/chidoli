@@ -1,6 +1,6 @@
 # 11. Run-time stops
 
-**11.1** A stop ends the program immediately, unless it happens in an attempt (34.6). The implementation flushes
+**11.1** A stop ends the program immediately, unless an attempt catches it (34.4, 34.6). The implementation flushes
 everything already written to standard output, writes one line to standard
 error (13.2), and exits with code **101**. No further code runs.
 
@@ -54,7 +54,7 @@ Expressions inside a type written in `f`, such as the length in
 `let a: [4194304]i32`, are evaluated at compile time (6.9) and add nothing.
 The cost is computed on the source as written: every other
 expression occurrence counts, even where an implementation stores nothing
-extra. For example, `var a: [4]i32 = zeroed()` adds 16 for `a` and 16 for
+extra; the call in an attempt counts too, beside the attempt itself. For example, `var a: [4]i32 = zeroed()` adds 16 for `a` and 16 for
 `zeroed()`, `x + 1` adds the sizes of `x`, `1` and `x + 1`, `p.x` adds only
 the size of `p.x`, a literal with a folded `-` (6.3) is one expression,
 `place = e` and `place op= e` count the expressions in `place`'s indices

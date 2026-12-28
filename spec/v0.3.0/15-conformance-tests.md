@@ -73,7 +73,7 @@ a `stop` or `run` test is compared, not whether it is. The external functions th
 
 - The compiler and the interpreter each run it with `--replay` of this record, without `--virtual-clock`, with the same pass conditions.
 - If the record has no `call` line, the run called no external function, and the interpreter also runs the test as every other.
-- If it has one, both also replay the record cut off before its first `call` line, and must stop with R0601 at that call with the same standard output. The interpreter without `--replay` must
+- If it has one, both also replay the record cut off before its first `call` line, and must stop with R0601 at that call, after the caught stops before it, with the same standard output. The interpreter without `--replay` must
   exit with code 2 with exactly this standard output.
 
 **15.4** A `compile-error` test contains exactly one error, except a test

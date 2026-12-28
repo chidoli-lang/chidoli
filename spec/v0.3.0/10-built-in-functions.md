@@ -295,7 +295,7 @@ and reads the slot of `h` only if they are equal. If `h` is stale for `p`
   the last one, the element of the last row moves to row `r` and keeps its
   slot. The generation of the removed element's slot goes up by 1. If it is now 4,294,967,295,
   the slot is **retired**: it is not free, and no handle finds
-  anything in it, for as long as no `restore` gives back an earlier state (32.4). Otherwise the slot is freed.
+  anything in it, for as long as no `restore` or discarded attempt gives back an earlier state (32.4, 34.5). Otherwise the slot is freed.
 
 `handle_at(p, i)` evaluates `p`, then `i`, stops with **R0201** if `i < 0`
 or `i >= p.rows.len`, and otherwise gives the handle of the element at row

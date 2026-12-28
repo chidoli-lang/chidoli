@@ -205,7 +205,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `worlds: Pool[World]` at `World`, a field `world: World`, and
 `var o: Option[World]` at `World`.
 
-**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3 and 32.3
+**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3, 32.3 and 34.3
 only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 32 for `Saves[T]`, 40 for
 `Pool[T]` and `Map[K, V]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The

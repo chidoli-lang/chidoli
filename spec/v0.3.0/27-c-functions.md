@@ -3,7 +3,7 @@
 This section goes on from 3.21, 10.9, 18 and 19.
 
 **27.1** Types. A **C value** is a value of a numeric primitive type, of `Vec2`, `Vec3` or `Vec4`, of a distinct type with a numeric base type, of an array type with a length of at
-least 1 whose elements are C values, or of a struct that is not generic and has at least one field, all fields C values. A **C value with `bool`** may
+least 1 whose elements are C values, or of a struct that is not generic and has at least one field, all fields C values. `Stop` (34.1) is none. A **C value with `bool`** may
 also have `bool` and distinct types with the base type `bool` in these places. Arrays and slices are here never those by column (21): they are no C values, at any
 depth. The types of an external function are:
 
