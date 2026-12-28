@@ -108,8 +108,8 @@ retrying only the part not yet written.
   program runs. It need not detect compile errors;
   its behavior on a program the compiler rejects is unspecified.
 - For an accepted program run with `--virtual-clock` that calls no external function in this run, whether it declares some or not, the two must agree
-  exactly on: the exit code, standard output, and the first line of standard
-  error (stop code, path, line and column). The message text after the column
+  exactly on: the exit code, standard output, and the line of every stop on standard
+  error, caught or not (34.6), in their order (stop code, path, line and column). The message text after the column
   may differ.
 - A run that calls external functions is compared by its record. For every accepted program and every record, also if the program calls only `clock_ns()` or nothing from outside, the two must agree exactly on
   the same things when both run with `--replay` of the same record (section 18). This includes a record that ends too early, has lines left or does not fit a call (R0601, R0602), and one that 18.4 refuses before the program

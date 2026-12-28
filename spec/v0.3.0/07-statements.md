@@ -305,7 +305,7 @@ run before the outer one's. The order on leaving is:
 
 At the end of a block and after a `break`, a `continue` or a `return` without a value, only step 2 applies, to the blocks that are left.
 
-A stop (section 11) runs no registered call.
+A stop (section 11) runs no registered call, also if an attempt catches it (34.4).
 
 Accepted, prints `1`, `3`, `2` and `9`:
 

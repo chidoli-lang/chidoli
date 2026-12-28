@@ -111,7 +111,8 @@ Each pool also has a **lowest generation**, 1 when it is made. It is no part of 
 
 - `insert` stops with R0506 if the lowest generation is 4,294,967,295, also if a slot is free. Otherwise, if the generation of the slot that it takes is less than the lowest generation, it first becomes the lowest generation (10.10).
 - `restore` gives `world` the saved state, and sets the lowest generation of each of its pools to one more than the highest generation that a handle given by `insert` for this pool has had until then in this run; if there was
-  no such `insert`, it stays 1. So it never becomes less, and it stays the same if nothing was inserted into the pool since the last `restore`.
+  no such `insert`, it stays 1. So it never becomes less, and it stays the same if nothing was inserted into the pool since it was last set.
+- An attempt that is discarded sets the lowest generation of each pool that it puts back in the same way (34.5).
 - Nothing else changes a lowest generation.
 
 It follows, for every program and any order of calls:

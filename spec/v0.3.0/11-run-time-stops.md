@@ -1,6 +1,6 @@
 # 11. Run-time stops
 
-**11.1** A stop ends the program immediately. The implementation flushes
+**11.1** A stop ends the program immediately, unless it happens in an attempt (34.6). The implementation flushes
 everything already written to standard output, writes one line to standard
 error (13.2), and exits with code **101**. No further code runs.
 
@@ -17,7 +17,7 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0401 | Stack budget exceeded | The callee's name at the call |
 | R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10, 25.4, 32.3) | `arena`, or the name of the built-in |
 | R0502 | Arena budget exceeded (11.6) | `arena` |
-| R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4, 32.3) | The name of the built-in |
+| R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4, 32.3, 34.3) | The name of the built-in |
 | R0504 | `append` to a full list (10.6), or `append_bytes` to one without enough room (33.2) | The name `append` or `append_bytes` |
 | R0505 | Bytes that are not valid UTF-8 (10.7) | The name `copy_string` |
 | R0506 | `insert` into a pool with no free slot, or whose generations are used up (10.10, 32.4) | The name `insert` |
@@ -44,6 +44,7 @@ cost(f) = 256
         + 16 for every argument of a parameter with `ref` or `mut`, of built-ins
           too (10.1); a place there adds nothing else but its index
           expressions
+        + 512 for every attempt (34.9)
 ```
 
 Sizes are those of 5.5 and 5.11. A call with no result type, of a user or external function or
@@ -67,7 +68,7 @@ counted, so no expression can make a real frame much larger than its cost. Paren
 `used` becomes `cost(main)`. At every call of a user function `g`, after the
 arguments are evaluated: if `used + cost(g)` exceeds the budget, the program
 stops with **R0401**; otherwise `used` grows by `cost(g)` for the duration of
-the call and shrinks again when it returns. Built-in and external functions have no cost.
+the call and shrinks again when it returns or an attempt ends it (34.5). Built-in and external functions have no cost.
 
 Accepted:
 
@@ -125,7 +126,7 @@ depend on the machine and are outside the agreement of 12.5.
 **11.8** The check of the frames, which the compiler makes in every build, unless it takes a stored result (12.9), with the sizes that the C compiler reports (`-fstack-usage`).
 
 1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
-   if there is a report with its name, each of its reports is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
+   if there is a report with its name, each of its reports, those of the functions for its attempts included (34.9), is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
    what a call uses outside the reported frame, such as the return address on x86-64, with 16-byte alignment.
 2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns, of the functions for bytes (33.6) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
@@ -141,12 +142,13 @@ The Chidoli functions to inline of item 3 are chosen one after the other, whatev
 
 - The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as the two copies of a loop do, and `f` is small: at most 100 tokens in its
   declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
+- No attempt calls `f`, and `f` has none in it (34.9).
 - Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
 - `f` fits into each function `g` whose C calls it. `need(g)` is `cost(g)` and the `need` of each different function to inline chosen so far that the C of `g` calls. With `need(f)` added, `need(g)` is at most 2 × `cost(g)`.
 - The parts for bytes of `f` fit too. `parts(g)` is the parts of `g` itself (33.6) and, for each place in the C of `g` that calls a function to inline chosen so far, the `parts` of that function. With `parts(f)` added for each place that calls `f`, `parts(g)` is at most 128 for each such `g`. If `parts(f)` is 0, this always holds.
 
 The functions wait in a queue, and the first one in it is looked at next. At the start it holds those whose C calls no Chidoli function, in the order of the bytes of their names in C. When a function is chosen, each function whose C calls it and for which
-the second condition now holds goes to the end, several of these in the order of their definitions in the C. That order, and the numbers in the names of 24.9, are left to the compiler; they are the same each time it translates the same program.
+the third condition now holds goes to the end, several of these in the order of their definitions in the C. That order, and the numbers in the names of 24.9, are left to the compiler; they are the same each time it translates the same program.
 This choice changes only how fast a program and its build are, never what the program does.
 
 A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.

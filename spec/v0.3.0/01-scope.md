@@ -1,8 +1,8 @@
 # 1. Scope
 
-## 1.1 Included in v0.2.0
+## 1.1 Included in v0.3.0
 
-Everything v0.1.0 has: primitive types, functions, value structs, fixed-size
+Everything v0.2.0 has: primitive types, functions, value structs, fixed-size
 arrays, global immutable constants, `if`, `for`, `break`, `continue`,
 `return`, assertions, bounds checks, initialization checks, checked integer
 arithmetic, explicit `copy`, the argument modes `ref` and `mut`, arenas,
@@ -23,16 +23,16 @@ pointers, a list of their declarations in C (`chidoli check --c-header`), lanes 
 `f32` that are computed together, their masks, and
 loads and stores between them and slices, one column of a column array as the
 argument for a slice, the mark `@noalloc` for functions that take no memory,
-checks that the compiler proves needless (30), and byte literals, such as
-`'#'` for the `u8` 35 (31).
-
-New in v0.2.0: saves, which hold earlier states of pools and give them back (32), and
+checks that the compiler proves needless (30), byte literals, such as
+`'#'` for the `u8` 35 (31), saves, which hold earlier states of pools and give them back (32), and
 bytes from values, for files and networks (33).
-The names `Saves`, `alloc_saves`, `save`, `restore`, `append_bytes` and `read_bytes` are now predeclared (2.6).
+
+New in v0.3.0: attempts, which call a function, put back what it changed if it fails, and go on, also after a stop (34).
+The names `Stop` and `attempt` are now predeclared (2.6).
 
 ## 1.2 Not included
 
-The following do not exist in v0.2.0. Using a word reserved for them is error
+The following do not exist in v0.3.0. Using a word reserved for them is error
 **E1004** (examples in 2.5); other uses fail as ordinary syntax, name or type
 errors.
 
@@ -40,6 +40,8 @@ errors.
 | --- | --- |
 | Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
 | A second pool as a copy of a first one, saving lists and maps with a pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
+| An allocation that fails without a stop | reconsidered when a sample needs it |
+| An attempt around a block of statements, resources in an attempt, the place of a stop as a value | not scheduled |
 | Bytes of handles, lists, maps and pools, bytes that say which type and version they are from | not scheduled |
 | Pools and lists stored by column, a column in a variable, passing a whole element of such an array as `ref` or `mut` | not scheduled |
 | Matrices, quaternions, vectors of other types than `f32`, sine and cosine | not scheduled |
@@ -61,7 +63,7 @@ errors.
 
 ## 1.3 Platforms
 
-v0.2.0 supports Linux and macOS on x86-64 and AArch64, built with Clang or
+v0.3.0 supports Linux and macOS on x86-64 and AArch64, built with Clang or
 GCC. On all four, bytes have 8 bits, `float` and `double` are IEEE 754
 binary32 and binary64, and the type layout of section 5.5 holds. Other
 platforms are out of scope.
@@ -70,4 +72,4 @@ platforms are out of scope.
 
 The direction of the syntax of later features is fixed in
 [`docs/design/syntax.md`](../../docs/design/syntax.md). None of it is part of
-v0.2.0, and a v0.2.0 implementation must not accept any of it.
+v0.3.0, and a v0.3.0 implementation must not accept any of it.

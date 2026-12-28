@@ -61,6 +61,7 @@ each must do and where they must agree.
 | [31. Byte literals](31-byte-literals.md) |
 | [32. Saves](32-saves.md) |
 | [33. Bytes from values](33-bytes.md) |
+| [34. Attempts](34-attempts.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |
@@ -71,3 +72,4 @@ each must do and where they must agree.
 | [Appendix H. Game sample: the game](appendix-h-game-sample.md) |
 | [Appendix I. Game sample: the screen](appendix-i-game-sample-screen.md) |
 | [Appendix J. Game sample: going back and saving](appendix-j-game-sample-saves.md) |
+| [Appendix K. Order book sample](appendix-k-order-book-sample.md) |

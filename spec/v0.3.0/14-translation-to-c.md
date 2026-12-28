@@ -219,8 +219,8 @@ runtime defines `__ubsan_default_options` to return
 conformance suite with AddressSanitizer (14.7).
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
-`--sanitize`. Any difference in output, standard error's whole first line
-(message included) or exit code between them, or any exit code 102, is a compiler bug,
+`--sanitize`. Any difference in output, standard error
+(messages included) or exit code between them, or any exit code 102, is a compiler bug,
 except what 12.5 leaves to the machine (exit codes 103 and 104).
 
 **14.12** Source positions. The C contains `#line <n> "<path>"` directives so

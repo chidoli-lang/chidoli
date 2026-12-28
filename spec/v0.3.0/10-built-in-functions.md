@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2), `append_bytes` and `read_bytes` (33) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), those for maps (25.3), those for saves (32.2), `append_bytes` and `read_bytes` (33), `attempt` (34) and those for lanes and masks (28.4, 28.5). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form, as it does for `select` (28.5):
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
