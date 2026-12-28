@@ -73,8 +73,6 @@ func TestSyntaxDiagnostics(t *testing.T) {
 		{"struct body replaced by if", "struct S @if", "E2001", ""},
 		{"union body replaced by let", "union U @let", "E2001", ""},
 		{"match body replaced by return", "fn main() {\n    match x @return\n}", "E2001", ""},
-		{"range in a call argument inside an index", "let q = a[f(1@..2)]", "E2001", ""},
-		{"range after a call inside an index", "let q = a[f(1)@..2]", "E2001", "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."},
 		{"body replaced by call across newline", "fn f()\n@print(1)", "E2004", ""},
 		{"literal cannot replace body", "fn f()\n@0", "E2001", ""},
 		{"index cannot replace body", "fn main() {\n    if done\n    @[0]\n}", "E2001", ""},

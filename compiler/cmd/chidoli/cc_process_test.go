@@ -46,7 +46,7 @@ func TestCCompilerProcessGroup(t *testing.T) {
 			cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
-trap '' INT TERM HUP
+trap '' INT TERM HUP QUIT
 : > "$TMPDIR/driver.tmp"
 printf 'driver stdout\n'
 printf 'driver stderr\n' >&2
@@ -192,8 +192,8 @@ func TestCCompilerFixtureTool(t *testing.T) {
 	if os.Getenv("CHIDOLI_CC_TOOL") == "" {
 		return
 	}
-	// Go installs its own SIGTERM disposition during startup.
-	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	// Go installs its own SIGTERM and SIGQUIT dispositions during startup.
+	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT)
 	continued := make(chan os.Signal, 1)
 	signal.Notify(continued, syscall.SIGCONT)
 	defer signal.Stop(continued)
