@@ -1,0 +1,6 @@
+// rule: 34.1, 27.1
+// expect: compile-error E4020 line 4 column 31
+
+extern "log" fn log(stop: ref Stop)
+
+fn main() {}

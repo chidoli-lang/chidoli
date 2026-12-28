@@ -1,0 +1,25 @@
+// rule: 34.8
+// expect: run
+// stdout:
+// 15
+// end
+
+@noalloc
+fn bump(x: mut i64, d: i64) -> i64 {
+    x += d
+    return x
+}
+
+fn main() {
+    arena mem(8) {
+        var x: i64 = 10
+        match attempt(mut mem, bump(mut x, 5)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}

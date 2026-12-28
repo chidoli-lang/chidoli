@@ -1,0 +1,13 @@
+// rule: 34.3, 34.11
+// expect: stop R0102 line 11 column 40
+
+fn id(n: i64) -> i64 {
+    return n
+}
+
+fn main() {
+    arena mem(16) {
+        let z: i64 = 0
+        let r = attempt(mut mem, id(10 / z))
+    }
+}

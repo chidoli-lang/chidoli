@@ -31,10 +31,13 @@ func appendWeak[T any](s []weak.Pointer[T], p *T) []weak.Pointer[T] {
 }
 
 type arenaObj struct {
-	capacity int64
-	used     int64
-	closed   bool
-	mem      *memObj
+	capacity     int64
+	used         int64
+	closed       bool
+	mem          *memObj
+	mems         []*memObj // memObjs created for active attempts on this arena
+	attemptDepth int
+	allocCount   uint64
 	// Weak pointers let out-of-scope pools and maps be collected while the
 	// arena is open, while still clearing tables of live ones on close.
 	pools []weak.Pointer[poolObj]
@@ -45,6 +48,9 @@ type arenaObj struct {
 func checkArena(mem *memObj) {
 	if mem == nil {
 		internalf("access through uninitialized view or place")
+	}
+	if mem.discarded {
+		internalf("access through view from discarded attempt")
 	}
 	if mem.arena != nil && mem.arena.closed {
 		internalf("access through closed arena")
@@ -108,6 +114,7 @@ func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ra
 func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) [3]int64 {
 	starts, newUsed := ev.planArena(ar, n, negMsg, pos, ranges...)
 	ar.used = newUsed
+	ar.allocCount++
 	return starts
 }
 

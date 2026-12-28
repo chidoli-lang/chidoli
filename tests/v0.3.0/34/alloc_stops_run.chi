@@ -1,0 +1,128 @@
+// rule: 34.4, 34.5, 34.11
+// expect: run
+// caught: stop R0501 line 24 column 5
+// caught: stop R0502 line 24 column 5
+// caught: stop R0501 line 31 column 20
+// caught: stop R0503 line 31 column 20
+// caught: stop R0501 line 36 column 20
+// caught: stop R0503 line 36 column 20
+// caught: stop R0501 line 41 column 24
+// caught: stop R0503 line 41 column 24
+// caught: stop R0501 line 46 column 24
+// caught: stop R0503 line 46 column 24
+// caught: stop R0501 line 51 column 28
+// caught: stop R0503 line 51 column 28
+// caught: stop R0501 line 56 column 31
+// caught: stop R0503 line 56 column 31
+// caught: stop R0503 line 61 column 18
+// caught: stop R0301 line 69 column 17
+// stdout:
+// ok
+// end
+
+fn bad_arena(cap: i64) -> i64 {
+    arena x(cap) {
+        return 1
+    }
+    return 0
+}
+
+fn bad_zeroed(a: mut Arena, n: i64) -> i64 {
+    let s: []i64 = alloc_zeroed(mut a, n)
+    return s.len
+}
+
+fn bad_filled(a: mut Arena, n: i64) -> i64 {
+    let s: []i64 = alloc_filled(mut a, n, 1)
+    return s.len
+}
+
+fn bad_list(a: mut Arena, n: i64) -> i64 {
+    let l: List[i64] = alloc_list(mut a, n)
+    return l.len
+}
+
+fn bad_pool(a: mut Arena, n: i64) -> i64 {
+    let p: Pool[i64] = alloc_pool(mut a, n)
+    return p.rows.len
+}
+
+fn bad_map(a: mut Arena, n: i64) -> i64 {
+    let m: Map[i64, i64] = alloc_map(mut a, n)
+    return m.keys.len
+}
+
+fn bad_saves(a: mut Arena, p: ref Pool[i64], n: i64) -> i64 {
+    let s: Saves[Pool[i64]] = alloc_saves(mut a, p, n)
+    return 1
+}
+
+fn bad_copy_str(a: mut Arena, b: ref []u8) -> i64 {
+    let s: str = copy_string(mut a, b)
+    return s.len
+}
+
+fn deep_arenas_stop() -> i64 {
+    arena a1(268435456) {
+        arena a2(268435456) {
+            arena a3(268435456) {
+                assert(false)
+            }
+        }
+    }
+    return 0
+}
+
+fn expect_stop(r: Result[i64, Stop], code: i64) {
+    match r {
+        Ok(v) {
+            assert(false)
+        }
+        Err(stop) {
+            assert(stop.code == code)
+        }
+    }
+}
+
+fn main() {
+    arena att(64) {
+        arena tiny(4) {
+            arena pmem(64) {
+                let p: Pool[i64] = alloc_pool(mut pmem, 1)
+                let bytes: [8]u8 = [65, 66, 67, 68, 69, 70, 71, 72]
+
+                expect_stop(attempt(mut att, bad_arena(-1)), 501)
+                expect_stop(attempt(mut att, bad_arena(1073741824)), 502)
+
+                expect_stop(attempt(mut att, bad_zeroed(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_zeroed(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_filled(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_filled(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_list(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_list(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_pool(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_pool(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_map(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_map(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_saves(mut tiny, p, -1)), 501)
+                expect_stop(attempt(mut att, bad_saves(mut tiny, p, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_copy_str(mut tiny, bytes)), 503)
+
+                // Three nested arenas (768 MiB total) left open on stop must all close.
+                expect_stop(attempt(mut att, deep_arenas_stop()), 301)
+            }
+        }
+        // Verify arena budget was fully restored: 1 GiB - 64 bytes fits now.
+        arena big(1073741760) {
+            let b: []u8 = alloc_zeroed(mut big, 1)
+            assert(b.len == 1)
+        }
+    }
+    print("ok")
+}

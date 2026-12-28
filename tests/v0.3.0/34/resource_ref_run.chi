@@ -1,0 +1,36 @@
+// rule: 34.7
+// expect: run
+// stdout:
+// 1
+// end
+
+resource File
+
+fn measure(file: ref File) -> i64 {
+    return 42
+}
+
+fn use_it(opt: move Option[File]) -> i64 {
+    match move opt {
+        Some(file) {
+            arena mem(8) {
+                match attempt(mut mem, measure(file)) {
+                    Ok(n) {
+                        return n
+                    }
+                    Err(stop) {
+                        return stop.code
+                    }
+                }
+            }
+        }
+        None {
+            return 1
+        }
+    }
+}
+
+fn main() {
+    let none: Option[File] = None
+    print(use_it(move none))
+}

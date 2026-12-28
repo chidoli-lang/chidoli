@@ -1,0 +1,134 @@
+// rule: 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 46 column 5
+// caught: stop R0301 line 53 column 5
+// caught: stop R0301 line 60 column 5
+// stdout:
+// ok
+// end
+
+struct Pair {
+    a: i64
+    b: f32
+}
+
+struct Pt {
+    x: f32
+    y: f32
+}
+
+union Tag {
+    Empty
+    Num(i64)
+}
+
+fn mutate_all(
+    n: mut i64,
+    p: mut Pair,
+    arr: mut [4]i32,
+    u: mut Tag,
+    sl: mut []f32,
+    soas: mut soa []Pt,
+    ls: mut List[u8],
+) -> i64 {
+    n = 999
+    p.a = -1
+    p.b = 9.5
+    arr[0] = 100
+    arr[3] = 400
+    u = Tag.Empty
+    let v4: f32x4 = filled(7.0)
+    store4(mut sl, 0, v4)
+    soas[0].x = -1.0
+    soas[1].y = -2.0
+    clear(mut ls)
+    append_bytes(mut ls, i32(123456))
+    assert(false)
+    return 0
+}
+
+fn mutate_two_fields(a: mut i64, b: mut f32) -> i64 {
+    a += 50
+    b += 5.0
+    assert(false)
+    return 0
+}
+
+fn mutate_two_cols(xs: mut []f32, ys: mut []f32) -> i64 {
+    xs[0] = 99.0
+    ys[1] = 88.0
+    assert(false)
+    return 0
+}
+
+fn main() {
+    arena storage(1024) {
+        arena att(1024) {
+            var n: i64 = 42
+            var p = Pair{a: 10, b: 2.5}
+            var arr: [4]i32 = [1, 2, 3, 4]
+            var u = Tag.Num(77)
+            var sl: []f32 = alloc_filled(mut storage, 4, 1.5)
+            sl[2] = 3.5
+            var soas: soa []Pt = alloc_zeroed(mut storage, 2)
+            soas[0].x = 1.0
+            soas[0].y = 2.0
+            soas[1].x = 3.0
+            soas[1].y = 4.0
+            var ls: List[u8] = alloc_list(mut storage, 8)
+            append(mut ls, 10)
+            append(mut ls, 20)
+            append(mut ls, 30)
+
+            match attempt(mut att, mutate_all(mut n, mut p, mut arr, mut u, mut sl, mut soas, mut ls)) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    assert(stop.code == 301)
+                }
+            }
+
+            assert(n == 42)
+            assert(p.a == 10 and p.b == 2.5)
+            assert(arr[0] == 1 and arr[1] == 2 and arr[2] == 3 and arr[3] == 4)
+            match u {
+                Tag.Empty {
+                    assert(false)
+                }
+                Tag.Num(v) {
+                    assert(v == 77)
+                }
+            }
+            assert(sl[0] == 1.5 and sl[1] == 1.5 and sl[2] == 3.5 and sl[3] == 1.5)
+            assert(soas[0].x == 1.0 and soas[0].y == 2.0 and soas[1].x == 3.0 and soas[1].y == 4.0)
+            assert(ls.len == 3 and ls[0] == 10 and ls[1] == 20 and ls[2] == 30)
+            // Verify list works normally afterward (exact capacity/length).
+            append(mut ls, 40)
+            assert(ls.len == 4 and ls[3] == 40)
+
+            // Two arguments that are fields of one variable.
+            match attempt(mut att, mutate_two_fields(mut p.a, mut p.b)) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    assert(stop.code == 301)
+                }
+            }
+            assert(p.a == 10 and p.b == 2.5)
+
+            // Two arguments that are columns of one column slice.
+            match attempt(mut att, mutate_two_cols(mut soas.x, mut soas.y)) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    assert(stop.code == 301)
+                }
+            }
+            assert(soas[0].x == 1.0 and soas[0].y == 2.0 and soas[1].x == 3.0 and soas[1].y == 4.0)
+        }
+    }
+    print("ok")
+}

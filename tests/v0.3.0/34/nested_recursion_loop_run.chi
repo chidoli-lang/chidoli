@@ -1,0 +1,62 @@
+// rule: 34.4, 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 35 column 9
+// caught: stop R0301 line 35 column 9
+// caught: stop R0301 line 35 column 9
+// stdout:
+// 5
+// 8
+// 9
+// end
+
+fn rec(acc: mut i64, n: i64) -> i64 {
+    if n == 0 {
+        return acc
+    }
+    acc += n
+    arena sub(16) {
+        match attempt(mut sub, rec(mut acc, n - 1)) {
+            Ok(v) {}
+            Err(stop) {}
+        }
+    }
+    if n == 2 or n == 4 {
+        assert(false)
+    }
+    return acc
+}
+
+fn loop_step(sum: mut i64, i: i64) -> i64 {
+    sum += i
+    if i % 2 == 0 {
+        assert(false)
+    }
+    return sum
+}
+
+fn main() {
+    var acc: i64 = 0
+    arena a(16) {
+        match attempt(mut a, rec(mut acc, 5)) {
+            Ok(v) {}
+            Err(stop) {}
+        }
+        print(acc)
+        match attempt(mut a, rec(mut acc, 3)) {
+            Ok(v) {}
+            Err(stop) {}
+        }
+        print(acc)
+        var sum: i64 = 0
+        for i in 0..6 {
+            match attempt(mut a, loop_step(mut sum, i)) {
+                Ok(v) {}
+                Err(stop) {}
+            }
+        }
+        print(sum)
+    }
+}

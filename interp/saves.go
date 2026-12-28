@@ -2,7 +2,6 @@ package interp
 
 import (
 	"fmt"
-	"math"
 )
 
 // savesPoolLayout describes the byte ranges of one pool within a single place
@@ -182,17 +181,7 @@ func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bo
 
 	// Update each pool's lowest generation before restoring its state (32.4, 32.7).
 	for _, p := range pools {
-		low := p.lowGen
-		for _, sl := range p.slots {
-			g := sl.gen
-			if sl.live && g < math.MaxUint32 {
-				g++
-			}
-			if g > low {
-				low = g
-			}
-		}
-		p.lowGen = low
+		p.raiseLowGen()
 	}
 
 	base := s.placeOff(idx)

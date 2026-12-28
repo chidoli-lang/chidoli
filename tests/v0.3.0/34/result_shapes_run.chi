@@ -1,0 +1,70 @@
+// rule: 34.4, 34.11
+// expect: run
+// stdout:
+// ok
+// end
+
+union Custom {
+    Err(i64)
+    None
+}
+
+fn give[T](x: mut i64, val: T) -> T {
+    x += 10
+    return val
+}
+
+fn give_ok_err(x: mut i64) -> Result[Result[i64, i64], i64] {
+    x += 10
+    let inner: Result[i64, i64] = Err(1)
+    return Ok(inner)
+}
+
+fn give_some_none(x: mut i64) -> Option[Option[i64]] {
+    x += 10
+    let inner: Option[i64] = None
+    return Some(inner)
+}
+
+fn main() {
+    arena a(64) {
+        var x: i64 = 1
+
+        // Generic T = Result[i64, i64]: Err discards, Ok keeps.
+        let r_err: Result[i64, i64] = Err(5)
+        let a1 = attempt(mut a, give(mut x, r_err))
+        assert(x == 1)
+
+        let r_ok: Result[i64, i64] = Ok(5)
+        let a2 = attempt(mut a, give(mut x, r_ok))
+        assert(x == 11)
+
+        // Generic T = Option[i64]: None discards, Some keeps.
+        let o_none: Option[i64] = None
+        let a3 = attempt(mut a, give(mut x, o_none))
+        assert(x == 11)
+
+        let o_some: Option[i64] = Some(5)
+        let a4 = attempt(mut a, give(mut x, o_some))
+        assert(x == 21)
+
+        // Generic T = i64: keeps.
+        let a5 = attempt(mut a, give(mut x, 99))
+        assert(x == 31)
+
+        // Nested Ok(Err(1)) and Some(None): outer is Ok/Some, so both keep!
+        let a6 = attempt(mut a, give_ok_err(mut x))
+        assert(x == 41)
+
+        let a7 = attempt(mut a, give_some_none(mut x))
+        assert(x == 51)
+
+        // User union with cases named Err and None: never discards!
+        let a8 = attempt(mut a, give(mut x, Custom.Err(1)))
+        assert(x == 61)
+
+        let a9 = attempt(mut a, give(mut x, Custom.None))
+        assert(x == 71)
+    }
+    print("ok")
+}

@@ -484,6 +484,9 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			return rd.Resolved
 		}
 		if t.Module == "" {
+			if t.Name == "Stop" {
+				return TypeStop
+			}
 			if vt := VectorType(t.Name); vt != nil {
 				return vt
 			}
@@ -1464,7 +1467,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 			}
 			st = c.resolveStruct(sd)
 		} else if x.Module == "" {
-			if vt := VectorType(x.Name); vt != nil {
+			if x.Name == "Stop" {
+				st = TypeStop
+			} else if vt := VectorType(x.Name); vt != nil {
 				st = vt
 			} else {
 				failf("E3001: unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
@@ -2233,6 +2238,28 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4020: read_bytes() element type is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
+	case CallAttempt:
+		if at := args[0].GetType(); at == nil || at.Kind != TyArena {
+			pos := exprPos(args[0])
+			failf("E4001: attempt() first argument must be Arena at %d:%d", pos.Line, pos.Col)
+		}
+		inner, ok := args[1].(*CallExpr)
+		if !ok {
+			pos := exprPos(args[1])
+			failf("E4036: attempt() second argument must be a call at %d:%d", pos.Line, pos.Col)
+		}
+		resTyp := c.checkCall(inner, nil)
+		if inner.Kind != CallUser {
+			pos := exprPos(args[1])
+			failf("E4036: attempt() target must be a user function at %d:%d", pos.Line, pos.Col)
+		}
+		if resTyp == nil {
+			failf("E4017: attempt() function has no result at %d:%d", inner.NamePos.Line, inner.NamePos.Col)
+		}
+		if resTyp.IsResourceType() {
+			failf("E4020: attempt() function returns a resource type at %d:%d", inner.NamePos.Line, inner.NamePos.Col)
+		}
+		call.Typ = NewResultType(resTyp, TypeStop)
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}
@@ -2467,6 +2494,9 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 		return cost + exprCost(cur, false, placeVisits)
 	case *CallExpr:
 		cost := self
+		if x.Kind == CallAttempt {
+			cost += 512
+		}
 		for i, arg := range x.Args {
 			switch m := callArgMode(x, i); m {
 			case argValue:

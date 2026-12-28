@@ -1,0 +1,12 @@
+// rule: 34.2
+// expect: compile-error E4021 line 10 column 25
+
+fn f() -> i64 {
+    return 1
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(storage, f())
+    }
+}

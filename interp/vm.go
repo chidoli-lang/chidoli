@@ -129,6 +129,10 @@ func (ev *evaluator) closeLastArena() {
 		}
 	}
 	ar.saves = nil
+	for _, m := range ar.mems {
+		m.buf = nil
+	}
+	ar.mems = nil
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
 		ar.mem.buf = nil
@@ -251,7 +255,11 @@ func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
 }
 
 func (ev *evaluator) exec() {
-	for len(ev.frames) > 0 {
+	ev.execUntil(0)
+}
+
+func (ev *evaluator) execUntil(baseFrames int) {
+	for len(ev.frames) > baseFrames {
 		fr := &ev.frames[len(ev.frames)-1]
 		ins := fr.code[fr.pc]
 		fr.pc++
@@ -807,6 +815,9 @@ func (ev *evaluator) exec() {
 			if ins.extra.ext.ReturnType != nil {
 				ev.pushOp(res)
 			}
+
+		case opAttempt:
+			ev.execAttempt(ins)
 
 		case opQuestion:
 			// Some or Ok gives its payload and jumps on. None or Err makes the
