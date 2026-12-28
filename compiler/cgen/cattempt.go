@@ -66,9 +66,10 @@ func (g *generator) attemptCall(n *ast.Call, t check.Type) string {
 	return r
 }
 
-// The cursor is local. Even a failure in the last reservation leaves the
-// arena untouched. On discard the same walk restores headers before using
-// their lengths. Nothing in this frame is changed between setjmp and a stop.
+// The cursor is local. A failed reservation leaves used unchanged, and
+// earlier copies are in the unused tail where no live view can reach them.
+// On discard the same walk restores headers before using their lengths.
+// Nothing in this frame is changed between setjmp and a stop.
 func (g *generator) emitAttempt(n *ast.Call) {
 	call, fn, b, names := g.attempted(g.body, n)
 	result := g.body.Expression(n).Type
@@ -83,27 +84,27 @@ func (g *generator) emitAttempt(n *ast.Call) {
 			g.snapshot(&parts, b.Resolve(p.Type), "args->"+user(p.Name.Text))
 		}
 	}
+	walk := parts.String()
+	if walk == "" {
+		walk = "chd_snapshot_part(&s, 0, 0, 0);\n"
+	}
 	g.emitColumnHelpers()
 	at := n.Callee.Position
 	out := g.code
 	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out) {\n", attemptName(g.owner, n), params, g.cType(result))
-	fmt.Fprintf(out, `chd_snapshot s = {*a, %d, %d, CHD_MEASURE};
+	fmt.Fprintf(out, `chd_snapshot s = {*a, %d, %d, CHD_COPY};
 int64_t start = a->used, opened = chd_open, top = chd_top;
 uint64_t used = chd_used;
 jmp_buf here;
 jmp_buf *outer = chd_handler;
 for (;;) {
-s.cursor.used = start;
-chd_snapshot_part(&s, 0, 0, 0);
+s.cursor.used = chd_align_up(start, 8);
 %sif (s.phase == CHD_DISCARD) break;
-if (s.phase == CHD_MEASURE) {
-    s.phase = CHD_COPY;
-    continue;
-}
+a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
-`, g.stopLine(at), at.Column, parts.String())
+`, g.stopLine(at), at.Column, walk)
 	g.chargeCall(call.Callee.Position, "chd_used", names.cost, func(_ lexer.Position, format string, args ...any) {
 		fmt.Fprint(out, "    ")
 		fmt.Fprintf(out, format, args...)
@@ -134,6 +135,7 @@ if (_setjmp(here) == 0) {
 s.phase = CHD_DISCARD;
 }
 chd_handler = outer;
+a->used = start;
 }
 `, g.taggedPayload(result, 1).access(), user("code"))
 	g.sourceLine = 0

@@ -45,7 +45,7 @@ live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists 
 | `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
 | `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
-| `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | none | none |
+| `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -56,8 +56,7 @@ cannot be compared across the v0.1.0 length-0 guard change, which changed its
 inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload except `attempts`, which is recorded only
-([why](../../docs/design/syntax-v0.3.0.md#what-it-costs)). The figures against unchecked C (`1.10x` for float-heavy workloads,
+workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
@@ -121,21 +120,22 @@ sections 14.7 and 14.9 not replicated in C:
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
   `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
-  `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
+  `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9), which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
-  inline a helper in the baselines only; that makes the targets harder to meet.
+  inline a helper in the baselines only, which makes the targets harder to meet.
 - The arena of each frame in `sprites` has the budget check of `arena`, but the C
-  takes its memory from one buffer: a test and an addition less in each frame.
+  takes its memory from one buffer: a test and an addition less.
 - `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
-  the baselines link an object compiled with the flags above.
+  the baselines link one compiled with the flags above.
 - The map of `maps` in C stores the mask of its table; the struct of 25.6 has no
   room for one, so Chidoli works it out from `cap`. The hash (one multiplication)
-  and the linear search are the C's own choice, as 25.6 leaves them to Chidoli's
-  compiler. The mask makes the target harder. Compare the two again when the
+  and the linear search are the C's own choice (25.6). The mask makes the target harder. Compare again when the
   compiler's map changes.
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
   lets the compiler do the same.
-- In `attempts`, C copies and restores by hand. Checked C catches no stop: the
-  ratio includes `_setjmp` and a call that is not inlined (34.9).
+- In `attempts`, C copies and restores by hand. Checked C recovers as well,
+  with `_setjmp` in a `noinline` function (34.9). The step opens no arena, so
+  `chd_open` and `chd_top` are not kept; none stops when timed, so a caught
+  stop has no number and no line.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

@@ -7,10 +7,14 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef CHD_CUSTOM_STOP
+static _Noreturn void stop_now(void);
+#else
 static _Noreturn void stop_now(void) {
     fflush(stdout);
     _Exit(101);
 }
+#endif
 
 static int64_t clock_ns(void) {
     struct timespec ts;
