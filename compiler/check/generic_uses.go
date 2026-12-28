@@ -61,24 +61,20 @@ func (c *checker) collectUses() *Diagnostics {
 		}
 		var types []*checkedType
 		var uses []*checkedType
-		var functions []*checkedType
 		if !c.walkUses(root.typ, seen, func(t *checkedType) {
-			if t.functionUse() {
-				functions = append(functions, t)
-				uses = append(uses, t)
-				return
-			}
-			types = append(types, t)
 			if g := t.generic; g != nil {
 				uses = append(uses, t)
+				if t.functionUse() {
+					return
+				}
 				for _, col := range g.columns {
 					c.useColumn(col, root.at)
 				}
 			}
+			types = append(types, t)
 		}, &budget, false) {
 			return useLimit(root.at)
 		}
-		var layoutError string
 		// Early layout order can differ from origin order. The entire
 		// closure now fits and its generic members are already specialized.
 		for _, t := range types {
@@ -87,19 +83,16 @@ func (c *checker) collectUses() *Diagnostics {
 				t.layoutLimited = false
 			}
 		}
-		for _, t := range types {
-			c.layout(t)
-			if msg := t.layoutError; msg != "" && (layoutError == "" || msg < layoutError) {
-				layoutError = msg
-			}
-		}
+		layoutError := c.layoutUseTypes(types)
 		frameError := false
-		for _, fn := range functions {
-			msg, over := c.layoutFunction(fn, root.at)
-			if msg != "" && (layoutError == "" || msg < layoutError) {
-				layoutError = msg
+		for _, fn := range uses {
+			if fn.functionUse() {
+				msg, over := c.layoutFunction(fn, root.at)
+				if msg != "" && (layoutError == "" || msg < layoutError) {
+					layoutError = msg
+				}
+				frameError = frameError || over
 			}
-			frameError = frameError || over
 		}
 		if layoutError != "" {
 			return &Diagnostics{Diagnostic: lexer.Diagnostic{
@@ -124,6 +117,17 @@ func (c *checker) collectUses() *Diagnostics {
 		}
 	}
 	return nil
+}
+
+func (c *checker) layoutUseTypes(types []*checkedType) string {
+	var message string
+	for _, t := range types {
+		c.layout(t)
+		if msg := t.layoutError; msg != "" && (message == "" || msg < message) {
+			message = msg
+		}
+	}
+	return message
 }
 
 func (c *checker) useColumn(t *checkedType, at lexer.Position) {

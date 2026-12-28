@@ -13,23 +13,17 @@ func (c *checker) sliceType(elem *checkedType) *checkedType {
 	return c.internComposite(*newSliceType(elem))
 }
 
-// builtinArgument uses want and copyValue only for parameters without a mode.
+func (c *checker) floatSliceType() *checkedType {
+	if c.floatSlice == nil {
+		c.floatSlice = c.sliceType(primitives["f32"])
+		c.compositeTypes = append(c.compositeTypes, c.floatSlice)
+	}
+	return c.floatSlice
+}
+
 func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *checkedType, copyValue bool) expression {
 	arg, param := n.Args[i], b.Param(i)
-	mode, typ := builtinParam(param)
-	if param == builtin.RefExpected {
-		typ = want
-	}
-	if param == builtin.RefUTF8 || param == builtin.RefBytes {
-		typ = c.byteSliceType()
-	}
-	if param == builtin.RefFloats || param == builtin.MutFloats {
-		if c.floatSlice == nil {
-			c.floatSlice = c.sliceType(primitives["f32"])
-			c.compositeTypes = append(c.compositeTypes, c.floatSlice)
-		}
-		typ = c.floatSlice
-	}
+	mode, typ := builtinParam(param, want, c.byteSliceType, c.floatSliceType)
 	if mode != "" {
 		return c.borrowArgument(arg, typ, nil, mode == "mut", param == builtin.RefUTF8)
 	}
@@ -345,6 +339,9 @@ func (c *checker) rowCall(n *ast.Call, b builtin.Function) expression {
 	case builtin.PoolIndex:
 		i := c.indexArgument(n.Args[1])
 		if i.known() && p.known() {
+			if key != unknown {
+				c.function.body.checks[n.Callee.Position] = boundsCheck
+			}
 			return expression{typ: key}
 		}
 	case builtin.PoolElement:

@@ -62,8 +62,8 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeL
 			}
 		}
 	}
-	for _, use := range c.functionUses {
-		addCopies(use.generic.body)
+	for _, body := range c.FunctionUses() {
+		addCopies(body)
 	}
 	var notices []Notice
 	for _, token := range tokens {

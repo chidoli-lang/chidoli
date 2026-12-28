@@ -29,9 +29,6 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 	}
 	t := typeRange(result.typ.underlying())
 	if t.typ == nil {
-		if n, ok := e.(*ast.Call); ok && c.function.body.Call(n).Builtin.Op == builtin.PoolIndex {
-			c.function.body.checks[n.Callee.Position] = boundsCheck
-		}
 		return
 	}
 	var r integerRange
