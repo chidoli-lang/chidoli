@@ -101,7 +101,7 @@ const cReplayFinish = "    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d
 // returns. The preamble exits on a failed write to any descriptor except stderr
 // with --record. Ordinary runs and --replay exit only on a failed write to
 // stdout.
-func (g *generator) runtime() (string, string) {
+func (g *generator) runtime(unoptimized bool) (string, string) {
 	writeFails, mainParams := "chd_fd == STDOUT_FILENO", "void"
 	var trace, mode, finish, begin string
 	if g.Hash != "" {
@@ -176,7 +176,13 @@ func (g *generator) runtime() (string, string) {
 		maps = cMapHead + cABIMap + cMapTyped
 	}
 	if g.hasAttempts {
-		head, rest := cutRuntimeMarker(attemptSource, "CHD_ATTEMPT_STOP")
+		attribute := "inline __attribute__((always_inline))"
+		if unoptimized {
+			// Keep snapshotting many arguments from growing unoptimized frames.
+			attribute = "__attribute__((noinline))"
+		}
+		source := fillRuntimePlaceholder(attemptSource, "CHD_ATTEMPT_INLINE", attribute, 3)
+		head, rest := cutRuntimeMarker(source, "CHD_ATTEMPT_STOP")
 		stop, defs := cutRuntimeMarker(rest, "CHD_ATTEMPT_RUNTIME")
 		stateHeads += head
 		preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stop+"    _Exit(101);", 1)
