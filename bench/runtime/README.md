@@ -136,7 +136,7 @@ sections 14.7 and 14.9 not replicated in C:
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
   lets the compiler do the same.
-- In `attempts`, C copies and puts back by hand. No stop happens, and checked C
-  could catch none: the ratio includes `_setjmp` and a call that is not inlined
+- In `attempts`, C copies and puts back by hand. Checked C could catch no
+  stop: the ratio includes `_setjmp` and a call that is not inlined
   (34.9).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
