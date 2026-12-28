@@ -535,7 +535,7 @@ func TestStart(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "pid")
 			text := strings.NewReplacer("FILE", strconv.Quote(file), "CLEAR", strconv.FormatBool(clear), "MARKER", marker).Replace(child)
 			g := &goCommand{ctx: context.Background(), root: module(t, map[string]string{"interp/i_test.go": text})}
-			defer func() { _ = cleanUp("no mark") }() // If run leaves it.
+			defer func() { _ = cleanUp(noMark) }() // If run leaves it.
 			if outcome, by, err := g.test([]string{"./interp/..."}); outcome != passed || err != nil {
 				t.Errorf("outcome %v, %s, error %v", outcome, by, err)
 			}
@@ -554,6 +554,10 @@ func TestStart(t *testing.T) {
 		})
 	}
 }
+
+// noMark leaves only what comes from this process: no entry of an environment
+// can contain a zero byte.
+const noMark = "\x00"
 
 // A process that does not end is an error, not left without a word, also if
 // /proc does not show it.
@@ -811,7 +815,7 @@ func TestOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cleanUp("no mark") }() // If run leaves it.
+	defer func() { _ = cleanUp(noMark) }() // If run leaves it.
 	above, err := parent(orphan)
 	if ours, unread := descends(orphan); above != os.Getpid() || err != nil || !ours || unread != nil {
 		t.Errorf("the parent of the orphan is %d, errors %v, %v", above, err, unread)
@@ -909,6 +913,20 @@ func TestMemoryOf(t *testing.T) {
 	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
 		t.Errorf("with one of two that can be read: %d, error %v; want %d", got, err, 26*page)
 	}
+	// A thread that has ended meanwhile is no error, a list that cannot be read is.
+	if err := os.Remove(filepath.Join(proc, strconv.Itoa(two), "task/7/statm")); err != nil {
+		t.Fatal(err)
+	}
+	write(two, "task/8/statm", "0 0 0 0 0 0 0\n")
+	if got, err := memoryOf("M=1"); got != 20*page || err != nil {
+		t.Errorf("with a thread that has ended: %d, error %v; want %d", got, err, 20*page)
+	}
+	write(one, "statm", "0 0 0 0 0 0 0\n")
+	write(one, "task", "")
+	if got, err := memoryOf("M=1"); got != 0 || err == nil {
+		t.Errorf("with a list of threads that cannot be read: %d, error %v; want 0 and an error", got, err)
+	}
+	write(one, "statm", "100 20 7 6 0 5 0\n")
 	write(two, "statm", "x\n")
 	if got, err := memoryOf("M=1"); got != 20*page || err == nil {
 		t.Errorf("with a text that is no number: %d, error %v; want %d and an error", got, err, 20*page)
