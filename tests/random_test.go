@@ -227,13 +227,20 @@ func checkUncaughtStops(res execResult, files map[string]string) error {
 
 // compareRandomRuns validates compiler and interpreter runs and compares exit
 // code, standard output, and every stop line up to the column in order (12.5,
-// 34.6, D23).
-func compareRandomRuns(cRes, iRes execResult, allowedFiles ...string) error {
+// 34.6, D23). It also checks that programs without attempts have no caught
+// stop lines (34.4).
+func compareRandomRuns(cRes, iRes execResult, files map[string]string, allowedFiles ...string) error {
 	if _, err := validateRandomRunFiles("compiler", cRes, allowedFiles...); err != nil {
 		return fmt.Errorf("invalid run: %w", err)
 	}
 	if _, err := validateRandomRunFiles("interp", iRes, allowedFiles...); err != nil {
 		return fmt.Errorf("invalid run: %w", err)
+	}
+	if err := checkUncaughtStops(cRes, files); err != nil {
+		return fmt.Errorf("compiler: %w", err)
+	}
+	if err := checkUncaughtStops(iRes, files); err != nil {
+		return fmt.Errorf("interp: %w", err)
 	}
 	if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
 		normalizeStopLines(cRes.stderr) != normalizeStopLines(iRes.stderr) {
@@ -376,10 +383,7 @@ func runRandomDifferentialFiles(t *testing.T, cfg randomConfig, compRunner, inte
 	}
 	cRes := compRunner.runCompiledExe(workDir, exePath)
 	iRes := interpRunner.execCmd(workDir, interpRunner.bin, mainFile, "--virtual-clock")
-	err = compareRandomRuns(cRes, iRes, fileOrder...)
-	if err == nil {
-		err = checkUncaughtStops(cRes, files)
-	}
+	err = compareRandomRuns(cRes, iRes, files, fileOrder...)
 	if err != nil {
 		t.Fatalf("(seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
 			cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
@@ -926,27 +930,29 @@ func TestValidateRandomRun(t *testing.T) {
 func TestCompareRandomRuns(t *testing.T) {
 	t.Parallel()
 	const fn = "rand_0.chi"
+	plain := map[string]string{fn: "fn main() {}\n"}
+	caught := map[string]string{fn: "attempt(mut a, f())"}
 	// Matching caught stops on exit 0 with different message text after column.
 	c0 := execResult{exitCode: 0, stdout: "ok\n", stderr: "stop[R0102] rand_0.chi:4:12: compiler msg\nstop[R0503] rand_0.chi:9:5: arena full\n"}
 	i0 := execResult{exitCode: 0, stdout: "ok\n", stderr: "stop[R0102] rand_0.chi:4:12: interp msg\nstop[R0503] rand_0.chi:9:5: out of room\n"}
-	if err := compareRandomRuns(c0, i0, fn); err != nil {
+	if err := compareRandomRuns(c0, i0, caught, fn); err != nil {
 		t.Fatalf("matching caught stops rejected: %v", err)
 	}
 	// Mismatching second stop line (same first line).
 	iDiff2 := execResult{exitCode: 0, stdout: "ok\n", stderr: "stop[R0102] rand_0.chi:4:12: interp msg\nstop[R0503] rand_0.chi:9:6: out of room\n"}
-	checkErrSubstr(t, compareRandomRuns(c0, iDiff2, fn), "mismatch")
+	checkErrSubstr(t, compareRandomRuns(c0, iDiff2, caught, fn), "mismatch")
 	// Extra stop line on one side.
 	iExtra := execResult{exitCode: 0, stdout: "ok\n", stderr: "stop[R0102] rand_0.chi:4:12: interp msg\n"}
-	checkErrSubstr(t, compareRandomRuns(c0, iExtra, fn), "mismatch")
+	checkErrSubstr(t, compareRandomRuns(c0, iExtra, caught, fn), "mismatch")
 	// Reversed stop lines on exit 101.
 	c101 := execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: a\nstop[R0301] rand_0.chi:9:5: b\n"}
 	i101 := execResult{exitCode: 101, stderr: "stop[R0301] rand_0.chi:9:5: b\nstop[R0102] rand_0.chi:4:12: a\n"}
-	checkErrSubstr(t, compareRandomRuns(c101, i101, fn), "mismatch")
-	// Only an attempt catches a stop.
-	plain, caught := map[string]string{fn: "fn main() {}\n"}, map[string]string{fn: "attempt(mut a, f())"}
+	checkErrSubstr(t, compareRandomRuns(c101, i101, caught, fn), "mismatch")
+	// Only an attempt catches a stop: compareRandomRuns rejects caught stops
+	// when the source has no attempt.
 	for _, res := range []execResult{c0, c101} {
-		checkErrSubstr(t, checkUncaughtStops(res, plain), "no attempt")
-		if err := checkUncaughtStops(res, caught); err != nil {
+		checkErrSubstr(t, compareRandomRuns(res, res, plain, fn), "no attempt")
+		if err := compareRandomRuns(res, res, caught, fn); err != nil {
 			t.Error(err)
 		}
 	}

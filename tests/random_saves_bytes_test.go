@@ -1925,7 +1925,7 @@ func TestRandomSavesBytes(t *testing.T) {
 			if err := checkSavesBytesRun("interp", iRes, fn, p); err != nil {
 				t.Fatalf("interp vs model\nreproduce: %s\n%v\nprogram:\n%s", repro, err, p.src)
 			}
-			if err := compareRandomRuns(cRes, iRes, fn); err != nil {
+			if err := compareRandomRuns(cRes, iRes, map[string]string{fn: p.src}, fn); err != nil {
 				t.Fatalf("compiler vs interp\nreproduce: %s\n%v", repro, err)
 			}
 
