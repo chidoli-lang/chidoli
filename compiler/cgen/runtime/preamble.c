@@ -102,7 +102,7 @@ typedef struct { void *p; uint32_t bytes; } chd_allocation;
 // On failure, both the arena and the result are unchanged.
 static inline __attribute__((always_inline)) bool chd_try_reserve(chd_arena *a, uint64_t n,
         int64_t size, int64_t align, chd_allocation *block) {
-    int64_t start = (a->used + align - 1) & -align;
+    int64_t start = chd_align_up(a->used, align);
     if (start > a->cap || n > (uint64_t)(a->cap - start) / (uint64_t)size)
         return false;
     // The arena budget bounds the checked byte count.

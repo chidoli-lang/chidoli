@@ -77,9 +77,6 @@ var cMapHead, cMapFunctions = cutRuntimeMarker(cMap, "CHD_MAP_DECLARATIONS")
 var cABIMap, cMapDefinitions = cutRuntimeMarker(cMapFunctions, "CHD_MAP_DEFINITIONS")
 var cMapRuntime, cMapTyped = cutRuntimeMarker(cMapDefinitions, "CHD_MAP_TYPED")
 
-//go:embed runtime/columns.c
-var cColumns string
-
 const cRecordBegin = `    if (argc != 2) _Exit(103);
     (void)argv;
     chd_begin();
@@ -149,12 +146,9 @@ func (g *generator) runtime() (string, string) {
     chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
 	}
 	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
-	var handles, pools, maps, columns string
+	var handles, pools, maps string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
-	}
-	if g.columnSliceCount != 0 || g.hasSaves {
-		columns = cColumns
 	}
 	entry := fillRuntimePlaceholder(cEntry, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
 	entry = fillRuntimePlaceholder(entry, "CHD_MAIN_PARAMS", mainParams, 1)
@@ -183,7 +177,7 @@ func (g *generator) runtime() (string, string) {
 			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
 		}
 	}
-	return cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
+	return cABIPrologue + earlyTrace + layouts + handles + pools + maps,
 		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
 }
 

@@ -10,6 +10,10 @@ static uint64_t chd_used;
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
 
+static inline __attribute__((always_inline)) int64_t chd_align_up(int64_t chd_offset, int64_t chd_align) {
+    return (chd_offset + chd_align - 1) & -chd_align;
+}
+
 static chd_arena chd_begin_arena(int64_t, int, int);
 static void *chd_alloc(chd_arena *, int64_t, int64_t, int64_t, int, int);
 static void *chd_alloc_zeroed(chd_arena *, int64_t, int64_t, int64_t, int, int);
