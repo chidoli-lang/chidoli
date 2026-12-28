@@ -9,7 +9,7 @@ import (
 type splitMix64 struct{ state uint64 }
 
 func newRNG(seed uint64, index int) *splitMix64 {
-	s := seed*0x9e3779b97f4a7c15 ^ uint64(index+1)*0xbf58476d1ce4e5b9
+	s := seed*0x9e3779b97f4a7c15 ^ (uint64(index)+1)*0xbf58476d1ce4e5b9
 	if s == 0 {
 		s = 0x94d049bb133111eb
 	}

@@ -86,4 +86,29 @@ func TestBorrowIdentities(t *testing.T) {
 			t.Errorf("arena %d conflicts with another arena", i)
 		}
 	}
+
+	// A non-empty saves borrows its whole byte span (32.5).
+	spanMem := &memObj{buf: make([]byte, 64)}
+	nonEmptySaves := &savesObj{
+		mem:      spanMem,
+		off:      8,
+		elemType: pool,
+		count:    2,
+		layout:   savesPlaceLayout{placeSize: 16},
+	}
+	_, spanRec := ev.makeBorrow(placeRef{ref: nonEmptySaves, typ: saves}, saves, true)
+	wantEnd := nonEmptySaves.off + nonEmptySaves.count*nonEmptySaves.layout.placeSize
+	if spanRec.obj != nonEmptySaves || spanRec.mem != spanMem || spanRec.start != nonEmptySaves.off || spanRec.end != wantEnd {
+		t.Fatalf("borrow of a two-place saves: key %v, mem %p, span %d..%d, want %p, %p, %d..%d",
+			spanRec.obj, spanRec.mem, spanRec.start, spanRec.end, nonEmptySaves, spanMem, nonEmptySaves.off, wantEnd)
+	}
+	ev.mutBorrows.add(spanRec, &ev.indexSteps)
+	lastByte := borrowRec{mem: spanMem, start: wantEnd - 1, end: wantEnd}
+	if !conflictsIn(ev, lastByte) {
+		t.Errorf("last byte of a two-place saves does not conflict with its borrow")
+	}
+	ev.mutBorrows.remove(spanRec, &ev.indexSteps)
+	if conflictsIn(ev, lastByte) {
+		t.Errorf("last byte of a two-place saves still conflicts after the borrow ends")
+	}
 }

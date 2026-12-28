@@ -379,21 +379,23 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		name string
 		re   *regexp.Regexp
 	}{
-		{"-128", wholeNumberRe("-128")},
-		{"127", wholeNumberRe("127")},
-		{"255", wholeNumberRe("255")},
-		{"-32768", wholeNumberRe("-32768")},
-		{"65535", wholeNumberRe("65535")},
-		{"-2147483648", wholeNumberRe("-2147483648")},
-		{"4294967295", wholeNumberRe("4294967295")},
-		{"-9223372036854775808", wholeNumberRe("-9223372036854775808")},
-		{"18446744073709551615", wholeNumberRe("18446744073709551615")},
 		{"0.0 / 0.0", wholeNumberRe("0.0 / 0.0")},
 		{"-1.0 / 0.0", wholeNumberRe("-1.0 / 0.0")},
 		{"1.0 / 0.0", posInfExprRe},
 		{"-0.0", wholeNumberRe("-0.0")},
 		{"filled(", filledCallRe},
 	}
+	wantIntBounds := []string{
+		"i8:-128", "i8:127",
+		"i16:-32768", "i16:32767",
+		"i32:-2147483648", "i32:2147483647",
+		"i64:-9223372036854775808", "i64:9223372036854775807",
+		"u8:0", "u8:255",
+		"u16:0", "u16:65535",
+		"u32:0", "u32:4294967295",
+		"u64:0", "u64:18446744073709551615",
+	}
+	seenIntBounds := make(map[string]bool, len(wantIntBounds))
 	seen := make([]bool, len(required))
 	seenWhole := make([]bool, len(requiredWhole))
 	progs := make([]string, sampleN)
@@ -418,6 +420,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 			if !seenWhole[j] && req.re.MatchString(progs[i]) {
 				seenWhole[j] = true
 			}
+		}
+		if len(seenIntBounds) < len(wantIntBounds) {
+			collectTypedIntBounds(t, progs[i], wantIntBounds, seenIntBounds)
 		}
 		if hasSiblingFieldCall(progs[i]) {
 			siblingFieldCalls++
@@ -455,6 +460,11 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	for j, req := range requiredWhole {
 		if !seenWhole[j] {
 			t.Errorf("whole expression %q never appeared in %d programs", req.name, sampleN)
+		}
+	}
+	for _, want := range wantIntBounds {
+		if !seenIntBounds[want] {
+			t.Errorf("typed integer boundary %q never appeared in %d programs", want, sampleN)
 		}
 	}
 	v005Items := totV005.items()
@@ -2794,4 +2804,113 @@ func TestRandomByteLiterals(t *testing.T) {
 	if !sawConst || !sawGlobal || !sawIndex {
 		t.Fatalf("random generator missing byte literals: const=%v global=%v index=%v", sawConst, sawGlobal, sawIndex)
 	}
+}
+
+// collectTypedIntBounds parses and typechecks src, recording every integer
+// boundary literal paired with its checked type name (for example "i8:127").
+func collectTypedIntBounds(t *testing.T, src string, want []string, seen map[string]bool) {
+	t.Helper()
+	wantSet := make(map[string]bool, len(want))
+	for _, w := range want {
+		wantSet[w] = true
+	}
+	toks, err := interp.Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("lex generated program: %v", err)
+	}
+	prog, err := interp.Parse(toks)
+	if err != nil {
+		t.Fatalf("parse generated program: %v", err)
+	}
+	if _, err := interp.Check(prog); err != nil {
+		t.Fatalf("check generated program: %v", err)
+	}
+	record := func(typ *interp.Type, text string, neg bool) {
+		if typ == nil {
+			return
+		}
+		if neg {
+			text = "-" + text
+		}
+		key := typ.Name + ":" + text
+		if wantSet[key] {
+			seen[key] = true
+		}
+	}
+	var walkE func(interp.Expr)
+	walkE = func(e interp.Expr) {
+		if e == nil {
+			return
+		}
+		switch x := e.(type) {
+		case *interp.IntLitExpr:
+			record(x.Typ, x.Text, x.Neg)
+		case *interp.ParenExpr:
+			walkE(x.Inner)
+		case *interp.UnaryExpr:
+			if x.Op == interp.TokMinus {
+				if lit, ok := x.Operand.(*interp.IntLitExpr); ok && !lit.Neg {
+					record(x.Typ, lit.Text, true)
+					return
+				}
+			}
+			walkE(x.Operand)
+		case *interp.BinaryExpr:
+			walkE(x.Left)
+			walkE(x.Right)
+		case *interp.FieldExpr:
+			walkE(x.Base)
+		case *interp.IndexExpr:
+			walkE(x.Base)
+			walkE(x.Index)
+		case *interp.CallExpr:
+			for _, a := range x.Args {
+				walkE(a)
+			}
+		case *interp.StructLitExpr:
+			for _, f := range x.Fields {
+				walkE(f.Value)
+			}
+		case *interp.ArrayLitExpr:
+			for _, el := range x.Elems {
+				walkE(el)
+			}
+		case *interp.CaseValueExpr:
+			for _, a := range x.Args {
+				walkE(a)
+			}
+		case *interp.QuestionExpr:
+			walkE(x.Operand)
+		}
+	}
+	for _, g := range prog.Globals {
+		walkE(g.Init)
+	}
+	walkStmts(prog, func(_ int, s interp.Stmt, _ string) bool {
+		switch st := s.(type) {
+		case *interp.LetDecl:
+			walkE(st.Init)
+		case *interp.AssignStmt:
+			walkE(st.Target)
+			walkE(st.Value)
+		case *interp.CallStmt:
+			walkE(st.Call)
+		case *interp.IfStmt:
+			walkE(st.Cond)
+		case *interp.ForRangeStmt:
+			walkE(st.Start)
+			walkE(st.End)
+		case *interp.ForCondStmt:
+			walkE(st.Cond)
+		case *interp.ArenaStmt:
+			walkE(st.Capacity)
+		case *interp.ReturnStmt:
+			walkE(st.Value)
+		case *interp.MatchStmt:
+			walkE(st.Subject)
+		case *interp.DeferStmt:
+			walkE(st.Call)
+		}
+		return false
+	})
 }

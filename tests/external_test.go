@@ -219,7 +219,7 @@ var (
 	// 2.12 allows newlines and comments after pub, extern and fn, but not after
 	// the string literal or the function name.
 	externDeclRe = regexp.MustCompile(`(?m)^[ \t]*(?:pub(?://[^\n]*\n|[ \t\r\n])+)?extern(?://[^\n]*\n|[ \t\r\n])*"((?:[^"\\]|\\.)*)"[ \t]*fn(?://[^\n]*\n|[ \t\r\n])+([a-z0-9_]+)[ \t]*\(`)
-	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)\(`)
+	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)[ \t]*\(`)
 	modPrefixRe  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])([a-z][a-z0-9_]*)\.$`)
 )
 
@@ -1174,7 +1174,7 @@ func TestRecordHelpers(t *testing.T) {
 	qualMods := []programModule{
 		{
 			file: "main.chi",
-			src:  []byte("import ext\n\nfn main() {\n    print(ext.\n        // comment\n        absolute(-3))\n}\n"),
+			src:  []byte("import ext\n\nfn main() {\n    let n = ext.\n        // comment\n        absolute(-3)\n    print(n)\n}\n"),
 		},
 		{
 			name: "ext",
@@ -1187,6 +1187,16 @@ func TestRecordHelpers(t *testing.T) {
 	}
 	if _, err := checkStopAtCallInModules("stop[R0601] main.chi:6:9: no line left\n", qualMods, "labs"); err == nil {
 		t.Error("checkStopAtCallInModules accepted wrong C name after multiline ext.")
+	}
+	qualSpaceMods := []programModule{
+		{
+			file: "main.chi",
+			src:  []byte("import ext\n\nfn main() {\n    let n = ext.\n        // comment\n        absolute (-3)\n    print(n)\n}\n"),
+		},
+		qualMods[1],
+	}
+	if place, err := checkStopAtCallInModules("stop[R0601] main.chi:6:9: no line left\n", qualSpaceMods, "abs"); err != nil || place != "6:9" {
+		t.Errorf("checkStopAtCallInModules with space before ( = (%q, %v), want 6:9", place, err)
 	}
 	rangeMods := []programModule{
 		{

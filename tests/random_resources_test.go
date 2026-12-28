@@ -96,7 +96,7 @@ extern "rr_pair_mix" fn pair_mix(inp: ref Pair, out: mut Pair, b: ref Box) -> i6
 type rrRNG struct{ s uint64 }
 
 func newRRRNG(seed uint64, idx int) *rrRNG {
-	x := seed*0x9e3779b97f4a7c15 ^ uint64(idx+1)*0xbf58476d1ce4e5b9
+	x := seed*0x9e3779b97f4a7c15 ^ (uint64(idx)+1)*0xbf58476d1ce4e5b9
 	if x == 0 {
 		x = 0x94d049bb133111eb
 	}
