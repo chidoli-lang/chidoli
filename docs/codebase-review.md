@@ -2,7 +2,7 @@
 
 Before a version is complete, its whole codebase is reviewed once, apart from
 the reviews of pull requests ([`review-tiers.md`](review-tiers.md)) and of the
-workflow. Decided in #196.
+workflow.
 
 ## When
 
@@ -13,8 +13,8 @@ workflow. Decided in #196.
    `scripts/check-version.sh <version> --before-review` passes.
 2. The codebase review, on one named commit of `main`, in an issue labeled
    `codebase-review` that quotes the output of that check in a code block.
-   The improvements deferred to the version that it lists are taken up by
-   the review: each is done, closed with a reason, or deferred again.
+   The review takes up the improvements deferred to the version that it
+   lists: each is done, closed with a reason, or deferred again.
 3. Fixes, then one re-review.
 4. The final measurements on the code as it will be accepted, then the
    question of acceptance, once `--before-acceptance` passes: it also fails
@@ -29,7 +29,7 @@ workflow. Decided in #196.
 The check reads these records (#392). It fails on a record that
 is missing, doubled, edited, unreadable or not settled by these rules, and
 on any error reading GitHub; it never passes on doubt. It checks the
-records, not the work, which stays the orchestrator's duty.
+records, not the work.
 
 - **The search for holes.** When step 4 of the loop starts, the App opens an
   issue "Hole search <version>" with the milestone and the label
@@ -75,7 +75,7 @@ records, not the work, which stays the orchestrator's duty.
 - **Transition for #389.** The acceptance pull request of v0.0.3 (#389)
   predates these rules: for the first lines citing it, to v0.0.4, the version
   is read from the section's prose (one mention, outside the rows), not from
-  the row. It only serves those lines.
+  the row.
 
 ## Who reviews what
 
@@ -94,7 +94,7 @@ test, profiles of compile time and memory).
 | E. Conformance tests, random programs, benchmarks | Codex, GPT-6.3 Astra | Agreement with sections 13 and 15; rules and boundaries without a test, tests that cannot fail |
 | F. The compiler as a whole | Claude Code subagent | Architecture, packages and their dependencies, duplicates across them, compile time and memory |
 
-Every part also looks, in its own files and their tests, for duplicates, dead
+Every part also looks, in its files and their tests, for duplicates, dead
 code and leftovers, unclear names and responsibilities, rules that are hard to
 find and change, weak tests, and structure in the way of the next version,
 whose plans the prompt names.
@@ -157,7 +157,7 @@ duplicates. It is a pull request of its own, reviewed by its tier:
   expected result in an existing conformance test.
 - The same diagnostics for every conformance program.
 - Byte for byte the same generated C for every conformance program, unless
-  the pull request says what changes in the C and why.
+  the pull request explains the change.
 - No code shared between the compiler and the interpreter.
 - No abstraction without a named gain, no needless rewrite; fewer lines alone
   are no gain.
@@ -179,15 +179,13 @@ duplicates. It is a pull request of its own, reviewed by its tier:
   and the final measurements run again. A fix that one of them makes
   necessary gets the same single check and the same question.
 - A part is reviewed again in full only if a fix of class 1 replaced its
-  design, and only once. The whole codebase is never reviewed again for the
-  same version unless the maintainer asks for it.
-- The App closes the review's issue, by "Closing decided issues" in
-  [`workflow.md`](workflow.md), once these hold too:
-  - every finding is settled as [Findings](#findings) allows, and every
-    fix is merged;
-  - each deferral has its [record](#records). If the acceptance pull request
-    decides it, the issue stays open until that has merged and the record is
-    written;
-  - the final checks and measurements above passed.
-
+  design, and only once. The whole codebase is reviewed again for the
+  same version only if the maintainer asks.
+- The App closes the review's issue, by *Settled issues* or *Closing decided
+  issues* in [`workflow.md`](workflow.md), only once every finding is settled
+  as [Findings](#findings) allows and its fix merged, each deferral has its
+  [record](#records), and the final checks above have run with every binding
+  target met. If the acceptance pull request decides a deferral, the issue
+  stays open until that has merged and the record is written; once all else
+  holds, it does not block the question of acceptance.
   Closing defers no finding and accepts no version.

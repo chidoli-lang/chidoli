@@ -262,7 +262,7 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes these *covered* `needs-human`
   issues: a decision issue, workflow review, `change-request` or `question`,
-  and a codebase review [as its rules say](codebase-review.md#how-it-ends);
+  and a codebase review [by its rules](codebase-review.md#how-it-ends);
   never the digest, an `escalated` issue, a failed run, or one asking to
   confirm syntax, accept a version or move an issue's milestone (closing
   never does those, nor waives a review). With `ready-for-human` it posts a
@@ -554,7 +554,8 @@ specification".
 
 ### Keeping documents small
 
-- **One fact in one place.** Other files link to it by path and section.
+- **One fact in one place.** Other files link to it by path and section
+  number.
 - **Size limits.** [`scripts/check-docs.sh`](../scripts/check-docs.sh) fails
   when a file grows past its limit.
 - **Archive per version.** When a version is accepted, its rows in
@@ -570,7 +571,7 @@ specification".
   CI's checks; the orchestrator runs it in the worktree before every push.
 - **Only what changed.** The test jobs skip their steps only if every file a
   pull request adds, changes, deletes or renames (old and new path) is a
-  Markdown document (`*.md`) outside `tests/`
+  `*.md` file outside `tests/`
   ([`scripts/needs-go.sh`](../scripts/needs-go.sh)). A skipped check still
   passes. `scripts/test-scripts.sh` runs only when `scripts/` changed. A push
   to `main` always runs everything.
@@ -589,8 +590,8 @@ specification".
 - **A time budget.** Five minutes is the target for a pull-request run;
   when runs regularly take longer, the slow job is split or moved to a
   later tier. Ten minutes is the hard limit for one job, except 20 for the nightly
-  compile time and 60 for [trials](fault-trials.md). A new push
-  cancels the run it replaces.
+  compile time and 60 for [trials](fault-trials.md). A new push to a pull
+  request cancels the run it replaces.
 
 ### Other limits
 
