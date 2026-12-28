@@ -1,0 +1,14 @@
+// rule: 34.2, 8.8
+// expect: compile-error E5011 line 11 column 42
+fn touch(p: mut Pool[i64]) -> i64 {
+    return p.rows.len
+}
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        for i in 0..p.rows.len {
+            let r = attempt(mut a, touch(mut p))
+        }
+    }
+}

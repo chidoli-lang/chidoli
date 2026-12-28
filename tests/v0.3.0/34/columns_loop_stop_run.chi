@@ -1,0 +1,40 @@
+// rule: 34.5, 34.6, 21.9
+// expect: run
+// caught: stop R0101 line 17 column 27
+// stdout:
+// 101
+// 1
+// 2
+// end
+
+struct Item {
+    a: i32
+    b: i32
+}
+
+fn step(ps: mut soa []Item, n: i64) -> i32 {
+    for i in 0..n {
+        ps[i].a = ps[i].a + ps[i].b
+    }
+    return ps[0].a
+}
+
+fn main() {
+    arena mem(256) {
+        var items: soa []Item = alloc_zeroed(mut mem, 4)
+        items[0] = Item{a: 1, b: 10}
+        items[1] = Item{a: 2, b: 10}
+        items[2] = Item{a: 2147483647, b: 1}
+        items[3] = Item{a: 4, b: 10}
+        match attempt(mut mem, step(mut items, 4)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        print(items[0].a)
+        print(items[1].a)
+    }
+}

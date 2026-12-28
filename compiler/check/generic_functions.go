@@ -346,7 +346,6 @@ func (c *checker) layoutFunction(use *checkedType, origin lexer.Position) (strin
 	specialize := func(t *checkedType) *checkedType {
 		return c.substitute(t, g.args, g.memberMemo)
 	}
-	var message string
 	layouts := make([]*checkedType, 0, len(template.layouts))
 	for _, source := range template.layouts {
 		layouts = append(layouts, specialize(source))
@@ -360,13 +359,7 @@ func (c *checker) layoutFunction(use *checkedType, origin lexer.Position) (strin
 		}
 		return true
 	})
-	for _, t := range layouts {
-		c.layout(t)
-		if msg := t.layoutError; msg != "" && (message == "" || msg < message) {
-			message = msg
-		}
-	}
-	if message != "" {
+	if message := c.layoutUseTypes(layouts); message != "" {
 		return message, false
 	}
 	for _, source := range template.frameTypes {

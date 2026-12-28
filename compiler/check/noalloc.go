@@ -148,7 +148,7 @@ func (site memorySite) route(program *ast.Program, file lexer.FileIndex, resourc
 	}
 	functions := len(names)
 	if !resources {
-		if site.external || site.name.Text != "arena" {
+		if site.name.Text != "arena" {
 			functions++
 		}
 		names = append(names, site.name)
