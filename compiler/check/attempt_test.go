@@ -93,6 +93,9 @@ fn large() -> [16777216]u8 {
 		{"let x = attempt(mut storage, @load(path))", "E5019", resourceHelp},
 		{"let x = attempt(mut storage, @relay(path))", "E5019", resourceHelp + " `relay` calls `load`."},
 		{"fn unused[T](a: mut Arena, x: ref T) {\n    let r = attempt(mut a, @load(\"\"))\n}", "E5019", resourceHelp},
+		{"fn touch(file: mut File) -> i64 {\n    return 1\n}\n\nfn hold(a: mut Arena, file: mut File) {\n    let r = attempt(mut a, @touch(mut file))\n}", "E5019", resourceHelp},
+		{"fn take(file: move File) -> i64 {\n    close_file(move file)\n    return 1\n}\n\nfn hold(a: mut Arena, file: move File) {\n    let r = attempt(mut a, @take(move file))\n}", "E5019", resourceHelp},
+		{"fn local() -> i64 {\n    let none: Option[File] = None\n    match move none {\n        Some(file) {\n            close_file(move file)\n        }\n        None {}\n    }\n    return 1\n}\n\nfn hold(a: mut Arena) {\n    let r = attempt(mut a, @local())\n}", "E5019", resourceHelp},
 		{"let x = attempt(mut storage, measure(file))\n    print(stop.code)", "", ""},
 	} {
 		t.Run(tc.src, func(t *testing.T) {
