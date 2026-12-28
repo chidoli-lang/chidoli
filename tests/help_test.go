@@ -2080,6 +2080,9 @@ var helpContentCases = []helpContentCase{
 	{"34.10", "attempt_paren_e4036", "E4036", "34/call_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
 	{"34.10", "attempt_double_paren_e4036", "E4036", "34/call_double_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
 	{"34.10", "attempt_other_e4036", "E4036", "34/call_literal_e4036.chi", "", []string{"attempt("}, nil, nil, nil},
+	{"34.10", "attempt_paren_lit_e4036", "E4036", "34/arg_paren_lit_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
+	{"34.10", "attempt_paren_add_e4036", "E4036", "34/arg_paren_add_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
+	{"34.10", "attempt_paren_call_add_e4036", "E4036", "34/arg_paren_call_add_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
 	{"34.10", "attempt_void_fn_e4017", "E4017", "34/call_void_fn_e4017.chi", "", []string{"result"}, nil, nil, nil},
 	{"34.10", "attempt_resource_direct_e5019", "E5019", "34/resource_body_e5019.chi", "", []string{"defer", "ref"}, nil, nil, nil},
 	{"34.10", "attempt_resource_indirect_e5019", "E5019", "34/resource_indirect_e5019.chi", "", []string{"defer", "ref"}, nil, nil, func(help string) error {
@@ -2087,6 +2090,9 @@ var helpContentCases = []helpContentCase{
 	}},
 	{"34.10", "attempt_resource_indirect_mod_e5019", "E5019", "34/resource_indirect_mod_e5019/main.chi", "", []string{"defer", "ref"}, nil, nil, func(help string) error {
 		return checkHelpPathNamesInOrder(help, []string{"helper.entry", "helper.load"})
+	}},
+	{"34.10", "attempt_resource_via_noalloc_e5019", "E5019", "34/resource_via_noalloc_e5019.chi", "", []string{"defer", "ref"}, nil, nil, func(help string) error {
+		return checkHelpPathNamesInOrder(help, []string{"f", "g"})
 	}},
 	{"34.10", "attempt_arena_overlap_e5009", "E5009", "34/call_overlap_arena_e5009.chi", "", []string{"arena"}, nil, nil, nil},
 }

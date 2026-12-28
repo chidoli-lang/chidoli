@@ -1551,7 +1551,7 @@ func TestChecksGeneratorModel(t *testing.T) {
 				t.Fatalf("index %d: %v\nprogram:\n%s", i, err, srcs[i])
 			}
 			res := runner.execCmd(dir, runner.bin, fn, "--virtual-clock")
-			code, err := validateRandomRun("interp", res, fn)
+			code, err := validateRandomRun("interp", res, false, fn)
 			if err != nil || code != lasts[i].stop {
 				t.Fatalf("index %d: stop %q, model %q, err %v\nprogram:\n%s",
 					i, code, lasts[i].stop, err, srcs[i])
@@ -1648,9 +1648,9 @@ func TestPredeclaredNamesMatchSpec(t *testing.T) {
 }
 
 // predeclaredDecls returns the names that src declares and that are predeclared.
-// Field names in struct declarations and labels in struct literals are allowed
-// to be predeclared names (rules 2.6, 4.1, 15.5) and are not reported. Names in
-// the arms of a match (2.6) are not looked at.
+// Field names in struct declarations, labels in struct literals, and union case
+// names are allowed to be predeclared names (rules 2.6, 4.1, 15.5) and are not
+// reported.
 func predeclaredDecls(src string) []string {
 	raw := []byte(src)
 	var toks []string
@@ -1679,27 +1679,30 @@ func predeclaredDecls(src string) []string {
 			bad = append(bad, name)
 		}
 	}
+	scanTypeParams := func(j int) int {
+		if j < len(toks) && toks[j] == "[" {
+			for j++; j < len(toks) && toks[j] != "]"; j++ {
+				if toks[j] != "," {
+					check(toks[j])
+				}
+			}
+			if j < len(toks) {
+				j++
+			}
+		}
+		return j
+	}
 	for i := 0; i < len(toks); i++ {
 		switch toks[i] {
-		case "let", "var", "for", "arena", "type", "const", "struct", "union", "resource":
+		case "let", "var", "for", "arena", "type", "const", "resource":
 			if i+1 < len(toks) {
 				check(toks[i+1])
 			}
-		case "fn":
+		case "struct", "union", "fn":
 			if i+1 < len(toks) {
 				check(toks[i+1])
-				j := i + 2
-				if j < len(toks) && toks[j] == "[" {
-					for j++; j < len(toks) && toks[j] != "]"; j++ {
-						if toks[j] != "," {
-							check(toks[j])
-						}
-					}
-					if j < len(toks) {
-						j++
-					}
-				}
-				if j < len(toks) && toks[j] == "(" {
+				j := scanTypeParams(i + 2)
+				if toks[i] == "fn" && j < len(toks) && toks[j] == "(" {
 					depth := 1
 					for j++; j < len(toks) && depth > 0; j++ {
 						switch toks[j] {
@@ -1712,6 +1715,36 @@ func predeclaredDecls(src string) []string {
 								check(toks[j])
 							}
 						}
+					}
+				}
+			}
+		case "match":
+			j := i + 1
+			pDepth := 0
+			for ; j < len(toks); j++ {
+				switch toks[j] {
+				case "(", "[":
+					pDepth++
+				case ")", "]":
+					pDepth--
+				case "{":
+					if pDepth == 0 {
+						goto matchBody
+					}
+				}
+			}
+			continue
+		matchBody:
+			braceDepth := 1
+			for j++; j < len(toks) && braceDepth > 0; j++ {
+				switch toks[j] {
+				case "{":
+					braceDepth++
+				case "}":
+					braceDepth--
+				case "(":
+					if braceDepth == 1 && j+2 < len(toks) && toks[j+2] == ")" {
+						check(toks[j+1])
 					}
 				}
 			}
@@ -1756,6 +1789,31 @@ func TestPredeclaredDecls(t *testing.T) {
 			name: "type_and_extern_params_caught",
 			src:  "extern \"abs\" fn absolute(get: i32) -> i32\n\nfn f[Stop](x: [2]i64) {\n}\n",
 			want: []string{"get", "Stop"},
+		},
+		{
+			name: "struct_type_param_caught",
+			src:  "struct Box[get] {\n    put: i64\n}\n",
+			want: []string{"get"},
+		},
+		{
+			name: "union_type_param_caught",
+			src:  "union Choice[put] {\n    get(i64)\n    Ok\n}\n",
+			want: []string{"put"},
+		},
+		{
+			name: "union_case_names_allowed",
+			src:  "union U {\n    put(i64)\n    get\n}\n",
+			want: nil,
+		},
+		{
+			name: "match_arm_binding_caught",
+			src:  "fn main(x: Option[i64]) {\n    match x {\n        Some(get) {\n            print(get)\n        }\n        None {\n        }\n    }\n}\n",
+			want: []string{"get"},
+		},
+		{
+			name: "match_union_case_name_allowed",
+			src:  "fn main(u: U) {\n    match u {\n        put(v) {\n            print(v)\n        }\n    }\n}\n",
+			want: nil,
 		},
 		{
 			name: "comments_and_strings_ignored",
