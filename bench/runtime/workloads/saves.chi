@@ -1,0 +1,293 @@
+struct Enemy {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    hp: i64
+    mood: i64
+}
+
+struct Shot {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    life: i64
+    target: Option[Handle[Enemy]]
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    shots: Pool[Shot]
+    player_x: f32
+    player_y: f32
+    score: i64
+    frame: i64
+    rng: u32
+}
+
+let max_enemies: i64 = 64
+let max_shots: i64 = 128
+let max_places: i64 = 60
+
+let count: i64 = 800
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn run_steps(world: mut World, saves: mut Saves[World], steps: i64, kept: mut i64, ops: mut i64) -> i64 {
+    var digest: i64 = 0
+    for step in 0..steps {
+        var r = world.rng
+        r = r ^ wrapping_shl(r, 13)
+        r = r ^ (r >> 17)
+        r = r ^ wrapping_shl(r, 5)
+        world.rng = r
+
+        world.player_x += f32(i64(r & 7) - 3) * 0.25
+        if world.player_x < 0.0 {
+            world.player_x += 160.0
+        } else if world.player_x >= 160.0 {
+            world.player_x -= 160.0
+        }
+        world.player_y += f32(i64((r >> 3) & 7) - 3) * 0.25
+        if world.player_y < 0.0 {
+            world.player_y += 96.0
+        } else if world.player_y >= 96.0 {
+            world.player_y -= 96.0
+        }
+        world.score += 1
+        world.frame += 1
+
+        let en_len = world.enemies.rows.len
+        if en_len > 0 {
+            for k in 0..8 {
+                let idx = (i64(r) + k * 7) % en_len
+                var ex = world.enemies.rows[idx].x + world.enemies.rows[idx].vx
+                if ex < 0.0 {
+                    ex += 160.0
+                } else if ex >= 160.0 {
+                    ex -= 160.0
+                }
+                world.enemies.rows[idx].x = ex
+                world.enemies.rows[idx].hp += select((k & 1) == 0, 1, -1)
+                world.enemies.rows[idx].mood = (world.enemies.rows[idx].mood + 1) % 3
+            }
+        }
+
+        let sh_len = world.shots.rows.len
+        if sh_len > 0 {
+            for k in 0..12 {
+                let idx = (i64(r >> 4) + k * 11) % sh_len
+                match world.shots.rows[idx].target {
+                    Some(h) {
+                        match get(world.enemies, h) {
+                            Some(en) {
+                                world.shots.rows[idx].vx = select(en.x > world.shots.rows[idx].x, 0.25, -0.25)
+                            }
+                            None {
+                                world.shots.rows[idx].life -= 1
+                            }
+                        }
+                    }
+                    None {}
+                }
+                var sx = world.shots.rows[idx].x + world.shots.rows[idx].vx
+                if sx < 0.0 {
+                    sx += 160.0
+                } else if sx >= 160.0 {
+                    sx -= 160.0
+                }
+                world.shots.rows[idx].x = sx
+                var sy = world.shots.rows[idx].y + world.shots.rows[idx].vy
+                if sy < 0.0 {
+                    sy += 96.0
+                } else if sy >= 96.0 {
+                    sy -= 96.0
+                }
+                world.shots.rows[idx].y = sy
+                world.shots.rows[idx].life -= 1
+            }
+        }
+
+        if world.enemies.rows.len > 32 {
+            let rem_idx = i64(r >> 8) % world.enemies.rows.len
+            let h = handle_at(world.enemies, rem_idx)
+            let gone = remove(mut world.enemies, h)
+        }
+        if world.enemies.rows.len < max_enemies {
+            let e = Enemy{
+                x: f32(i64(r & 127)) + 8.0,
+                y: f32(i64((r >> 7) & 63)) + 8.0,
+                vx: select((r & 1) == 0, 0.5, -0.5),
+                vy: select((r & 2) == 0, 0.25, -0.25),
+                hp: 10 + i64((r >> 12) & 15),
+                mood: i64((r >> 16) & 3),
+            }
+            let h = insert(mut world.enemies, e)
+        }
+
+        for k in 0..2 {
+            if world.shots.rows.len > 64 {
+                let rem_idx = (i64(r >> 10) + k * 5) % world.shots.rows.len
+                let h = handle_at(world.shots, rem_idx)
+                let gone = remove(mut world.shots, h)
+            }
+            if world.shots.rows.len < max_shots {
+                var target: Option[Handle[Enemy]] = None
+                if world.enemies.rows.len > 0 and ((r >> u32(k)) & 3) != 0 {
+                    let ti = (i64(r >> 6) + k) % world.enemies.rows.len
+                    target = Some(handle_at(world.enemies, ti))
+                }
+                let s = Shot{
+                    x: world.player_x,
+                    y: world.player_y,
+                    vx: select(((r >> 2) & 1) == 0, 1.0, -1.0),
+                    vy: select(((r >> 3) & 1) == 0, 0.5, -0.5),
+                    life: 40 + i64((r >> 14) & 31),
+                    target: target,
+                }
+                let h = insert(mut world.shots, s)
+            }
+        }
+
+        save(mut saves, world.frame % max_places, world)
+        if kept < max_places {
+            kept += 1
+        }
+
+        ops += 1
+        if ops % 16 == 0 and kept >= 4 {
+            let back = select(kept >= 45, 5 + (ops / 16) % 35, 3)
+            let place = (world.frame - back) % max_places
+            restore(mut world, saves, place)
+            kept -= back
+
+            digest = wrapping_add(wrapping_mul(digest, 131), world.frame)
+            digest = wrapping_add(wrapping_mul(digest, 131), world.score)
+            digest = wrapping_add(wrapping_mul(digest, 131), i64(world.rng))
+            digest = wrapping_add(wrapping_mul(digest, 131), i64(world.player_x * 4.0))
+            digest = wrapping_add(wrapping_mul(digest, 131), i64(world.player_y * 4.0))
+            for i in 0..world.enemies.rows.len {
+                let e = world.enemies.rows[i]
+                var v = i64(e.x * 4.0)
+                v = wrapping_add(wrapping_mul(v, 3), i64(e.y * 4.0))
+                v = wrapping_add(wrapping_mul(v, 5), i64(e.vx * 4.0))
+                v = wrapping_add(wrapping_mul(v, 7), i64(e.vy * 4.0))
+                v = wrapping_add(wrapping_mul(v, 11), e.hp)
+                v = wrapping_add(wrapping_mul(v, 13), e.mood)
+                digest = wrapping_add(wrapping_mul(digest, 131), v)
+            }
+            for i in 0..world.shots.rows.len {
+                let s = world.shots.rows[i]
+                var thp: i64 = -1
+                match s.target {
+                    Some(h) {
+                        match get(world.enemies, h) {
+                            Some(en) {
+                                thp = en.hp
+                            }
+                            None {}
+                        }
+                    }
+                    None {}
+                }
+                var v = i64(s.x * 4.0)
+                v = wrapping_add(wrapping_mul(v, 3), i64(s.y * 4.0))
+                v = wrapping_add(wrapping_mul(v, 5), i64(s.vx * 4.0))
+                v = wrapping_add(wrapping_mul(v, 7), i64(s.vy * 4.0))
+                v = wrapping_add(wrapping_mul(v, 11), s.life)
+                v = wrapping_add(wrapping_mul(v, 17), thp)
+                digest = wrapping_add(wrapping_mul(digest, 131), v)
+            }
+        }
+    }
+    return digest
+}
+
+fn main() {
+    let cap_bytes: i64 = 655360
+    var times: [measured_frames]i64 = zeroed()
+    var total: i64 = 0
+    arena mem(cap_bytes) {
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        var world = World{
+            enemies: alloc_pool(mut mem, max_enemies),
+            shots: alloc_pool(mut mem, max_shots),
+            player_x: 80.0 + f32(bias),
+            player_y: 48.0 + f32(bias),
+            score: bias,
+            frame: 0,
+            rng: u32(2463534242 + bias),
+        }
+        var saves: Saves[World] = alloc_saves(mut mem, world, max_places)
+        for i in 0..48 {
+            let e = Enemy{
+                x: f32((i * 7) % 140 + 8 + bias),
+                y: f32((i * 5) % 80 + 8 + bias),
+                vx: select((i & 1) == 0, 0.5, -0.5),
+                vy: select((i & 2) == 0, 0.25, -0.25),
+                hp: 10 + (i % 15) + bias,
+                mood: i % 3,
+            }
+            let h = insert(mut world.enemies, e)
+        }
+        for i in 0..96 {
+            var target: Option[Handle[Enemy]] = None
+            if i % 5 != 0 {
+                target = Some(handle_at(world.enemies, i % 48))
+            }
+            let s = Shot{
+                x: f32((i * 11) % 140 + 8 + bias),
+                y: f32((i * 9) % 80 + 8 + bias),
+                vx: select((i & 1) == 0, 1.0, -1.0),
+                vy: select((i & 2) == 0, 0.5, -0.5),
+                life: 30 + (i % 25) + bias,
+                target: target,
+            }
+            let h = insert(mut world.shots, s)
+        }
+
+        var kept: i64 = 0
+        var ops: i64 = 0
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            let d = run_steps(mut world, mut saves, count, mut kept, mut ops)
+            let t1 = clock_ns()
+            total = wrapping_add(wrapping_mul(total, 131), d)
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        total = wrapping_add(wrapping_mul(total, 131), world.frame)
+        total = wrapping_add(wrapping_mul(total, 131), world.score)
+        total = wrapping_add(wrapping_mul(total, 131), i64(world.rng))
+        for i in 0..world.enemies.rows.len {
+            let e = world.enemies.rows[i]
+            let v = i64(e.x * 4.0) + i64(e.y * 4.0) * 3 + e.hp * 11 + e.mood * 13
+            total = wrapping_add(wrapping_mul(total, 131), v)
+        }
+        for i in 0..world.shots.rows.len {
+            let s = world.shots.rows[i]
+            var thp: i64 = -1
+            match s.target {
+                Some(h) {
+                    match get(world.enemies, h) {
+                        Some(en) {
+                            thp = en.hp
+                        }
+                        None {}
+                    }
+                }
+                None {}
+            }
+            let v = i64(s.x * 4.0) + i64(s.y * 4.0) * 3 + s.life * 11 + thp * 17
+            total = wrapping_add(wrapping_mul(total, 131), v)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}

@@ -308,7 +308,7 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"accept with runs default", []string{"-accept", "-runs", "2"}},
+		{"accept with runs default", []string{"-accept", "-runs", "1"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
 		{"accept with only", []string{"-accept", "-only", "sprites"}},

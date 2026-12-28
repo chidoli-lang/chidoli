@@ -20,7 +20,10 @@ per-frame arena reuse; `particles_columns` measures v0.0.5 columns;
 `sprites` measures v0.1.0 drawing through a linked C file (`sprites_draw.c`)
 with a pool, a frame-arena `List[Rect]` and `@noalloc` update and draw functions;
 `maps` measures v0.1.0 `Map[i32, i64]` lookups, value replacements, remove/put
-churn and `m.values` traversal in an arena.
+churn and `m.values` traversal in an arena; `saves` measures v0.2.0 `Saves[T]`
+(`save` and `restore` over a ~9.5 kB two-pool game state in 60 places); `bytes`
+measures v0.2.0 `append_bytes` and `read_bytes` over a `List[Record]` of
+36-byte serialized (40-byte in-memory) structs.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -37,6 +40,8 @@ churn and `m.values` traversal in an arena.
 | `particles_lanes` | Update and bounce off two posts with `f32x8`, `f32x4`, masks, and a scalar rest, in `@noalloc` functions that take whole columns | 500,003 | 1.05x | 1.10x |
 | `sprites` | Update integer sprites in a `Pool[Sprite]` (move, bounce off room walls, count down timer), build a `List[Rect]` in a frame arena, and draw via shared C `sprites_draw.c` | 64,000 | 1.05x | 1.50x |
 | `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
+| `saves` | Step loop over a two-pool `World` (64 enemies, 128 shots, ~9.5 kB) that mutates, inserts, removes, saves into 60 places (`save`) and periodically restores an earlier place (`restore`) | 800 | 1.05x | 1.50x |
+| `bytes` | Round-trip `append_bytes` and `read_bytes` over a `List[Record]` (integers, `bool`, `f32`, `Vec3`, `[8]u8`; 36 serialized bytes, 40 in memory) | 10,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -94,6 +99,8 @@ compare the two again:
 | `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
 | `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | `x / tile_size`, `y / tile_size` (2, 3); `row * room_width + col` (1) |
 | `maps` | overflow of `found`, `absent`, `offset + k`, `batch - 1 - k`, `offset + rev`, `frame + k`; zero check of `% n`; bounds of `live_keys[pos]`; map capacity in `put` | bounds of `lookup_keys[i]` and `values[i]` (7); overflow of `% n` (3); `i64(key)` (5) |
+| `saves` | `save` index (R0201) and pool-id (R0510) checks; `restore` index (R0201), pool-id (R0510) and empty-place (R0509) checks; pool `insert` lowest-generation and capacity checks (R0506); `handle_at` and row bounds checks; zero checks of `% en_len`, `% sh_len`, `% world.enemies.rows.len`, `% world.shots.rows.len`; overflow of `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, `world.frame - back`; `f32` → `i64` conversion checks in restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); `k * 7`, `k * 11`, `k * 5`, `i64(r)` (1, 5); shifts by constants (4) |
+| `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
 
 ## Differences between Chidoli and C baselines
 
@@ -106,7 +113,7 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  `particles_lanes`, `sprites` and `maps`; other workloads call no user function when timed, and
+  `particles_lanes`, `sprites`, `maps`, `saves` and `bytes`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may

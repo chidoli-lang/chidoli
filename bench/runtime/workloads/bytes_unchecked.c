@@ -1,0 +1,269 @@
+#include "common.h"
+#include <stdbool.h>
+
+#define COUNT 10000
+#define WARMUP_FRAMES 50
+#define MEASURED_FRAMES 1000
+
+#define RECORD_BYTES ((int64_t)36)
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+} Vec3;
+
+typedef struct {
+    int64_t id;
+    uint16_t kind;
+    uint8_t flags;
+    bool active;
+    Vec3 pos;
+    float speed;
+    uint8_t tag[8];
+} Record;
+
+typedef struct {
+    Record *p;
+    int64_t len;
+    int64_t cap;
+} ListRecord;
+
+typedef struct {
+    uint8_t *p;
+    int64_t len;
+    int64_t cap;
+} ListU8;
+
+typedef struct {
+    const uint8_t *p;
+    int64_t len;
+} SliceU8;
+
+typedef struct {
+    uint8_t *base;
+    int64_t cap;
+    int64_t used;
+} Arena;
+
+static inline int64_t align_up(int64_t x, int64_t a) {
+    int64_t rem = x % a;
+    return rem == 0 ? x : x + (a - rem);
+}
+
+static inline int64_t wrap_add_i64(int64_t a, int64_t b) {
+    return (int64_t)((uint64_t)a + (uint64_t)b);
+}
+
+static inline int64_t wrap_mul_i64(int64_t a, int64_t b) {
+    return (int64_t)((uint64_t)a * (uint64_t)b);
+}
+
+static ListRecord alloc_list_record(Arena *a, int64_t n) {
+    int64_t start = align_up(a->used, (int64_t)_Alignof(Record));
+    a->used = start + n * (int64_t)sizeof(Record);
+    ListRecord l = {(Record *)(a->base + start), 0, n};
+    return l;
+}
+
+static ListU8 alloc_list_u8(Arena *a, int64_t n) {
+    int64_t start = a->used;
+    a->used = start + n;
+    ListU8 l = {a->base + start, 0, n};
+    return l;
+}
+
+static inline void put_u16_le(uint8_t *dst, uint16_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static inline void put_u32_le(uint8_t *dst, uint32_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static inline void put_u64_le(uint8_t *dst, uint64_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+    dst[4] = (uint8_t)((v >> 32) & 0xFFu);
+    dst[5] = (uint8_t)((v >> 40) & 0xFFu);
+    dst[6] = (uint8_t)((v >> 48) & 0xFFu);
+    dst[7] = (uint8_t)((v >> 56) & 0xFFu);
+}
+
+static inline void put_f32_le(uint8_t *dst, float f) {
+    uint32_t bits;
+    memcpy(&bits, &f, 4);
+    put_u32_le(dst, bits);
+}
+
+static inline uint16_t get_u16_le(const uint8_t *src) {
+    return (uint16_t)((uint16_t)src[0] | ((uint16_t)src[1] << 8));
+}
+
+static inline uint32_t get_u32_le(const uint8_t *src) {
+    return (uint32_t)src[0] |
+           ((uint32_t)src[1] << 8) |
+           ((uint32_t)src[2] << 16) |
+           ((uint32_t)src[3] << 24);
+}
+
+static inline uint64_t get_u64_le(const uint8_t *src) {
+    return (uint64_t)src[0] |
+           ((uint64_t)src[1] << 8) |
+           ((uint64_t)src[2] << 16) |
+           ((uint64_t)src[3] << 24) |
+           ((uint64_t)src[4] << 32) |
+           ((uint64_t)src[5] << 40) |
+           ((uint64_t)src[6] << 48) |
+           ((uint64_t)src[7] << 56);
+}
+
+static inline float get_f32_le(const uint8_t *src) {
+    uint32_t bits = get_u32_le(src);
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
+static void encode_pass(const ListRecord *src, ListU8 *out) {
+    out->len = 0;
+    for (int64_t i = 0; i < src->len; i++) {
+        const Record *r = &src->p[i];
+        uint8_t *dst = out->p + out->len;
+        put_u64_le(dst + 0, (uint64_t)r->id);
+        put_u16_le(dst + 8, r->kind);
+        dst[10] = r->flags;
+        dst[11] = r->active ? 1u : 0u;
+        put_f32_le(dst + 12, r->pos.x);
+        put_f32_le(dst + 16, r->pos.y);
+        put_f32_le(dst + 20, r->pos.z);
+        put_f32_le(dst + 24, r->speed);
+        memcpy(dst + 28, r->tag, 8);
+        out->len += RECORD_BYTES;
+    }
+}
+
+static int64_t decode_pass(SliceU8 data, ListRecord *dst, int64_t n, uint8_t step) {
+    dst->len = 0;
+    int64_t at = 0;
+    int64_t ok = 0;
+    for (int64_t i = 0; i < n; i++) {
+        const uint8_t *src = data.p + at;
+        Record next;
+        next.id = wrap_add_i64((int64_t)get_u64_le(src + 0), (int64_t)step);
+        next.kind = get_u16_le(src + 8);
+        next.flags = src[10];
+        next.active = src[11] != 0u;
+        next.pos.x = get_f32_le(src + 12);
+        next.pos.y = get_f32_le(src + 16);
+        next.pos.z = get_f32_le(src + 20);
+        next.speed = get_f32_le(src + 24);
+        memcpy(next.tag, src + 28, 8);
+        next.tag[0] = (uint8_t)(next.tag[0] + step);
+        dst->p[dst->len] = next;
+        dst->len += 1;
+        at += RECORD_BYTES;
+        ok += 1;
+    }
+    return wrap_add_i64(ok, at);
+}
+
+static void *bench_main(void *arg) {
+    (void)arg;
+    int64_t cap_bytes = COUNT * 128 + 4096;
+    uint8_t *buf_mem = (uint8_t *)malloc((size_t)cap_bytes);
+    if (buf_mem == NULL) _Exit(104);
+    Arena mem = {buf_mem, cap_bytes, 0};
+
+    int64_t times[MEASURED_FRAMES];
+    memset(times, 0, sizeof(times));
+    int64_t total = 0;
+
+    ListRecord a = alloc_list_record(&mem, COUNT);
+    ListRecord b = alloc_list_record(&mem, COUNT);
+    ListU8 buf = alloc_list_u8(&mem, COUNT * RECORD_BYTES);
+    int64_t bias = clock_ns() < 0 ? 1 : 0;
+    for (int64_t i = 0; i < COUNT; i++) {
+        Record rec;
+        rec.id = i * 17 + 1 + bias;
+        rec.kind = (uint16_t)((i * 31 + bias) & 65535);
+        rec.flags = (uint8_t)((i * 5 + bias) & 255);
+        rec.active = (i & 1) == 0;
+        rec.pos.x = (float)((i * 3) % 256 + bias) * 0.25f;
+        rec.pos.y = (float)((i * 5) % 256 + bias) * 0.5f;
+        rec.pos.z = (float)((i * 7) % 256 + bias) * 0.125f;
+        rec.speed = (float)((i * 11) % 128 + 1 + bias) * 0.25f;
+        for (int64_t j = 0; j < 8; j++) {
+            rec.tag[j] = (uint8_t)((i * 13 + j * 7 + bias) & 255);
+        }
+        a.p[a.len] = rec;
+        a.len += 1;
+    }
+
+    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
+        uint8_t step = (uint8_t)((frame % 7) + 1);
+        int64_t t0 = clock_ns();
+        int64_t d = 0;
+        if ((frame & 1) == 0) {
+            encode_pass(&a, &buf);
+            SliceU8 view = {buf.p, buf.len};
+            d = decode_pass(view, &b, COUNT, step);
+        } else {
+            encode_pass(&b, &buf);
+            SliceU8 view = {buf.p, buf.len};
+            d = decode_pass(view, &a, COUNT, step);
+        }
+        int64_t t1 = clock_ns();
+        total = wrap_add_i64(wrap_mul_i64(total, 131), d);
+        if (frame >= WARMUP_FRAMES) {
+            times[frame - WARMUP_FRAMES] = t1 - t0;
+        }
+    }
+
+    for (int64_t i = 0; i < a.len; i++) {
+        Record r = a.p[i];
+        int64_t v = r.id;
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.kind);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.flags);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), r.active ? 1 : 0);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 8.0f));
+        for (int64_t j = 0; j < 8; j++) {
+            v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.tag[j]);
+        }
+        total = wrap_add_i64(wrap_mul_i64(total, 131), v);
+    }
+    for (int64_t i = 0; i < b.len; i++) {
+        Record r = b.p[i];
+        int64_t v = r.id;
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.kind);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.flags);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), r.active ? 1 : 0);
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 8.0f));
+        for (int64_t j = 0; j < 8; j++) {
+            v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.tag[j]);
+        }
+        total = wrap_add_i64(wrap_mul_i64(total, 131), v);
+    }
+
+    free(buf_mem);
+
+    for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
+        printf("%" PRId64 "\n", times[frame]);
+    }
+    printf("%" PRId64 "\n", total);
+    return NULL;
+}
+
+int main(void) { return run_on_stack(bench_main); }

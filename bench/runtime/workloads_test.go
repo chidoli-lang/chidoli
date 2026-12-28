@@ -526,6 +526,8 @@ func TestCheckedCCosts(t *testing.T) {
 		"slices":            {"main", "axpy", "smooth3"},
 		"sprites":           {"main", "run", "update_sprites", "draw_sprites", "is_wall"},
 		"maps":              {"main", "lookup_pass", "replace_pass", "churn_pass", "decay_values"},
+		"saves":             {"main", "run_steps"},
+		"bytes":             {"main", "encode_pass", "decode_pass"},
 	} {
 		var linkFile string
 		for _, w := range defaultWorkloads {
@@ -1099,14 +1101,18 @@ func TestMapsBudgetBoundaries(t *testing.T) {
 		if bytes.Count(base, []byte(tc.before)) != 1 {
 			t.Fatalf("maps_checked.c: no single %q", tc.before)
 		}
-		// Reset chd_used after the helper returns in both cases (rule 11.3)
-		// so a later helper with a larger cost cannot trip the budget and
-		// mask a tested call that wrongly passed.
-		resetMarker := "        chd_used -= COST_" + strings.ToUpper(tc.name) + ";\n"
+		constName := "COST_" + strings.ToUpper(tc.name)
+		// Check the budget constant on its own and verify that, before
+		// chd_used is reset to COST_MAIN, the call that just fits gave back
+		// its cost (rule 11.3).
+		resetMarker := "        chd_used -= " + constName + ";\n"
 		if bytes.Count(base, []byte(resetMarker)) != 1 {
 			t.Fatalf("maps_checked.c: no single %q", resetMarker)
 		}
-		base = bytes.Replace(base, []byte(resetMarker), []byte(resetMarker+"        chd_used = COST_MAIN;\n"), 1)
+		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
+			constName, tc.cost, constName)
+		checkReturned := fmt.Sprintf("        if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
+		base = bytes.Replace(base, []byte(resetMarker), []byte(resetMarker+checkReturned+"        chd_used = COST_MAIN;\n"), 1)
 		for short, wantExit := range []int{0, 101} {
 			set := fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
 			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
@@ -1277,5 +1283,64 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 			}
 			t.Logf("%s: probes per key = %.4f (%d / %d)", file, probesPerKey, probes, count)
 		})
+	}
+}
+
+// TestSavesAndBytesBudgetBoundaries checks rule 11.3 stack-budget boundaries
+// for each timed helper in saves_checked.c and bytes_checked.c.
+func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		file   string
+		name   string
+		cost   int
+		before string
+		reset  string
+	}{
+		{
+			file:   "saves_checked.c",
+			name:   "run_steps",
+			cost:   4326,
+			before: "        if (chd_used + COST_RUN_STEPS > CHD_BUDGET) stop_now();\n",
+			reset:  "        chd_used -= COST_RUN_STEPS;\n",
+		},
+		{
+			file:   "bytes_checked.c",
+			name:   "encode_pass",
+			cost:   368,
+			before: "            if (chd_used + COST_ENCODE_PASS > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_ENCODE_PASS;\n",
+		},
+		{
+			file:   "bytes_checked.c",
+			name:   "decode_pass",
+			cost:   805,
+			before: "            if (chd_used + COST_DECODE_PASS > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_DECODE_PASS;\n",
+		},
+	} {
+		base := readPatchedWorkloadC(t, tc.file, 16, 0, 1)
+		if !bytes.Contains(base, []byte(tc.before)) {
+			t.Fatalf("%s: missing %q", tc.file, tc.before)
+		}
+		if !bytes.Contains(base, []byte(tc.reset)) {
+			t.Fatalf("%s: missing %q", tc.file, tc.reset)
+		}
+		constName := "COST_" + strings.ToUpper(tc.name)
+		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
+			constName, tc.cost, constName)
+		checkReturned := fmt.Sprintf("            if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
+		base = bytes.Replace(base, []byte(tc.reset), []byte(tc.reset+checkReturned+"            chd_used = COST_MAIN;\n"), 1)
+		for short, wantExit := range []int{0, 101} {
+			set := fmt.Sprintf("            chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
+			bin := compileC(t, dir, fmt.Sprintf("%s_%s_%d", strings.TrimSuffix(tc.file, ".c"), tc.name, short), src)
+			if got := runCExitCode(t, bin); got != wantExit {
+				t.Errorf("%s/%s, %d bytes short: exit code = %d, want %d", tc.file, tc.name, short, got, wantExit)
+			}
+		}
 	}
 }
