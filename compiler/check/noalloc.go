@@ -14,7 +14,8 @@ type memoryFunction struct {
 	fn       *ast.Function
 	callers  []memoryCaller
 	best     memorySite
-	distance int // Sites on the shortest route to a source, including the source.
+	distance int             // Sites on the shortest route to a source, including the source.
+	tail     *memoryFunction // Start of the last four functions on that route.
 }
 
 type memoryCaller struct {
@@ -74,6 +75,11 @@ func (g memoryGraph) reachSources(memory bool) {
 	}
 	for i := 0; i < len(queue); i++ {
 		callee := queue[i]
+		// All shorter routes were processed before this one, so best is final.
+		callee.tail = callee
+		if callee.distance > 4 {
+			callee.tail = callee.best.callee.tail
+		}
 		distance := callee.distance + 1
 		for _, call := range callee.callers {
 			node := call.function
@@ -137,30 +143,42 @@ func (site memorySite) help(program *ast.Program, file lexer.FileIndex) string {
 		}
 		return "A function marked `@noalloc` takes no memory. Make the storage in a caller and pass it, as `mut List[T]` or `mut []T`, or remove the mark."
 	}
-	return site.route(program, file, false)
+	return site.route(program, file, false, nil)
 }
 
-func (site memorySite) route(program *ast.Program, file lexer.FileIndex, resources bool) string {
-	var names []lexer.Token
+func (site memorySite) route(program *ast.Program, file lexer.FileIndex, resources bool, steps *int) string {
+	functions := site.callee.distance
+	tail := site.callee.tail
+	var storage [9]lexer.Token
+	names := storage[:0]
 	for site.callee != nil {
+		if functions > 8 && len(names) == 4 {
+			site.callee = tail
+		}
+		if steps != nil {
+			(*steps)++
+		}
 		names = append(names, site.callee.fn.Name)
 		site = site.callee.best
 	}
-	functions := len(names)
+	last := 4
 	if !resources {
 		if site.name.Text != "arena" {
 			functions++
+		} else {
+			last++ // The arena is printed in addition to the function names.
 		}
 		names = append(names, site.name)
+	}
+	truncated := functions > 8
+	if truncated {
+		names = append(names[:4], names[len(names)-last:]...)
 	}
 
 	var help strings.Builder
 	for i, name := range names {
-		if functions > 8 && i >= 4 && i < functions-4 {
-			if i == 4 {
-				help.WriteString(", which calls …")
-			}
-			continue
+		if truncated && i == 4 {
+			help.WriteString(", which calls …")
 		}
 		switch i {
 		case 0:

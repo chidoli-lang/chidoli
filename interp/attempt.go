@@ -202,7 +202,22 @@ func copyBytes(src []byte) []byte {
 	return dst
 }
 
-func (ev *evaluator) execAttempt(ins instr) {
+type activeAttempt struct {
+	resultTyp       *Type
+	fn              *FnDecl
+	ar              *arenaObj
+	oldUsed         int64
+	snaps           []attemptSnapshot
+	savedFrameDepth int
+	savedOpenArenas int
+	savedStackUsed  int64
+	savedOpBase     int
+	savedPlaceBase  int
+	savedArgBase    int
+	savedBorrowBase int
+}
+
+func (ev *evaluator) startAttempt(ins instr) {
 	if ins.arg > 0 {
 		ev.popBorrows(ins.arg)
 	}
@@ -427,73 +442,70 @@ func (ev *evaluator) execAttempt(ins instr) {
 	oldUsed := ar.used
 	ar.used = start + int64(room)
 
-	savedFrameDepth := len(ev.frames)
-	savedOpenArenas := len(ev.openArenas)
-	savedStackUsed := ev.stackUsed
-	savedOpBase := len(ev.operands) - fn.NumScalarParams
-	savedPlaceBase := len(ev.places)
-	savedArgBase := len(ev.callArgs) - fn.NumSlotParams
-	savedBorrowBase := len(ev.pendingBorrows)
+	ev.attempts = append(ev.attempts, activeAttempt{
+		resultTyp:       ins.typ,
+		fn:              fn,
+		ar:              ar,
+		oldUsed:         oldUsed,
+		snaps:           snaps,
+		savedFrameDepth: len(ev.frames),
+		savedOpenArenas: len(ev.openArenas),
+		savedStackUsed:  ev.stackUsed,
+		savedOpBase:     len(ev.operands) - fn.NumScalarParams,
+		savedPlaceBase:  len(ev.places),
+		savedArgBase:    len(ev.callArgs) - fn.NumSlotParams,
+		savedBorrowBase: len(ev.pendingBorrows),
+	})
 
-	var caught *StopError
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				se, ok := r.(*StopError)
-				if !ok {
-					panic(r)
-				}
-				if se.File == "" && len(ev.frames) > 0 && ev.frames[len(ev.frames)-1].fn != nil {
-					se.File = ev.frames[len(ev.frames)-1].fn.File
-				}
-				// 34.6: R0601, R0602, exit 103, exit 104, extern and internal errors are not caught.
-				if se.IsWriteErr || se.IsReadErr || se.IsMemErr || se.IsExtern || se.IsInternal ||
-					se.Code == "R0601" || se.Code == "R0602" {
-					panic(se)
-				}
-				caught = se
-			}
-		}()
-		// 34.3: First step of the attempt is checking the stack budget for f.
-		if ev.stackUsed+fn.FrameCost > StackBudget {
-			stopf("R0401", ins.extra.pos2, "stack budget exceeded")
-		}
-		ev.stackUsed += fn.FrameCost
-		ev.pushFrame(fn, fn.code)
-		ev.execUntil(savedFrameDepth)
-	}()
-
-	if caught != nil {
-		// Unwind frames, temporaries, borrows, arenas and stack budget (34.4, 34.5).
-		ev.frames = truncate(ev.frames, savedFrameDepth)
-		ev.operands = truncate(ev.operands, savedOpBase)
-		ev.places = truncate(ev.places, savedPlaceBase)
-		ev.callArgs = truncate(ev.callArgs, savedArgBase)
-		ev.popBorrows(len(ev.pendingBorrows) - savedBorrowBase)
-		for len(ev.openArenas) > savedOpenArenas {
-			ev.closeLastArena()
-		}
-		ev.stackUsed = savedStackUsed
-		if ev.onStop != nil {
-			ev.onStop(caught)
-		}
-		for i := range snaps {
-			snaps[i].restore()
-		}
-		ar.used = oldUsed
-
-		codeNum, err := strconv.ParseInt(strings.TrimPrefix(caught.Code, "R"), 10, 64)
-		if err != nil {
-			internalf("unexpected stop code %q", caught.Code)
-		}
-		stopBytes := make([]byte, TypeStop.Size)
-		writeVal(stopBytes, 0, TypeI64, Value{u: uint64(codeNum)})
-		ev.pushOp(makeCase(ins.typ, 1, Value{ref: stopBytes}))
-		return
+	// 34.3: First step of the attempt is checking the stack budget for f.
+	if ev.stackUsed+fn.FrameCost > StackBudget {
+		stopf("R0401", ins.extra.pos2, "stack budget exceeded")
 	}
+	ev.stackUsed += fn.FrameCost
+	ev.pushFrame(fn, fn.code)
+}
 
+func (ev *evaluator) popAttempt() activeAttempt {
+	last := len(ev.attempts) - 1
+	a := ev.attempts[last]
+	ev.attempts[last] = activeAttempt{}
+	ev.attempts = ev.attempts[:last]
+	return a
+}
+
+func (ev *evaluator) abortAttempt(caught *StopError) {
+	a := ev.popAttempt()
+	// Unwind frames, temporaries, borrows, arenas and stack budget (34.4, 34.5).
+	ev.frames = truncate(ev.frames, a.savedFrameDepth)
+	ev.operands = truncate(ev.operands, a.savedOpBase)
+	ev.places = truncate(ev.places, a.savedPlaceBase)
+	ev.callArgs = truncate(ev.callArgs, a.savedArgBase)
+	ev.popBorrows(len(ev.pendingBorrows) - a.savedBorrowBase)
+	for len(ev.openArenas) > a.savedOpenArenas {
+		ev.closeLastArena()
+	}
+	ev.stackUsed = a.savedStackUsed
+	if ev.onStop != nil {
+		ev.onStop(caught)
+	}
+	for i := range a.snaps {
+		a.snaps[i].restore()
+	}
+	a.ar.used = a.oldUsed
+
+	codeNum, err := strconv.ParseInt(strings.TrimPrefix(caught.Code, "R"), 10, 64)
+	if err != nil {
+		internalf("unexpected stop code %q", caught.Code)
+	}
+	stopBytes := make([]byte, TypeStop.Size)
+	writeVal(stopBytes, 0, TypeI64, Value{u: uint64(codeNum)})
+	ev.pushOp(makeCase(a.resultTyp, 1, Value{ref: stopBytes}))
+}
+
+func (ev *evaluator) finishAttempt() {
+	a := ev.popAttempt()
 	retVal := ev.popOp()
-	resTyp := fn.ReturnType
+	resTyp := a.fn.ReturnType
 	discard := false
 	if resTyp.Kind == TyResult && caseTag(resTyp, retVal.bytes()) == 1 {
 		discard = true
@@ -501,14 +513,14 @@ func (ev *evaluator) execAttempt(ins instr) {
 		discard = true
 	}
 	if discard {
-		for i := range snaps {
-			snaps[i].restore()
+		for i := range a.snaps {
+			a.snaps[i].restore()
 		}
 	} else {
-		for i := range snaps {
-			snaps[i].finishKept()
+		for i := range a.snaps {
+			a.snaps[i].finishKept()
 		}
 	}
-	ar.used = oldUsed
-	ev.pushOp(makeCase(ins.typ, 0, retVal))
+	a.ar.used = a.oldUsed
+	ev.pushOp(makeCase(a.resultTyp, 0, retVal))
 }

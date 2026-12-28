@@ -136,7 +136,8 @@ func inlineDefinition(line string) (string, string) {
 // functions and optimization disabled for the marked functions. A positive
 // cost identifies a Chidoli function with a stack frame that must have a C
 // definition. Missing reports an absent definition after a successful rewrite.
-func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked map[string]bool) (missing bool, err error) {
+func WriteStackRetry(in io.Reader, out io.Writer, frames StackFrames, marked map[string]bool) (missing bool, err error) {
+	costs := frames.Costs
 	preamble := ""
 	if len(marked) != 0 {
 		// Clang also defines __GNUC__.
@@ -152,7 +153,7 @@ func WriteStackRetry(in io.Reader, out io.Writer, costs map[string]int64, marked
 	seen := make(map[string]bool)
 	err = rewriteC(in, out, preamble, func(line string) string {
 		name, definition := stackRetryDefinition(line)
-		if owner := attemptOwner(name); owner != "" {
+		if owner, ok := frames.Attempts[name]; ok {
 			if marked[owner] {
 				return "CHD_STACK_UNOPTIMIZED " + definition
 			}

@@ -489,7 +489,14 @@ func emitAttemptCall(b *strings.Builder, indent string, op rndOp) {
 		fmt.Fprintf(b, "%s        }\n", indent)
 	case endNone:
 		fmt.Fprintf(b, "%s        Ok(v) {\n", indent)
-		fmt.Fprintf(b, "%s            print(\"S -2\")\n", indent)
+		fmt.Fprintf(b, "%s            match v {\n", indent)
+		fmt.Fprintf(b, "%s                None {\n", indent)
+		fmt.Fprintf(b, "%s                    print(\"S -2\")\n", indent)
+		fmt.Fprintf(b, "%s                }\n", indent)
+		fmt.Fprintf(b, "%s                Some(got) {\n", indent)
+		fmt.Fprintf(b, "%s                    assert(false)\n", indent)
+		fmt.Fprintf(b, "%s                }\n", indent)
+		fmt.Fprintf(b, "%s            }\n", indent)
 		fmt.Fprintf(b, "%s        }\n", indent)
 	case endErrHandle:
 		fmt.Fprintf(b, "%s        Ok(res) {\n", indent)

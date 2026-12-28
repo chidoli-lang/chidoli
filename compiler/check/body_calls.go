@@ -67,25 +67,26 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			return c.badAttempt(n)
 		}
 	}
-	info := c.function.body.expression(n)
-	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
-	if info.index == 0 {
-		if b.Op == builtin.Attempt {
-			body := c.function.body
-			body.attempts = append(body.attempts, n)
-		}
-		// External resource calls already have a resource argument or result (34.7).
-		if callee, ok := decl.(*ast.Function); ok && c.resources != nil {
-			c.resources.function(callee).addCaller(c.resources.function(c.function.body.fn), n.Callee.Position)
-		}
-		if c.memory != nil {
-			c.memory.call(c.function.body.fn, n.Callee, target)
-		}
-		c.function.body.calls = append(c.function.body.calls, target)
-		info.index = uint32(len(c.function.body.calls))
-	} else {
-		c.function.body.calls[info.index-1] = target
+	body := c.function.body
+	info := body.expression(n)
+	// The parent checks each syntactic call once. Generic uses specialize
+	// the recorded target and body facts without checking the syntax again.
+	if info.index != 0 {
+		panic("each call must be checked once per body")
 	}
+	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
+	if b.Op == builtin.Attempt {
+		body.attempts = append(body.attempts, n)
+	}
+	// External resource calls already have a resource argument or result (34.7).
+	if callee, ok := decl.(*ast.Function); ok && c.resources != nil {
+		c.resources.function(callee).addCaller(c.resources.function(body.fn), n.Callee.Position)
+	}
+	if c.memory != nil {
+		c.memory.call(body.fn, n.Callee, target)
+	}
+	body.calls = append(body.calls, target)
+	info.index = uint32(len(body.calls))
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if statement && !noResult {

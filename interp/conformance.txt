@@ -3199,9 +3199,13 @@ v0.3.0/30/list_loop_neg_start_r0201.chi
 v0.3.0/30/list_mut_argument_defer_r0201.chi
 v0.3.0/30/list_mut_argument_function_r0201.chi
 v0.3.0/30/list_mut_in_arena_cap_r0201.chi
+v0.3.0/30/list_mut_in_attempt_err_run.chi
+v0.3.0/30/list_mut_in_attempt_ok_r0201.chi
 v0.3.0/30/list_mut_in_defer_arg_r0201.chi
 v0.3.0/30/list_mut_in_nested_for_bound_r0201.chi
 v0.3.0/30/list_mut_in_select_r0201.chi
+v0.3.0/30/list_mut_twice_in_loop_r0201.chi
+v0.3.0/30/list_mut_twice_one_in_attempt_r0201.chi
 v0.3.0/30/loop_i64_min_sub_r0101.chi
 v0.3.0/30/mul_i16_over_r0101.chi
 v0.3.0/30/mul_i32_over_r0101.chi
@@ -3471,4 +3475,6 @@ v0.3.0/34/saves_empty_again_run.chi
 v0.3.0/34/slice_param_room_put_back_run.chi
 v0.3.0/34/stop_in_arg_caught_outer_run.chi
 v0.3.0/34/stop_in_arg_stop.chi
+v0.3.0/34/stop_literal_only_run.chi
 v0.3.0/34/stop_struct_run.chi
+v0.3.0/34/stop_type_only_zeroed_run.chi
