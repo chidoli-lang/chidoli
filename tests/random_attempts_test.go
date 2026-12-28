@@ -32,6 +32,7 @@ const (
 	attCovMutColumn
 	attCovMutList
 	attCovMutMap
+	attCovMutHandleMap
 	attCovMutPool
 	attCovMutWorldSaves
 	attCovMutArena
@@ -57,6 +58,7 @@ var attCovNames = [attCovCount]string{
 	attCovMutColumn:         "mut_column",
 	attCovMutList:           "mut_list",
 	attCovMutMap:            "mut_map",
+	attCovMutHandleMap:      "mut_handle_map",
 	attCovMutPool:           "mut_pool",
 	attCovMutWorldSaves:     "mut_world_saves",
 	attCovMutArena:          "mut_arena",
@@ -104,18 +106,23 @@ const (
 //   - col_x: []i64 (len 3) -> 24; col_y: []u8 (len 3) -> round8(3) = 8
 //   - xs: List[i64] (cap 4) -> 24 + 4*8 = 56
 //   - mp: Map[i64, i64] (cap 4, b=8) -> 40 + 32 + 32 + 32 = 136
+//     Map[Handle[i64], i64] (cap 4, b=8) -> 40 + 32 + 48 + 32 = 152
 //   - p: Pool[i64] (cap 3) -> 40 + round8(3*12) + 3*8 = 104
 //   - w: World{a: Pool[i64](3), b: Pool[i64](3), tick: i64} -> 88 + 40 + 24 + 40 + 24 = 216
 //   - sv: Saves[World] (2 places) -> 32 + 2*216 = 464
 //   - scratch: Arena -> 8
-func attProfileRoom(prof attProfile) int {
+func attProfileRoom(prof attProfile, handleMap bool) int {
+	mpRoom := 136
+	if handleMap {
+		mpRoom = 152
+	}
 	switch prof {
 	case attProfFull:
-		return 8 + 24 + 32 + 56 + 136 + 104 + 216 + 464 // 1040
+		return 8 + 24 + 32 + 56 + mpRoom + 104 + 216 + 464 // 1040 or 1056
 	case attProfCols:
 		return 8 + 24 + 8 // 40
 	case attProfColl:
-		return 8 + 24 + 56 + 136 // 224
+		return 8 + 24 + 56 + mpRoom // 224 or 240
 	case attProfPoolSaves:
 		return 216 + 464 + 8 // 688
 	case attProfPoolOnly:
@@ -125,13 +132,20 @@ func attProfileRoom(prof attProfile) int {
 	}
 }
 
-func attProfileParams(prof attProfile) string {
+func attProfileParams(prof attProfile, handleMap bool) string {
+	mpType := "Map[i64, i64]"
+	if handleMap {
+		mpType = "Map[Handle[i64], i64]"
+	}
 	switch prof {
 	case attProfFull:
-		return "val: mut i64, sl: mut []i64, pts: mut soa []Pt, xs: mut List[i64], mp: mut Map[i64, i64], p: mut Pool[i64], w: mut World, sv: mut Saves[World], bp: ref [4]Option[Handle[i64]], ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]"
+		return fmt.Sprintf("val: mut i64, sl: mut []i64, pts: mut soa []Pt, xs: mut List[i64], mp: mut %s, p: mut Pool[i64], w: mut World, sv: mut Saves[World], bp: ref [4]Option[Handle[i64]], ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]", mpType)
 	case attProfCols:
 		return "val: mut i64, col_x: mut []i64, col_y: mut []u8"
 	case attProfColl:
+		if handleMap {
+			return "val: mut i64, sl: mut []i64, xs: mut List[i64], mp: mut Map[Handle[i64], i64], bp: ref [4]Option[Handle[i64]]"
+		}
 		return "val: mut i64, sl: mut []i64, xs: mut List[i64], mp: mut Map[i64, i64]"
 	case attProfPoolSaves:
 		return "w: mut World, sv: mut Saves[World], scratch: mut Arena, ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]"
@@ -142,7 +156,7 @@ func attProfileParams(prof attProfile) string {
 	}
 }
 
-func attCallArgs(caller, callee attProfile, scratchName string) string {
+func attCallArgs(caller, callee attProfile, scratchName string, handleMap bool) string {
 	switch callee {
 	case attProfFull:
 		if caller != attProfFull {
@@ -155,6 +169,9 @@ func attCallArgs(caller, callee attProfile, scratchName string) string {
 		}
 		return "mut val, mut pts.x, mut pts.y"
 	case attProfColl:
+		if handleMap {
+			return "mut val, mut sl, mut xs, mut mp, bp"
+		}
 		return "mut val, mut sl, mut xs, mut mp"
 	case attProfPoolSaves:
 		return fmt.Sprintf("mut w, mut sv, mut %s, ba, bb", scratchName)
@@ -227,11 +244,12 @@ const (
 )
 
 type attGen struct {
-	r     *splitMix64
-	fnID  int
-	arID  int
-	cov   [attCovCount]int
-	funcs []*attFn
+	r         *splitMix64
+	handleMap bool
+	fnID      int
+	arID      int
+	cov       [attCovCount]int
+	funcs     []*attFn
 }
 
 func (g *attGen) recordProfile(prof attProfile) {
@@ -241,7 +259,11 @@ func (g *attGen) recordProfile(prof attProfile) {
 		g.cov[attCovMutSlice]++
 		g.cov[attCovMutSOA]++
 		g.cov[attCovMutList]++
-		g.cov[attCovMutMap]++
+		if g.handleMap {
+			g.cov[attCovMutHandleMap]++
+		} else {
+			g.cov[attCovMutMap]++
+		}
 		g.cov[attCovMutPool]++
 		g.cov[attCovMutWorldSaves]++
 	case attProfCols:
@@ -251,7 +273,11 @@ func (g *attGen) recordProfile(prof attProfile) {
 		g.cov[attCovMutValue]++
 		g.cov[attCovMutSlice]++
 		g.cov[attCovMutList]++
-		g.cov[attCovMutMap]++
+		if g.handleMap {
+			g.cov[attCovMutHandleMap]++
+		} else {
+			g.cov[attCovMutMap]++
+		}
 	case attProfPoolSaves:
 		g.cov[attCovMutWorldSaves]++
 		g.cov[attCovMutArena]++
@@ -442,7 +468,7 @@ func (g *attGen) genMutStep(prof attProfile) attStep {
 	}
 }
 
-func emitStopSnippet(b *strings.Builder, ind string, stopKind int, prof attProfile, uid int) {
+func emitStopSnippet(b *strings.Builder, ind string, stopKind int, prof attProfile, handleMap bool, uid int) {
 	switch stopKind {
 	case 1: // R0101
 		fmt.Fprintf(b, "%svar ov_%d: i64 = 9223372036854775807\n", ind, uid)
@@ -478,9 +504,19 @@ func emitStopSnippet(b *strings.Builder, ind string, stopKind int, prof attProfi
 		fmt.Fprintf(b, "%s    let fh_%d = insert(mut %s, fi_%d)\n", ind, uid, target, uid)
 		fmt.Fprintf(b, "%s}\n", ind)
 	case 9: // R0508
-		fmt.Fprintf(b, "%sfor fi_%d in 0..5 {\n", ind, uid)
-		fmt.Fprintf(b, "%s    let fm_%d = put(mut mp, 100 + fi_%d, fi_%d)\n", ind, uid, uid, uid)
-		fmt.Fprintf(b, "%s}\n", ind)
+		if handleMap {
+			fmt.Fprintf(b, "%sarena mfull_%d(256) {\n", ind, uid)
+			fmt.Fprintf(b, "%s    var fp_%d: Pool[i64] = alloc_pool(mut mfull_%d, 5)\n", ind, uid, uid)
+			fmt.Fprintf(b, "%s    for fi_%d in 0..5 {\n", ind, uid)
+			fmt.Fprintf(b, "%s        let fh_%d = insert(mut fp_%d, fi_%d)\n", ind, uid, uid, uid)
+			fmt.Fprintf(b, "%s        let fm_%d = put(mut mp, fh_%d, fi_%d)\n", ind, uid, uid, uid)
+			fmt.Fprintf(b, "%s    }\n", ind)
+			fmt.Fprintf(b, "%s}\n", ind)
+		} else {
+			fmt.Fprintf(b, "%sfor fi_%d in 0..5 {\n", ind, uid)
+			fmt.Fprintf(b, "%s    let fm_%d = put(mut mp, 100 + fi_%d, fi_%d)\n", ind, uid, uid, uid)
+			fmt.Fprintf(b, "%s}\n", ind)
+		}
 	case 10: // R0509
 		fmt.Fprintf(b, "%sarena esv_%d(512) {\n", ind, uid)
 		fmt.Fprintf(b, "%s    var es_%d: Saves[World] = alloc_saves(mut esv_%d, w, 1)\n", ind, uid, uid)
@@ -489,7 +525,7 @@ func emitStopSnippet(b *strings.Builder, ind string, stopKind int, prof attProfi
 	}
 }
 
-func emitProfileDump(b *strings.Builder, ind string, caller, prof attProfile) {
+func emitProfileDump(b *strings.Builder, ind string, caller, prof attProfile, handleMap bool) {
 	switch prof {
 	case attProfFull:
 		fmt.Fprintf(b, "%sdump_state(val, sl, pts, xs, mp, p, w, bp, ba, bb)\n", ind)
@@ -501,7 +537,11 @@ func emitProfileDump(b *strings.Builder, ind string, caller, prof attProfile) {
 			fmt.Fprintf(b, "%sdump_cols(val, pts.x, pts.y)\n", ind)
 		}
 	case attProfColl:
-		fmt.Fprintf(b, "%sdump_coll(val, sl, xs, mp)\n", ind)
+		if handleMap {
+			fmt.Fprintf(b, "%sdump_coll(val, sl, xs, mp, bp)\n", ind)
+		} else {
+			fmt.Fprintf(b, "%sdump_coll(val, sl, xs, mp)\n", ind)
+		}
 	case attProfPoolSaves:
 		fmt.Fprintf(b, "%sdump_world(w, ba, bb)\n", ind)
 		fmt.Fprintf(b, "%sdump_saves(mut w, sv, ba, bb)\n", ind)
@@ -516,7 +556,7 @@ func emitScratchFill(b *strings.Builder, ind, scratchName string, tag string) {
 	fmt.Fprintf(b, "%sprint(fill_%s.len)\n", ind, tag)
 }
 
-func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, c attCall, inMain bool, suffix string) {
+func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, c attCall, inMain, handleMap bool, suffix string) {
 	scratchName := "scratch"
 	openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
 	if openScratch {
@@ -524,7 +564,7 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
 		ind += "    "
 	}
-	args := attCallArgs(caller, c.fn.prof, scratchName)
+	args := attCallArgs(caller, c.fn.prof, scratchName, handleMap)
 	tag := fmt.Sprintf("%d%s", c.id, suffix)
 	fmt.Fprintf(b, "%smatch attempt(mut %s, %s(%s)) {\n", ind, arName, c.fn.name, args)
 	switch c.fn.ret {
@@ -584,6 +624,15 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		}
 		fmt.Fprintf(b, "%s                match oh {\n", ind)
 		fmt.Fprintf(b, "%s                    Some(h) {\n", ind)
+		fmt.Fprintf(b, "%s                        match get(%s, h) {\n", ind, poolName)
+		fmt.Fprintf(b, "%s                            Some(v) {\n", ind)
+		fmt.Fprintf(b, "%s                                print(v)\n", ind)
+		fmt.Fprintf(b, "%s                            }\n", ind)
+		fmt.Fprintf(b, "%s                            None {\n", ind)
+		fmt.Fprintf(b, "%s                                print(-2)\n", ind)
+		fmt.Fprintf(b, "%s                            }\n", ind)
+		fmt.Fprintf(b, "%s                        }\n", ind)
+		fmt.Fprintf(b, "%s                        print(\"KEPT_HANDLE\")\n", ind)
 		if inMain {
 			fmt.Fprintf(b, "%s                        %s[%d] = Some(h)\n", ind, bankName, c.bankSlot)
 			fmt.Fprintf(b, "%s                        if %s.rows.len < 3 {\n", ind, poolName)
@@ -591,14 +640,6 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 			fmt.Fprintf(b, "%s                            %s[%d] = Some(nh)\n", ind, bankName, (c.bankSlot+1)%4)
 			fmt.Fprintf(b, "%s                        }\n", ind)
 		} else {
-			fmt.Fprintf(b, "%s                        match get(%s, h) {\n", ind, poolName)
-			fmt.Fprintf(b, "%s                            Some(v) {\n", ind)
-			fmt.Fprintf(b, "%s                                print(v)\n", ind)
-			fmt.Fprintf(b, "%s                            }\n", ind)
-			fmt.Fprintf(b, "%s                            None {\n", ind)
-			fmt.Fprintf(b, "%s                                print(-2)\n", ind)
-			fmt.Fprintf(b, "%s                            }\n", ind)
-			fmt.Fprintf(b, "%s                        }\n", ind)
 			fmt.Fprintf(b, "%s                        if %s.rows.len < 3 {\n", ind, poolName)
 			fmt.Fprintf(b, "%s                            let nh = insert(mut %s, 77)\n", ind, poolName)
 			fmt.Fprintf(b, "%s                            print(select(nh == h, 1, 0))\n", ind)
@@ -638,7 +679,7 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 	}
 }
 
-func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, inMain bool) {
+func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, inMain, handleMap bool) {
 	if !c.byAtt {
 		scratchName := "scratch"
 		openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
@@ -647,7 +688,7 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 			fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
 			ind += "    "
 		}
-		args := attCallArgs(caller, c.fn.prof, scratchName)
+		args := attCallArgs(caller, c.fn.prof, scratchName, handleMap)
 		resVar := fmt.Sprintf("dr_%d", c.id)
 		fmt.Fprintf(b, "%slet %s = %s(%s)\n", ind, resVar, c.fn.name, args)
 		switch c.fn.ret {
@@ -677,7 +718,7 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 		}
 		return
 	}
-	room := attProfileRoom(c.fn.prof)
+	room := attProfileRoom(c.fn.prof, handleMap)
 	arCap := room + 32
 	padded := false
 	switch c.roomMode {
@@ -697,20 +738,20 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 	if padded {
 		fmt.Fprintf(b, "%s    let pad_%d: []u8 = alloc_zeroed(mut %s, 1)\n", ind, c.id, arName)
 	}
-	emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, "")
+	emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, handleMap, "")
 	if inMain && (c.roomMode == attRoomExact || c.roomMode == attRoomExactPadded) {
 		// The second attempt may write the same places for handles.
-		emitProfileDump(b, ind+"    ", caller, attProfFull)
-		emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, "_2")
+		emitProfileDump(b, ind+"    ", caller, attProfFull, handleMap)
+		emitAttemptOnce(b, ind+"    ", arName, caller, c, inMain, handleMap, "_2")
 	}
 	fmt.Fprintf(b, "%s}\n", ind)
 	if !inMain {
-		emitProfileDump(b, ind, caller, c.fn.prof)
+		emitProfileDump(b, ind, caller, c.fn.prof, handleMap)
 	}
 }
 
-func emitAttFn(b *strings.Builder, fn *attFn) {
-	fmt.Fprintf(b, "fn %s(%s) -> %s {\n", fn.name, attProfileParams(fn.prof), attRetType(fn.ret))
+func emitAttFn(b *strings.Builder, fn *attFn, handleMap bool) {
+	fmt.Fprintf(b, "fn %s(%s) -> %s {\n", fn.name, attProfileParams(fn.prof, handleMap), attRetType(fn.ret))
 	if fn.prof == attProfPoolSaves {
 		b.WriteString("    let sc_init: []i64 = alloc_zeroed(mut scratch, 2)\n")
 	}
@@ -721,7 +762,7 @@ func emitAttFn(b *strings.Builder, fn *attFn) {
 	for si, st := range fn.bodySteps {
 		if si == fn.stopPos {
 			uid++
-			emitStopSnippet(b, "    ", fn.stopKind, fn.prof, uid)
+			emitStopSnippet(b, "    ", fn.stopKind, fn.prof, handleMap, uid)
 		}
 		uid++
 		switch st.kind {
@@ -745,15 +786,34 @@ func emitAttFn(b *strings.Builder, fn *attFn) {
 				b.WriteString("    clear(mut xs)\n")
 			}
 		case attStepMap:
-			switch st.idx % 4 {
-			case 0:
-				fmt.Fprintf(b, "    if mp.keys.len < 4 {\n        let old_%d = put(mut mp, %d, %d)\n    }\n", uid, st.key, st.val)
-			case 1:
-				fmt.Fprintf(b, "    let rem_%d = remove(mut mp, %d)\n", uid, st.key)
-			case 2:
-				fmt.Fprintf(b, "    if mp.values.len > 0 {\n        mp.values[0] += %d\n    }\n", st.delta)
-			case 3:
-				b.WriteString("    clear(mut mp)\n")
+			if handleMap {
+				slot := int(st.key-1) % 4
+				switch st.idx % 4 {
+				case 0:
+					fmt.Fprintf(b, "    match bp[%d] {\n", slot)
+					fmt.Fprintf(b, "        Some(hk_%d) {\n", uid)
+					fmt.Fprintf(b, "            if mp.keys.len < 4 {\n                let old_%d = put(mut mp, hk_%d, %d)\n            }\n", uid, uid, st.val)
+					b.WriteString("        }\n        None {}\n    }\n")
+				case 1:
+					fmt.Fprintf(b, "    match bp[%d] {\n", slot)
+					fmt.Fprintf(b, "        Some(hk_%d) {\n            let rem_%d = remove(mut mp, hk_%d)\n        }\n", uid, uid, uid)
+					b.WriteString("        None {}\n    }\n")
+				case 2:
+					fmt.Fprintf(b, "    if mp.values.len > 0 {\n        mp.values[0] += %d\n    }\n", st.delta)
+				case 3:
+					b.WriteString("    clear(mut mp)\n")
+				}
+			} else {
+				switch st.idx % 4 {
+				case 0:
+					fmt.Fprintf(b, "    if mp.keys.len < 4 {\n        let old_%d = put(mut mp, %d, %d)\n    }\n", uid, st.key, st.val)
+				case 1:
+					fmt.Fprintf(b, "    let rem_%d = remove(mut mp, %d)\n", uid, st.key)
+				case 2:
+					fmt.Fprintf(b, "    if mp.values.len > 0 {\n        mp.values[0] += %d\n    }\n", st.delta)
+				case 3:
+					b.WriteString("    clear(mut mp)\n")
+				}
 			}
 		case attStepPool:
 			switch st.idx % 3 {
@@ -801,12 +861,12 @@ func emitAttFn(b *strings.Builder, fn *attFn) {
 		case attStepScratch:
 			fmt.Fprintf(b, "    let tmp_%d: []i64 = alloc_zeroed(mut scratch, 2)\n", uid)
 		case attStepCall:
-			emitCallSite(b, "    ", fn.prof, fn.children[st.callIdx], false)
+			emitCallSite(b, "    ", fn.prof, fn.children[st.callIdx], false, handleMap)
 		}
 	}
 	if fn.stopPos == len(fn.bodySteps) {
 		uid++
-		emitStopSnippet(b, "    ", fn.stopKind, fn.prof, uid)
+		emitStopSnippet(b, "    ", fn.stopKind, fn.prof, handleMap, uid)
 	}
 	retVal := "val"
 	if fn.prof == attProfPoolSaves {
@@ -853,7 +913,7 @@ func emitAttFn(b *strings.Builder, fn *attFn) {
 func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [attCovCount]int) {
 	// Derive a distinct RNG stream from other generators for the same (seed, index).
 	r := newRNG(seed^0x34a77e1b5f2c9d03, index)
-	g := &attGen{r: r}
+	g := &attGen{r: r, handleMap: r.chance(1, 2)}
 
 	// Build 5 top-level attempt calls covering all five profiles in a
 	// seed-shuffled order so every program exercises all mut argument kinds.
@@ -878,7 +938,6 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 			rk := attRetResultHandle
 			d := true
 			forceRet, forceDisc = &rk, &d
-			g.cov[attCovKeptHandle]++
 		}
 		fn := g.buildFn(prof, 1, forceRet, forceDisc, 0)
 		if i == 0 && fn.stopKind != 0 {
@@ -989,7 +1048,46 @@ fn dump_cols(val: i64, col_x: ref []i64, col_y: ref []u8) {
     }
 }
 
-fn dump_coll(val: i64, sl: ref []i64, xs: ref List[i64], mp: ref Map[i64, i64]) {
+`)
+	if g.handleMap {
+		b.WriteString(`fn dump_coll(val: i64, sl: ref []i64, xs: ref List[i64], mp: ref Map[Handle[i64], i64], bp: ref [4]Option[Handle[i64]]) {
+    print(val)
+    for i in 0..sl.len {
+        print(sl[i])
+    }
+    print(xs.len)
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+    print(mp.keys.len)
+    for i in 0..mp.keys.len {
+        print(mp.values[i])
+    }
+    for i in 0..4 {
+        match bp[i] {
+            Some(h) {
+                for k in 0..mp.keys.len {
+                    print(select(mp.keys[k] == h, 1, 0))
+                }
+                match get(mp, h) {
+                    Some(v) {
+                        print(v)
+                    }
+                    None {
+                        print(-9)
+                    }
+                }
+            }
+            None {
+                print(-8)
+            }
+        }
+    }
+}
+
+`)
+	} else {
+		b.WriteString(`fn dump_coll(val: i64, sl: ref []i64, xs: ref List[i64], mp: ref Map[i64, i64]) {
     print(val)
     for i in 0..sl.len {
         print(sl[i])
@@ -1015,7 +1113,9 @@ fn dump_coll(val: i64, sl: ref []i64, xs: ref List[i64], mp: ref Map[i64, i64]) 
     }
 }
 
-fn dump_world(w: ref World, ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]) {
+`)
+	}
+	b.WriteString(`fn dump_world(w: ref World, ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]) {
     print(w.tick)
     dump_pool(w.a, ba, 200)
     dump_pool(w.b, bb, 300)
@@ -1036,9 +1136,17 @@ fn dump_saves(w: mut World, sv: ref Saves[World], ba: ref [4]Option[Handle[i64]]
     }
 }
 
-fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp: ref Map[i64, i64], p: ref Pool[i64], w: ref World, bp: ref [4]Option[Handle[i64]], ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]) {
+`)
+	if g.handleMap {
+		b.WriteString(`fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp: ref Map[Handle[i64], i64], p: ref Pool[i64], w: ref World, bp: ref [4]Option[Handle[i64]], ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]) {
+    dump_coll(val, sl, xs, mp, bp)
+`)
+	} else {
+		b.WriteString(`fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp: ref Map[i64, i64], p: ref Pool[i64], w: ref World, bp: ref [4]Option[Handle[i64]], ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]) {
     dump_coll(val, sl, xs, mp)
-    for i in 0..pts.len {
+`)
+	}
+	b.WriteString(`    for i in 0..pts.len {
         print(pts[i].x)
         print(pts[i].y)
     }
@@ -1048,7 +1156,7 @@ fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp:
 
 `)
 	for _, fn := range g.funcs {
-		emitAttFn(&b, fn)
+		emitAttFn(&b, fn, g.handleMap)
 	}
 	b.WriteString(`fn main() {
     arena storage(4096) {
@@ -1066,8 +1174,6 @@ fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp:
         pts[2].y = 3
         var xs: List[i64] = alloc_list(mut storage, 4)
         append(mut xs, 5)
-        var mp: Map[i64, i64] = alloc_map(mut storage, 4)
-        let m0 = put(mut mp, 1, 100)
         var p: Pool[i64] = alloc_pool(mut storage, 3)
         var w = World{
             a: alloc_pool(mut storage, 3),
@@ -1078,22 +1184,35 @@ fn dump_state(val: i64, sl: ref []i64, pts: ref soa []Pt, xs: ref List[i64], mp:
         var bp: [4]Option[Handle[i64]] = zeroed()
         var ba: [4]Option[Handle[i64]] = zeroed()
         var bb: [4]Option[Handle[i64]] = zeroed()
-        bp[0] = Some(insert(mut p, 11))
+        let h0 = insert(mut p, 11)
+        bp[0] = Some(h0)
         ba[0] = Some(insert(mut w.a, 21))
         bb[0] = Some(insert(mut w.b, 31))
-        w.tick = 1
+`)
+	if g.handleMap {
+		b.WriteString(`        let h1 = insert(mut p, 12)
+        bp[1] = Some(h1)
+        var mp: Map[Handle[i64], i64] = alloc_map(mut storage, 4)
+        let m0 = put(mut mp, h0, 100)
+`)
+	} else {
+		b.WriteString(`        var mp: Map[i64, i64] = alloc_map(mut storage, 4)
+        let m0 = put(mut mp, 1, 100)
+`)
+	}
+	b.WriteString(`        w.tick = 1
         save(mut sv, 0, w)
         w.tick = 2
         save(mut sv, 1, w)
         w.tick = 0
 `)
 	for _, tc := range topCalls {
-		emitCallSite(&b, "        ", attProfFull, tc, true)
+		emitCallSite(&b, "        ", attProfFull, tc, true, g.handleMap)
 		b.WriteString("        dump_state(val, sl, pts, xs, mp, p, w, bp, ba, bb)\n")
 		b.WriteString("        dump_saves(mut w, sv, ba, bb)\n")
 	}
 	if tailShort != nil {
-		emitCallSite(&b, "        ", attProfFull, *tailShort, true)
+		emitCallSite(&b, "        ", attProfFull, *tailShort, true, g.handleMap)
 	}
 	b.WriteString("    }\n}\n")
 	return b.String(), g.cov
@@ -1162,6 +1281,8 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				if li+1 < len(lines) {
 					obsStops[lines[li+1]]++
 				}
+			case "KEPT_HANDLE":
+				tot[attCovKeptHandle]++
 			}
 		}
 	}
@@ -1210,6 +1331,9 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	if discStopCount < sampleN/2 {
 		t.Errorf("too few stop-discarded attempts (%d across %d programs)", discStopCount, sampleN)
 	}
+	if tot[attCovKeptHandle] < sampleN/2 {
+		t.Errorf("too few kept handles looked up (%d across %d programs)", tot[attCovKeptHandle], sampleN)
+	}
 	if !testing.Short() {
 		const compilerDir = "../compiler/cmd/chidoli"
 		requireImplDir(t, "compiler", compilerDir)
@@ -1234,22 +1358,30 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 func checkAttProfileRooms(t *testing.T) {
 	t.Helper()
 	profs := []attProfile{attProfFull, attProfCols, attProfColl, attProfPoolSaves, attProfPoolOnly}
-	for _, prof := range profs {
-		room := attProfileRoom(prof)
-		cases := []struct {
-			name     string
-			arCap    int
-			pad      bool
-			wantStop string
-		}{
-			{"exact", room, false, ""},
-			{"short", room - 1, false, "R0503"},
-			{"exact_padded", room + 8, true, ""},
-			{"short_padded", room + 7, true, "R0503"},
+	for _, handleMap := range []bool{false, true} {
+		mpType := "Map[i64, i64]"
+		if handleMap {
+			mpType = "Map[Handle[i64], i64]"
 		}
-		for _, tc := range cases {
-			var b strings.Builder
-			b.WriteString(`struct Pt {
+		for _, prof := range profs {
+			if handleMap && prof != attProfFull && prof != attProfColl {
+				continue
+			}
+			room := attProfileRoom(prof, handleMap)
+			cases := []struct {
+				name     string
+				arCap    int
+				pad      bool
+				wantStop string
+			}{
+				{"exact", room, false, ""},
+				{"short", room - 1, false, "R0503"},
+				{"exact_padded", room + 8, true, ""},
+				{"short_padded", room + 7, true, "R0503"},
+			}
+			for _, tc := range cases {
+				var b strings.Builder
+				b.WriteString(`struct Pt {
     x: i64
     y: u8
 }
@@ -1261,14 +1393,14 @@ struct World {
 }
 
 `)
-			fmt.Fprintf(&b, "fn probe(%s) -> i64 {\n    return 1\n}\n\n", attProfileParams(prof))
-			b.WriteString(`fn main() {
+				fmt.Fprintf(&b, "fn probe(%s) -> i64 {\n    return 1\n}\n\n", attProfileParams(prof, handleMap))
+				fmt.Fprintf(&b, `fn main() {
     arena storage(4096) {
         var val: i64 = 10
         var sl: []i64 = alloc_zeroed(mut storage, 3)
         var pts: soa []Pt = alloc_zeroed(mut storage, 3)
         var xs: List[i64] = alloc_list(mut storage, 4)
-        var mp: Map[i64, i64] = alloc_map(mut storage, 4)
+        var mp: %s = alloc_map(mut storage, 4)
         var p: Pool[i64] = alloc_pool(mut storage, 3)
         var w = World{
             a: alloc_pool(mut storage, 3),
@@ -1280,35 +1412,36 @@ struct World {
         var ba: [4]Option[Handle[i64]] = zeroed()
         var bb: [4]Option[Handle[i64]] = zeroed()
         arena scratch(64) {
-`)
-			fmt.Fprintf(&b, "            arena ar(%d) {\n", tc.arCap)
-			if tc.pad {
-				b.WriteString("                let pad: []u8 = alloc_zeroed(mut ar, 1)\n")
-			}
-			args := attCallArgs(attProfFull, prof, "scratch")
-			fmt.Fprintf(&b, "                let r = attempt(mut ar, probe(%s))\n", args)
-			b.WriteString("            }\n        }\n    }\n}\n")
-			src := b.String()
-			toks, err := interp.Lex([]byte(src))
-			if err != nil {
-				t.Fatalf("prof=%d %s: Lex: %v\n%s", prof, tc.name, err, src)
-			}
-			prog, err := interp.Parse(toks)
-			if err != nil {
-				t.Fatalf("prof=%d %s: Parse: %v\n%s", prof, tc.name, err, src)
-			}
-			cp, err := interp.Check(prog)
-			if err != nil {
-				t.Fatalf("prof=%d %s: Check: %v\n%s", prof, tc.name, err, src)
-			}
-			stop := interp.Run(cp, interp.RunOptions{VirtualClock: true})
-			got := ""
-			if stop != nil {
-				got = stop.Code
-			}
-			if got != tc.wantStop {
-				t.Errorf("prof=%d %s (cap=%d pad=%v): got stop %q, want %q\n%s",
-					prof, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+`, mpType)
+				fmt.Fprintf(&b, "            arena ar(%d) {\n", tc.arCap)
+				if tc.pad {
+					b.WriteString("                let pad: []u8 = alloc_zeroed(mut ar, 1)\n")
+				}
+				args := attCallArgs(attProfFull, prof, "scratch", handleMap)
+				fmt.Fprintf(&b, "                let r = attempt(mut ar, probe(%s))\n", args)
+				b.WriteString("            }\n        }\n    }\n}\n")
+				src := b.String()
+				toks, err := interp.Lex([]byte(src))
+				if err != nil {
+					t.Fatalf("prof=%d handleMap=%v %s: Lex: %v\n%s", prof, handleMap, tc.name, err, src)
+				}
+				prog, err := interp.Parse(toks)
+				if err != nil {
+					t.Fatalf("prof=%d handleMap=%v %s: Parse: %v\n%s", prof, handleMap, tc.name, err, src)
+				}
+				cp, err := interp.Check(prog)
+				if err != nil {
+					t.Fatalf("prof=%d handleMap=%v %s: Check: %v\n%s", prof, handleMap, tc.name, err, src)
+				}
+				stop := interp.Run(cp, interp.RunOptions{VirtualClock: true})
+				got := ""
+				if stop != nil {
+					got = stop.Code
+				}
+				if got != tc.wantStop {
+					t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %q, want %q\n%s",
+						prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+				}
 			}
 		}
 	}

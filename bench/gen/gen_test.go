@@ -948,8 +948,9 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			t.Fatalf("appendix_k stderr had %d lines, want %d:\n%s", len(errLines), len(wantCodes), stderr.String())
 		}
 		for i, code := range wantCodes {
-			if !strings.Contains(errLines[i], code) {
-				t.Fatalf("appendix_k stderr line %d = %q, want code %s", i, errLines[i], code)
+			wantPrefix := "stop[" + code + "] "
+			if !strings.HasPrefix(errLines[i], wantPrefix) {
+				t.Fatalf("appendix_k stderr line %d = %q, want prefix %q", i, errLines[i], wantPrefix)
 			}
 		}
 	})
