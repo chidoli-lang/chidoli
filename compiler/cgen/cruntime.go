@@ -152,7 +152,7 @@ func (g *generator) runtime() (string, string) {
     chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
 	}
 	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
-	var handles, pools, maps string
+	var handles, stateHeads, maps string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
@@ -162,14 +162,14 @@ func (g *generator) runtime() (string, string) {
 	// The ABI has already emitted the feature macros. Keep their line slots
 	// so cABIEnd still maps the runtime to the same lines.
 	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) + preamble
-	var poolRuntime, mapRuntime string
+	var stateRuntime, mapRuntime string
 	if g.poolCount != 0 {
-		poolRuntime = cPoolRuntime
-		pools = cPoolHead + cABIPool + cPoolTyped
+		stateRuntime = cPoolRuntime
+		stateHeads = cPoolHead + cABIPool + cPoolTyped
 	}
 	if g.hasSaves || len(g.attemptWorlds) > 0 {
-		pools += cSavesHead
-		poolRuntime += cSavesRuntime
+		stateHeads += cSavesHead
+		stateRuntime += cSavesRuntime
 	}
 	if g.mapCount != 0 {
 		mapRuntime = cMapRuntime
@@ -178,13 +178,13 @@ func (g *generator) runtime() (string, string) {
 	if g.hasAttempts {
 		head, rest := cutRuntimeMarker(attemptSource, "CHD_ATTEMPT_STOP")
 		stop, defs := cutRuntimeMarker(rest, "CHD_ATTEMPT_RUNTIME")
-		pools += head
+		stateHeads += head
 		preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stop+"    _Exit(101);", 1)
-		poolRuntime += defs
+		stateRuntime += defs
 		if len(g.attemptWorlds) > 0 {
 			head, defs := cutRuntimeMarker(attemptPools, "CHD_ATTEMPT_POOL_RUNTIME")
-			pools += head
-			poolRuntime += defs
+			stateHeads += head
+			stateRuntime += defs
 		}
 	}
 	var earlyTrace string
@@ -195,8 +195,8 @@ func (g *generator) runtime() (string, string) {
 			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
 		}
 	}
-	return cABIPrologue + earlyTrace + layouts + handles + pools + maps,
-		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
+	return cABIPrologue + earlyTrace + layouts + handles + stateHeads + maps,
+		cABIEnd + preamble + trace + mode + stateRuntime + mapRuntime + entry
 }
 
 const cABIEnd = "\n#line 1 \"<chidoli runtime>\"\n"

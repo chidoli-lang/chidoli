@@ -109,9 +109,8 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		} else if e.swizzle != "" {
 			info.token = &node.(*ast.Field).Name
 		}
-		// A parenthesized ref parameter is still a name. All other
-		// resource names are covered by their declarations (34.7).
-		if _, name := node.(*ast.Name); !name && c.resources != nil && e.typ.owns() {
+		// Declarations cover named places, including parenthesized ref parameters (34.7).
+		if _, name := node.(*ast.Name); !(name && e.place()) && c.resources != nil && e.typ.owns() {
 			c.resources.function(c.function.body.fn).direct(memorySite{at: node.Position()})
 		}
 		c.planExpression(node, &e)
@@ -484,12 +483,14 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 		f.expr(arg.Value, path, count, true)
 		if b.Op == builtin.Attempt && i == 1 {
 			root := f.managedRoot(call.Args[0].Value)
-			for _, p := range f.places[first:] {
-				if name, ok := ungroup(p).(*ast.Name); ok && f.placeRoot(name) == root {
+			for _, attemptedArg := range arg.Value.(*ast.Call).Args {
+				name, ok := ungroup(attemptedArg.Value).(*ast.Name)
+				if ok && f.expression(name).place.IsPlace() && f.placeRoot(name) == root {
 					if f.attemptConflict == nil {
 						f.attemptConflict = make(map[lexer.Position]bool)
 					}
 					f.attemptConflict[call.Args[0].Mut] = true
+					break
 				}
 			}
 		}

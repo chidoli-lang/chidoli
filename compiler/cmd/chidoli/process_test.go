@@ -132,7 +132,7 @@ func TestSignalChild(t *testing.T) {
 	var received chan os.Signal
 	if os.Getenv("CHIDOLI_SIGNAL_CASE") == "handled" {
 		received = make(chan os.Signal, 1)
-		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	}
 	// Publish readiness after installing any signal handlers.
 	if _, err := fmt.Println(os.Getpid()); err != nil {
@@ -153,7 +153,7 @@ func TestInterruptedCommand(t *testing.T) {
 	bin := testCLI(t)
 	signalTestCompiler(t)
 	source := testFile(t, filepath.Join(t.TempDir(), "main.chi"), "fn main() {}\n", 0600)
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT} {
 		for _, tc := range []struct{ command, child string }{
 			{"build", "compiler"}, {"run", "compiler"}, {"run", "program"}, {"run", "handled"},
 		} {
@@ -205,6 +205,8 @@ func TestInterruptedCommand(t *testing.T) {
 				want := 128 + int(sig)
 				if tc.child == "handled" {
 					want = 47
+				} else if tc.child == "program" && sig == syscall.SIGQUIT {
+					want = 2 // The child is a Go program, which ends itself with this status.
 				}
 				checkExit(t, cmd.Wait(), want)
 				if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {

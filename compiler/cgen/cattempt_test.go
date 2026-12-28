@@ -33,7 +33,7 @@ fn main() {
 	if frames.Costs["chdu_run"] != 256+16+16+16+16+8+512 || len(frames.Inline) != 0 || len(frames.Attempts) != 1 {
 		t.Fatalf("%v %v %v", frames.Costs, frames.Inline, frames.Attempts)
 	}
-	missing, err := WriteStackRetry(strings.NewReader(out.String()), &retry, frames.Costs, map[string]bool{"chdu_run": true})
+	missing, err := WriteStackRetry(strings.NewReader(out.String()), &retry, frames, map[string]bool{"chdu_run": true})
 	if missing || err != nil {
 		t.Fatalf("%v %v", missing, err)
 	}
@@ -41,6 +41,21 @@ fn main() {
 		signature := noinlinePrefix + "void " + name + "("
 		if owner != "chdu_run" || strings.Count(out.String(), signature) != 1 || !strings.Contains(retry.String(), "CHD_STACK_UNOPTIMIZED "+signature) {
 			t.Fatal(name, owner)
+		}
+		// 14.12. The helper has its own path and run restores the source path.
+		before, after, _ := strings.Cut(out.String(), signature)
+		if !strings.HasSuffix(before, "\n#line 1 \"<chidoli attempts>\"\n") {
+			t.Error("missing #line for the attempt helper")
+		}
+		beforeRun, _, found := strings.Cut(after, functionPrefix+"void chdu_run(")
+		if !found || !strings.HasSuffix(beforeRun, "\n#line 5 \"a.chi\"\n") {
+			t.Error("missing #line for run after the attempt helper")
+		}
+		frames.Attempts[name] = "chdu_main"
+		retry.Reset()
+		missing, err := WriteStackRetry(strings.NewReader(out.String()), &retry, frames, map[string]bool{"chdu_main": true})
+		if missing || err != nil || !strings.Contains(retry.String(), "CHD_STACK_UNOPTIMIZED "+signature) {
+			t.Errorf("stack retry did not use the owner in StackFrames.Attempts: %v, %v", missing, err)
 		}
 	}
 	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop"} {
