@@ -18,10 +18,10 @@ type local struct {
 func (c *checker) checkBodies(program *ast.Program) {
 	for _, decl := range program.Decls {
 		if _, ok := decl.(*ast.Resource); ok && c.resources == nil {
-			c.resources = make(memoryGraph)
+			c.resources = make(callGraph)
 		}
-		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc && c.memory == nil {
-			c.memory = make(memoryGraph)
+		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc && c.noAllocCalls == nil {
+			c.noAllocCalls = make(callGraph)
 		}
 	}
 	for _, decl := range program.Decls {
@@ -43,7 +43,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 		}
 		c.function.result = c.function.body.types[fn.Result].valueContext()
 		if c.resources != nil && resourceHead(fn, c.function.body.types) {
-			c.resources.function(fn).direct(memorySite{at: fn.Name.Position})
+			c.resources.function(fn).direct(callSite{at: fn.Name.Position})
 		}
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
@@ -73,7 +73,7 @@ func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast
 	}
 	c.naming(*name, false)
 	if typ.owns() && c.resources != nil {
-		c.resources.function(c.function.body.fn).direct(memorySite{at: name.Position})
+		c.resources.function(c.function.body.fn).direct(callSite{at: name.Position})
 	}
 	mutable := typ.kind == arenaKind
 	if binding != nil {
@@ -204,8 +204,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			panic("unexpected jump keyword")
 		}
 	case *ast.Arena:
-		if c.memory != nil {
-			c.memory.function(c.function.body.fn).direct(memorySite{at: n.Position(), name: lexer.Token{Text: "arena"}})
+		if c.noAllocCalls != nil {
+			c.noAllocCalls.function(c.function.body.fn).direct(callSite{at: n.Position(), name: lexer.Token{Text: "arena"}})
 		}
 		c.expr(n.Capacity, primitives["i64"])
 		mark := len(c.localNames)

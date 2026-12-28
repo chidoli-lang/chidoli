@@ -486,7 +486,9 @@ func cases(n int, typ string) string {
 // Rules 33.1–33.4, 33.6 and 11.8. Exercise both sides of the split,
 // including a short final chunk and a refusal after a successful chunk.
 func TestWideByteChunks(t *testing.T) {
-	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Mixed {\n" + fields(128, "bool") + "    last: u8\n}\n\nstruct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
+	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Mixed {\n" + fields(128, "bool") + "    last: u8\n}\n\n" +
+		"struct Boundary {\n" + fields(127, "bool") + "    last: Option[u8]\n}\n\n" +
+		"struct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
 }
 
 fn main() {
@@ -533,6 +535,32 @@ fn main() {
             None {}
         }
         assert(at == 0)
+
+        clear(mut out)
+        var boundary: Boundary = zeroed()
+        boundary.x126 = true
+        boundary.last = Some(7)
+        append_bytes(mut out, boundary)
+        assert(out.len == 132 and out[126] == 1 and out[127] == 1 and out[131] == 7)
+        at = 0
+        let exact: Option[Boundary] = read_bytes(out, mut at)
+        match exact {
+            Some(v) {
+                assert(v.x126)
+                match v.last {
+                    Some(n) {
+                        assert(n == 7)
+                    }
+                    None {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 132)
 
         // A wide struct as a field, an element and a payload.
         clear(mut out)
@@ -640,6 +668,13 @@ fn main() {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
 	code := out.String()
+	boundary := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\w+)\(chd_bytes \*b, const chdu_Boundary \*s,`).FindAllStringSubmatch(code, -1)
+	if len(boundary) != 1 || strings.Contains(boundary[0][1], "_chunk_") {
+		t.Errorf("want one unsplit byte function for Boundary, got definitions %v", boundary)
+	}
+	if regexp.MustCompile(`(?m)^static bool \(\*const chd_bytes_\w+\[\]\)\(chd_bytes \*, const chdu_Boundary \*,`).MatchString(code) {
+		t.Error("Boundary has a table of parts")
+	}
 	chunks := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\d+_(?:row_)?(?:chunk_\d+|tag))\(`).FindAllStringSubmatch(code, -1)
 	if len(chunks) != 9 {
 		t.Fatalf("got %d helpers, want four pairs of chunks and a tag", len(chunks))

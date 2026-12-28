@@ -135,7 +135,14 @@ func TestSignalChild(t *testing.T) {
 		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	}
 	// Publish readiness after installing any signal handlers.
-	if _, err := fmt.Println(os.Getpid()); err != nil {
+	ready, err := os.OpenFile(os.Getenv("CHIDOLI_SIGNAL_READY"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintln(ready, os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := ready.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if received != nil {
@@ -166,19 +173,24 @@ func TestInterruptedCommand(t *testing.T) {
 				if tc.command == "build" {
 					args = append(args, "-o", output)
 				}
-				ctx := testCommandContext(t)
-				cmd := exec.CommandContext(ctx, bin, args...)
-				reader, writer, err := os.Pipe()
+				// The driver buffers compiler output until compilation ends.
+				fifo := filepath.Join(t.TempDir(), "ready")
+				if err := syscall.Mkfifo(fifo, 0600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("CHIDOLI_SIGNAL_READY", fifo)
+				fd, err := syscall.Open(fifo, syscall.O_RDWR|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 				if err != nil {
 					t.Fatal(err)
 				}
+				reader := os.NewFile(uintptr(fd), fifo)
 				defer reader.Close()
-				defer writer.Close()
+				ctx := testCommandContext(t)
+				cmd := exec.CommandContext(ctx, bin, args...)
 				deadline, _ := ctx.Deadline()
 				if err := reader.SetReadDeadline(deadline); err != nil {
 					t.Fatal(err)
 				}
-				cmd.Stdout, cmd.Stderr = writer, writer
 				if err := cmd.Start(); err != nil {
 					t.Fatal(err)
 				}
@@ -188,7 +200,6 @@ func TestInterruptedCommand(t *testing.T) {
 						_ = cmd.Wait()
 					}
 				}()
-				writer.Close()
 				var pid int
 				if _, err := fmt.Fscanln(bufio.NewReader(reader), &pid); err != nil || pid <= 0 {
 					t.Fatalf("waiting for child PID: %d, %v", pid, err)

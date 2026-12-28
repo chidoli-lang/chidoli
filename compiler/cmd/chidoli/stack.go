@@ -24,6 +24,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	if interrupted != 0 || err != nil {
 		return interrupted, err, nil
 	}
+	diagnostics, _ := stderr.(*compilerDiagnostics)
 	// compile compiles source and checks its frames. With link inputs it makes
 	// only an object, which finish links; otherwise it makes image.
 	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
@@ -85,16 +86,23 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		if err != nil || stackErr != nil || output.Len() != 0 || missing {
 			// The next build may not have this failure, so this one stores
 			// no result (12.9), as after a diagnostic.
-			if diagnostics, ok := stderr.(*compilerDiagnostics); ok {
+			if diagnostics != nil {
 				diagnostics.written = true
 			}
 		}
 	}
 	original, image := source, exe
+	var output bytes.Buffer
 	for attempt := range 3 {
-		object, failures, interrupted, err, stackErr := compile(source, image, stderr)
+		output.Reset()
+		object, failures, interrupted, err, stackErr := compile(source, image, &output)
 		if interrupted != 0 || err != nil || stackErr != nil {
+			output.WriteTo(stderr)
 			return interrupted, err, stackErr
+		}
+		// Keep generated C warnings out of successful builds and runs.
+		if diagnostics != nil && output.Len() != 0 {
+			diagnostics.written = true
 		}
 		if len(failures) == 0 {
 			return finish(object, image)

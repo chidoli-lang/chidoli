@@ -111,7 +111,7 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		}
 		// Declarations cover named places, including parenthesized ref parameters (34.7).
 		if _, name := node.(*ast.Name); !(name && e.place()) && c.resources != nil && e.typ.owns() {
-			c.resources.function(c.function.body.fn).direct(memorySite{at: node.Position()})
+			c.resources.function(c.function.body.fn).direct(callSite{at: node.Position()})
 		}
 		c.planExpression(node, &e)
 	}
@@ -156,7 +156,7 @@ type flowLoop struct {
 }
 
 func (c *checker) checkFlow(program *ast.Program) {
-	c.resources.reachSources(false)
+	c.resources.reachSources(resourceRule)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
@@ -216,10 +216,14 @@ func (f *flowCheck) error(at lexer.Position, code, message string) {
 }
 
 func (f *flowCheck) errorWithHelp(at lexer.Position, code, message, help string) {
-	d := f.first
-	if d == nil || at.Before(d.Position) || at == d.Position && code < d.Code {
+	if f.precedesError(at, code) {
 		f.first = &lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help}
 	}
+}
+
+func (f *flowCheck) precedesError(at lexer.Position, code string) bool {
+	d := f.first
+	return d == nil || at.Before(d.Position) || at == d.Position && code < d.Code
 }
 
 func (f *flowCheck) join(a, b flowPath, entry *owners, line int32) flowPath {

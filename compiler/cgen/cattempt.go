@@ -6,6 +6,7 @@ import (
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func attemptName(owner string, n *ast.Call) string {
@@ -103,14 +104,16 @@ if (s.phase == CHD_MEASURE) {
 chd_handler = &here;
 if (_setjmp(here) == 0) {
 `, g.stopLine(at), at.Column, parts.String())
-	pos := call.Callee.Position
+	g.chargeCall(call.Callee.Position, "chd_used", names.cost, func(_ lexer.Position, format string, args ...any) {
+		fmt.Fprint(out, "    ")
+		fmt.Fprintf(out, format, args...)
+		fmt.Fprintln(out)
+	})
 	payload := g.taggedPayload(result, 0).access()
-	fmt.Fprintf(out, `    if (chd_used + %[1]s > CHD_BUDGET) chd_stop("R0401", %[2]d, %[3]d, "stack budget exceeded");
-    chd_used += %[1]s;
-    out->%[4]s = %[5]s(%[6]s);
+	fmt.Fprintf(out, `    out->%s = %s(%s);
     chd_used = used;
     out->tag = 0;
-`, names.cost, g.stopLine(pos), pos.Column, payload, names.symbol, arg)
+`, payload, names.symbol, arg)
 	t := result.Elem()
 	if t.Kind() == check.OptionKind || t.Kind() == check.ResultKind {
 		success := 0

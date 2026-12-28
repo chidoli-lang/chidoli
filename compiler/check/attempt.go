@@ -71,24 +71,19 @@ func resourceHead(fn *ast.Function, types map[ast.Type]*checkedType) bool {
 	return false
 }
 
-func (f *flowCheck) checkAttempts(graph memoryGraph, p *ast.Program) {
-	var first *memoryFunction
-	var pos lexer.Position
+func (f *flowCheck) checkAttempts(graph callGraph, p *ast.Program) {
+	const code = "E5019"
 	for _, n := range f.attempts {
 		call := n.Args[1].Value.(*ast.Call)
 		node := graph[f.Call(call).Decl.(*ast.Function)]
 		if node == nil || node.distance == 0 {
 			continue
 		}
-		if first == nil || call.Callee.Position.Before(pos) {
-			first, pos = node, call.Callee.Position
-		}
-	}
-	if first != nil {
 		help := "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
-		if first.best.callee != nil {
-			help += " " + (memorySite{callee: first}).route(p, f.fn.Name.File, true, nil)
+		at := call.Callee.Position
+		if node.best.callee != nil && f.precedesError(at, code) {
+			help += " " + (callSite{callee: node}).route(p, f.fn.Name.File, resourceRule, nil)
 		}
-		f.errorWithHelp(pos, "E5019", "attempted function uses resources", help)
+		f.errorWithHelp(at, code, "attempted function uses resources", help)
 	}
 }

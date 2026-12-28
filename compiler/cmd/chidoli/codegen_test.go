@@ -676,6 +676,26 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 	}
 }
 
+// 13.2. A large constant slice index stops without a C compiler warning.
+func TestSliceBoundsStopStderr(t *testing.T) {
+	bin := testCLI(t)
+	path := testFile(t, filepath.Join(t.TempDir(), "main.chi"), `fn main() {
+    arena a(64) {
+        let xs: []i64 = alloc_zeroed(mut a, 2)
+        print(xs[9223372036854775807])
+    }
+}
+`, 0600)
+	cmd := testCommand(t, bin, "run", "--no-cache", path)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	want := "stop[R0201] " + path + ":4:17: index out of bounds\n"
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 101 || len(out) != 0 || stderr.String() != want {
+		t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit 101 and stderr %q", err, out, &stderr, want)
+	}
+}
+
 // Integers, booleans and the line of a stop go through write, which may take
 // only a part or be interrupted. The record is written by the same function.
 func TestShortWrites(t *testing.T) {
