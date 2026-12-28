@@ -24,7 +24,11 @@ func sandboxHook(in io.Reader) (int, error) {
 			Command *string `json:"command"`
 		} `json:"tool_input"`
 	}
-	if err := json.NewDecoder(in).Decode(&call); err != nil {
+	text, err := io.ReadAll(in)
+	if err != nil {
+		return 2, err
+	}
+	if err := json.Unmarshal(text, &call); err != nil {
 		return 2, err
 	}
 	if call.Input.Command == nil {
@@ -122,6 +126,7 @@ func (c *shellCommand) unsandboxed() string {
 		if i := slices.Index(w, "--"); i >= 0 {
 			return (&shellCommand{words: w[i+1:], input: c.input}).unsandboxed()
 		}
+	case name == "command" && len(w) > 1 && (w[1] == "-v" || w[1] == "-V"): // only looks a name up
 	case slices.Contains(wrappers, name):
 		w = w[1:]
 		for len(w) > 0 && wrapperOption.MatchString(w[0]) {

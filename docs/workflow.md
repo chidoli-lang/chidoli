@@ -523,11 +523,11 @@ the maintainer's credentials; a review cannot write the worktree. Prompts
 and reports stay in the session's scratch directory.
 
 All code that is not merged runs there, also for the session and its
-subagents (their prompts say so): `scripts/isolate.sh check <worktree> --
-<command>` from the main checkout, be it `"$PWD/scripts/check.sh" <branch>`,
-one `go test`, or a program or script. A [hook](../.claude/hooks/sandbox.sh)
-refuses common cases, also of merged code; the rest is forbidden all the
-same.
+subagents (their prompts say so): from the main checkout, with its scripts,
+`scripts/isolate.sh check <worktree> -- <command>`, be it
+`"$PWD/scripts/check.sh" <branch>`, one `go test`, or any program.
+Its [hook](../.claude/hooks/sandbox.sh) refuses common cases, merged code
+too; the rest is forbidden all the same.
 
 Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives
 the exact task, the paths it may change and what the report must contain. A

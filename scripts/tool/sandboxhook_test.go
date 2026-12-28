@@ -42,6 +42,8 @@ func TestSandboxHook(t *testing.T) {
 		{"nice -n 5 env A=b timeout 2.5m go test", "go test"},
 		{"scripts/orchestrate-lock.sh hold $T 60 -- go test", "go test"},
 		{"scripts/isolate.sh check wt -- true && go test", "go test"},
+		{"command ./chidoli run a.chi", "./chidoli"},
+		{"command -p go test", "go test"},
 		{"echo ${x:-$(true)} && go test", "go test"},
 
 		{"scripts/isolate.sh check $S/wt -- go test ./tests", ""},
@@ -57,6 +59,7 @@ func TestSandboxHook(t *testing.T) {
 		{"echo a >chidoli 2>& 1", ""},
 		{"for d in chidoli interp; do ls $d; done", ""},
 		{"cat a.go test", ""},
+		{"command -v chidoli || command -V interp", ""},
 		{"find compiler interp -name '*.go' | xargs grep -l chidoli", ""},
 		{"scripts/orchestrate-lock.sh run $T -- gh pr ready 1 --repo tkakkie/chidoli", ""},
 		{"", ""},
@@ -72,12 +75,16 @@ func TestSandboxHook(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		status, err := sandboxHook(strings.NewReader(string(in)))
-		if refused := c.want != ""; refused != (status == 2) || refused != (err != nil) {
-			t.Errorf("sandboxHook(%q) = %d, %v", c.command, status, err)
+		want := 0
+		if c.want != "" {
+			want = 2
+		}
+		if status, err := sandboxHook(strings.NewReader(string(in))); status != want || (err != nil) != (want == 2) {
+			t.Errorf("sandboxHook(%q) = %d, %v; want %d", c.command, status, err, want)
 		}
 	}
-	for _, in := range []string{"", "{}", `{"tool_input": {}}`, `{"tool_input": {"command": 1}}`} {
+	for _, in := range []string{"", "{}", `{"tool_input": {}}`, `{"tool_input": {"command": 1}}`,
+		`{"tool_input": {"command": "ls"}} x`, `{"tool_input": {"command": "ls"}} {}`} {
 		if status, err := sandboxHook(strings.NewReader(in)); status != 2 || err == nil {
 			t.Errorf("sandboxHook(%q) = %d, %v; want 2 and an error", in, status, err)
 		}
