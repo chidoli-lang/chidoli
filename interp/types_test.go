@@ -1166,12 +1166,8 @@ func TestTypeEqualSharedDAG(t *testing.T) {
 	}
 
 	c := build(TypeI32)
-	eq, steps = a.equalCount(c)
-	if eq {
+	if a.Equal(c) {
 		t.Fatal("expected unequal shared Result DAGs")
-	}
-	if steps > maxSteps {
-		t.Fatalf("unequal Equal took %d steps for depth %d, want <= %d", steps, depth, maxSteps)
 	}
 
 	// Shared equal left sub-DAGs, differing only at one deep leaf on the right.

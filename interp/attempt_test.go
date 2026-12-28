@@ -667,6 +667,9 @@ func TestAttemptE4036OuterParen(t *testing.T) {
 		{"paren_call_add", "(f(1)) + 1"},
 		{"paren_lit", "(1)"},
 		{"paren_add", "(f(1) + 1)"},
+		{"paren_question", "(f(1))?"},
+		{"paren_field", "(p).x"},
+		{"paren_index", "(xs)[0]"},
 	}
 	for _, tc := range cases {
 		tc := tc
