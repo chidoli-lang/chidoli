@@ -19,7 +19,7 @@ over_time() {
     --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "timed_out") | .id') || exit 1
   for job in $jobs; do
     notes=$(gh api --paginate "repos/$repo/check-runs/$job/annotations?per_page=100" \
-      --jq '.[] | select(.message | test("^The job (running on runner .* )?has exceeded the maximum execution time of ")) | "over"') || exit 1
+      --jq '.[] | select(.message | test("^The job has exceeded the maximum execution time of ([0-9]+h)?([0-9]+m)?[0-9]+s$|^The job running on runner .* has exceeded the maximum execution time of [0-9]+ minutes?[.]$")) | "over"') || exit 1
     [ -z "$notes" ] || return 0
   done
   return 1

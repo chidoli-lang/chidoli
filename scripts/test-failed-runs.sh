@@ -16,7 +16,7 @@ set -euo pipefail
 file=""
 case "$1 $2" in
   "run list")
-    [ "${*:3:8}" = "--repo o/r --branch main --limit 1000 --json databaseId,status,conclusion" ] && file=runs ;;
+    [ $# -eq 12 ] && [ "${*:3:9}" = "--repo o/r --branch main --limit 1000 --json databaseId,status,conclusion --jq" ] && file=runs ;;
   "api --paginate")
     case "$3" in
       repos/o/r/actions/runs/*/jobs\?filter=all\&*) file=${3#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
@@ -41,6 +41,7 @@ expect() {
 }
 run() { printf '{"databaseId":%s,"status":"%s","conclusion":"%s"}' "$1" "$2" "$3"; }
 over='The job has exceeded the maximum execution time of 10m0s'
+other='The job running on runner GitHub Actions 7 has exceeded the maximum execution time of 360 minutes.'
 
 expect "runs that cannot be read are an error" 1 ""
 echo '[]' > "$tmp/runs"
@@ -59,10 +60,16 @@ echo '[]' > "$tmp/notes-22"
 expect "cancelled by hand does not count" 0 "1;"
 echo '[{"message":"Testing exceeded the maximum execution time of a parser"}]' > "$tmp/notes-22"
 expect "another note with these words does not count" 0 "1;"
+echo "[{\"message\":\"Example: $over\"},{\"message\":\"$over, says the test\"},{\"message\":\"Example: $other\"},{\"message\":\"$other Or not.\"}]" > "$tmp/notes-22"
+expect "a note that quotes the message does not count" 0 "1;"
+echo '[{"message":"The job has exceeded the maximum execution time of a parser"},{"message":"The job running on runner 7 has exceeded the maximum execution time of a parser"}]' > "$tmp/notes-22"
+expect "the message without a time does not count" 0 "1;"
 echo "[{\"message\":\"Node.js is deprecated\"},{\"message\":\"$over\"}]" > "$tmp/notes-22"
 expect "a job over its time limit counts" 0 "2;1;"
-echo '[{"message":"The job running on runner GitHub Actions 7 has exceeded the maximum execution time of 360 minutes."}]' > "$tmp/notes-22"
+echo "[{\"message\":\"$other\"}]" > "$tmp/notes-22"
 expect "the other form of the note counts" 0 "2;1;"
+echo '[{"message":"The job has exceeded the maximum execution time of 1h0m0s"}]' > "$tmp/notes-22"
+expect "a time limit of hours counts" 0 "2;1;"
 echo '{"jobs":[{"id":22,"conclusion":"timed_out"}]}' > "$tmp/jobs-2"
 expect "a job that GitHub calls timed out counts" 0 "2;1;"
 echo '{"jobs":[{"id":20,"conclusion":"success"}]}' > "$tmp/jobs-2"
