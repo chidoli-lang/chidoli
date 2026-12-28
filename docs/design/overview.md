@@ -64,7 +64,7 @@ A target system matches all four of these:
 | Real-time audio | No allocation while processing, stable timing | Integer and `f64` lanes (`@noalloc` and lanes of `f32` came in v0.0.7) |
 | Machine control loops | Fixed capacity, C output, periodic processing | Recovery from a stop, small runtime |
 | Simulation (logistics, traffic, factories, particles, flocks) | Reproducibility, save states, data layout | Parallelism |
-| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, values as bytes (v0.2.0) | Recovery from a stop |
+| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0) | Recovery from a stop |
 
 ## Not targeted
 

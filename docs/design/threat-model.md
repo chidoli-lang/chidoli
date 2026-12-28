@@ -118,8 +118,8 @@ second implementation that the tests compare the compiler with.
   their form, or with a later complete line not of its form. At a call, a line
   that is missing, incomplete or does not fit stops the program with R0601;
   if `main` returns and lines are left, it stops with R0602.
-- **The meaning of bytes from outside.** `read_bytes` checks their form (33.3),
-  not whether the values make sense for the program.
+- **The meaning of bytes from outside.** `read_bytes` checks the form of
+  one value (33.3), not what follows it, its version or its sense.
 - **A program that the compiler rejects** has no guarantee.
 
 ## 2. The compiler and its tools
@@ -203,5 +203,5 @@ For the compiler and its tools:
 - **A codebase review** of each version (`docs/codebase-review.md`; for
   v0.1.0, the deep one of #961).
 
-The compiler and its tools were attacked once, in the audit. Every search so far has found
+The audit (#397) attacked the compiler and its tools. Every search so far found
 something to fix, so expect more.
