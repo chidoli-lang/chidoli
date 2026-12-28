@@ -13,7 +13,7 @@ An attempt is an expression like the call of a function with a result. It is che
 1. As a statement and after `defer` it is E4017 at `attempt`, and nothing in it is checked (7.4).
 2. With a number of arguments other than two it is E4007 at `attempt`. The arguments are then checked as 10.2 says for every built-in, and none of the errors of the next points is reported.
 3. The first argument without `mut` is E4021, and one of another type E4001, as for `alloc_list`.
-4. The second argument with a `mut` in front is E4021 at the `mut`, and nothing else in it is checked.
+4. The second argument with a `mut` or `move` in front is E4021 at that word, and nothing else in it is checked.
 5. It is a call `f(...)` or `m.f(...)`, without parentheses around it and with nothing after it. Anything else, such as a literal, a name, `f(1) + 1`, `f(1)?`, `(f(1))` or a conversion such as `i64(1)`, is error **E4036** at the first token of the argument, which is here the `(` if it begins with one, and nothing in it is checked, its names neither.
 6. The name before the `(` is looked up as in every other call, with the same errors. If it is that of a built-in, of an external function or of anything else that is not a function declared with `fn` and that a call can name, the argument is E4036 too, at its first token, and nothing else in it is checked. A name with an error of its own has no E4036.
 7. The call is checked as every other one, with no expected type.
@@ -72,7 +72,7 @@ The second attempt is discarded because `pay` returns an `Err`, the third by a s
 Rejected there, each after `let x = `: `attempt(mut storage, 1)`, `attempt(mut storage, missing)` and `attempt(mut storage, print(missing))` (E4036), `attempt(mut storage, missing(1))` (E3001), `attempt(mut storage, print(1), 0)` (E4007 at `attempt`, and E4017 at `print`), `attempt(mut storage, (pay(mut total, mut amounts, 1)))` (E4036 at `(`), `attempt(storage, pay(mut total, mut amounts, 1))` (E4021), `attempt(mut storage, show(Err(Stop{code: 1})))` (E4017 at `show`),
  `attempt(mut storage, pay(mut total, mut amounts, total))` (E5009 at the `mut` before `total`), and `attempt(mut storage, fill(mut storage))` with `fn fill(a: mut Arena) -> i64` (E5009 at the first `mut`).
 Rejected as statements: `attempt(mut storage, missing(1))` and `defer attempt(mut storage, 1)` (E4017 at `attempt` alone).
-Rejected (E4020 at `open_file`): `let x = attempt(mut storage, open_it(path))` with `fn open_it(path: ref str) -> Option[File]` of a `resource File`.
+Rejected (E4020 at `open_it`): `let x = attempt(mut storage, open_it(path))` with `fn open_it(path: ref str) -> Option[File]` of a `resource File`.
 Rejected (E4012 at `attempt`): `let x = attempt(mut storage, large())` with `fn large() -> [16777216]u8`, since the `Result` takes 16,777,224 bytes.
 
 **34.3** What happens before `f` runs, in this order. A stop in one of these steps is outside this attempt.
@@ -285,7 +285,7 @@ fn load(path: ref str) -> i64 {
 
 **34.9** Translation to C. `Stop` is a struct with one `int64_t`, in the C of every program that uses the type. A program that has no attempt has nothing else of this rule in its C.
 
-- **The function for an attempt.** Each attempt, in each use of a generic function (24.9), has one C function of its own, marked `noinline` in every compilation of 11.8. It has three parameters: pointers to the arena, to the parameter struct of `f` that the function around it has built as 14.7 says (none if `f` has no parameters), and to the place for the `Result` in the frame of that function. It hands the same struct on to `f`. So no argument is copied again or passed in the C argument area, and the largest thing in its own frame is one result of `f`.
+- **The function for an attempt.** Each attempt, in each use of a generic function (24.9), has one C function of its own, marked `noinline` in every compilation of 11.8. It has up to three parameters: pointers to the arena, to the parameter struct of `f` that the function around it has built as 14.7 says (none if `f` has no parameters), and to the place for the `Result` in the frame of that function. It hands the same struct on to `f`. So no argument is copied again or passed in the C argument area, and the only thing in its own frame whose size depends on the program is one result of `f`.
   It makes the copy, keeps the place to come back to, does the check of R0401 and the call of 14.7, and puts back if needed. It comes back from a stop with
   `_setjmp` and `_longjmp`, which leave the signal mask alone. No variable of it that is set between the two is read after coming back, unless it is `volatile`. The variables of the function around it are reached through their addresses, so what they hold at the stop is defined in C.
 - **The stop.** The runtime has one pointer to the innermost attempt, or none. After writing its line, `chd_stop` (14.8) goes to this attempt with `_longjmp` if there is one and the code is neither R0601 nor R0602, and calls `_Exit(101)` otherwise. The functions that stop keep `noreturn`, and get no attribute that lets the C compiler assume that they neither read nor write memory or that they do not come back elsewhere.

@@ -1,8 +1,8 @@
 # 11. Run-time stops
 
 **11.1** A stop ends the program immediately, unless an attempt catches it (34.4, 34.6). The implementation flushes
-everything already written to standard output, writes one line to standard
-error (13.2), and exits with code **101**. No further code runs.
+everything already written to standard output and writes one line to standard
+error (13.2). If no attempt catches the stop, it then exits with code **101**, and no further code runs.
 
 **11.2** Stop codes and where they are reported:
 

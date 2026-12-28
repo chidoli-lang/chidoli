@@ -166,7 +166,7 @@ a call, in an array (6.20).
 type `T`, each reached by a handle (5.17). A struct with a field of a pool
 type is a **pool struct**. Pools and pool structs are **managed types**:
 they are never copied, assigned or returned. Each pool lives as long as the
-arena it was taken from (10.10), so a pool struct, whose pools may come from
+arena it was taken from (10.10; or less, 34.5), so a pool struct, whose pools may come from
 several arenas, cannot outlive any of them.
 
 **Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above and never copied, and settle no type parameter (24.4).
