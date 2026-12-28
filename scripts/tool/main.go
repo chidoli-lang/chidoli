@@ -16,6 +16,8 @@
 //	                                    check a comment; see comment.go
 //	tool faults ...                     try which small faults in Go files the
 //	                                    tests notice; see faults.go
+//	tool sandbox-hook <main checkout>   refuse a shell command that must be in
+//	                                    the sandbox; see sandboxhook.go
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
@@ -74,6 +76,8 @@ func run(args []string) (int, error) {
 		return printGhArgs(args[1:])
 	case len(args) >= 1 && args[0] == "faults":
 		return faults(args[1:], os.Stdout)
+	case len(args) == 2 && args[0] == "sandbox-hook":
+		return sandboxHook(args[1], os.Stdin)
 	case len(args) == 2 && args[0] == "anchor":
 		return anchor(args[1])
 	case len(args) == 3 && args[0] == "kill-after":
@@ -96,7 +100,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | faults ... | check-version <version> --before-review|--before-acceptance")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | faults ... | sandbox-hook <main checkout> | check-version <version> --before-review|--before-acceptance")
 }
 
 func numbers(args []string) ([]int, error) {
