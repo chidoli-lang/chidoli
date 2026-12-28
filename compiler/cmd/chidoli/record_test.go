@@ -15,7 +15,7 @@ import (
 
 func header(src string) string {
 	sum := fmt.Sprintf("%x\n", sha256.Sum256([]byte(src)))
-	return fmt.Sprintf("chidoli-record v0.2.0\nprogram %x\n", sha256.Sum256([]byte(sum)))
+	return fmt.Sprintf("chidoli-record v0.3.0\nprogram %x\n", sha256.Sum256([]byte(sum)))
 }
 
 func recordRun(t *testing.T, bin, src string, code int, out, diagnostic string, args ...string) string {
@@ -434,13 +434,13 @@ void end_call(int64_t x) {
 func TestRecordValidation(t *testing.T) {
 	linkDir(t)
 	testFile(t, "bad.chi", "?", 0600)
-	t.Run("reject v0.1.0 record", func(t *testing.T) {
+	t.Run("reject v0.2.0 record", func(t *testing.T) {
 		const src = "fn main() {}\n"
 		testFile(t, "p.chi", src, 0600)
-		testFile(t, "r", strings.Replace(header(src), "v0.2.0", "v0.1.0", 1), 0600)
+		testFile(t, "r", strings.Replace(header(src), "v0.3.0", "v0.2.0", 1), 0600)
 		var stderr bytes.Buffer
 		if code := run([]string{"run", "--replay", "r", "p.chi"}, &stderr); code != 2 || stderr.String() != "usage error: invalid Chidoli record\n" {
-			t.Fatalf("replay of v0.1.0 record: exit %d: %s", code, &stderr)
+			t.Fatalf("replay of v0.2.0 record: exit %d: %s", code, &stderr)
 		}
 	})
 	h := header("")
@@ -456,7 +456,7 @@ func TestRecordValidation(t *testing.T) {
 		"call " + strings.Repeat("x", 256) + " =",
 		"call x " + strings.Repeat("1 ", 70000) + "= +0",
 		"call x " + strings.Repeat("0", 100000) + " =",
-		"program " + strings.Repeat("f", 64), "chidoli-record v0.2.0", "\x00"} {
+		"program " + strings.Repeat("f", 64), "chidoli-record v0.3.0", "\x00"} {
 		bad = append(bad, h+"clock 0\n"+s+"\n")
 	}
 	for _, s := range []string{"0x0000000", "0x000000000", "0x7f800001", "0xffc00000", "0x7ff0000000000001", "0xffffffffffffffff",
