@@ -2,6 +2,8 @@
 package builtin
 
 import (
+	"iter"
+	"maps"
 	"regexp"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -187,6 +189,9 @@ var functions = map[string]Function{
 
 // Lookup returns a function with operation Unknown for an undeclared name.
 func Lookup(name string) Function { return functions[name] }
+
+// Names returns the spellings in the builtin function table.
+func Names() iter.Seq[string] { return maps.Keys(functions) }
 
 func (f Function) Param(i int) Param {
 	if i >= len(f.Params) {

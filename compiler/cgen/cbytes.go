@@ -16,25 +16,86 @@ var cBytes string
 func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {
 	at := n.Callee.Position
 	a, p := args[0], args[1]
+	b := g.temp()
 	g.calls++
 	switch op {
 	case builtin.AppendBytes:
-		fn := g.byteHelper(g.body.Expression(n.Args[1].Value).Type)
-		g.emit(at, "{ chd_bytes b = {0}; %s(&b, %s, 0);", fn, p)
-		g.guard(fmt.Sprintf("b.pos > %s->cap - %s->len", a, a), "R0504", at, "list is full")
-		g.emit(at, "b.output = %s->p; b.pos = %s->len; %s(&b, %s, 0); %s->len = b.pos; }", a, a, fn, p, a)
+		typ := g.body.Expression(n.Args[1].Value).Type
+		fn := g.byteHelper(typ)
+		size := g.encodingOf(typ).size
+		g.emit(at, "chd_bytes %s;", b)
+		count := fmt.Sprint(size)
+		if size < 0 {
+			g.emit(at, "%s.output = 0; %s.pos = 0; %s(&%s, %s, 0);", b, b, fn, b, p)
+			count = b + ".pos"
+		}
+		g.guard(fmt.Sprintf("%s > %s->cap - %s->len", count, a, a), "R0504", at, "list is full")
+		g.emit(at, "%s.output = %s->p; %s.pos = %s->len; %s(&%s, %s, 0); %s->len = %s.pos;", b, a, b, a, fn, b, p, a, b)
 		return ""
 	case builtin.ReadBytes:
 		fn := g.byteHelper(t.Elem())
 		r := g.storage(at, t, "")
 		dst := g.elementAddress(t.Elem(), cLvalue(r).member(g.taggedPayload(t, 1).access()), false)
-		g.emit(at, "{ chd_bytes b = {%s.p, 0, *%s, %s.len};", a, p, a)
-		g.emit(at, "%s.tag = b.pos >= 0 && b.pos <= b.len && %s(&b, 0, %s);", r, fn, dst)
-		g.emit(at, "if (%s.tag) *%s = b.pos; }", r, p)
+		g.emit(at, "chd_bytes %s; %s.input = %s.p; %s.pos = *%s; %s.len = %s.len;", b, b, a, b, p, b, a)
+		g.emit(at, "%s.tag = %s.pos >= 0 && %s.pos <= %s.len && %s(&%s, 0, %s);", r, b, b, b, fn, b, dst)
+		g.emit(at, "if (%s.tag) *%s = %s.pos;", r, p, b)
 		return r
 	default:
 		panic("unexpected bytes builtin")
 	}
+}
+
+type byteEncoding struct {
+	size    int64 // -1 for a length that can depend on tags.
+	integer bool  // An integer or a nonempty contiguous array of integers.
+}
+
+func (g *generator) encodingOf(t check.Type) byteEncoding {
+	t = t.Underlying()
+	if encoding, ok := g.byteEncodings[t]; ok {
+		return encoding
+	}
+	var encoding byteEncoding
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
+	switch t.Kind() {
+	case check.IntegerKind:
+		encoding = byteEncoding{size: t.Size(), integer: true}
+	case check.FloatKind, check.BoolKind:
+		encoding.size = t.Size()
+	case check.LaneKind:
+		encoding.size = 4 * t.Length()
+		if t.Mask() {
+			encoding.size = t.Length()
+		}
+	case check.ArrayKind:
+		if t.Length() != 0 {
+			elem := g.encodingOf(t.Elem())
+			encoding.size = -1
+			if elem.size >= 0 {
+				encoding.size = t.Length() * elem.size
+			}
+			encoding.integer = !t.Columns() && elem.integer
+		}
+	case check.StructKind:
+		for i := range g.program.FieldCount(t) {
+			_, field := g.program.Field(t, i)
+			size := g.encodingOf(field).size
+			if size < 0 {
+				encoding.size = -1
+				break
+			}
+			encoding.size += size
+		}
+	case check.UnionKind, check.OptionKind, check.ResultKind:
+		encoding.size = -1
+	default:
+		panic("unexpected byte type")
+	}
+	if g.byteEncodings == nil {
+		g.byteEncodings = make(map[check.Type]byteEncoding)
+	}
+	g.byteEncodings[t] = encoding
+	return encoding
 }
 
 func (g *generator) emitByteHelpers() {
@@ -62,7 +123,7 @@ func (g *generator) byteHelper(t check.Type) string {
 	}
 	name := fmt.Sprintf("chd_bytes_%d", len(g.byteHelpers))
 	g.byteHelpers[t] = name
-	g.byteFrames[name] = true
+	g.helperFrames[name] = true
 	var body strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&body, format+"\n", args...) }
 	child := func(typ check.Type, path string) {
@@ -84,7 +145,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		// A loop here would let the C compiler keep an address for each
 		// column, which has no limit. The row is a level of its own (5.6),
 		// so the depth of the calls stays that of the type (33.6).
-		g.byteFrames[name+"_row"] = true
+		g.helperFrames[name+"_row"] = true
 		line(noinlinePrefix+"bool %s_row(chd_bytes *b, const %s *s, %s *d, int64_t i) {", name, storage, storage)
 		fields(t.Elem(), "[i]")
 		line("return true; }")
@@ -95,7 +156,13 @@ func (g *generator) byteHelper(t check.Type) string {
 	case check.StructKind:
 		fields(t, "")
 	case check.ArrayKind:
-		if t.Length() != 0 {
+		if encoding := g.encodingOf(t); encoding.integer {
+			line("if (d) {")
+			line("if (%d > b->len - b->pos) return false;", encoding.size)
+			line("__builtin_memcpy(d, b->input + b->pos, %d);", encoding.size)
+			line("} else if (b->output) __builtin_memcpy(b->output + b->pos, s, %d);", encoding.size)
+			line("b->pos += %d;", encoding.size)
+		} else if t.Length() != 0 {
 			line("for (int64_t i = 0; i < %d; ++i) {", t.Length())
 			if columns {
 				line("if (!%s_row(b, s, d, i)) return false;", name)

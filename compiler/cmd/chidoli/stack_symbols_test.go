@@ -87,7 +87,7 @@ fn main() {
 				if frames.Runtime[symbol] {
 					seen++
 					initializer = initializer || symbol == "chd_init_0"
-				} else if frames.Columns[symbol] {
+				} else if frames.HelperFrames[symbol] {
 					column = true
 				} else if _, ok := frames.Costs[symbol]; !ok {
 					t.Errorf("unregistered runtime symbol in %q", line)
