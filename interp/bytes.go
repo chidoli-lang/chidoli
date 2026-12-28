@@ -161,12 +161,6 @@ func (w *byteWriter) writeType(typ *Type, src []byte, off int64) bool {
 	}
 }
 
-func writeTypeBytes(typ *Type, src []byte, off int64, dst []byte) int64 {
-	w := byteWriter{dst: dst[:0:len(dst)], limit: int64(len(dst))}
-	w.writeType(typ, src, off)
-	return int64(len(w.dst))
-}
-
 // readTypeBytes walks a byte type to decode a value from src[pos:] into
 // dst[dstOff:] (33.1, 33.3). It never stops and never allocates.
 func readTypeBytes(typ *Type, src []byte, pos int64, dst []byte, dstOff int64) (int64, bool) {
@@ -331,7 +325,9 @@ func appendBytes(lh *listHeader, vTyp *Type, vMem *memObj, vOff int64, pos Pos) 
 			dst:   lh.mem.buf[start : start : start+room],
 			limit: room,
 		}
-		w.writeType(vTyp, vMem.buf, vOff)
+		if !w.writeType(vTyp, vMem.buf, vOff) {
+			internalf("a value has more bytes than the size of its type")
+		}
 		lh.length += int64(len(w.dst))
 		return
 	}

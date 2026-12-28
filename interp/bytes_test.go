@@ -46,6 +46,15 @@ func TestAppendBytesUnchangedOnR0504(t *testing.T) {
 	}
 }
 
+func writeTypeBytes(t *testing.T, typ *Type, src []byte, dst []byte) int64 {
+	t.Helper()
+	w := byteWriter{dst: dst[:0:len(dst)], limit: int64(len(dst))}
+	if !w.writeType(typ, src, 0) {
+		t.Fatalf("value has more than %d bytes", len(dst))
+	}
+	return int64(len(w.dst))
+}
+
 func TestWriteReadCanonicalNaNs(t *testing.T) {
 	t.Parallel()
 
@@ -63,7 +72,7 @@ func TestWriteReadCanonicalNaNs(t *testing.T) {
 		var src [4]byte
 		binary.LittleEndian.PutUint32(src[:], bits)
 		var dst [4]byte
-		n := writeTypeBytes(TypeF32, src[:], 0, dst[:])
+		n := writeTypeBytes(t, TypeF32, src[:], dst[:])
 		if n != 4 || !bytes.Equal(dst[:], want32) {
 			t.Fatalf("f32 NaN 0x%08x wrote %x (n=%d), want %x", bits, dst, n, want32)
 		}
@@ -89,7 +98,7 @@ func TestWriteReadCanonicalNaNs(t *testing.T) {
 		var src [8]byte
 		binary.LittleEndian.PutUint64(src[:], bits)
 		var dst [8]byte
-		n := writeTypeBytes(TypeF64, src[:], 0, dst[:])
+		n := writeTypeBytes(t, TypeF64, src[:], dst[:])
 		if n != 8 || !bytes.Equal(dst[:], want64) {
 			t.Fatalf("f64 NaN 0x%016x wrote %x (n=%d), want %x", bits, dst, n, want64)
 		}
@@ -291,7 +300,7 @@ fn main() {}
 }
 
 func TestCheckByteTypeReusesTable(t *testing.T) {
-	// Point 1: checker reuses one byte-type table across all append_bytes and
+	// The checker reuses one byte-type table across all append_bytes and
 	// read_bytes calls in a program check, so repeated checks on a wide struct
 	// do not reallocate or re-walk its fields.
 	const fields = 2000
@@ -346,6 +355,10 @@ func TestCheckByteTypeReusesTable(t *testing.T) {
 	if c.isByteType(nonByte) {
 		t.Fatal("nonByte should not be a byte type")
 	}
+	// A second look at a type that is no byte type must not walk its fields.
+	if ok, known := c.byteTypes[nonByte]; ok || !known {
+		t.Fatalf("table has %v, %v for nonByte, want false, true", ok, known)
+	}
 	allocs := testing.AllocsPerRun(100, func() {
 		if !c.isByteType(wide) || c.isByteType(nonByte) {
 			t.Fatal("cached isByteType returned wrong result")
@@ -356,8 +369,8 @@ func TestCheckByteTypeReusesTable(t *testing.T) {
 	}
 }
 
-func TestAppendBytesRoomAndSingleWalk(t *testing.T) {
-	// Point 4: when vTyp.Size <= room, appendBytes writes directly with 0 allocs;
+func TestAppendBytesRoom(t *testing.T) {
+	// When vTyp.Size <= room, appendBytes writes directly with 0 allocs;
 	// when vTyp.Size > room, it still fits if the value's bytes fit, and leaves
 	// the list untouched on R0504 even when earlier fields fit in room.
 	pairTyp := ComputeStructLayout("Pair", []StructField{

@@ -901,7 +901,7 @@ fn main() {
 }
 
 func TestAllocSavesZeroPlacesNoWorldMemory(t *testing.T) {
-	// Point 2: a Saves with 0 places keeps no host memory proportional to the
+	// A Saves with 0 places keeps no host memory proportional to the
 	// world (layout.rowsOff and poolIDs are nil), and still stops with R0201
 	// on save/restore (32.3).
 	const numPools = 4096
@@ -923,6 +923,11 @@ func TestAllocSavesZeroPlacesNoWorldMemory(t *testing.T) {
 		t.Fatalf("restore on 0-place saves = %+v, want R0201", got)
 	}
 
+	// The world is checked with 0 places too.
+	expectInternal(t, "0 places of a world that is not there", "pool", func() {
+		ev.allocSaves(ar, st, (*poolStructObj)(nil), 0, pos)
+	})
+
 	allocs := testing.AllocsPerRun(50, func() {
 		ar.used = 0
 		_ = ev.allocSaves(ar, st, ps, 0, pos)
@@ -933,7 +938,7 @@ func TestAllocSavesZeroPlacesNoWorldMemory(t *testing.T) {
 }
 
 func TestSavesReuseTablesOnSaveAndRestore(t *testing.T) {
-	// Point 3: repeated save and restore into an already-sized place reuse
+	// Repeated save and restore into an already-sized place reuse
 	// pool tables instead of reallocating them each time.
 	const elems = 4096
 	ar := &arenaObj{capacity: 1 << 20}
@@ -975,7 +980,7 @@ func TestSavesReuseTablesOnSaveAndRestore(t *testing.T) {
 func TestSavesIsolationAfterReuse(t *testing.T) {
 	t.Parallel()
 
-	// Point 3: reusing slice storage on save and restore must never alias
+	// Reusing slice storage on save and restore must never alias
 	// backing arrays between the world and a place, or between two places,
 	// including after restore, after a discarded attempt (34.5), and across
 	// pools that shrank and grew.
@@ -1007,6 +1012,14 @@ func TestSavesIsolationAfterReuse(t *testing.T) {
 		}
 		ev.saveWorld(s, Value{u: 1}, true, p, pos)
 		snap1 := snapshotPool(p)
+
+		// Place 0 still holds the first state.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if p.length != snap0.length || !slices.Equal(p.slots, snap0.slots) ||
+			!slices.Equal(p.rowToSlot, snap0.rowToSlot) || !slices.Equal(p.freeStack, snap0.freeStack) {
+			t.Fatalf("place 0 corrupted by world mutation or save(1)")
+		}
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
 
 		// Grow past 16 (to 24 live elements) and mutate further.
 		for i := range 22 {
@@ -1048,7 +1061,6 @@ func TestSavesIsolationAfterReuse(t *testing.T) {
 
 		// Overwrite place 0 again with a smaller state (shrinks place 0's reused
 		// slices), mutate world, then restore place 0 and check it did not alias.
-		_ = snap0
 		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
 		ev.saveWorld(s, Value{u: 0}, true, p, pos)
 		p.insert(Value{u: 777}, pos)
