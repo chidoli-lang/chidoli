@@ -527,6 +527,7 @@ var firstExternCalls = map[string]firstExternCall{
 	"29/marked_extern_frexp_run.chi":                 {"13:13", "", 0},
 	"34/extern_after_caught_stop_run.chi":            {"27:11", "301\n", 1},
 	"34/extern_in_attempt_after_caught_stop_run.chi": {"17:12", "301\n", 1},
+	"34/extern_modf_put_back_run.chi":                {"14:16", "", 0},
 	"34/extern_record_replay_run.chi":                {"17:13", "", 0},
 }
 

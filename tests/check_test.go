@@ -1506,6 +1506,103 @@ func TestNoallocE5018HelpPath(t *testing.T) {
 			wantPrefix: "error[E5018] main.chi:5:5:",
 			wantNames:  []string{"local_step", "work.deep", "arena"},
 		},
+		{
+			name:  "same_module_attempt_one",
+			entry: "a.chi",
+			files: map[string]string{
+				"a.chi": "@noalloc\n" +
+					"fn entry(a: mut Arena) -> i64 {\n" +
+					"    return wrap(mut a)\n" +
+					"}\n\n" +
+					"fn wrap(a: mut Arena) -> i64 {\n" +
+					"    match attempt(mut a, leaf()) {\n" +
+					"        Ok(v) {\n" +
+					"            return v\n" +
+					"        }\n" +
+					"        Err(s) {\n" +
+					"            return s.code\n" +
+					"        }\n" +
+					"    }\n" +
+					"}\n\n" +
+					"fn leaf() -> i64 {\n" +
+					"    return 1\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    arena storage(64) {\n" +
+					"        print(entry(mut storage))\n" +
+					"    }\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] a.chi:3:12:",
+			wantNames:  []string{"wrap", "attempt"},
+		},
+		{
+			name:  "same_module_attempt_several",
+			entry: "a.chi",
+			files: map[string]string{
+				"a.chi": "@noalloc\n" +
+					"fn entry(a: mut Arena) -> i64 {\n" +
+					"    return step_one(mut a)\n" +
+					"}\n\n" +
+					"fn step_one(a: mut Arena) -> i64 {\n" +
+					"    return step_two(mut a)\n" +
+					"}\n\n" +
+					"fn step_two(a: mut Arena) -> i64 {\n" +
+					"    match attempt(mut a, leaf()) {\n" +
+					"        Ok(v) {\n" +
+					"            return v\n" +
+					"        }\n" +
+					"        Err(s) {\n" +
+					"            return s.code\n" +
+					"        }\n" +
+					"    }\n" +
+					"}\n\n" +
+					"fn leaf() -> i64 {\n" +
+					"    return 1\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    arena storage(64) {\n" +
+					"        print(entry(mut storage))\n" +
+					"    }\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] a.chi:3:12:",
+			wantNames:  []string{"step_one", "step_two", "attempt"},
+		},
+		{
+			name:  "other_module_attempt",
+			entry: "main.chi",
+			files: map[string]string{
+				"main.chi": "import work\n\n" +
+					"@noalloc\n" +
+					"fn entry(a: mut Arena) -> i64 {\n" +
+					"    return work.wrap(mut a)\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    arena storage(64) {\n" +
+					"        print(entry(mut storage))\n" +
+					"    }\n" +
+					"}\n",
+				"work.chi": "pub fn wrap(a: mut Arena) -> i64 {\n" +
+					"    return try_leaf(mut a)\n" +
+					"}\n\n" +
+					"fn try_leaf(a: mut Arena) -> i64 {\n" +
+					"    match attempt(mut a, leaf()) {\n" +
+					"        Ok(v) {\n" +
+					"            return v\n" +
+					"        }\n" +
+					"        Err(s) {\n" +
+					"            return s.code\n" +
+					"        }\n" +
+					"    }\n" +
+					"}\n\n" +
+					"fn leaf() -> i64 {\n" +
+					"    return 1\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] main.chi:5:17:",
+			wantNames:  []string{"work.wrap", "work.try_leaf", "attempt"},
+		},
 	}
 
 	for _, tc := range cases {

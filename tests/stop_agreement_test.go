@@ -130,7 +130,15 @@ func TestCompilerStopAgreement(t *testing.T) {
 		}
 		hasStops := hdr.kind == expectStop || len(hdr.caught) > 0
 		wantCut, hasCut := (testRunner{}).firstCall(relPath)
-		if !hasStops && !hasCut {
+		hasRecord := hasCut
+		if hasStops && !hasRecord {
+			modules, err := loadProgramModules(relPath, raw)
+			if err != nil {
+				t.Fatalf("loading modules of %s: %v", relPath, err)
+			}
+			hasRecord = programDeclaresExtern(modules)
+		}
+		if !hasStops && !hasRecord {
 			continue
 		}
 		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
@@ -181,12 +189,17 @@ func TestCompilerStopAgreement(t *testing.T) {
 			})
 		}
 
-		// Rule 14.11: also compare recording runs, full replays, and the R0601
-		// stop of a replay cut before the first external call across builds.
-		if hasCut {
-			t.Run(relPath+"/cut_replay", func(t *testing.T) {
+		// Rule 14.11, 15.3: also compare recording runs, full replays, and
+		// (when the program reaches an external call) the R0601 stop of a
+		// replay cut before the first external call across builds.
+		if hasRecord {
+			sub := "/record_replay"
+			if hasCut {
+				sub = "/cut_replay"
+			}
+			t.Run(relPath+sub, func(t *testing.T) {
 				t.Parallel()
-				if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
+				if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, hasCut, configs); err != nil {
 					if !listed {
 						t.Skip(err.Error())
 					}
@@ -198,7 +211,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
-func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr testHeader, wantCut firstExternCall, configs []compilerConfig) error {
+func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr testHeader, wantCut firstExternCall, hasCut bool, configs []compilerConfig) error {
 	t.Helper()
 	baseName := filepath.Base(relPath)
 	recRuns := make([]stopRun, 0, len(configs))
@@ -227,18 +240,26 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 		}
 		recRaws[i] = recRaw
 	}
-	cut, cName := cutBeforeFirstCall(string(recRaws[0]))
-	if cName == "" {
-		return fmt.Errorf("%s: record has no call line (14.11)", relPath)
+	var cut string
+	var cutHdr testHeader
+	if hasCut {
+		var cName string
+		cut, cName = cutBeforeFirstCall(string(recRaws[0]))
+		if cName == "" {
+			return fmt.Errorf("%s: record has no call line (14.11)", relPath)
+		}
+		var err error
+		cutHdr, err = replayHeader(wantCut.stdout, "R0601 "+wantCut.place)
+		if err != nil {
+			t.Fatalf("%s: %v", relPath, err)
+		}
+		if wantCut.caught > len(hdr.caught) {
+			t.Fatalf("%s: wantCut.caught (%d) exceeds header caught count (%d)", relPath, wantCut.caught, len(hdr.caught))
+		}
+		cutHdr.caught = hdr.caught[:wantCut.caught]
+	} else if _, cName := cutBeforeFirstCall(string(recRaws[0])); cName != "" {
+		return fmt.Errorf("%s: the record has a call of %s, but the program is not in firstExternCalls (15.3)", relPath, cName)
 	}
-	cutHdr, err := replayHeader(wantCut.stdout, "R0601 "+wantCut.place)
-	if err != nil {
-		t.Fatalf("%s: %v", relPath, err)
-	}
-	if wantCut.caught > len(hdr.caught) {
-		t.Fatalf("%s: wantCut.caught (%d) exceeds header caught count (%d)", relPath, wantCut.caught, len(hdr.caught))
-	}
-	cutHdr.caught = hdr.caught[:wantCut.caught]
 	fullRuns := make([]stopRun, 0, len(configs))
 	cutRuns := make([]stopRun, 0, len(configs))
 	for i, cfg := range configs {
@@ -247,7 +268,9 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 			t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
 		}
 		writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaws[i]))
-		writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
+		if hasCut {
+			writeCLIFile(t, filepath.Join(workDir, cutRecordName), cut)
+		}
 		runner := testRunner{kind: implCompiler, bin: bin, cc: cfg.cc, timeout: cfg.timeout, sanitize: cfg.sanitize, env: []string{"CC=" + cfg.cc}}
 		rp := runner.replayersFor(versionOf(relPath))[0]
 		// Rule 14.11: only the --sanitize configuration passes --sanitize to
@@ -262,13 +285,17 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 			writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaws[0]))
 			fullRuns = append(fullRuns, stopRun{config: cfg.name + ", record of " + configs[0].name, res: runner.replay(rp, workDir, baseName, recordName)})
 		}
-		cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
+		if hasCut {
+			cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
+		}
 	}
 	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, fullRuns); err != nil {
 		return fmt.Errorf("%s (replay): %w", relPath, err)
 	}
-	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, cutRuns); err != nil {
-		return err
+	if hasCut {
+		if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, cutHdr, cutRuns); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -583,7 +610,7 @@ func TestStopAgreementCutReplay(t *testing.T) {
 			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
 			{name: "clang --sanitize", cc: "fake-clang-san", sanitize: sanitizeUBSan, timeout: processTimeout},
 		}
-		if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
+		if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, true, configs); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -599,7 +626,7 @@ func TestStopAgreementCutReplay(t *testing.T) {
 				{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
 				{name: "clang --sanitize", cc: tc.cc, sanitize: sanitizeUBSan, timeout: processTimeout},
 			}
-			err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs)
+			err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, true, configs)
 			checkErrSubstr(t, err, tc.want)
 		})
 	}
@@ -653,7 +680,79 @@ func TestCaughtStopAgreementCutReplay(t *testing.T) {
 		{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
 		{name: "clang --sanitize", cc: "fake-clang-san", sanitize: sanitizeUBSan, timeout: processTimeout},
 	}
-	if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs); err != nil {
+	if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, true, configs); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func TestStopAgreementRecordReplayWithoutCall(t *testing.T) {
+	t.Parallel()
+	bin := filepath.Join(t.TempDir(), "fake-stop-no-call")
+	const script = `#!/bin/sh
+case " $* " in
+    *" --record run.rec "*)
+        printf 'chidoli-record v0.3.0\nprogram 00\n' > run.rec
+        printf '1\n'
+        printf 'stop[R0102] sample.chi:11:22: division by zero\n' >&2
+        exit 101
+        ;;
+    *" --replay run.rec "*)
+        printf '1\n'
+        msg='division by zero'
+        [ "$CC" != "fake-clang-san-bad" ] || msg='other message'
+        printf 'stop[R0102] sample.chi:11:22: %s\n' "$msg" >&2
+        exit 101
+        ;;
+esac
+printf 'unexpected args: %s\n' "$*" >&2
+exit 2
+`
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("// rule: 10.9\n// expect: stop R0102 line 11 column 22\n// stdout:\n// 1\n// end\nextern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    let zero: i32 = 0\n    print(1)\n    print(absolute(4 / zero))\n}\n")
+	hdr, issues := parseTestHeader(raw)
+	if len(issues) > 0 {
+		t.Fatal(issues)
+	}
+	relPath := currentVersion() + "/10/sample.chi"
+
+	t.Run("passes_without_first_call", func(t *testing.T) {
+		t.Parallel()
+		configs := []compilerConfig{
+			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+			{name: "clang --sanitize", cc: "fake-clang-san", sanitize: sanitizeUBSan, timeout: processTimeout},
+		}
+		if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, firstExternCall{}, false, configs); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("unlisted_call_fails", func(t *testing.T) {
+		t.Parallel()
+		calling := filepath.Join(t.TempDir(), "fake-stop-call")
+		withCall := strings.Replace(script, `program 00\n`, `program 00\ncall abs 1\n`, 1)
+		syscall.ForkLock.RLock()
+		err := os.WriteFile(calling, []byte(withCall), 0o755)
+		syscall.ForkLock.RUnlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs := []compilerConfig{{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout}}
+		err = runCutReplayAgreement(t, calling, relPath, raw, hdr, firstExternCall{}, false, configs)
+		checkErrSubstr(t, err, "not in firstExternCalls")
+	})
+
+	t.Run("replay_stderr_mismatch_fails", func(t *testing.T) {
+		t.Parallel()
+		configs := []compilerConfig{
+			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+			{name: "clang --sanitize", cc: "fake-clang-san-bad", sanitize: sanitizeUBSan, timeout: processTimeout},
+		}
+		err := runCutReplayAgreement(t, bin, relPath, raw, hdr, firstExternCall{}, false, configs)
+		checkErrSubstr(t, err, "(replay)")
+	})
 }
