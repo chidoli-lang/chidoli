@@ -83,8 +83,12 @@ func TestCompilerStopAgreement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This test chooses its builds itself (Clang, GCC, and Clang with --sanitize).
 	if sanitize == sanitizeAddress {
 		t.Skip("skipping stop agreement test under CHIDOLI_SANITIZE=address (changes frames)")
+	}
+	if sanitize != sanitizeNone {
+		t.Skip("skipping stop agreement test under CHIDOLI_SANITIZE=1 (runs without it already compare clang --sanitize)")
 	}
 
 	const cmdDir = "../compiler/cmd/chidoli"

@@ -205,8 +205,9 @@ byte-type values (all integer types, floats with NaN, infinities and `-0.0`,
 the compiler and the interpreter; every fifth program also runs under `--sanitize`
 and `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset. `TestRandomSavesBytesGenerator`
 checks determinism and verifies that every construct and stop appears in a sample
-of 64 programs. `TestRandomSavesBytes` follows the same three variables below and
-is skipped with `-short`.
+of 64 programs. `TestRandomSavesBytes` follows the same three variables below,
+is skipped with `-short`, and runs at most 20 programs for counts up to 400 and a
+twentieth of the count above that (`CHIDOLI_RANDOM_ONLY` is not affected).
 
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
