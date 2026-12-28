@@ -37,7 +37,7 @@ func TestRuntimeSharesAlignment(t *testing.T) {
 	}
 }
 
-// 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
+// 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7, 27.2–27.5 and 33.6.
 func TestRuntimeParts(t *testing.T) {
 	const entry = "entry.c"
 	const scalar = "extern \"step\" fn step(x: i64) -> i64\n\n"
@@ -52,7 +52,8 @@ func TestRuntimeParts(t *testing.T) {
 		name, source, before, after string
 	}{
 		{"ordinary", "", "", entry},
-		{"bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "bytes.c", entry},
+		{"fixed bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "", entry},
+		{"cursor bytes", arena + "var data: List[u8] = alloc_list(mut work, 5)\n        let value: Option[bool] = Some(true)\n        append_bytes(mut data, value)" + endArena, "bytes.c", entry},
 		{"record", "", "", "trace.c record.c " + entry},
 		{"replay", "", "", "trace.c replay.c " + entry},
 		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},

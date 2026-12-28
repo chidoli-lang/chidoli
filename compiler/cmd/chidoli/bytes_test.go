@@ -74,10 +74,16 @@ struct Dot {
     y: u16
 }
 
+struct Empty {
+    a: [0]u8
+    b: [0]bool
+}
+
 union Item {
     Empty
     Pair([2]u8)
     Other([2]u8)
+    Zero([0]u8)
 }
 
 struct Tag[T] {
@@ -102,6 +108,11 @@ fn main() {
 		{"[3][2]f32", "filled([1.0, 2.0])", strings.Repeat("0000803f00000040", 3)},
 		{"[0]u8", "[]", ""}, {"soa [0]Dot", "zeroed()", ""},
 		{"soa [2]Dot", "filled(Dot{x: 7, y: 258})", "070201070201"},
+		{"soa [2]Empty", "zeroed()", ""},
+		{"[2]Empty", "zeroed()", ""},
+		{"[2]Option[[0]u8]", "filled(Some([]))", "0100000001000000"},
+		{"[2]Result[[0]u8, [0]bool]", "[Ok([]), Err([])]", "0000000001000000"},
+		{"[2]Item", "filled(Item.Zero([]))", "0300000003000000"},
 		{"Item", "Item.Empty", "00000000"}, {"Item", "Item.Other([2, 3])", "020000000203"},
 		{"Option[u8]", "None", "00000000"}, {"Option[u8]", "Some(7)", "0100000007"},
 		{"Option[Vec3]", "Some(Vec3{x: 1.0, y: 2.0, z: 3.0})", "010000000000803f0000004000004040"},
@@ -285,6 +296,123 @@ func TestBytesInvalid(t *testing.T) {
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
 
+// Rules 33.1–33.6. Validate each constrained part and every short prefix
+// of a fixed record, both directly and as the payload of an option.
+func TestBytesFixedRecord(t *testing.T) {
+	var src strings.Builder
+	src.WriteString(`struct Record {
+    count: u16
+    active: bool
+    speed: f32
+    mask: boolx4
+    lanes: f32x4
+    weight: f64
+    tag: [2]u16
+    empty: [2][0]bool
+}
+
+fn main() {
+    let nan32: f32 = 0.0 / 0.0
+    let nan64: f64 = 0.0 / 0.0
+    let rec = Record{
+        count: 258,
+        active: true,
+        speed: nan32,
+        mask: filled(true),
+        lanes: filled(nan32),
+        weight: nan64,
+        tag: [772, 1286],
+        empty: zeroed(),
+    }
+    let tagged: Option[Record] = Some(copy(rec))
+`)
+	raw, err := hex.DecodeString("0201010000c07f01010101" + strings.Repeat("0000c07f", 4) + "000000000000f87f04030605")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		typ, value string
+		tag        []byte
+	}{
+		{"Record", "rec", nil},
+		{"Option[Record]", "tagged", []byte{1, 0, 0, 0}},
+	} {
+		wire := append(tc.tag, raw...)
+		fmt.Fprintf(&src, `    arena mem(256) {
+        var encoded: List[u8] = alloc_list(mut mem, 64)
+        append_bytes(mut encoded, %s)
+        assert(encoded.len == %d)
+`, tc.value, len(wire))
+		for i, value := range wire {
+			fmt.Fprintf(&src, "        assert(encoded[%d] == %d)\n", i, value)
+		}
+		fmt.Fprintf(&src, `        var data: List[u8] = alloc_list(mut mem, 64)
+        append(mut data, 'x')
+        var at = 1
+        for i in 0..encoded.len {
+            let short: Option[%[1]s] = read_bytes(data, mut at)
+            match copy(short) {
+                None {}
+                Some(unexpected) {
+                    assert(false)
+                }
+            }
+            assert(at == 1)
+            append(mut data, encoded[i])
+        }
+        let exact: Option[%[1]s] = read_bytes(data, mut at)
+        assert(at == data.len)
+        match copy(exact) {
+            None {
+                assert(false)
+            }
+            Some(value) {}
+        }
+        at = 1
+        append(mut data, 'y')
+        let result: Option[%[1]s] = read_bytes(data, mut at)
+        assert(at == data.len - 1)
+        match copy(result) {
+            None {
+                assert(false)
+            }
+            Some(value) {
+                var round_trip: List[u8] = alloc_list(mut mem, 64)
+                append_bytes(mut round_trip, value)
+                assert(round_trip.len == encoded.len)
+                for i in 0..encoded.len {
+                    assert(round_trip[i] == encoded[i])
+                }
+            }
+        }
+`, tc.typ)
+		invalid := []int{2, 3, 7, 8, 9, 10, 11, 15, 19, 23, 27}
+		if len(tc.tag) != 0 {
+			invalid = append(invalid, -len(tc.tag))
+		}
+		for _, offset := range invalid {
+			byteIndex := offset + len(tc.tag)
+			fmt.Fprintf(&src, `        if true {
+            at = 1
+            data[%[1]d] = 2
+            let bad: Option[%[2]s] = read_bytes(data, mut at)
+            match copy(bad) {
+                None {}
+                Some(unexpected) {
+                    assert(false)
+                }
+            }
+            assert(at == 1)
+            data[%[1]d] = %[3]d
+        }
+`, byteIndex+1, tc.typ, wire[byteIndex])
+		}
+		src.WriteString("    }\n")
+	}
+	src.WriteString("}\n")
+	runProgram(t, src.String(), "", "", "--sanitize")
+}
+
 // Rules 5.6, 11.8 and 33.6. One frame for each of 1,000 levels.
 func TestBytesDeep(t *testing.T) {
 	var src strings.Builder
@@ -305,6 +433,129 @@ func TestBytesDeep(t *testing.T) {
 }
 `)
 	runProgram(t, src.String(), "", "", "--sanitize")
+}
+
+// Rules 11.8 and 33.6. With every part inlined, the C compiler would need
+// minutes for these fields. The values pass through the shared functions.
+func TestBytesWide(t *testing.T) {
+	const fields = 3000
+	var src strings.Builder
+	src.WriteString("struct Wide {\n    tag: Option[u8]\n")
+	for i := range fields {
+		fmt.Fprintf(&src, "    x%d: [16]bool\n", i)
+	}
+	fmt.Fprintf(&src, `}
+
+fn main() {
+    arena a(262144) {
+        var data: List[u8] = alloc_list(mut a, 60000)
+        var value: Wide = zeroed()
+        value.x0[0] = true
+        value.x%[1]d[15] = true
+        append_bytes(mut data, value)
+        assert(data.len == %[2]d)
+        assert(data[4] == 1)
+        assert(data[data.len - 1] == 1)
+        var at = 0
+        let back: Option[Wide] = read_bytes(data, mut at)
+        assert(at == data.len)
+        match copy(back) {
+            None {
+                assert(false)
+            }
+            Some(wide) {
+                assert(wide.x0[0] and wide.x%[1]d[15] and not wide.x1[0])
+            }
+        }
+        data[data.len - 2] = 2
+        at = 0
+        let bad: Option[Wide] = read_bytes(data, mut at)
+        assert(at == 0)
+    }
+}
+`, fields-1, 4+16*fields)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
+}
+
+// Rule 33.6. Empty fields count no parts, so the limit of 128 does not stop
+// thousands of them: there must be no C for them.
+func TestBytesManyEmptyFields(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("struct Many {\n    tag: Option[u8]\n")
+	for i := range 10000 {
+		fmt.Fprintf(&src, "    x%d: [0]u8\n", i)
+	}
+	src.WriteString(`    last: u8
+}
+
+fn main() {
+    arena a(16) {
+        var data: List[u8] = alloc_list(mut a, 16)
+        var value: Many = zeroed()
+        value.last = 42
+        append_bytes(mut data, value)
+        var at = 0
+        let back: Option[Many] = read_bytes(data, mut at)
+        assert(at == 5)
+        match copy(back) {
+            None {
+                assert(false)
+            }
+            Some(v) {
+                assert(v.last == 42)
+            }
+        }
+    }
+}
+`)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
+}
+
+// The same for many calls in one function: 1,000 took 78 seconds.
+func TestBytesManyCalls(t *testing.T) {
+	const calls = 1000
+	var src strings.Builder
+	fmt.Fprintf(&src, `fn main() {
+    arena a(32000) {
+        var data: List[u8] = alloc_list(mut a, %d)
+        var at = 0
+        var v: [16]bool = zeroed()
+        v[15] = true
+`, 16*calls)
+	src.WriteString(strings.Repeat("        append_bytes(mut data, v)\n", calls))
+	for i := range calls {
+		fmt.Fprintf(&src, "        let r%d: Option[[16]bool] = read_bytes(data, mut at)\n", i)
+	}
+	fmt.Fprintf(&src, `        assert(data.len == %[1]d and at == %[1]d)
+        assert(data[data.len - 1] == 1 and data[data.len - 2] == 0)
+        match copy(r%[2]d) {
+            Some(last) {
+                assert(last[15] and not last[14])
+            }
+            None {
+                assert(false)
+            }
+        }
+        data[3] = 2
+        at = 0
+        let bad: Option[[16]bool] = read_bytes(data, mut at)
+        assert(at == 0)
+    }
+}
+`, 16*calls, calls-1)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
 }
 
 // Rules 14.9 and 33.1–33.4. GCC devirtualization can take exponential time to
@@ -461,4 +712,44 @@ fn main() {
 }
 `)
 	runProgram(t, src.String(), "", "", "--sanitize")
+}
+
+// Rules 11.8 and 33.6. Each writer and reader has 128 parts on its own.
+// Give main enough frame space to inline them all under the need test.
+func TestBytesManyFunctions(t *testing.T) {
+	const pairs = 120
+	var src strings.Builder
+	for i := range pairs {
+		fmt.Fprintf(&src, "fn write%d(data: mut List[u8], v: ref [16]bool) {\n", i)
+		src.WriteString(strings.Repeat("    append_bytes(mut data, v)\n", 8))
+		fmt.Fprintf(&src, "}\n\nfn read%d(data: ref []u8, at: mut i64) {\n", i)
+		for j := range 8 {
+			fmt.Fprintf(&src, "    let r%d: Option[[16]bool] = read_bytes(data, mut at)\n", j)
+		}
+		src.WriteString("}\n\n")
+	}
+	fmt.Fprintf(&src, `fn main() {
+    var room: [1048576]u8 = zeroed()
+    arena a(32000) {
+        var data: List[u8] = alloc_list(mut a, %d)
+        var v: [16]bool = zeroed()
+        v[15] = true
+        var at = 0
+`, 128*pairs)
+	for i := range pairs {
+		fmt.Fprintf(&src, "        write%d(mut data, v)\n", i)
+	}
+	for i := range pairs {
+		fmt.Fprintf(&src, "        read%d(data, mut at)\n", i)
+	}
+	fmt.Fprintf(&src, `        assert(data.len == %d and at == data.len)
+        assert(data[15] == 1 and data[14] == 0)
+    }
+}
+`, 128*pairs)
+	began := time.Now()
+	runProgram(t, src.String(), "", "", "--no-cache")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
 }

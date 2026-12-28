@@ -50,6 +50,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
 		helperFrames:   frames.HelperFrames,
+		inlineBytes:    frames.Inline,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -211,7 +212,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		} else {
 			g.code.Write(body.Bytes())
 		}
-		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.callees)
+		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.inlineParts, pass.callees)
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
@@ -258,6 +259,8 @@ type generator struct {
 	pendingColumns                                    []columnHelper
 	byteHelpers                                       map[check.Type]string
 	byteEncodings                                     map[check.Type]byteEncoding
+	inlineBytes                                       map[string]bool
+	byteRuntime                                       bool
 	pendingBytes                                      strings.Builder
 	helperFrames                                      map[string]bool
 	traceResources                                    bool
@@ -283,6 +286,7 @@ type bodyState struct {
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
 	byteCursor               bool
+	inlineParts              int64 // Of the calls of functions for bytes so far.
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock

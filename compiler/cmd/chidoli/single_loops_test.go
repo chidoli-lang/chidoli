@@ -214,7 +214,7 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 				t.Fatalf("%s with %+v: %v, %v", path, opts, diagnostic, err)
 			}
 			second := filepath.Join(t.TempDir(), "second.c")
-			if err := translateSingleLoops(opts, program)(second, nil); err != nil {
+			if _, err := translateSingleLoops(opts, program)(second, nil); err != nil {
 				t.Fatal(err)
 			}
 			requireFileContents(t, second, first.String())
@@ -316,17 +316,14 @@ func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarge
 		t.Fatalf("load: %v, %v", diagnostic, err)
 	}
 	opts := options{source: "p.chi"}
-	frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
-	if diagnostic != nil || err != nil {
-		t.Fatalf("translate: %v, %v", diagnostic, err)
-	}
 	marked := make(map[string]bool)
 	for i := range count {
 		marked[fmt.Sprintf("chdu_work%d", i)] = true
 	}
 	dir := t.TempDir()
 	single, path := filepath.Join(dir, "single.c"), filepath.Join(dir, "program.c")
-	if err := translateSingleLoops(opts, program)(single, marked); err != nil {
+	frames, err := translateSingleLoops(opts, program)(single, marked)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := writeStackRetry(single, path, frames.Costs, marked); err != nil {
@@ -341,4 +338,65 @@ func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarge
 		t.Fatal(err)
 	}
 	return usage, frames
+}
+
+// Rules 11.8, 21.9 and 33.6. Removing a loop copy changes which calls
+// fit in the 128 parts of f, and hence which helpers must report a frame.
+func TestThirdAttemptByteHelpers(t *testing.T) {
+	first := `struct E {
+    x: i32
+    y: i32
+}
+
+fn f(out: mut List[u8], ps: ref soa []E, v: ref [16]bool, n: i64) -> i32 {
+` + strings.Repeat("    append_bytes(mut out, v)\n", 7) + `    var sum: i32 = 0
+    for i in 0..n {
+        append_bytes(mut out, v)
+        sum += ps[i].x
+    }
+    return sum
+}
+
+fn main() {
+    arena a(4096) {
+        var out: List[u8] = alloc_list(mut a, 1024)
+        var ps: soa []E = alloc_zeroed(mut a, 3)
+        ps[1].x = 5
+        let v: [16]bool = zeroed()
+        print(f(mut out, ps, v, 3))
+        print(out.len)
+    }
+}
+`
+	// Two copies leave 8 parts, one leaves 12. Fitting the 12-part
+	// call in the last build pushes the 8-part call out.
+	second := strings.NewReplacer(
+		"    var sum", `    let small: [4]bool = zeroed()
+    let large: [12]bool = zeroed()
+    let last: [8]bool = zeroed()
+    var sum`,
+		"        append_bytes(mut out, v)", "        append_bytes(mut out, small)",
+		"    return sum", `    append_bytes(mut out, large)
+    append_bytes(mut out, last)
+    return sum`,
+	).Replace(first)
+	part := regexp.MustCompile(`chd_bytes_[0-9]+_part`)
+	for _, tc := range []struct {
+		name, program, output string
+		appears               bool
+	}{
+		{"disappears", first, "5\n160\n", false},
+		{"appears", second, "5\n144\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts, code, output := buildThirdTime(t, tc.program, []string{"chdu_f"})
+			if code != 0 || output != tc.output {
+				t.Fatalf("exit %d, output %q, want 0 and %q", code, output, tc.output)
+			}
+			before, after := part.FindString(attempts[0]), part.FindString(attempts[2])
+			if before == "" || before == after || (after != "") != tc.appears {
+				t.Errorf("unexpected change in byte helpers: %q to %q", before, after)
+			}
+		})
+	}
 }

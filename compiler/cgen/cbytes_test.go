@@ -12,18 +12,22 @@ func TestByteCursorPerFunction(t *testing.T) {
 	source := `fn append_later() {
     arena a(16) {
         var out: List[u8] = alloc_list(mut a, 16)
-        defer append_bytes(mut out, u8(1))
+        let x: Option[u8] = Some(1)
+        defer append_bytes(mut out, x)
     }
 }
 
-fn empty() {}
+fn fixed(out: mut List[u8]) {
+    append_bytes(mut out, u8(1))
+}
 
 fn main() {
     arena a(512) {
         var out: List[u8] = alloc_list(mut a, 512)
         var at: i64 = 0
-` + strings.Repeat("        append_bytes(mut out, u8(1))\n", 400) + `        let first: Option[u8] = read_bytes(out, mut at)
-        let second: Option[u8] = read_bytes(out, mut at)
+        let x: Option[u8] = Some(1)
+` + strings.Repeat("        append_bytes(mut out, x)\n", 400) + `        let first: Option[Option[u8]] = read_bytes(out, mut at)
+        let second: Option[Option[u8]] = read_bytes(out, mut at)
     }
     append_later()
 }
@@ -32,7 +36,7 @@ fn main() {
 	for _, fn := range []struct {
 		name    string
 		cursors int
-	}{{"main", 1}, {"append_later", 1}, {"empty", 0}} {
+	}{{"main", 1}, {"append_later", 1}, {"fixed", 0}} {
 		body := generatedFunction(t, code, fn.name)
 		if got := strings.Count(body, "chd_bytes "); got != fn.cursors {
 			t.Errorf("%s declares %d byte cursors, want %d", fn.name, got, fn.cursors)
@@ -84,12 +88,17 @@ fn main() {
     }
 }
 `, tc.typ, tc.typ))
-			helper := generatedSymbol(t, code, "chd_bytes_0")
-			if copies := strings.Count(helper, "__builtin_memcpy("); tc.blockCopy && copies != 2 || !tc.blockCopy && copies != 0 {
-				t.Errorf("block copy = %d memcpy calls, want enabled = %t:\n%s", copies, tc.blockCopy, helper)
+			helper := "chd_bytes_0"
+			if tc.size >= 0 && tc.typ != "soa [4]Row" {
+				helper += "_write"
+			}
+			writer := generatedSymbol(t, code, helper)
+			if got := strings.Contains(writer, fmt.Sprintf("__builtin_memcpy(o + 0, &(*s), %d);", tc.size)); got != tc.blockCopy {
+				t.Errorf("block copy = %t, want %t:\n%s", got, tc.blockCopy, writer)
 			}
 			body := generatedFunction(t, code, "main")
-			if calls := strings.Count(body, "chd_bytes_0("); tc.size < 0 && calls != 3 || tc.size >= 0 && calls != 2 {
+			calls := strings.Count(body, "chd_bytes_0(") + strings.Count(body, "chd_bytes_0_write(") + strings.Count(body, "chd_bytes_0_read(")
+			if tc.size < 0 && calls != 3 || tc.size >= 0 && calls != 2 {
 				t.Errorf("got %d calls, fixed size = %d:\n%s", calls, tc.size, body)
 			}
 			if tc.size >= 0 {
@@ -178,10 +187,266 @@ func TestHelperFrameRegistration(t *testing.T) {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0"} {
+	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0_write", "chd_bytes_0_read"} {
 		generatedSymbol(t, out.String(), sym)
 		if !frames.HelperFrames[sym] || frames.Runtime[sym] {
 			t.Errorf("%s must be registered as a fixed-limit helper", sym)
 		}
 	}
+}
+
+// Rule 33.6. Fixed form depends on parts and on the types at every depth.
+func TestByteFixedForm(t *testing.T) {
+	const source = `type Count = distinct u16
+
+struct Pair {
+    x: bool
+    y: f32
+}
+
+struct Nested {
+    rows: [7]Pair
+    count: Count
+    empty: [0]bool
+}
+
+struct Mixed {
+    prefix: Nested
+    suffix: Option[Pair]
+}
+
+union Tagged {
+    No
+    Yes(Pair)
+}
+
+fn main() {
+    arena mem(256) {
+        var dst: List[u8] = alloc_list(mut mem, 256)
+        let value: %s = zeroed()
+        append_bytes(mut dst, value)
+        var at = 0
+        let result: Option[%s] = read_bytes(dst, mut at)
+    }
+}
+`
+	for _, tc := range []struct {
+		typ   string
+		fixed bool
+	}{
+		{"[15]bool", true}, {"[16]bool", true}, {"[17]bool", false},
+		{"[2]f32x8", true}, {"[3]f32x8", false},
+		{"[4]boolx4", true}, {"[3]boolx8", false},
+		{"Nested", true}, {"[8]Pair", true}, {"[9]Pair", false},
+		{"Count", true}, {"[128]Count", true},
+		{"[16][2]Count", true}, {"[17][2]Count", false},
+		{"[0][17]bool", true}, {"[0]Tagged", false},
+		{"soa [0]Pair", false}, {"soa [2]Pair", false}, {"[0]soa [2]Pair", false},
+		{"Tagged", false}, {"Option[Pair]", false}, {"Result[Pair, bool]", false}, {"Mixed", false},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			code := translateConstantData(t, fmt.Sprintf(source, tc.typ, tc.typ))
+			main := generatedFunction(t, code, "main")
+			if cursor := strings.Contains(main, "chd_bytes chd_byte_cursor;"); cursor == tc.fixed {
+				t.Fatalf("cursor = %t with fixed form = %t", cursor, tc.fixed)
+			}
+			if !tc.fixed {
+				generatedSymbol(t, code, "chd_bytes_0")
+				return
+			}
+			for _, name := range []string{"chd_bytes_0_read", "chd_bytes_0_write"} {
+				helper := generatedSymbol(t, code, name)
+				if strings.Contains(helper, "chd_bytes_") || strings.Contains(helper, "chd_take_bytes") || strings.Contains(helper, "chd_put_bytes") {
+					t.Errorf("%s calls another bytes function:\n%s", name, helper)
+				}
+				if got := strings.Count(helper, "len - at"); (got == 1) != strings.HasSuffix(name, "_read") {
+					t.Errorf("%s has %d room checks", name, got)
+				}
+			}
+		})
+	}
+	t.Run("empty struct", func(t *testing.T) {
+		var out strings.Builder
+		_, diagnostic, err := (Recording{}).Translate(parse(t, "struct Empty {}\n\nfn main() {}\n"), "empty.chi", false, nil, &out)
+		if diagnostic == nil || !strings.Contains(fmt.Sprint(diagnostic), "E4013 struct has no fields") || err != nil {
+			t.Fatalf("empty struct: want E4013, got %v, %v", diagnostic, err)
+		}
+	})
+}
+
+// Rule 33.6. Fields and elements without bytes add no C of their own, nor for
+// their copy.
+func TestByteFixedFormEmptyParts(t *testing.T) {
+	code := translateConstantData(t, `struct Row {
+    none: [1000000][0]u8
+    count: i32
+    rest: [2][0]bool
+}
+
+fn main() {
+    arena mem(64) {
+        var dst: List[u8] = alloc_list(mut mem, 16)
+        let row: Row = zeroed()
+        append_bytes(mut dst, row)
+        var at = 0
+        let back: Option[Row] = read_bytes(dst, mut at)
+    }
+}
+`)
+	for _, name := range []string{"chd_bytes_0_read", "chd_bytes_0_write"} {
+		helper := generatedSymbol(t, code, name)
+		if got := strings.Count(helper, "chdu_"); got != 1 || !strings.Contains(helper, "chdu_count") {
+			t.Errorf("%s names %d fields, want count only:\n%s", name, got, helper)
+		}
+	}
+}
+
+// Rule 33.6. Neither inline calls nor shared calls are needed for empty fields.
+func TestByteSkipEmptyFields(t *testing.T) {
+	for _, n := range []int{8, 9} {
+		code := translateConstantData(t, `struct Empty {
+    a: [0]u8
+    b: [0]bool
+}
+
+struct Row {
+    tag: Option[u8]
+    none: [0]u8
+    empty: Empty
+`+fields(n, "[16]bool")+`}
+
+fn main() {
+    arena a(256) {
+        var dst: List[u8] = alloc_list(mut a, 256)
+        let row: Row = zeroed()
+        append_bytes(mut dst, row)
+    }
+}
+`)
+		body := generatedSymbol(t, code, "chd_bytes_0")
+		if strings.Contains(body, "chdu_none") || strings.Contains(body, "chdu_empty") {
+			t.Errorf("%d parts: byte helper names an empty field", n*16)
+		}
+	}
+}
+
+// Rule 33.6. A fixed form is at most 16 deep, and at most 128 parts of such
+// forms stand in the function of another type or in a Chidoli function; above
+// that it calls shared functions.
+func TestByteFixedFormLimits(t *testing.T) {
+	const use = `fn main() {
+    arena mem(64) {
+        var dst: List[u8] = alloc_list(mut mem, 16)
+        let value: %s = zeroed()
+        append_bytes(mut dst, value)
+        var at = 0
+        let back: Option[%s] = read_bytes(dst, mut at)
+    }
+}
+`
+	for depth, fixed := range map[int]bool{16: true, 17: false} {
+		// The deepest field decides, not the last one.
+		for _, last := range []string{"", "    b: bool\n"} {
+			var src strings.Builder
+			prev := "bool"
+			for i := 1; i <= depth; i++ {
+				end := ""
+				if i == depth {
+					end = last
+				}
+				fmt.Fprintf(&src, "struct D%d {\n    v: %s\n%s}\n\n", i, prev, end)
+				prev = fmt.Sprintf("D%d", i)
+			}
+			fmt.Fprintf(&src, use, prev, prev)
+			if usesCursor(t, src.String()) == fixed {
+				t.Errorf("%d structs, last field %q: fixed form = %t", depth, last, !fixed)
+			}
+		}
+		array := strings.Repeat("[1]", depth) + "bool"
+		if usesCursor(t, fmt.Sprintf(use, array, array)) == fixed {
+			t.Errorf("%d arrays: fixed form = %t", depth, !fixed)
+		}
+	}
+	for _, tc := range []struct {
+		name, decl, typ string
+		wide            bool
+	}{
+		{"struct of 128", "struct W {\n    o: Option[u8]\n" + fields(8, "[16]bool") + "}\n\n", "W", false},
+		{"struct of 129", "struct W {\n    o: Option[u8]\n    b: bool\n" + fields(8, "[16]bool") + "}\n\n", "W", true},
+		{"union of 129", "union W {\n    B(bool)\n" + cases(8, "[16]bool") + "}\n\n", "W", true},
+		{"columns of 129", "struct W {\n    b: bool\n" + fields(8, "[16]bool") + "}\n\n", "soa [2]W", true},
+		{"long array", "", "[300]bool", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := translateConstantData(t, tc.decl+fmt.Sprintf(use, tc.typ, tc.typ))
+			// Each of the two types is written once, however many fields have it.
+			want := 0
+			if tc.wide {
+				want = 2
+			}
+			if got := len(regexp.MustCompile(`noinline\)\) bool chd_bytes_\d+_part\(`).FindAllString(code, -1)); got != want {
+				t.Errorf("%d functions for a part, want %d", got, want)
+			}
+		})
+	}
+}
+
+// Each call in a Chidoli function counts, and what comes after 128 parts calls
+// the shared function. The next function starts again.
+func TestByteFixedFormCalls(t *testing.T) {
+	const call = "    append_bytes(mut dst, v)\n"
+	body := func(calls int) string {
+		return "(dst: mut List[u8], v: [16]bool) {\n" + strings.Repeat(call, calls) + "}\n\n"
+	}
+	code := translateConstantData(t, "fn a"+body(8)+"fn b"+body(9)+"fn c"+body(8)+`fn main() {
+    arena mem(512) {
+        var dst: List[u8] = alloc_list(mut mem, 400)
+        let v: [16]bool = zeroed()
+        a(mut dst, copy(v))
+        b(mut dst, copy(v))
+        c(mut dst, copy(v))
+        var at = 0
+`+strings.Repeat("        assert(is_read(read_bytes(dst, mut at)))\n", 9)+`    }
+}
+
+fn is_read(v: Option[[16]bool]) -> bool {
+    match copy(v) {
+        Some(x) {
+            return not x[0]
+        }
+        None {
+            return false
+        }
+    }
+}
+`)
+	for name, want := range map[string][2]int{"a": {8, 0}, "b": {8, 1}, "c": {8, 0}, "main": {8, 1}} {
+		text := generatedFunction(t, code, name)
+		inline := len(regexp.MustCompile(`chd_bytes_\d+_(write|read)\(`).FindAllString(text, -1))
+		shared := len(regexp.MustCompile(`chd_bytes_\d+_part\(`).FindAllString(text, -1))
+		if got := [2]int{inline, shared}; got != want {
+			t.Errorf("%s: %v calls, want %v", name, got, want)
+		}
+	}
+}
+
+func usesCursor(t *testing.T, src string) bool {
+	t.Helper()
+	return strings.Contains(generatedFunction(t, translateConstantData(t, src), "main"), "chd_bytes chd_byte_cursor;")
+}
+
+func fields(n int, typ string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "    x%d: %s\n", i, typ)
+	}
+	return b.String()
+}
+
+func cases(n int, typ string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "    X%d(%s)\n", i, typ)
+	}
+	return b.String()
 }
