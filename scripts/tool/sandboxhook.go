@@ -45,6 +45,8 @@ var (
 	assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
 	// The compiler and the interpreter, also as chidoli-old or interp.bin.
 	builtProgram = regexp.MustCompile(`^(chidoli|interp)([-._].*)?$`)
+	// The arguments of command when it only looks a name up.
+	lookup = regexp.MustCompile(`^(-p )*-p*[vV]`)
 	// An option of a wrapper, a number or duration, or the {} of xargs.
 	wrapperOption = regexp.MustCompile(`^(-.*|[0-9.]+[smhd]?|\{\})$`)
 
@@ -126,7 +128,7 @@ func (c *shellCommand) unsandboxed() string {
 		if i := slices.Index(w, "--"); i >= 0 {
 			return (&shellCommand{words: w[i+1:], input: c.input}).unsandboxed()
 		}
-	case name == "command" && len(w) > 1 && (w[1] == "-v" || w[1] == "-V"): // only looks a name up
+	case name == "command" && len(w) > 1 && lookup.MatchString(strings.Join(w[1:], " ")): // runs nothing
 	case slices.Contains(wrappers, name):
 		w = w[1:]
 		for len(w) > 0 && wrapperOption.MatchString(w[0]) {

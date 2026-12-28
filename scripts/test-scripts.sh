@@ -80,7 +80,9 @@ expect 2 "a tool that cannot be built: no agent" scripts/run-agent.sh agy dummy 
 
 # --- The hook of the sandbox: any failure is status 2 ---
 mkdir -p .claude/hooks; cp "$src/../.claude/hooks/sandbox.sh" .claude/hooks/
-hook() { printf '%s' "$2" | "$1/.claude/hooks/sandbox.sh"; }
+hook_command=$(sed -n 's/^ *"command": "\(.*\)",$/\1/p' "$src/../.claude/settings.json" | sed 's/\\"/"/g')
+# hook <project directory> <input>: runs the command of the settings in it
+hook() { (cd "$1" && printf '%s' "$2" | CLAUDE_PROJECT_DIR="$PWD" bash -c "$hook_command"); }
 ls_call='{"tool_input":{"command":"ls"}}' go_call='{"tool_input":{"command":"go test"}}'
 expect 2 "the hook refuses if its tool cannot be built" hook . "$ls_call"
 mv "$tmp/main.go" scripts/tool/main.go
@@ -90,10 +92,12 @@ expect 2 "the hook refuses an empty input" hook . ""
 expect 2 "the hook refuses what is not JSON" hook . "$ls_call x"
 git -c user.name=t -c user.email=t@t commit -q --allow-empty -m t
 git worktree add -q --detach "$tmp/linked"
-mkdir -p "$tmp/linked/.claude/hooks" "$tmp/linked/scripts"; cp .claude/hooks/sandbox.sh "$tmp/linked/.claude/hooks/"
-printf '#!/bin/sh\ntouch "%s/ran"\necho /usr/bin/true\n' "$tmp" > "$tmp/linked/scripts/build-tool.sh"; chmod +x "$tmp/linked/scripts/build-tool.sh"
-expect 0 "the hook of a worktree allows ls" hook "$tmp/linked" "$ls_call"
-expect 2 "the hook of a worktree refuses go test" hook "$tmp/linked" "$go_call"
+mkdir -p "$tmp/linked/.claude/hooks" "$tmp/linked/scripts"
+for f in .claude/hooks/sandbox.sh scripts/build-tool.sh; do
+  printf '#!/bin/sh\ntouch "%s/ran"\necho /usr/bin/true\n' "$tmp" > "$tmp/linked/$f"; chmod +x "$tmp/linked/$f"
+done
+expect 0 "the hook in a worktree allows ls" hook "$tmp/linked" "$ls_call"
+expect 2 "the hook in a worktree refuses go test" hook "$tmp/linked" "$go_call"
 [ ! -e "$tmp/ran" ] && ok "and runs nothing of that worktree" || bad "and runs nothing of that worktree"
 mv scripts/build-tool.sh bt.gone
 expect 2 "the hook refuses without scripts/build-tool.sh" hook . "$ls_call"
