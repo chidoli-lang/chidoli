@@ -1204,8 +1204,68 @@ func TestSelectWorkloads(t *testing.T) {
 	if pair, err := selectWorkloads("saves,bytes"); err != nil || len(pair) != 2 || pair[0].name != "saves" || pair[1].name != "bytes" {
 		t.Errorf("saves,bytes: %v, %v", pair, err)
 	}
+	if one, err := selectWorkloads("attempts"); err != nil || len(one) != 1 || one[0].name != "attempts" {
+		t.Errorf("attempts: %v, %v", one, err)
+	}
 	if _, err := selectWorkloads("saves,unknown"); err == nil {
 		t.Error("accepted an unknown workload in a list")
+	}
+}
+
+func TestAcceptRecordedOnlyWorkload(t *testing.T) {
+	specs := []workloadSpec{
+		{name: "attempts"},
+	}
+	runs := makeFiveRuns(specs,
+		[acceptRuns]float64{2.50, 2.60, 2.70, 2.80, 2.90},
+		[acceptRuns]float64{3.10, 3.20, 3.30, 3.40, 3.50},
+	)
+	res, err := evaluateAccept(specs, runs)
+	if err != nil {
+		t.Fatalf("evaluateAccept: %v", err)
+	}
+	if code := acceptExitCode(res.rows); code != 0 {
+		t.Fatalf("acceptExitCode = %d, want 0 for recorded-only workload", code)
+	}
+	for _, r := range res.rows {
+		if r.binding || !r.met || r.target != 0 {
+			t.Errorf("row %+v: want binding=false, met=true, target=0", r)
+		}
+	}
+	var buf bytes.Buffer
+	if err := writeAcceptReport(&buf, "cc", res); err != nil {
+		t.Fatalf("writeAcceptReport: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"| attempts | checked C | 2.500x | 2.600x | 2.700x | 2.800x | 2.900x | 2.700x | none | recorded | recorded |",
+		"| attempts | unchecked C | 3.100x | 3.200x | 3.300x | 3.400x | 3.500x | 3.300x | none | recorded | recorded |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("accept report missing %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Missed goals:") {
+		t.Errorf("accept report must not list recorded-only workload under Missed goals:\n%s", out)
+	}
+
+	var singleBuf bytes.Buffer
+	single := []workloadResult{{
+		spec:     specs[0],
+		checksum: "42",
+		stats: [3]versionStats{
+			{figure: 300},
+			{figure: 100},
+			{figure: 80},
+		},
+	}}
+	if err := printReport(&singleBuf, "cc", 1, single); err != nil {
+		t.Fatalf("printReport: %v", err)
+	}
+	singleOut := singleBuf.String()
+	wantSingle := "| attempts | 3.000x | none | recorded | 3.750x | none | recorded |"
+	if !strings.Contains(singleOut, wantSingle) {
+		t.Errorf("single report missing %q\n%s", wantSingle, singleOut)
 	}
 }
 

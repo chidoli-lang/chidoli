@@ -52,7 +52,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, mod10k, lanes1k, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, appK, mod10k, lanes1k, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -73,6 +73,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appH = w
 		case "Appendices H to J":
 			appHToJ = w
+		case "Appendix K":
+			appK = w
 		case "Modules 10,000":
 			mod10k = w
 		case "Lanes 1,000":
@@ -93,6 +95,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix F", appF},
 		{"Appendix G", appG},
 		{"Appendices H to J", appHToJ},
+		{"Appendix K", appK},
 		{"Modules 10,000", mod10k},
 		{"Lanes 1,000", lanes1k},
 	} {
@@ -148,6 +151,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appG.netC = appG.srcBytes()
 	appH.netC = appH.srcBytes()
 	appHToJ.netC = appHToJ.srcBytes()
+	appK.netC = appK.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
 	lanes1k.netC = lanes1k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
@@ -208,7 +212,7 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 	}
 	want := []string{
 		"Appendix A", "Appendix B", "Appendix C", "Appendix D",
-		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J",
+		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J", "Appendix K",
 		"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000",
 		"LongFunction 300", "LongFunction 3,000",
 		"SliceLoops 125", "SliceLoops 250",
@@ -617,7 +621,8 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, "level.c", 3},
 		"Appendix G":         {"3: Build Appendix G", 0, 0, "", false, "", 1},
 		"Appendices H and I": {"3: Build Appendices H and I", 0, 0, "", true, "screen.c", 4},
-		"Appendices H to J":  {"3: Build Appendices H to J", 300 * time.Millisecond, 0, "", true, "screen.c", 5},
+		"Appendices H to J":  {"3: Build Appendices H to J", 0, 0, "", true, "screen.c", 5},
+		"Appendix K":         {"3: Build Appendix K", 300 * time.Millisecond, 0, "", false, "", 1},
 		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", 1},
 		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", 1},
 		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", 1},
@@ -652,7 +657,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K",
 		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -666,7 +671,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		byName[w.name] = w
 	}
 	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -681,7 +686,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want = []string{"Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -799,7 +804,7 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 }
 
 // TestSampleTargetMatchesVersionInREADME checks that the 300 ms sample target
-// (D26, 3) is on the game sample of the version named in bench/README.md.
+// (D26, 3) is on the sample of the version named in bench/README.md.
 func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
 	if err != nil {
@@ -825,17 +830,41 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 	}
 
 	specDir := filepath.Join("..", "..", "spec", version)
-	matches, err := filepath.Glob(filepath.Join(specDir, "appendix-[h-z]-*.md"))
+	allApps, err := filepath.Glob(filepath.Join(specDir, "appendix-[a-z]-*.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Strings(matches)
+	sort.Strings(allApps)
+	marker := []byte("The " + version + " sample")
+	reLink := regexp.MustCompile(`\((appendix-[a-z]-[^)]+\.md)\)`)
+	var matches []string
+	seen := map[string]bool{}
+	for _, path := range allApps {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(data, marker) {
+			continue
+		}
+		if !seen[path] {
+			seen[path] = true
+			matches = append(matches, path)
+		}
+		for _, lm := range reLink.FindAllSubmatch(data, -1) {
+			linked := filepath.Join(specDir, string(lm[1]))
+			if !seen[linked] {
+				seen[linked] = true
+				matches = append(matches, linked)
+			}
+		}
+	}
 	if len(matches) == 0 {
-		t.Fatalf("no game sample appendices found in %s", specDir)
+		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
 	}
 
 	// Extract every named code block (`name.chi` or `name.c`) from the version's
-	// game sample appendices.
+	// sample appendix (or appendices).
 	wantChi := map[string][]byte{}
 	wantC := map[string][]byte{}
 	reFile := regexp.MustCompile("`([a-z0-9_]+\\.(?:chi|c))`")
@@ -887,6 +916,9 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 		if !bytes.Equal(f.Src, want) {
 			t.Fatalf("target3Sample workload %q file %s differs from spec/%s", sample.name, f.Name, version)
 		}
+	}
+	if len(wantC) == 0 && (sample.link != nil || sample.linkFile != "") {
+		t.Fatalf("target3Sample workload %q has unexpected link file %q for spec/%s", sample.name, sample.linkFile, version)
 	}
 	if len(wantC) == 1 {
 		for name, want := range wantC {

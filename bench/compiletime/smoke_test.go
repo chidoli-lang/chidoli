@@ -34,6 +34,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		t.Logf("%s: %s (target %s)", name, fmtDurNS(s.med), fmtDur(target))
 	}
 
+	appK := gen.AppendixK()
 	p1k := gen.Program(1000)
 	p10k := gen.Program(10000)
 	late10k := gen.LateError(10000)
@@ -48,7 +49,10 @@ func TestCompileTimeSmoke(t *testing.T) {
 		return measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, lateErrorPrefix("late10k.chi", late10k))
 	})
 
-	// 3: full builds of 1,000 and 10,000 lines.
+	// 3: full builds of Appendix K, 1,000 and 10,000 lines.
+	logTimed("3 build Appendix K", target3Sample, func() (stats, error) {
+		return measureBuildFile(bin, tmpDir, "book.chi", appK, 1, 0, "")
+	})
 	logTimed("3 build 1k", target3_1k, func() (stats, error) {
 		return measureBuildFile(bin, tmpDir, "p1k.chi", p1k, 1, 0, "")
 	})
@@ -66,6 +70,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		file string
 		src  []byte
 	}{
+		{"4 C ratio Appendix K", "cappk.chi", appK},
 		{"4 C ratio 1k", "c1k.chi", p1k},
 		{"4 C ratio 10k", "c10k.chi", p10k},
 	} {
