@@ -14,15 +14,22 @@ func TestRunCaughtStopFollowedByFinalStop(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	path := filepath.Join(dir, "stops.chi")
-	const src = `fn boom() -> i64 {
+	helperPath := filepath.Join(dir, "helper.chi")
+	const helperSrc = `pub fn boom() -> i64 {
     assert(false)
     return 0
 }
+`
+	if err := os.WriteFile(helperPath, []byte(helperSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, "stops.chi")
+	const src = `import helper
 
 fn main() {
     arena a(0) {
-        let r = attempt(mut a, boom())
+        let r = attempt(mut a, helper.boom())
     }
     assert(false)
 }
@@ -43,8 +50,8 @@ fn main() {
 	if len(lines) != 2 {
 		t.Fatalf("stderr lines = %q, want 2 lines", stderr.String())
 	}
-	wantFirst := "stop[R0301] " + path + ":2:5: "
-	wantSecond := "stop[R0301] " + path + ":10:5: "
+	wantFirst := "stop[R0301] " + helperPath + ":2:5: "
+	wantSecond := "stop[R0301] " + path + ":7:5: "
 	if !strings.HasPrefix(lines[0], wantFirst) {
 		t.Fatalf("line 1 = %q, want prefix %q", lines[0], wantFirst)
 	}
