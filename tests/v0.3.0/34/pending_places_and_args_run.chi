@@ -1,0 +1,51 @@
+// rule: 34.4
+// expect: run
+// caught: stop R0102 line 25 column 10
+// caught: stop R0102 line 35 column 26
+// stdout:
+// 9
+// 3
+// 0
+// 0
+// 20
+// end
+
+fn val(r: Result[i64, Stop]) -> i64 {
+    match r {
+        Ok(v) {
+            return v
+        }
+        Err(st) {
+            return 0
+        }
+    }
+}
+
+fn bad(xs: mut [2]i64, n: i64) -> i64 {
+    xs[1 / n] = 5
+    return 1
+}
+
+fn setv(p: mut i64, v: i64) -> i64 {
+    p = v
+    return p
+}
+
+fn bad2(y: mut i64, n: i64) -> i64 {
+    return setv(mut y, 1 / n)
+}
+
+fn main() {
+    arena a(256) {
+        var t: [2]i64 = [1, 2]
+        var u: [2]i64 = [3, 4]
+        t[val(attempt(mut a, bad(mut u, 0)))] = 9
+        print(t[0])
+        print(u[0])
+        var x: i64 = 10
+        var y: i64 = 20
+        print(setv(mut x, val(attempt(mut a, bad2(mut y, 0)))))
+        print(x)
+        print(y)
+    }
+}
