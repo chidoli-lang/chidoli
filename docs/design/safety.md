@@ -9,7 +9,7 @@ fixed before implementation.
 | Kind | Examples | Copy | Stored in a field | Returned from a function |
 | --- | --- | --- | --- | --- |
 | Value types | Primitives, value structs, fixed-size arrays, `Handle` | Implicit if it contains no array, explicit (`copy`) if it does | Yes | Yes |
-| View types | Slices, string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
+| View types | Slices, lists, maps (v0.0.6), saves (v0.2.0), string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
 | Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | No |
 | Resource types (v0.0.6) | `resource File`, `Option[File]`, `Result[File, E]` | No, only moved | No | Yes |
 
@@ -59,7 +59,8 @@ Because a borrow lives only for the duration of a call, checking is
 completed within a single statement (8.7). One exception from v0.0.4: a range
 `for` whose end reads `p.rows.len` holds the rows of pool `p` for its whole
 body. There, `insert` and `remove` on `p` are errors, and so is passing `p` or a
-place that contains it as `mut` to a function declared in the program; `set` on
+place that contains it as `mut` to a function declared in the program or, from
+v0.2.0, to `restore`; `set` on
 `p`, reading and writing `p.rows[i]` and passing `mut p.rows` are not (8.8). A
 range `for` whose end reads `m.keys.len` or `m.values.len` holds the rows of map
 `m`: there, `put`, `remove` and `clear` on `m`, and passing `mut m` to a function
