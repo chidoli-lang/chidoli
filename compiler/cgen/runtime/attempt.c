@@ -5,7 +5,7 @@ static int chd_caught;
 typedef struct chd_snapshot {
     chd_arena cursor;
     int line, column;
-    enum { CHD_MEASURE, CHD_COPY, CHD_DISCARD } phase;
+    enum { CHD_COPY, CHD_DISCARD } phase;
 } chd_snapshot;
 static CHD_ATTEMPT_INLINE void chd_snapshot_part(chd_snapshot *, void *, int64_t, int64_t);
 /* CHD_ATTEMPT_STOP */
@@ -20,15 +20,21 @@ static CHD_ATTEMPT_INLINE void chd_snapshot_part(chd_snapshot *, void *, int64_t
     }
 /* CHD_ATTEMPT_RUNTIME */
 // Each part already fits in a live allocation or a value. Only the sum
-// might exceed the arena. Reserve one rounded part at a time, even for
-// zero bytes, so no unchecked sum or out-of-range pointer is formed.
+// might exceed the arena. The cursor stays aligned. At most one part and
+// the initial alignment can extend it past capacity before we stop.
 static CHD_ATTEMPT_INLINE uint8_t *chd_room(chd_snapshot *s, int64_t bytes) {
-    return chd_reserve(&s->cursor, chd_align_up(bytes, 8), 1, 8, s->line, s->column).p;
+    _Static_assert(2 * CHD_ARENA_BUDGET + 14 <= UINT32_MAX, "snapshot end fits");
+    uint32_t start = (uint32_t)s->cursor.used;
+    uint32_t end = start + (((uint32_t)bytes + 7u) & ~7u);
+    if (end > (uint32_t)s->cursor.cap)
+        chd_stop("R0503", s->line, s->column, "allocation exceeds arena capacity");
+    s->cursor.used = end;
+    return s->cursor.base + start;
 }
 
 static CHD_ATTEMPT_INLINE void chd_snapshot_part(chd_snapshot *s, void *live, int64_t bytes, int64_t room) {
     uint8_t *copy = chd_room(s, room);
-    if (bytes && s->phase != CHD_MEASURE) {
+    if (bytes) {
         if (s->phase == CHD_COPY) memcpy(copy, live, bytes);
         else memcpy(live, copy, bytes);
     }
