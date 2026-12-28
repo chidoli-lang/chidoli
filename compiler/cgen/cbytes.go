@@ -205,6 +205,8 @@ func (g *generator) fixedPartsIn(t check.Type) int64 {
 				add(p.typ)
 			}
 		}
+	default:
+		panic("unexpected byte type")
 	}
 	return parts
 }
