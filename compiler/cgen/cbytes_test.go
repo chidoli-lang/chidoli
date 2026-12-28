@@ -482,3 +482,121 @@ func cases(n int, typ string) string {
 	}
 	return b.String()
 }
+
+// Rules 33.1–33.4, 33.6 and 11.8. Exercise both sides of the split,
+// including a short final chunk and a refusal after a successful chunk.
+func TestWideByteChunks(t *testing.T) {
+	source := "struct Row {\n" + fields(129, "bool") + "}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
+}
+
+fn main() {
+    arena a(1024) {
+        var out: List[u8] = alloc_list(mut a, 1024)
+        var row: Row = zeroed()
+        row.x128 = true
+        append(mut out, 42)
+        append_bytes(mut out, row)
+        assert(out.len == 130 and out[128] == 0 and out[129] == 1)
+        var at: i64 = 1
+        let r: Option[Row] = read_bytes(out, mut at)
+        match r {
+            Some(v) {
+                assert(not v.x127 and v.x128)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 130)
+        out[129] = 2
+        at = 1
+        let bad: Option[Row] = read_bytes(out, mut at)
+        match bad {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 1)
+
+        clear(mut out)
+        var rows: soa [2]Row = zeroed()
+        rows[0].x128 = true
+        rows[1].x127 = true
+        append_bytes(mut out, rows)
+        assert(out.len == 258 and out[128] == 1 and out[256] == 1)
+        at = 0
+        let loaded: Option[soa [2]Row] = read_bytes(out, mut at)
+        match copy(loaded) {
+            Some(v) {
+                assert(v[0].x128 and v[1].x127)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 258)
+
+        clear(mut out)
+        append_bytes(mut out, Value.X127(true))
+        append_bytes(mut out, Value.X128(false))
+        append_bytes(mut out, Value.Empty)
+        let expected: [14]u8 = [127, 0, 0, 0, 1, 128, 0, 0, 0, 0, 129, 0, 0, 0]
+        assert(out.len == 14)
+        for i in 0..14 {
+            assert(out[i] == expected[i])
+        }
+        at = 0
+        let values: Option[[3]Value] = read_bytes(out, mut at)
+        match copy(values) {
+            Some(v) {
+                append_bytes(mut out, v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 14 and out.len == 28)
+        for i in 0..14 {
+            assert(out[14 + i] == expected[i])
+        }
+        out[9] = 2
+        at = 5
+        let invalid: Option[Value] = read_bytes(out, mut at)
+        match invalid {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 5)
+        out[5] = 130
+        out[9] = 0
+        let unknown: Option[Value] = read_bytes(out, mut at)
+        match unknown {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        assert(at == 5)
+    }
+}
+`
+	var out strings.Builder
+	frames, diagnostic, err := (Recording{}).Translate(parse(t, source), "wide.chi", false, nil, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	code := out.String()
+	chunks := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\d+_(?:row_)?(?:chunk_\d+|tag))\(`).FindAllStringSubmatch(code, -1)
+	if len(chunks) != 7 {
+		t.Fatalf("got %d helpers, want three pairs of chunks and a tag", len(chunks))
+	}
+	for _, m := range chunks {
+		if !frames.HelperFrames[m[1]] || frames.Inline[m[1]] {
+			t.Errorf("wrong frame or inline mark for %s", m[1])
+		}
+	}
+	compileBracketLimitedC(t, code, true)
+}
