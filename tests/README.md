@@ -138,7 +138,7 @@ skeleton), builds each with `chidoli build --virtual-clock`
 (plus `--sanitize` when `CHIDOLI_SANITIZE=1`, or `--emit-c` + `-fsanitize=address`
 when `CHIDOLI_SANITIZE=address`), runs the binary and `interp --virtual-clock`
 on the same relative file name, and compares exit code, standard output, and
-the first line of standard error (rule 12.5).
+every stop line (caught or not) in order up to the column (rules 12.5, 34.6).
 Both generators take the type rules from `random_types_test.go`: one
 Go type for a generated type, its name, sameness (5.8) and whether a place of it
 needs `copy` (5.7, 9.3). A rule given a kind it does not handle panics.
@@ -184,6 +184,18 @@ with a stop in either file (including an arena one byte too small for
 determinism, generic value flow out of bodies, type-argument variety and depth,
 name collisions, map transitions, `chidoli check`, `chidoli fmt --check`, and
 exact stop codes and files.
+
+Every fourth index (and any single index given with `CHIDOLI_RANDOM_ONLY`) also
+gets a program of `random_attempts_test.go` (subtest `attempt_<index>`, section 34):
+up to three levels of non-recursive functions called directly or by `attempt`,
+returning `i64`, `Option`, `Result` (including `Err` with a handle created inside a
+discarded attempt) and `Stop`, with `mut` values, slices, `soa`, columns, lists,
+maps, pools, a pool struct with `Saves`, and arenas, kept handles checked before and
+after discarded attempts, stops of ten codes at varied steps, arenas with exact
+(34.3) and one-byte-short room, and state printed after each top-level attempt.
+`TestRandomAttemptsGenerator` checks determinism, construct and stop coverage,
+canonical layout (`chidoli fmt --check`), and that over 64 seeds both kept and
+discarded attempts happen often without stopping most programs early.
 
 `TestRandomResources` (`random_resources_test.go`) generates deterministic
 programs with resources, moves, `defer`, loops, early exits (`?` and `return`),
