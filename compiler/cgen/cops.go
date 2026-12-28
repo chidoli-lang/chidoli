@@ -621,6 +621,10 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		panic("unexpected callee declaration")
 	}
 	b := target.Builtin
+	switch b.Op {
+	case builtin.Attempt:
+		return g.attemptCall(n, t)
+	}
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
 		info := g.body.Expression(e.Value)
@@ -896,7 +900,8 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want check.Type) string 
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) check.Type, t check.Type, source *ast.Call, external bool) string {
+// The caller must emit the call before evaluating another expression.
+func (g *generator) callArguments(names functionNames, parameters []ast.Member, resolve func(ast.Type) check.Type, source *ast.Call) (string, bool) {
 	at, args := source.Callee.Position, source.Args
 	g.calls++
 	g.userCalls++
@@ -942,6 +947,15 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		}
 		arg = cLvalue(params).address()
 	}
+	if slots != nil {
+		slots.live--
+	}
+	return arg, shared
+}
+
+func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) check.Type, t check.Type, source *ast.Call, external bool) string {
+	at := source.Callee.Position
+	arg, shared := g.callArguments(names, parameters, resolve, source)
 	cost := names.cost
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", g.stopLine(at), at.Column)
@@ -965,9 +979,6 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		g.emit(at, "%s;", call)
 	} else {
 		r = g.storage(at, t, call)
-	}
-	if slots != nil {
-		slots.live--
 	}
 	if !external {
 		g.emit(at, "%s -= %s;", counter, cost)

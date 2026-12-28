@@ -1,0 +1,733 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
+)
+
+func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string) {
+	t.Helper()
+	for _, flags := range [][]string{nil, {"--sanitize"}} {
+		exe, path := buildProgram(t, source, flags...)
+		cmd := exec.Command(exe)
+		var out, diag bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &diag
+		err := cmd.Run()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != exit || out.String() != stdout {
+			t.Fatalf("%v: %v stdout %q stderr %s", flags, err, &out, &diag)
+		}
+		lines := strings.Split(diag.String(), "\n")
+		if len(lines) != len(stops)+1 || lines[len(stops)] != "" {
+			t.Fatalf("want %v, got %s", stops, &diag)
+		}
+		for i, s := range stops {
+			code, at, _ := strings.Cut(s, ":")
+			if !strings.HasPrefix(lines[i], "stop["+code+"] "+path+":"+at+":") {
+				t.Fatalf("want %s, got %s", s, lines[i])
+			}
+		}
+	}
+}
+
+const attemptExample1 = `fn pay(total: mut i32, amounts: mut List[i32], amount: i32) -> Result[i32, i32] {
+    append(mut amounts, amount)
+    total += amount
+    if total > 100 {
+        return Err(total)
+    }
+    return Ok(total)
+}
+
+fn show(paid: Result[Result[i32, i32], Stop]) {
+    match paid {
+        Ok(done) {
+            match done {
+                Ok(total) {
+                    print(total)
+                }
+                Err(total) {
+                    print(-total)
+                }
+            }
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+}
+
+fn main() {
+    arena storage(48) {
+        var amounts: List[i32] = alloc_list(mut storage, 2)
+        var total: i32 = 0
+        show(attempt(mut storage, pay(mut total, mut amounts, 40)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 70)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 2147483647)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 50)))
+        show(attempt(mut storage, pay(mut total, mut amounts, 1)))
+        print(total)
+        print(amounts.len)
+    }
+}
+`
+const attemptExample2 = `fn grow(n: mut i64, bytes: i64) -> i64 {
+    n += 1
+    arena work(bytes) {
+        n += 1
+    }
+    return n
+}
+
+fn twice(a: mut Arena, n: mut i64, step: i64) -> i64 {
+    match attempt(mut a, grow(mut n, 1073741824)) {
+        Ok(now) {
+            print(now)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    match attempt(mut a, grow(mut n, 16)) {
+        Ok(now) {
+            print(now)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    return n + step
+}
+
+fn main() {
+    var n: i64 = 0
+    arena outer(64) {
+        arena inner(64) {
+            match attempt(mut outer, twice(mut inner, mut n, 9223372036854775807)) {
+                Ok(now) {
+                    print(now)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+    print(n)
+}
+`
+const attemptExample3 = `fn add(p: mut Pool[i64], n: i64) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, n)
+    return Err(h)
+}
+
+fn main() {
+    arena storage(120) {
+        var p: Pool[i64] = alloc_pool(mut storage, 2)
+        match attempt(mut storage, add(mut p, 5)) {
+            Ok(done) {
+                match done {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(old) {
+                        let h = insert(mut p, 6)
+                        print(h == old)
+                        print(p.rows.len)
+                        match get(p, old) {
+                            Some(n) {
+                                print(n)
+                            }
+                            None {
+                                print("gone")
+                            }
+                        }
+                    }
+                }
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}
+`
+const attemptExample4 = `extern "abs" fn absolute(x: i32) -> i32
+
+fn size(n: i32) -> i32 {
+    return absolute(n)
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, size(-3)) {
+            Ok(n) {
+                print(n)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}
+`
+
+// 34.2–34.6. Exact boundaries, effects, stop order and source locations.
+func TestAttemptExamples(t *testing.T) {
+	runAttempts(t, attemptExample1, "40\n-110\n101\n90\n504\n90\n2\n", 0, "R0101:3:11", "R0504:2:5")
+	runAttempts(t, strings.Replace(attemptExample1, "storage(48)", "storage(47)", 1), "", 101, "R0503:32:14")
+	runAttempts(t, attemptExample2, "502\n2\n101\n0\n", 0, "R0502:3:5", "R0101:26:14")
+	runAttempts(t, attemptExample3, "false\n1\ngone\n", 0)
+	runAttempts(t, strings.Replace(attemptExample3, "storage(120)", "storage(119)", 1), "", 101, "R0503:9:15")
+	runAttempts(t, attemptExample4, "3\n", 0)
+}
+
+func TestAttemptReplay(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	src := attemptExample4
+	recordRun(t, bin, src, 0, "3\n", "", "--record", "r")
+	recordRun(t, bin, src, 0, "3\n", "", "--replay", "r")
+	recordRun(t, bin, strings.Replace(src, "size(-3)", "size(-4)", 1), 101, "", "stop[R0601] p.chi:4:12:", "--replay", "r")
+	testFile(t, "r", header(src)+strings.Repeat("call abs -3 = 3\n", 2), 0600)
+	recordRun(t, bin, src, 101, "3\n", "stop[R0602] p.chi:7:4:", "--replay", "r")
+	src = strings.Replace(src, "return absolute(n)", "let x = absolute(n)\n    assert(false)\n    return x", 1)
+	src = strings.Replace(src, "print(stop.code)", "print(stop.code)\n                print(absolute(-8))", 1)
+	for _, mode := range []string{"--record", "--replay"} {
+		recordRun(t, bin, src, 0, "301\n8\n", "stop[R0301] p.chi:5:5:", mode, "r")
+		requireFileContents(t, "r", header(src)+"call abs -3 = 3\ncall abs -8 = 8\n")
+	}
+}
+
+// 34.4. Each inner outcome with each outer outcome, including generic
+// instantiations whose concrete tag determines whether to discard.
+func TestAttemptOutcomes(t *testing.T) {
+	const src = `union Choice {
+    Err
+}
+
+fn step[T](n: mut i64, v: ref T, fail: bool) -> T {
+    n += 1
+    assert(not fail)
+    return copy(v)
+}
+
+fn pair[T, U](n: mut i64, v: ref T, w: ref U, inner: bool, outer: bool) -> U {
+    n += 10
+    arena a(8) {
+        let r = attempt(mut a, step(mut n, v, inner))
+    }
+    print(n)
+    assert(not outer)
+    return copy(w)
+}
+
+fn main() {
+    var n: i64 = 0
+    let bad: Result[i64, i64] = Err(0)
+    let empty: Option[i64] = None
+    let deep: Result[Result[i64, i64], i64] = Ok(bad)
+    arena room(8) {
+`
+	var code, out strings.Builder
+	code.WriteString(src)
+	var stops []string
+	for i, x := range []string{"Choice.Err", "bad", "empty", "deep"} {
+		for j, y := range []string{"Some(empty)", "bad", "empty", "deep"} {
+			fmt.Fprintf(&code, "        n = 0\n        let r%d = attempt(mut room, pair(mut n, %s, %s, %t, %t))\n        print(n)\n", i*4+j, x, y, i == 3, j == 3)
+			n := 10
+			if i == 0 {
+				n++
+			}
+			fmt.Fprintln(&out, n)
+			if j != 0 {
+				n = 0
+			}
+			fmt.Fprintln(&out, n)
+			if i == 3 {
+				stops = append(stops, "R0301:7:5")
+			}
+			if j == 3 {
+				stops = append(stops, "R0301:17:5")
+			}
+		}
+	}
+	code.WriteString("        let kept = attempt(mut room, step(mut n, deep, false))\n        print(n)\n    }\n}\n")
+	runAttempts(t, code.String(), out.String()+"1\n", 0, stops...)
+}
+
+// 34.3–34.5. A nested reservation or argument can fail before the
+// inner handler exists. Abandoned defers must never run.
+func TestAttemptRecursion(t *testing.T) {
+	runAttempts(t, `fn bump(n: mut i64, x: i64) -> i64 {
+    n += x
+    return n
+}
+
+fn dive(n: mut i64, depth: i64) -> i64 {
+    defer print(99)
+    n += 1
+    arena a(8) {
+        if depth == 0 {
+            assert(false)
+        }
+        let r = attempt(mut a, dive(mut n, depth - 1))
+    }
+    return n
+}
+
+fn before(n: mut i64, x: i64) -> i64 {
+    arena tiny(7) {
+        let r = attempt(mut tiny, bump(mut n, 1 / x))
+    }
+    return n
+}
+
+fn main() {
+    var n: i64 = 0
+    arena room(8) {
+        for i in 0..2 {
+            let r = attempt(mut room, before(mut n, i))
+            print(n)
+        }
+        let r = attempt(mut room, dive(mut n, 3))
+        print(n)
+    }
+}
+`, "0\n0\n99\n99\n99\n3\n", 0, "R0102:20:49", "R0503:20:17", "R0301:11:13")
+}
+
+// 11.2, 34.3–34.6. Each marked operation stops in its own attempt.
+// The marker is removed before parsing and supplies the expected location.
+func TestAttemptStops(t *testing.T) {
+	const pool = "var p: Pool[u8] = alloc_pool(mut a, 0)\n        "
+	const saves = pool + "var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 1)\n        "
+	cases := []struct {
+		code int
+		stmt string
+	}{
+		{101, "let v = 9223372036854775807 @+ one"},
+		{102, "let v = one @/ zero"},
+		{103, "let v = one @<< u64(64)"},
+		{104, "let v = @u8(-one)"},
+		{201, "let v: [1]i64 = [one]\n        print(v@[one])"},
+		{301, "@assert(false)"},
+		{501, "@arena bad(-one) {}"},
+		{502, "@arena big(1073741824) {}"},
+		{503, "let x = @copy_string(mut a, text)"},
+		{504, "var l: List[i64] = alloc_list(mut a, 0)\n        @append(mut l, one)"},
+		{505, "let bad: [1]u8 = [255]\n        let x = @copy_string(mut a, bad)"},
+		{506, pool + "let h = @insert(mut p, 1)"},
+		{508, "var m: Map[u8, i64] = alloc_map(mut a, 0)\n        let h = @put(mut m, 1, one)"},
+		{509, saves + "@restore(mut p, s, 0)"},
+		{510, saves + "var q: Pool[u8] = alloc_pool(mut a, 0)\n        @save(mut s, 0, q)"},
+	}
+	for _, alloc := range []string{
+		"let v: []i64 = @alloc_zeroed(mut a, N)",
+		"let v: []i64 = @alloc_filled(mut a, N, one)",
+		"let v: List[i64] = @alloc_list(mut a, N)",
+		"let v: Pool[i64] = @alloc_pool(mut a, N)",
+		"let v: Map[u8, i64] = @alloc_map(mut a, N)",
+		pool + "let v: Saves[Pool[u8]] = @alloc_saves(mut a, p, N)",
+	} {
+		for _, n := range []string{"-one", "9223372036854775807"} {
+			code := 503
+			if n == "-one" {
+				code = 501
+			}
+			cases = append(cases, struct {
+				code int
+				stmt string
+			}{code, strings.Replace(alloc, "N", n, 1)})
+		}
+	}
+	var src, main, out strings.Builder
+	var stops []string
+	main.WriteString("fn main() {\n    arena room(0) {\n")
+	for i, tc := range cases {
+		fmt.Fprintf(&src, "fn fail%d(one: i64, zero: i64) -> i64 {\n    arena a(64) {\n        let text: [65]u8 = filled(65)\n        ", i)
+		before, after, ok := strings.Cut(tc.stmt, "@")
+		if !ok {
+			t.Fatal(tc)
+		}
+		src.WriteString(before)
+		stops = append(stops, fmt.Sprintf("R%04d:%d:%d", tc.code, 1+strings.Count(src.String(), "\n"), src.Len()-strings.LastIndex(src.String(), "\n")))
+		src.WriteString(after + "\n    }\n    return 0\n}\n\n")
+		fmt.Fprintf(&main, `        match attempt(mut room, fail%d(1, 0)) {
+            Ok(x) {
+                print(x)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+`, i)
+		fmt.Fprintln(&out, tc.code)
+	}
+	main.WriteString("    }\n    arena all(1073741824) {}\n}\n")
+	runAttempts(t, src.String()+main.String(), out.String(), 0, stops...)
+}
+
+// 11.3 and 34.3. The first check is inside. The counter must be
+// restored on both paths, including a much deeper stop.
+func TestAttemptStack(t *testing.T) {
+	runAttempts(t, `fn big() -> i64 {
+    let a: [16777216]u8 = zeroed()
+    return a.len
+}
+
+fn deep() -> i64 {
+    let a: [1048576]u8 = zeroed()
+    return deep()
+}
+
+fn main() {
+    let a: [16777216]u8 = zeroed()
+    arena room(0) {
+        for i in 0..2 {
+            let x = attempt(mut room, big())
+            let y = attempt(mut room, deep())
+        }
+    }
+}
+`, "", 0, "R0401:15:39", "R0401:8:12", "R0401:15:39", "R0401:8:12")
+}
+
+// 34.1 and 33.1.
+func TestAttemptStopBytes(t *testing.T) {
+	runAttempts(t, `fn f(n: i64) -> Result[i64, Stop] {
+    return Err(Stop{code: n})
+}
+
+fn main() {
+    arena a(8) {
+        var bytes: List[u8] = alloc_list(mut a, 8)
+        let s = Stop{code: -7}
+        let t = s
+        append_bytes(mut bytes, t)
+        var at: i64 = 0
+        let read: Option[Stop] = read_bytes(bytes, mut at)
+        match read {
+            Some(stop) {
+                print(stop.code)
+            }
+            None {}
+        }
+    }
+}
+`, "-7\n", 0)
+}
+
+// 34.3, 34.5. One byte of prior use, then 8 (alignment), 8 (arena),
+// 8 (value), 8 (slice), 32 (columns), 0 (empty), 24+8 (list),
+// 40+16+8+16 (map), 40+24+16 (pool), 32+2*80 (saves).
+func TestAttemptCopy(t *testing.T) {
+	const source = `struct Row {
+    small: u8
+    wide: i64
+}
+
+fn discard(a: mut Arena, n: mut u8, xs: mut []u8, ys: mut soa []Row, empty: mut []u8, l: mut List[u8], m: mut Map[u8, i64], p: mut Pool[i64], s: mut Saves[Pool[i64]]) -> Option[i64] {
+    let bytes: []u8 = alloc_zeroed(mut a, 8)
+    n = 3
+    xs[1] = 4
+    ys[2].wide = 5
+    clear(mut l)
+    append(mut l, 99)
+    let old = remove(mut m, 7)
+    let prev = put(mut m, 9, 5)
+    let h = insert(mut p, 88)
+    save(mut s, 1, p)
+    save(mut s, 0, p)
+    return None
+}
+
+fn empty_place(p: mut Pool[i64], s: ref Saves[Pool[i64]]) -> i64 {
+    restore(mut p, s, 1)
+    return 0
+}
+
+fn columns(x: mut []u8, y: mut []i64) -> Option[i64] {
+    x[0] = 3
+    y[2] = 7
+    return None
+}
+
+fn main() {
+    arena storage(512) {
+        arena work(8) {
+            arena room(448) {
+                let pad: []u8 = alloc_zeroed(mut room, 1)
+                var n: u8 = 1
+                var xs: [2]u8 = [1, 2]
+                var ys: soa [3]Row = zeroed()
+                var z: [0]u8 = zeroed()
+                var l: List[u8] = alloc_list(mut storage, 3)
+                append(mut l, 8)
+                append(mut l, 9)
+                var m: Map[u8, i64] = alloc_map(mut storage, 2)
+                let first = put(mut m, 7, 70)
+                let second = put(mut m, 8, 80)
+                var p: Pool[i64] = alloc_pool(mut storage, 2)
+                var s: Saves[Pool[i64]] = alloc_saves(mut storage, p, 2)
+                save(mut s, 0, p)
+                let h = insert(mut p, 10)
+                for i in 0..2 {
+                    let r = attempt(mut room, discard(mut work, mut n, mut xs, mut ys, mut z, mut l, mut m, mut p, mut s))
+                }
+                let c = attempt(mut room, columns(mut ys.small, mut ys.wide))
+                assert(n == 1 and xs[1] == 2 and ys[0].small == 0 and ys[2].wide == 0)
+                assert(l.len == 2 and l[0] == 8 and l[1] == 9)
+                assert(m.keys[0] == 7 and m.values[1] == 80)
+                let old = remove(mut m, 7)
+                assert(m.keys.len == 1 and m.keys[0] == 8)
+                assert(p.rows.len == 1 and p.rows[0] == 10 and h == handle_at(p, 0))
+                let r = attempt(mut room, empty_place(mut p, s))
+                restore(mut p, s, 0)
+                print(p.rows.len)
+                let full: []u8 = alloc_zeroed(mut room, 447)
+            }
+        }
+    }
+}
+`
+	runAttempts(t, source, "0\n", 0, "R0509:22:5")
+	runAttempts(t, strings.Replace(source, "room(448)", "room(447)", 1), "", 101, "R0503:52:29")
+}
+
+func TestAttemptZeroRoom(t *testing.T) {
+	const src = `fn run(xs: mut []u8) -> i64 {
+    return xs.len
+}
+
+fn main() {
+    arena a(8) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        var z: [0]u8 = zeroed()
+        let r = attempt(mut a, run(mut z))
+        let rest: []u8 = alloc_zeroed(mut a, 7)
+    }
+}
+`
+	runAttempts(t, src, "", 0)
+	runAttempts(t, strings.Replace(src, "a(8)", "a(7)", 1), "", 101, "R0503:9:17")
+}
+
+// 32.4 and 34.5. The inner discard raises the generation floor even
+// when the outer discard sees only the original slots.
+func TestAttemptHandles(t *testing.T) {
+	runAttempts(t, `fn replace(p: mut Pool[u8], h: Handle[u8], used: bool) -> Result[i64, Handle[u8]] {
+    if used {
+        let old = remove(mut p, h)
+    }
+    let next = insert(mut p, 2)
+    return Err(next)
+}
+
+fn nested(p: mut Pool[u8], h: Handle[u8], used: bool) -> Result[i64, Handle[u8]] {
+    arena scratch(64) {
+        match attempt(mut scratch, replace(mut p, h, used)) {
+            Ok(v) {
+                return v
+            }
+            Err(stop) {
+                return Ok(stop.code)
+            }
+        }
+    }
+}
+
+fn main() {
+    arena a(512) {
+        for i in 0..3 {
+            var p: Pool[u8] = alloc_pool(mut a, 1)
+            var h: Handle[u8] = zeroed()
+            if i > 0 {
+                h = insert(mut p, 1)
+                if i == 1 {
+                    let v = remove(mut p, h)
+                }
+            }
+            var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 1)
+            save(mut s, 0, p)
+            var prior: Handle[u8] = zeroed()
+            for j in 0..3 {
+                match attempt(mut a, nested(mut p, h, i == 2)) {
+                    Ok(result) {
+                        match result {
+                            Err(old) {
+                                assert(not (prior == old))
+                                prior = old
+                                match get(p, old) {
+                                    Some(v) {
+                                        assert(false)
+                                    }
+                                    None {}
+                                }
+                            }
+                            Ok(code) {
+                                print(code)
+                            }
+                        }
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+                restore(mut p, s, 0)
+            }
+            if i == 2 {
+                assert(handle_at(p, 0) == h)
+                let v = remove(mut p, h)
+            }
+            let last = insert(mut p, 7)
+            print(last == prior)
+        }
+    }
+}
+`, "false\nfalse\nfalse\n", 0)
+}
+
+// 32.7, 34.5. Start next to both limits instead of executing billions
+// of insertions. Neither outer rollback nor recovery resets the floor.
+func TestAttemptLimits(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "limits.c")
+	_, path := buildProgram(t, attemptExample3, "--emit-c", file)
+	code, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const harness = `
+#undef main
+CHD_DEFINE_POOL(trial_pool, uint8_t, uint8_t)
+
+static void check_limits(void) {
+    chd_arena a = {malloc(512), 512, 0};
+    if (!a.base) abort();
+    trial_pool p = trial_pool_alloc(&a, 2, 1, 1);
+    const chd_saved_pool desc = {0, 1};
+    const chd_world w = {sizeof p, 1, &desc};
+    chd_snapshot outer = {a, 1, 1, CHD_COPY};
+    chd_snapshot_world(&outer, &p, &w);
+    chd_snapshot inner = {outer.cursor, 1, 1, CHD_COPY};
+    chd_snapshot_world(&inner, &p, &w);
+    p.low = UINT32_MAX - 1;
+    uint8_t x = 9;
+    if (trial_pool_insert(&p, &x, 1, 1).gen != UINT32_MAX - 1) abort();
+    inner.cursor = outer.cursor;
+    inner.phase = CHD_DISCARD;
+    chd_snapshot_world(&inner, &p, &w);
+    outer.cursor = a;
+    outer.phase = CHD_DISCARD;
+    chd_snapshot_world(&outer, &p, &w);
+    if (p.low != UINT32_MAX || p.fresh || p.len) abort();
+
+    jmp_buf here;
+    chd_handler = &here;
+    if (_setjmp(here) == 0) {
+        trial_pool_insert(&p, &x, 7, 3);
+        abort();
+    }
+    if (chd_caught != 506) abort();
+    chd_pools_made = UINT32_MAX;
+    if (_setjmp(here) == 0) {
+        trial_pool_alloc(&a, 0, 8, 4);
+        abort();
+    }
+    if (chd_caught != 507) abort();
+    chd_handler = NULL;
+    free(a.base);
+}
+
+int main(void) {
+    check_limits();
+    return 0;
+}
+`
+	testFile(t, file, "#define main chd_test_program\n"+string(code)+harness, 0600)
+	for _, sanitize := range []bool{false, true} {
+		exe := filepath.Join(dir, "instrumented")
+		var stderr bytes.Buffer
+		if _, err := interrupts(nil).compileC(compilerName(), file, exe, sanitize, &stderr); err != nil {
+			t.Fatalf("%v: %s", err, &stderr)
+		}
+		out, err := exec.Command(exe).CombinedOutput()
+		if err != nil || string(out) != "stop[R0506] "+path+":7:3: pool generations exhausted\nstop[R0507] "+path+":8:4: no pool id left\n" {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+}
+
+// 11.8, 34.9. The three reports plus 16 bytes each fit exactly.
+func TestAttemptReports(t *testing.T) {
+	const a = "chd_attempt_2_chdu_run"
+	frames := cgen.StackFrames{Attempts: map[string]string{a: "chdu_run"}, Costs: map[string]int64{"chdu_run": 100}}
+	file := filepath.Join(t.TempDir(), "usage.su")
+	const own = "a.c:1:chdu_run\t128\tstatic\n"
+	const exact = "a.c:2:" + a + "\t128\tstatic\n"
+	const part = "a.c:3:" + a + ".cold\t96\tdynamic,bounded\n"
+	for _, tc := range []struct {
+		report string
+		pass   bool
+	}{
+		{own + exact + part, true}, {own + part, false}, {exact + part, false}, {own + exact + part + part, false},
+		{own + strings.Replace(exact, "static", "dynamic", 1), false},
+	} {
+		testFile(t, file, tc.report, 0600)
+		failures, err := checkStackReports(frames, "a.c", file)
+		if err != nil || (len(failures) == 0) != tc.pass || len(failures) > 0 && failures[0].name != "chdu_run" {
+			t.Fatalf("%q: %v %v", tc.report, failures, err)
+		}
+	}
+}
+
+// 32.4, 34.5. Two pools surround a value field. The saved state differs
+// from the live state, and both have to survive a restore and a new save.
+// Each world occupies 88 + 2 * (16 + 8) bytes, plus 32 for the Saves.
+func TestAttemptWorld(t *testing.T) {
+	const src = `struct World {
+    first: Pool[u8]
+    tick: i64
+    last: Pool[u8]
+}
+
+fn change(w: mut World, s: mut Saves[World]) -> i64 {
+    restore(mut w, s, 0)
+    w.tick = 9
+    w.first.rows[0] = 7
+    w.last.rows[0] = 8
+    save(mut s, 0, w)
+    assert(false)
+    return 0
+}
+
+fn main() {
+    arena storage(256) {
+        arena scratch(304) {
+            var w = World{first: alloc_pool(mut storage, 1), tick: 1, last: alloc_pool(mut storage, 1)}
+            let h = insert(mut w.first, 2)
+            let k = insert(mut w.last, 3)
+            var s: Saves[World] = alloc_saves(mut storage, w, 1)
+            save(mut s, 0, w)
+            w.tick = 4
+            w.first.rows[0] = 5
+            w.last.rows[0] = 6
+            let r = attempt(mut scratch, change(mut w, mut s))
+            assert(w.tick == 4 and w.first.rows[0] == 5 and w.last.rows[0] == 6)
+            restore(mut w, s, 0)
+            assert(w.tick == 1 and w.first.rows[0] == 2 and w.last.rows[0] == 3)
+            assert(handle_at(w.first, 0) == h and handle_at(w.last, 0) == k)
+        }
+    }
+}
+`
+	runAttempts(t, src, "", 0, "R0301:13:5")
+	runAttempts(t, strings.Replace(src, "scratch(304)", "scratch(303)", 1), "", 101, "R0503:28:21")
+}

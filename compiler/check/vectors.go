@@ -38,14 +38,14 @@ var vectors = func() [5]*checkedType {
 
 func (t *checkedType) vector() bool { return t != nil && t.vectorWidth != 0 }
 
-func (c *checker) predeclareVectors() {
-	for _, t := range vectors[2:] {
+func (c *checker) predeclareRecords() {
+	for _, t := range []*checkedType{vectors[2], vectors[3], vectors[4], stopType} {
 		fields := make(map[string]int)
 		for i := range t.record.Fields {
 			f := &t.record.Fields[i]
 			fields[f.Name.Text] = i
 			c.fields[t.record] = append(c.fields[t.record], f)
-			c.types[f.Type] = primitives["f32"]
+			c.types[f.Type] = primitives[f.Type.(*ast.NamedType).Name.Text]
 		}
 		c.fieldIndex[t.record] = fields
 	}

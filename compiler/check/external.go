@@ -115,7 +115,7 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 				shape.status = max(shape.status, cValueUnknown)
 			}
 		} else {
-			if t.generic != nil {
+			if t.generic != nil || t == stopType {
 				shape.status = cValueInvalid
 			}
 			for i, field := range c.fields[t.record] {

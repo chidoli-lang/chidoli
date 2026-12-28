@@ -106,13 +106,13 @@ fn take(p0: i8, p1: i8, p2: i8, p3: i8) {
     print(99)
 }
 
-fn attempt() -> Option[i8] {
+fn try_value() -> Option[i8] {
     take(next(), next(), %s, next())
     return Some(next())
 }
 
 fn main() {
-    match attempt() {
+    match try_value() {
         None {
             print(step())
         }
@@ -196,14 +196,14 @@ fn show(x: Option[i64]) {
     }
 }
 
-fn attempt(y: i64) -> Option[i64] {
+fn try_value(y: i64) -> Option[i64] {
 %s    defer show(f(4, 5))
     return f(1, f(2, y)?)
 }
 
 fn main() {
-    show(attempt(3))
-    show(attempt(-1))
+    show(try_value(3))
+    show(try_value(-1))
 }
 `, "45\n33\n45\nnone\n"},
 	} {

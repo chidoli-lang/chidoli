@@ -44,11 +44,14 @@ func (node *memoryFunction) direct(site memorySite) {
 	}
 }
 
+func (node *memoryFunction) addCaller(caller *memoryFunction, at lexer.Position) {
+	node.callers = append(node.callers, memoryCaller{caller, at})
+}
+
 func (g memoryGraph) call(fn *ast.Function, name ast.Reference, target CallTarget) {
 	if callee, ok := target.Decl.(*ast.Function); ok {
 		if !callee.NoAlloc {
-			node := g.function(callee)
-			node.callers = append(node.callers, memoryCaller{g.function(fn), name.Position})
+			g.function(callee).addCaller(g.function(fn), name.Position)
 		}
 	} else if ext, ok := target.Decl.(*ast.Extern); ok {
 		if !ext.NoAlloc {
@@ -62,7 +65,7 @@ func (g memoryGraph) call(fn *ast.Function, name ast.Reference, target CallTarge
 // Walking backwards from the sources visits each reachable function once.
 // Marked sources have no callers in the graph.
 // Equal distances can change the chosen call site, but never the queue.
-func (g memoryGraph) reachSources() {
+func (g memoryGraph) reachSources(memory bool) {
 	var queue []*memoryFunction
 	for _, node := range g {
 		if node.distance == 1 {
@@ -75,7 +78,7 @@ func (g memoryGraph) reachSources() {
 		for _, call := range callee.callers {
 			node := call.function
 			site := memorySite{at: call.at, callee: callee}
-			if node.fn.NoAlloc {
+			if memory && node.fn.NoAlloc {
 				// Within a marked function, phase 6 compares anchors.
 				if node.best.at.Line == 0 || site.at.Before(node.best.at) {
 					node.best = site
@@ -98,7 +101,7 @@ func (c *checker) checkNoAlloc(program *ast.Program) {
 	if len(graph) == 0 {
 		return
 	}
-	graph.reachSources()
+	graph.reachSources(true)
 	reported := 0
 	for _, decl := range program.Decls {
 		fn, ok := decl.(*ast.Function)
@@ -134,16 +137,22 @@ func (site memorySite) help(program *ast.Program, file lexer.FileIndex) string {
 		}
 		return "A function marked `@noalloc` takes no memory. Make the storage in a caller and pass it, as `mut List[T]` or `mut []T`, or remove the mark."
 	}
+	return site.route(program, file, false)
+}
+
+func (site memorySite) route(program *ast.Program, file lexer.FileIndex, resources bool) string {
 	var names []lexer.Token
 	for site.callee != nil {
 		names = append(names, site.callee.fn.Name)
 		site = site.callee.best
 	}
 	functions := len(names)
-	if site.external || site.name.Text != "arena" {
+	if site.external || !resources && site.name.Text != "arena" {
 		functions++
 	}
-	names = append(names, site.name)
+	if !resources || site.external {
+		names = append(names, site.name)
+	}
 
 	var help strings.Builder
 	for i, name := range names {
@@ -161,7 +170,7 @@ func (site memorySite) help(program *ast.Program, file lexer.FileIndex) string {
 			help.WriteString(", which calls ")
 		}
 		help.WriteByte('`')
-		if (i != len(names)-1 || site.external) && name.File != file {
+		if (resources || i != len(names)-1 || site.external) && name.File != file {
 			help.WriteString(program.QualifiedName(name, "."))
 		} else {
 			help.WriteString(name.Text)

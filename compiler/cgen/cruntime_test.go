@@ -52,6 +52,8 @@ func TestRuntimeParts(t *testing.T) {
 		name, source, before, after string
 	}{
 		{"ordinary", "", "", entry},
+		{"attempt", "fn step() -> i64 {\n    return 0\n}\n\n" + arena + "let r = attempt(mut work, step())" + endArena, "attempt.c", "attempt.c " + entry},
+		{"attempt pool", "fn step(p: mut Pool[u8]) -> i64 {\n    return 0\n}\n\n" + arena + "var p: Pool[u8] = alloc_pool(mut work, 0)\n        let r = attempt(mut work, step(mut p))" + endArena, "handle.c pool.c saves.c attempt.c attempt_pools.c", "pool.c saves.c attempt.c attempt_pools.c " + entry},
 		{"fixed bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "", entry},
 		{"cursor bytes", arena + "var data: List[u8] = alloc_list(mut work, 5)\n        let value: Option[bool] = Some(true)\n        append_bytes(mut data, value)" + endArena, "bytes.c", entry},
 		{"record", "", "", "trace.c record.c " + entry},
