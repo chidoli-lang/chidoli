@@ -20,7 +20,7 @@ error (13.2). If no attempt catches the stop, it then exits with code **101**, a
 | R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4, 32.3, 34.3) | The name of the built-in |
 | R0504 | `append` to a full list (10.6), or `append_bytes` to one without enough room (33.2) | The name `append` or `append_bytes` |
 | R0505 | Bytes that are not valid UTF-8 (10.7) | The name `copy_string` |
-| R0506 | `insert` into a pool with no free slot, or whose generations are used up (10.10, 32.4) | The name `insert` |
+| R0506 | `insert` into a pool with no free slot, or whose generations are used up (10.10, 32.4, 34.5) | The name `insert` |
 | R0507 | No pool id left (10.10) | The name `alloc_pool` |
 | R0508 | `put` of a new key into a full map (25.3) | The name `put` |
 | R0509 | `restore` from an empty place (32.2) | The name `restore` |
