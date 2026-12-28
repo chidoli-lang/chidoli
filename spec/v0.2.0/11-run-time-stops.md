@@ -137,7 +137,7 @@ depend on the machine and are outside the agreement of 12.5.
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first of these three times, whether or not it was compiled. This check covers only what this build makes, not what someone else compiles from that file.
 
-The functions to inline of item 3 are chosen one after the other, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main` is one if all of these hold:
+The Chidoli functions to inline of item 3 are chosen one after the other, whatever functions for bytes there are, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main` is one if all of these hold:
 
 - The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as the two copies of a loop do, and `f` is small: at most 100 tokens in its
   declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
