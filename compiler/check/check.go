@@ -289,19 +289,21 @@ type typeCache struct {
 
 // testCounts holds optional work counters for one checker run.
 type testCounts struct {
-	typeMatchSteps  *int // Counts structural comparison steps when set by a test.
-	copyShapeSteps  *int // Counts computed generic copy shapes when set by a test.
-	useWalkSteps    *int // Counts generic uses visited when set by a test.
-	givenTypeSteps  *int // Counts visits to given types when set by a test.
-	copyTypeSteps   *int // Counts symbolic copy visits when set by a test.
-	storedTypeSteps *int // Counts stored type arguments inspected when set by a test.
-	inferenceSteps  *int // Counts type visits for inference when set by a test.
-	substituteSteps *int // Counts uncached substitutions when set by a test.
+	typeMatchSteps  *int   // Counts structural comparison steps when set by a test.
+	copyShapeSteps  *int   // Counts computed generic copy shapes when set by a test.
+	useWalkSteps    *int   // Counts generic uses visited when set by a test.
+	givenTypeSteps  *int   // Counts visits to given types when set by a test.
+	copyTypeSteps   *int   // Counts symbolic copy visits when set by a test.
+	storedTypeSteps *int   // Counts stored type arguments inspected when set by a test.
+	inferenceSteps  *int   // Counts type visits for inference when set by a test.
+	substituteSteps *int   // Counts uncached substitutions when set by a test.
+	byteTypeStep    func() // Observes visits for byte classification when set by a test.
+	columnTypeStep  func() // Observes visits for column classification when set by a test.
 }
 
 type checker struct {
 	Program
-	byteTypes     map[*checkedType]byteClass
+	byteTypes     map[*checkedType]byteShape
 	syntax        *ast.Program
 	function      functionContext
 	stmt          statementState

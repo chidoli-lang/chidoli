@@ -18,6 +18,8 @@ type genericDecl struct {
 	instances map[argumentKey]*argumentPrefix
 	copy      *copyShape
 	copyStep  int // Preparation step for a provisional copyUnknown result.
+	bytes     *byteShape
+	column    *bool
 	named     []*checkedType
 }
 

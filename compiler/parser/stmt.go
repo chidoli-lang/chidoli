@@ -255,24 +255,26 @@ func (p *parser) matchStmt() ast.Stmt {
 
 func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
-	name := p.expect(lexer.Identifier)
-	at := p.exprAt(name.Position)
-	ref := p.qualify(name)
-	if !typeName(ref.Text) {
-		p.checkMethodSuffix(ref)
-	}
-	call := p.call(ref, at)
-	p.checkMethodSuffix(ast.Reference{})
-	return &ast.Defer{At: ast.At(start.Position), Call: call}
-}
-
-func (p *parser) checkMethodSuffix(receiver ast.Reference) {
-	if p.peek().Kind == "." {
-		field := p.tokens[p.next+1]
-		if field.Kind == lexer.Identifier && p.tokens[p.next+2].Kind == "(" {
-			p.methodSyntax(p.peek(), field, receiver)
+	first := p.peek()
+	if first.Kind != lexer.Identifier {
+		if startsExpr(first.Kind) {
+			p.postfix(p.primary(false))
 		}
+		fail(first, "E2001", "expected a call after defer", "")
 	}
+	ref := p.qualify(p.take())
+	next := p.peek()
+	e := p.namedOperand(ref, p.exprAt(first.Position), false)
+	if call, ok := e.(*ast.Call); ok {
+		next = p.peek()
+		if p.postfix(call) == call {
+			return &ast.Defer{At: ast.At(start.Position), Call: call}
+		}
+	} else {
+		p.postfix(e)
+	}
+	fail(next, "E2001", "expected a call after defer", "")
+	panic("unreachable")
 }
 
 func (p *parser) exprStmt() ast.Stmt {

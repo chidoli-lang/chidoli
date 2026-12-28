@@ -9,6 +9,53 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+func TestRecursiveColumnLoop(t *testing.T) {
+	genericError(t, `struct @Row {
+    next: Row
+    n: u8
+}
+
+fn step(rows: mut soa []Row, n: i64) {
+    for i in 0..n {
+        rows[i].n = 1
+    }
+}
+
+fn main() {}
+`, "E4011")
+}
+
+// The loop planner should inspect the declaration graph without specializing
+// the exponentially many row member types.
+func TestGenericColumnTypeWork(t *testing.T) {
+	const depth = 40
+	source := genericStorageTree(depth, false, "u8") + `fn step(rows: ref soa []S0[u8], n: i64) {
+    for i in 0..n {
+        let row = rows[i].a
+    }
+}
+
+fn main() {}
+`
+	tree := parse(t, source)
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	var steps int
+	c.testCounts.columnTypeStep = func() {
+		steps++
+		if steps > 4*depth {
+			t.Fatalf("visited %d types at depth %d, limit %d", steps, depth, 4*depth)
+		}
+	}
+	c.checkTypes(tree, nil)
+	if steps < depth {
+		t.Fatalf("visited %d types at depth %d", steps, depth)
+	}
+	fn := tree.Decls[len(tree.Decls)-2].(*ast.Function)
+	if plan := c.bodies[fn].ColumnLoop(fn.Body.Stmts[0].(*ast.For)); plan.Function == nil {
+		t.Fatal("expected an independent column loop")
+	}
+}
+
 func TestColumnLoopCannotAssignSlice(t *testing.T) {
 	source, at := marked(t, `fn step(ps: mut soa []Vec2, other: ref soa []Vec2, n: i64) {
     for i in 0..n {

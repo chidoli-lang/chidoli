@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,7 @@ func TestSaves(t *testing.T) {
 		{"restore(@world, saves, 0)", "E4021"},
 		{"save(mut @n, 0, world)", "E4001"},
 		{"restore(mut @n, saves, 0)", "E4001"},
+		{"fn f(m: mut Map[u8, u8], s: ref Saves[World]) {\n    restore(mut @m, s, 0)\n}", "E4001"},
 		{"save(mut saves, 0, @world.enemies)", "E4001"},
 		{"restore(mut world, @one, 0)", "E4001"},
 		{"save(mut saves, @0.5, world)", "E4001"},
@@ -90,6 +92,49 @@ func TestSaves(t *testing.T) {
 			}
 			if (tc.code == "E5011" || tc.code == "E5009" || tc.code == "E4022" || tc.code == "E6003" || strings.Contains(tc.src, "Saves[@")) && d.Help == "" {
 				t.Fatal("missing help")
+			}
+		})
+	}
+}
+
+// Rule 32.8 specializes the 8.7 help when the index uses the world.
+func TestRestoreOverlapHelp(t *testing.T) {
+	const general = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."
+	for _, tc := range []struct{ args, help string }{
+		{"s, w.rows.len", "Bind the index with `let` first."},
+		{"alloc_saves(mut x, w, 1), 0", general},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			src := "fn f(w: mut Pool[u8], s: ref Saves[Pool[u8]], x: mut Arena) {\n    restore(@mut w, " + tc.args + ")\n}\n\nfn main() {}\n"
+			src, at := marked(t, src)
+			d := Check(parse(t, src))
+			if d == nil || d.Code != "E5009" || d.Position != at || d.Help != tc.help {
+				t.Fatalf("got %+v, want E5009 at %v with help %q", d, at, tc.help)
+			}
+		})
+	}
+}
+
+// Rule 11.3 counts the Saves value twice, as a binding and a call result.
+func TestSavesFrameLimit(t *testing.T) {
+	const base = 256 + 2*16 + 2*32 + 2*16 + 8
+	const part = 16 * 1024 * 1024
+	for _, extra := range []int{0, 1} {
+		t.Run(fmt.Sprint(extra), func(t *testing.T) {
+			src := fmt.Sprintf(`fn f(storage: mut Arena, world: ref Pool[u8]) {
+    let a: [%d]u8
+    let b: [%d]u8
+    let c: [%d]u8
+    let d: [%d]u8
+    let saved: Saves[Pool[u8]] = alloc_saves(mut storage, world, 1)
+}
+
+fn main() {}
+`, part, part, part, stackBudget-3*part-base+extra)
+			if extra == 0 {
+				checkedV003(t, src)
+			} else {
+				checkDiagnostics(t, src, "E4019@1:4")
 			}
 		})
 	}
