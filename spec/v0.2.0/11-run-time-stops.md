@@ -130,7 +130,7 @@ depend on the machine and are outside the agreement of 12.5.
 2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns, of the functions for bytes (33.6) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
    are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails. The same holds for each function for bytes.
-3. Every compilation of the C has the same flags. If there are Chidoli functions **to inline**, or functions for bytes for a type of a fixed form (33.6), it is first compiled with these marked
+3. Every compilation of the C has the same flags. If there are Chidoli functions **to inline**, or functions for bytes for a type of a fixed form (33.6; not those for a part), it is first compiled with these marked
    `inline __attribute__((always_inline))` as well. If the C compiler succeeds and gives no diagnostic, every Chidoli function passes, and all of 2 and
    19.2 holds, this is the result. If not, the build does not fail here, and nothing of this compilation is kept or reported.
    The C without these marks is compiled at most three times. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
