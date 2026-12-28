@@ -113,18 +113,7 @@ func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct
 
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
-	switch t.kind {
-	case stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, arenaKind, resourceKind:
-		return false
-	case structKind:
-		return !t.poolStruct
-	case optionKind, resultKind:
-		return !t.owns()
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, handleKind, unionKind, distinctKind, parameterKind, laneKind:
-		return true
-	default:
-		panic("unexpected type kind")
-	}
+	return !t.view() && !t.managed() && t.kind != arenaKind && !t.owns()
 }
 
 func (t *checkedType) indexable() bool {
@@ -924,6 +913,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		panic("unexpected type syntax")
 	}
 	owns := t.owns()
+	composite := t.kind == poolKind || t.view() && t.kind != stringKind
 	// Map keys, saved worlds and external signatures keep their types for their own checks.
 	if owns && position != mapKeyType || position == moveParam && t != unknown {
 		if position != externalType && position != savedWorldType {
@@ -954,7 +944,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = unknown
 		} else if t.elem == unknown {
 			t = unknown
-		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind || t.kind == savesKind {
+		} else if composite {
 			t = c.internComposite(*t)
 		}
 	}
@@ -965,7 +955,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	if c.function.body != nil && c.generics[c.current] != nil {
 		c.function.body.noteLayout(t)
 	}
-	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind || t.kind == savesKind {
+	if composite && t != unknown {
 		c.registerBodyComposite(t)
 	}
 	return t

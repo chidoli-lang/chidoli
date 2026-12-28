@@ -11,11 +11,11 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
-| `check` | Static semantics and diagnostics (§§4–14, 17, 19–33) |
-| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–33) |
+| `check` | Static semantics and diagnostics (§§4–14, 17, 19–34) |
+| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–34) |
 | `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27) |
 | `format` | Canonical layout (§16) |
-| `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29, 32–33) |
+| `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29, 32–34) |
 | `internal/fuzzseed` | Seed inputs for compiler fuzz tests |
 
 ## Checker
@@ -25,7 +25,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `check/arguments.go` | Argument modes, borrows, and whole columns and rows (§§6.20, 20.1, 21.10, 25.2, 26.2) |
 | `check/attempt.go` | Stop, attempted calls and resource reachability (§34) |
 | `check/body.go` | Local scopes, statements, fields, and indexing (§§4, 6.11–6.13, 7) |
-| `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–28) |
+| `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–29, 32–34) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
 | `check/bytes.go` | Byte type eligibility and diagnostics (§33) |
 | `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |

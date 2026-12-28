@@ -301,7 +301,7 @@ func (b *Body) Expression(e ast.Expr) Expression {
 	return Expression{Type{b.concrete(x.typ)}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
-func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
+func builtinParam(param builtin.Param, expected *checkedType, byteSlice, floatSlice func() *checkedType) (lexer.Kind, *checkedType) {
 	switch param {
 	case builtin.Value:
 		return "", nil
@@ -324,33 +324,28 @@ func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
 	case builtin.MutWorld:
 		return "mut", anyWorld
 	case builtin.RefExpected:
-		return "ref", nil
+		return "ref", expected
 	case builtin.MutMap:
 		return "mut", anyMap
 	case builtin.MutIndex:
 		return "mut", primitives["i64"]
 	case builtin.RefUTF8, builtin.RefBytes:
-		return "ref", nil
+		return "ref", byteSlice()
 	case builtin.RefFloats:
-		return "ref", nil
+		return "ref", floatSlice()
 	case builtin.MutFloats:
-		return "mut", nil
+		return "mut", floatSlice()
 	default:
 		panic("unexpected builtin parameter")
 	}
 }
 
 func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind, Type) {
-	param := b.Param(i)
-	mode, typ := builtinParam(param)
+	mode, typ := builtinParam(b.Param(i), arg.t, func() *checkedType { return p.byteSlice }, func() *checkedType { return p.floatSlice })
 	switch {
-	case param == builtin.RefUTF8 || param == builtin.RefBytes:
-		return mode, Type{p.byteSlice}
-	case param == builtin.RefFloats || param == builtin.MutFloats:
-		return mode, Type{p.floatSlice}
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case param == builtin.RefExpected || typ == anyWorld || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
+	case typ == anyWorld || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
 		return mode, arg
 	default:
 		return mode, Type{typ}
