@@ -1294,38 +1294,46 @@ func TestSavesChecksumNoticesFaults(t *testing.T) {
 	if err := writeCommonHeader(dir); err != nil {
 		t.Fatal(err)
 	}
-	base := readPatchedWorkloadC(t, "saves_checked.c", 64, 0, 1)
-	// Give omitted writes defined bytes in the fault trials.
-	base = bytes.ReplaceAll(base, []byte("malloc((size_t)cap_bytes)"), []byte("calloc(1, (size_t)cap_bytes)"))
-	origSum := runCChecksum(t, dir, "saves_orig", base, 1)
-	unchecked := readPatchedWorkloadC(t, "saves_unchecked.c", 64, 0, 1)
-	if want := runCChecksum(t, dir, "saves_ref", unchecked, 1); origSum != want {
-		t.Fatalf("checked checksum = %s, unchecked checksum = %s", origSum, want)
+	// The free list of enemies shows only after more steps than the others need.
+	sizes := []struct{ steps, frames int }{{64, 1}, {800, 20}}
+	bases, sums := make([][]byte, len(sizes)), make([]string, len(sizes))
+	for i, size := range sizes {
+		base := readPatchedWorkloadC(t, "saves_checked.c", size.steps, 0, size.frames)
+		// Give omitted writes defined bytes in the fault trials.
+		bases[i] = bytes.ReplaceAll(base, []byte("malloc((size_t)cap_bytes)"), []byte("calloc(1, (size_t)cap_bytes)"))
+		sums[i] = runCChecksum(t, dir, fmt.Sprintf("saves_orig_%d", i), bases[i], size.frames)
+		unchecked := readPatchedWorkloadC(t, "saves_unchecked.c", size.steps, 0, size.frames)
+		if want := runCChecksum(t, dir, fmt.Sprintf("saves_ref_%d", i), unchecked, size.frames); sums[i] != want {
+			t.Fatalf("checked checksum = %s, unchecked checksum = %s", sums[i], want)
+		}
 	}
 	for _, tc := range []struct {
 		name string
+		size int // index into sizes
 		omit []string
 	}{
-		{"restore_shot_slots", []string{
+		{"restore_shot_slots", 0, []string{
 			"        memcpy(w->shots.slots, p, (size_t)w->shots.fresh * sizeof(chd_slot));",
 		}},
-		{"restore_low", []string{
+		{"restore_low", 0, []string{
 			"    w->enemies.low = e_low;",
 			"    w->shots.low = s_low;",
 		}},
-		{"restore_free", []string{
+		{"restore_enemy_free", 1, []string{
 			"    w->enemies.free = saved.enemies.free;",
+		}},
+		{"restore_shot_free", 0, []string{
 			"    w->shots.free = saved.shots.free;",
 		}},
-		{"insert_generation", []string{
+		{"insert_generation", 0, []string{
 			"    if (p->slots[s].gen < p->low) p->slots[s].gen = p->low;",
 		}},
-		{"save_shot_slots", []string{
+		{"save_shot_slots", 0, []string{
 			"        memcpy(p, w->shots.slots, (size_t)w->shots.fresh * sizeof(chd_slot));",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mut := base
+			mut := bases[tc.size]
 			for _, line := range tc.omit {
 				want := 1
 				if tc.name == "insert_generation" {
@@ -1336,15 +1344,15 @@ func TestSavesChecksumNoticesFaults(t *testing.T) {
 				}
 				mut = bytes.ReplaceAll(mut, []byte(line), nil)
 			}
-			if sum := runCChecksum(t, dir, tc.name, mut, 1); sum == origSum {
-				t.Fatalf("checksum stayed %s", origSum)
+			if sum := runCChecksum(t, dir, tc.name, mut, sizes[tc.size].frames); sum == sums[tc.size] {
+				t.Fatalf("checksum stayed %s", sum)
 			}
 		})
 	}
 }
 
-// TestBytesCheckedValidation exercises 33.1, 33.3 and the R0504 stop of 33.6
-// with inputs that the timed workload never produces.
+// TestBytesCheckedValidation exercises 33.1, 33.3 and the stops R0504 of
+// append and append_bytes with inputs that the timed workload never produces.
 func TestBytesCheckedValidation(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
@@ -1378,6 +1386,35 @@ func TestBytesCheckedValidation(t *testing.T) {
     OptRecord r = read_record_bytes((SliceU8){data, sizeof(data)}, &at);
     return r.tag != 0 || at != 1;
 `, 0},
+		{"read_range", `
+    /* The storage goes on beyond the view, so no read leaves it. */
+    uint8_t data[3 * RECORD_BYTES] = {0};
+    int64_t len = RECORD_BYTES + 1;
+    int64_t outside[] = {-1, 2, len, len + 1};
+    for (int i = 0; i < 4; i++) {
+        int64_t at = outside[i];
+        OptRecord r = read_record_bytes((SliceU8){data + RECORD_BYTES, len}, &at);
+        if (r.tag != 0 || at != outside[i]) return 1;
+    }
+    int64_t at = 1;
+    OptRecord r = read_record_bytes((SliceU8){data + RECORD_BYTES, len}, &at);
+    return r.tag != 1 || at != len;
+`, 0},
+		{"written_nan", `
+    uint8_t data[RECORD_BYTES] = {0};
+    ListU8 out = {data, 0, sizeof(data)};
+    Record r = {0};
+    uint32_t bits = 0xFFC00001u;
+    memcpy(&r.speed, &bits, 4);
+    append_record_bytes(&out, &r);
+    return get_u32_le(data + 24) != 0x7FC00000u;
+`, 0},
+		{"list_capacity", `
+    Record rows[2] = {0};
+    ListRecord l = {rows, 1, 1};
+    list_record_append(&l, rows[0]);
+    return 0;
+`, 101},
 		{"append_capacity", `
     /* Backing storage fits the write even if the logical capacity check fails. */
     uint8_t data[1 + RECORD_BYTES] = {0};

@@ -77,8 +77,8 @@ its four per-place frame medians, and ratios divide those figures. This covers
 code placement only, not data or stack placement.
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
-frame time near 200 µs (`integers`, `slices`, `particles_soa`) is therefore
-exact only to about 0.5%, one near 320 µs (`bytes` in C) to about 0.3%, and
+frame time near 200 µs (`integers`, `slices`, `particles_soa`, `saves`) is therefore
+exact only to about 0.6%, one near 320 µs (`bytes` in C) to about 0.3%, and
 one of `collision` (~800 µs) to about 0.12%.
 
 ## Checks in the checked C
