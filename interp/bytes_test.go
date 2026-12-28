@@ -310,11 +310,12 @@ func TestCheckByteTypeReusesTable(t *testing.T) {
 	for i := range fields {
 		fmt.Fprintf(&sb, "    f%d: [1]u8\n", i)
 	}
-	sb.WriteString("}\n\nfn main() {\n    arena a(16) {\n        var out: List[u8] = alloc_list(mut a, 16)\n        let w: Wide = zeroed()\n        var at: i64 = 0\n")
+	sb.WriteString("}\n\nfn main() {\n    arena a(16) {\n        var out: List[u8] = alloc_list(mut a, 16)\n        let w: Wide = zeroed()\n        var at: i64 = 0\n        var r: Option[Wide] = None\n")
 	for range calls {
 		sb.WriteString("        append_bytes(mut out, w)\n")
+		sb.WriteString("        r = read_bytes(out, mut at)\n")
 	}
-	sb.WriteString("        let r: Option[Wide] = read_bytes(out, mut at)\n    }\n}\n")
+	sb.WriteString("    }\n}\n")
 	toks, err := Lex([]byte(sb.String()))
 	if err != nil {
 		t.Fatal(err)

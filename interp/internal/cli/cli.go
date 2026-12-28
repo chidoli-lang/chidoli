@@ -129,15 +129,22 @@ func run(args []string, recordVersion string, requireReplay bool, opts interp.Ru
 	opts.VirtualClock = virtualClock
 	if opts.OnStop == nil {
 		opts.OnStop = func(stop *interp.StopError) {
-			path := filePath
-			if stop.File != "" {
-				path = stop.File
-			}
-			_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
-				stop.Code, path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+			writeStopLine(stderr, stop, filePath)
 		}
 	}
 	return ExitCode(interp.Run(checked, opts), filePath, stderr)
+}
+
+func stopPath(stop *interp.StopError, filePath string) string {
+	if stop.File != "" {
+		return stop.File
+	}
+	return filePath
+}
+
+func writeStopLine(stderr io.Writer, stop *interp.StopError, filePath string) {
+	_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
+		stop.Code, stopPath(stop, filePath), stop.Pos.Line, stop.Pos.Col, stop.Msg)
 }
 
 // ExitCode reports how the run ended and gives the exit code for it.
@@ -151,21 +158,16 @@ func ExitCode(stop *interp.StopError, filePath string, stderr io.Writer) int {
 	if stop.IsMemErr {
 		return 104
 	}
-	path := filePath
-	if stop.File != "" {
-		path = stop.File
-	}
 	if stop.IsExtern {
 		_, _ = fmt.Fprintf(stderr, "interp: %s:%d:%d: %s: the interpreter calls no C function\n",
-			path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+			stopPath(stop, filePath), stop.Pos.Line, stop.Pos.Col, stop.Msg)
 		return 2
 	}
 	if stop.IsInternal {
 		_, _ = fmt.Fprintf(stderr, "internal: %s\n", stop.Msg)
 		return 3
 	}
-	_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
-		stop.Code, path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+	writeStopLine(stderr, stop, filePath)
 	return 101
 }
 
