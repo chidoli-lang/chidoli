@@ -529,6 +529,7 @@ func TestCheckedCCosts(t *testing.T) {
 		"maps":              {"main", "lookup_pass", "replace_pass", "churn_pass", "decay_values"},
 		"saves":             {"main", "run_steps"},
 		"bytes":             {"main", "encode_pass", "decode_pass"},
+		"attempts":          {"main", "run_batch", "run_step"},
 	} {
 		var linkFile string
 		for _, w := range defaultWorkloads {
