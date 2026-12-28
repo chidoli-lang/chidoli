@@ -1,0 +1,19 @@
+// rule: 34.7, 34.10
+// expect: compile-error E5019 line 15 column 38
+
+resource File
+
+extern "close_file" fn close_file(file: move File)
+
+fn drop_it(file: move File) -> i64 {
+    close_file(move file)
+    return 1
+}
+
+fn use_file(file: move File) {
+    arena storage(64) {
+        let x = attempt(mut storage, drop_it(move file))
+    }
+}
+
+fn main() {}

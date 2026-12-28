@@ -246,6 +246,9 @@ var (
 		{Name: "z", Type: TypeF32},
 		{Name: "w", Type: TypeF32},
 	})
+	TypeStop = ComputeStructLayout("Stop", []StructField{
+		{Name: "code", Type: TypeI64},
+	})
 )
 
 var vectorTypes = map[string]*Type{

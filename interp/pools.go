@@ -91,6 +91,7 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		stopf("R0507", pos, "no pool id left")
 	}
 	ar.used = newUsed
+	ar.allocCount++
 	ev.poolsMade++
 	initGen := ev.initialSlotGen
 	if initGen == 0 {
@@ -110,6 +111,22 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		ar.pools = appendWeak(ar.pools, p)
 	}
 	return p
+}
+
+// raiseLowGen updates p.lowGen to one more than the highest generation ever
+// given by insert in this run (32.4, 32.7, 34.5).
+func (p *poolObj) raiseLowGen() {
+	low := p.lowGen
+	for _, sl := range p.slots {
+		g := sl.gen
+		if sl.live && g < math.MaxUint32 {
+			g++
+		}
+		if g > low {
+			low = g
+		}
+	}
+	p.lowGen = low
 }
 
 func (p *poolObj) rowOff(row int64) int64 {

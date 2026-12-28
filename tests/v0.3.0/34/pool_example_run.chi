@@ -1,0 +1,43 @@
+// rule: 34.5
+// expect: run
+// stdout:
+// false
+// 1
+// gone
+// end
+
+fn add(p: mut Pool[i64], n: i64) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, n)
+    return Err(h)
+}
+
+fn main() {
+    arena storage(120) {
+        var p: Pool[i64] = alloc_pool(mut storage, 2)
+        match attempt(mut storage, add(mut p, 5)) {
+            Ok(done) {
+                match done {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(old) {
+                        let h = insert(mut p, 6)
+                        print(h == old)
+                        print(p.rows.len)
+                        match get(p, old) {
+                            Some(n) {
+                                print(n)
+                            }
+                            None {
+                                print("gone")
+                            }
+                        }
+                    }
+                }
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}

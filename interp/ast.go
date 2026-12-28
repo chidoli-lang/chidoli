@@ -449,6 +449,7 @@ const (
 	CallCountOf
 	CallAppendBytes
 	CallReadBytes
+	CallAttempt
 	callKindEnd
 )
 

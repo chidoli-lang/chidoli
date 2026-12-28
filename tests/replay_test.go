@@ -330,7 +330,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.1.0/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.2.0/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string
@@ -1382,6 +1382,129 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 		writeCLIFile(t, filepath.Join(workDir, "helper.chi"), extOrig)
 		wantRec := modHead(mainChanged, extOrig) + "call abs -4 = 4\n"
 		checkMismatchReplay(t, workDir, mainChanged, extOrig, origRec, wantRec)
+	})
+}
+
+// TestAttemptReplay checks rule 34.6 on both interpreter and compiler:
+//   - size(-3) recorded and replayed prints 3 and exits 0;
+//   - size(-4) replayed with that record stops with R0601 at absolute, not
+//     caught by the attempt, prints nothing, and exits 101;
+//   - size(-3) with an extra "call abs -3 = 3" line prints 3 and stops with
+//     R0602 at main, not caught, exiting 101.
+func TestAttemptReplay(t *testing.T) {
+	const src3 = `extern "abs" fn absolute(x: i32) -> i32
+
+fn size(n: i32) -> i32 {
+    return absolute(n)
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, size(-3)) {
+            Ok(n) {
+                print(n)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}
+`
+	src4 := strings.Replace(src3, "size(-3)", "size(-4)", 1)
+	const (
+		callLine  = "call abs -3 = 3\n"
+		absPlace  = "R0601 4:12"
+		mainPlace = "R0602 7:4"
+	)
+
+	t.Run("interpreter", func(t *testing.T) {
+		t.Parallel()
+		r := setupCLITest(t, implConfig{
+			name: "interpreter", kind: implInterp,
+			cmdDir: "../interp/cmd/interp", binName: "interp",
+		})
+		interpRecords := buildInterpRecords(t)
+		ver := currentVersion()
+		rp := testRunner{interp: r.bin, interpRecords: interpRecords}.replayersFor(ver)[1]
+		rec3 := recordHeadFor(ver, []byte(src3)) + callLine
+
+		if err := r.checkReplay(rp, t.TempDir(), src3, rec3, "3\n", ""); err != nil {
+			t.Fatalf("replay size(-3): %v", err)
+		}
+		if err := r.checkReplay(rp, t.TempDir(), src4, rec3, "", absPlace); err != nil {
+			t.Fatalf("replay size(-4) with size(-3) record: %v", err)
+		}
+		if err := r.checkReplay(rp, t.TempDir(), src3, rec3+callLine, "3\n", mainPlace); err != nil {
+			t.Fatalf("replay size(-3) with extra line: %v", err)
+		}
+	})
+
+	t.Run("compiler", func(t *testing.T) {
+		t.Parallel()
+		const (
+			cmdDir   = "../compiler/cmd/chidoli"
+			listFile = "../compiler/conformance.txt"
+		)
+		sanitize, err := parseSanitizeEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireImplDir(t, "compiler", cmdDir)
+		if sanitize == sanitizeAddress {
+			t.Skip("CHIDOLI_SANITIZE=address compiles the C of build, which has no --record and no --replay")
+		}
+		allTests, err := discoverTests(suiteVersions...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		required, err := loadCompilerConformanceList(listFile, allTests)
+		if err != nil {
+			t.Fatalf("%s: %v", listFile, err)
+		}
+		runAll := os.Getenv("CHIDOLI_ALL") == "1"
+		listed := anySectionTestListed(allTests, required, suiteVersions, "34") &&
+			anySectionTestListed(allTests, required, suiteVersions, "18")
+		if !listed && !runAll {
+			t.Skipf("no test of a 34/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		}
+		check := func(err error) {
+			t.Helper()
+			if err == nil {
+				return
+			}
+			if !listed {
+				t.Skip(err.Error())
+			}
+			t.Fatal(err)
+		}
+
+		r := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout, sanitize: sanitize}
+		r.interp = buildInterp(t)
+		r.interpRecords = buildInterpRecords(t)
+		recVer := compilerRecordVersion(allTests, required)
+		compRP := r.replayersFor(recVer)[0]
+
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), src3)
+		res := r.recordRun(dir, "a.chi")
+		okHdr := testHeader{kind: expectRun, stdout: "3\n"}
+		check(r.checkRuntime(res, "a.chi", okHdr))
+
+		wantRec := recordHeadFor(recVer, []byte(src3)) + callLine
+		gotRec, err := os.ReadFile(filepath.Join(dir, recordName))
+		check(err)
+		if string(gotRec) != wantRec {
+			check(fmt.Errorf("the record is not as 18.2 says:\n%s", diffOutput(wantRec, string(gotRec))))
+		}
+
+		for _, rp := range r.replayersFor(recVer) {
+			if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", okHdr); err != nil {
+				check(fmt.Errorf("%s replay size(-3): %w", rp.name, err))
+			}
+		}
+		check(r.checkReplay(compRP, t.TempDir(), src4, string(gotRec), "", absPlace))
+		check(r.checkReplay(compRP, t.TempDir(), src3, string(gotRec)+callLine, "3\n", mainPlace))
 	})
 }
 

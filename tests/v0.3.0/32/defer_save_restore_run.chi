@@ -1,0 +1,32 @@
+// rule: 32.2, 7.12
+// expect: run
+// stdout:
+// 10
+// 20
+// 15
+// end
+struct World {
+    items: Pool[i64]
+    tag: i64
+}
+
+fn scoped_restore(world: mut World, saves: ref Saves[World]) {
+    defer restore(mut world, saves, 0)
+    world.tag = 20
+    let h = insert(mut world.items, 99)
+    print(world.tag)
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{items: alloc_pool(mut a, 4), tag: 10}
+        var saves: Saves[World] = alloc_saves(mut a, world, 2)
+        if true {
+            defer save(mut saves, 0, world)
+            print(world.tag)
+            world.tag = 15
+        }
+        scoped_restore(mut world, saves)
+        print(world.tag)
+    }
+}

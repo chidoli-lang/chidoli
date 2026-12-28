@@ -1,0 +1,9 @@
+// rule: 33.2, 8.7
+// expect: compile-error E5009 line 7 column 22
+fn main() {
+    arena a(16) {
+        var out: List[u8] = alloc_list(mut a, 16)
+        append(mut out, 1)
+        append_bytes(mut out, out[0])
+    }
+}

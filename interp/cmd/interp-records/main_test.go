@@ -33,14 +33,14 @@ func TestInterpRecordsVersion(t *testing.T) {
 	write("b.chi", bSrc)
 	hash := programHash(src)
 	recBody := "program " + hash + "\nclock 1\ncall c_fn 2 = 3\n"
-	write("a.rec", "chidoli-record v0.2.0\n"+recBody)
-	write("old.rec", "chidoli-record v0.1.0\n"+recBody)
-	write("v7.rec", "chidoli-record v0.0.7\n"+recBody)
-	write("next.rec", "chidoli-record v0.2.1\n"+recBody)
+	write("a.rec", "chidoli-record v0.3.0\n"+recBody)
+	write("old.rec", "chidoli-record v0.2.0\n"+recBody)
+	write("v1.rec", "chidoli-record v0.1.0\n"+recBody)
+	write("next.rec", "chidoli-record v0.3.1\n"+recBody)
 	bHash := programHash(bSrc)
-	write("b.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\n")
-	write("bad_same.rec", "chidoli-record v0.2.0\nprogram "+hash+"\nclock 1\ncall c_fn 9 = 3\n")
-	write("bad_other.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\nclock 1\ncall c_fn 9 = 3\n")
+	write("b.rec", "chidoli-record v0.3.0\nprogram "+bHash+"\n")
+	write("bad_same.rec", "chidoli-record v0.3.0\nprogram "+hash+"\nclock 1\ncall c_fn 9 = 3\n")
+	write("bad_other.rec", "chidoli-record v0.3.0\nprogram "+bHash+"\nclock 1\ncall c_fn 9 = 3\n")
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -58,24 +58,24 @@ func TestInterpRecordsVersion(t *testing.T) {
 		stdout, stderr string
 		exactStderr    bool
 	}{
-		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", "", false},
-		{[]string{"v0.1.0", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", "", false},
-		{[]string{"v0.2.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", "", false},
-		{[]string{"v0.2.0", "a.chi", "--replay", "bad_same.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn\n", true},
-		{[]string{"v0.2.0", "a.chi", "--replay", "bad_other.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn (this program is not the one that was recorded)\n", true},
-		{[]string{"v0.1.0", "a.chi", "--replay", "a.rec"}, 2, "", usage, false},
-		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec"}, 2, "", usage, false},
-		{[]string{"v0.0.7", "a.chi", "--replay", "v7.rec"}, 2, "", usage, false},
-		{[]string{"v0.2.1", "a.chi", "--replay", "next.rec"}, 2, "", usage, false},
+		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.2.0", "--replay", "old.rec", "a.chi"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.3.0", "a.chi", "--replay", "a.rec"}, 0, "1\n3\n", "", false},
+		{[]string{"v0.3.0", "a.chi", "--replay", "bad_same.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn\n", true},
+		{[]string{"v0.3.0", "a.chi", "--replay", "bad_other.rec"}, 101, "1\n", "stop[R0601] a.chi:4:11: line 4 of the record does not fit this call: call c_fn (this program is not the one that was recorded)\n", true},
+		{[]string{"v0.2.0", "a.chi", "--replay", "a.rec"}, 2, "", usage, false},
+		{[]string{"v0.3.0", "a.chi", "--replay", "old.rec"}, 2, "", usage, false},
+		{[]string{"v0.1.0", "a.chi", "--replay", "v1.rec"}, 2, "", usage, false},
+		{[]string{"v0.3.1", "a.chi", "--replay", "next.rec"}, 2, "", usage, false},
 		{nil, 2, "", usage, false},
 		{[]string{""}, 2, "", usage, false},
 		{[]string{"", "a.chi"}, 2, "", usage, false},
 		{[]string{"", "a.chi", "--replay", "a.rec"}, 2, "", usage, false},
-		{[]string{"v0.1.0"}, 2, "", usage, false},
-		{[]string{"v0.1.0", "a.chi", "--replay", "old.rec", "--record-version", "v0.1.0"}, 2, "", usage, false},
-		{[]string{"v0.2.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", "", false},
+		{[]string{"v0.2.0"}, 2, "", usage, false},
+		{[]string{"v0.2.0", "a.chi", "--replay", "old.rec", "--record-version", "v0.2.0"}, 2, "", usage, false},
+		{[]string{"v0.3.0", "b.chi", "--replay", "b.rec"}, 0, "1\n", "", false},
+		{[]string{"v0.3.0", "b.chi"}, 2, "", usage, false},
 		{[]string{"v0.2.0", "b.chi"}, 2, "", usage, false},
-		{[]string{"v0.1.0", "b.chi"}, 2, "", usage, false},
 		{[]string{"nonsense", "b.chi", "--replay", "b.rec"}, 2, "", usage, false},
 		{[]string{"nonsense", "b.chi"}, 2, "", usage, false},
 	}

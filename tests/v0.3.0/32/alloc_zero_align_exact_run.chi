@@ -1,0 +1,16 @@
+// rule: 32.3
+// expect: run
+// stdout:
+// 1
+// end
+fn main() {
+    arena ap(64) {
+        var p: Pool[u8] = alloc_pool(mut ap, 3)
+        arena a(9) {
+            var b: []u8 = alloc_zeroed(mut a, 1)
+            var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 0)
+            var c: []u8 = alloc_zeroed(mut a, 1)
+            print(c.len)
+        }
+    }
+}

@@ -24,8 +24,8 @@ var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
 	"E3003": true, "E3004": true, "E3008": true, "E3010": true, "E3011": true,
-	"E4021": true, "E4026": true, "E4028": true,
-	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true, "E5018": true,
+	"E4021": true, "E4026": true, "E4028": true, "E4036": true,
+	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true, "E5018": true, "E5019": true,
 	"E6001": true, "E6003": true, "E6004": true, "E6005": true, "E6006": true,
 }
 
@@ -35,7 +35,7 @@ var helpPartialCodes = map[string]bool{
 	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true,
-	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4020": true, "E4022": true, "E4024": true,
+	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
 	"E5008": true, "E5011": true,
 }
 
@@ -415,6 +415,8 @@ var helpDueEntries = map[string]bool{
 	"33/append_ok_handle_e4020.chi":             true,
 	"33/read_soa_handle_e4020.chi":              true,
 	"33/read_match_no_expected_e4009.chi":       true,
+	// Rule 34.10: f in attempt has no result (E4017)
+	"34/call_void_fn_e4017.chi": true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -947,6 +949,12 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_wrong_at_type_e4001.chi":             true,
 	"33/read_option_resource_e4020.chi":           true,
 	"33/read_call_result_e4001.chi":               true,
+
+	// Rule 34: no row in 13.5, 27.7 or 34.10
+	"34/call_defer_e4017.chi":              true,
+	"34/call_stmt_e4017.chi":               true,
+	"34/call_too_many_args_e4007.chi:7:38": true,
+	"34/stop_extern_e4020.chi":             true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -1214,6 +1222,10 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !containsWord(src, "read_bytes") {
 			return helpNotDue
 		}
+	case "E4017":
+		if !containsWord(src, "attempt") {
+			return helpNotDue
+		}
 	case "E4005":
 		if !hasGenericFn(src) && !containsWord(src, "Map") && !containsWord(src, "soa") {
 			return helpNotDue
@@ -1379,6 +1391,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"31-byte-literals.md", "**31.4**"},
 		{"32-saves.md", "**32.8**"},
 		{"33-bytes.md", "**33.7**"},
+		{"34-attempts.md", "**34.10**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1609,7 +1622,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.1.0/17/fake_multi.chi"
+		const p = "v0.2.0/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1631,7 +1644,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.1.0/23/fake_mod/main.chi"
+		const p = "v0.2.0/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}
@@ -2058,6 +2071,16 @@ var helpContentCases = []helpContentCase{
 	{"33.7", "append_slice_e4001", "E4001", "33/append_slice_e4001.chi", "", []string{"length"}, nil, nil, nil},
 	{"33.7", "append_list_val_e4001", "E4001", "33/append_list_val_e4001.chi", "", []string{"length"}, nil, nil, nil},
 	{"33.7", "read_no_expected_e4009", "E4009", "33/read_no_expected_e4009.chi", "", []string{"Option[", "read_bytes"}, nil, nil, nil},
+
+	// Rule 34.10
+	{"34.10", "attempt_paren_e4036", "E4036", "34/call_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
+	{"34.10", "attempt_double_paren_e4036", "E4036", "34/call_double_paren_e4036.chi", "", []string{"parentheses"}, nil, nil, nil},
+	{"34.10", "attempt_other_e4036", "E4036", "34/call_literal_e4036.chi", "", []string{"attempt("}, nil, nil, nil},
+	{"34.10", "attempt_void_fn_e4017", "E4017", "34/call_void_fn_e4017.chi", "", []string{"result"}, nil, nil, nil},
+	{"34.10", "attempt_resource_direct_e5019", "E5019", "34/resource_body_e5019.chi", "", []string{"defer", "ref"}, nil, nil, nil},
+	{"34.10", "attempt_resource_indirect_e5019", "E5019", "34/resource_indirect_e5019.chi", "", []string{"defer", "ref", "outer", "load"}, nil, nil, nil},
+	{"34.10", "attempt_resource_indirect_mod_e5019", "E5019", "34/resource_indirect_mod_e5019/main.chi", "", []string{"defer", "ref", "helper.entry", "helper.load"}, nil, nil, nil},
+	{"34.10", "attempt_arena_overlap_e5009", "E5009", "34/call_overlap_arena_e5009.chi", "", []string{"arena"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the

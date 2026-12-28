@@ -1,0 +1,42 @@
+// rule: 32.1, 32.2, 24.1
+// expect: run
+// stdout:
+// 7
+// 1
+// 12
+// 1
+// end
+struct Pair {
+    x: i64
+    y: i64
+}
+
+fn snap[E](saves: mut Saves[Pool[E]], i: i64, pool: ref Pool[E]) {
+    save(mut saves, i, pool)
+}
+
+fn load[E](pool: mut Pool[E], saves: ref Saves[Pool[E]], i: i64) {
+    restore(mut pool, saves, i)
+}
+
+fn main() {
+    arena a(2048) {
+        var nums: Pool[i64] = alloc_pool(mut a, 4)
+        var nsaves: Saves[Pool[i64]] = alloc_saves(mut a, nums, 2)
+        let h1 = insert(mut nums, 7)
+        snap(mut nsaves, 0, nums)
+        let h2 = insert(mut nums, 8)
+        load(mut nums, nsaves, 0)
+        print(nums.rows[0])
+        print(nums.rows.len)
+
+        var pairs: Pool[Pair] = alloc_pool(mut a, 4)
+        var psaves: Saves[Pool[Pair]] = alloc_saves(mut a, pairs, 2)
+        let p1 = insert(mut pairs, Pair{x: 5, y: 7})
+        snap(mut psaves, 1, pairs)
+        let p2 = insert(mut pairs, Pair{x: 1, y: 2})
+        load(mut pairs, psaves, 1)
+        print(pairs.rows[0].x + pairs.rows[0].y)
+        print(pairs.rows.len)
+    }
+}

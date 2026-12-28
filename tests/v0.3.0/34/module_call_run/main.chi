@@ -1,0 +1,35 @@
+// rule: 34.2, 34.6, 23.12
+// expect: run
+// caught: stop R0102 m.chi line 3 column 16
+// stdout:
+// 102
+// 10
+// 25
+// 25
+// end
+
+import m
+
+fn main() {
+    arena mem(16) {
+        var x: i64 = 10
+        match attempt(mut mem, m.step(mut x, 0)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        print(x)
+        match attempt(mut mem, m.step(mut x, 2)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        print(x)
+    }
+}

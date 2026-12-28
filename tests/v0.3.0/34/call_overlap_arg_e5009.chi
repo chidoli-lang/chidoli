@@ -1,0 +1,14 @@
+// rule: 34.2, 8.7
+// expect: compile-error E5009 line 12 column 42
+
+fn pay(total: mut i32, amount: i32) -> i32 {
+    total += amount
+    return total
+}
+
+fn main() {
+    arena storage(64) {
+        var total: i32 = 10
+        let x = attempt(mut storage, pay(mut total, total))
+    }
+}

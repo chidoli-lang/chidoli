@@ -301,6 +301,31 @@ func prevQualModule(prefix []byte) string {
 	return ""
 }
 
+// checkStopAtCallWithCaught checks that stderr has zero or more caught stop
+// lines matching a prefix of caught, followed by one stop line with R0601 at a
+// call of cName (15.3, 18.4).
+func checkStopAtCallWithCaught(stderr, baseName string, modules []programModule, cName string, caught []expectedError) (string, int, error) {
+	if len(caught) == 0 {
+		place, err := checkStopAtCallInModules(stderr, modules, cName)
+		return place, 0, err
+	}
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return "", 0, err
+	}
+	nCaught := len(lines) - 1
+	if nCaught > len(caught) {
+		return "", 0, fmt.Errorf("stop wrote %d lines (at most %d caught stop(s) before R0601): %q", len(lines), len(caught), stderr)
+	}
+	if nCaught > 0 {
+		if err := checkStopDiagnostics(strings.Join(lines[:nCaught], "\n")+"\n", baseName, caught[:nCaught]); err != nil {
+			return "", 0, err
+		}
+	}
+	place, err := checkStopAtCallInModules(lines[nCaught]+"\n", modules, cName)
+	return place, nCaught, err
+}
+
 // checkStopAtCallInModules checks that stderr is one stop line with R0601 (18.4)
 // at a call (in any module of modules, local or module-qualified) of the external
 // function that has the given name in C, and returns its place ("line:col" for the
@@ -380,11 +405,22 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 // call of an external function (12.5): exit code 2, a single error line naming the
 // external function by its C name, and as standard output what
 // the program prints before the call. The rules ask only for a message; the one line
-// and the name are a convention of this repository (see checkUsageStderr).
-func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName string) error {
+// and the name are a convention of this repository (see checkUsageStderr). Before
+// that line stand those of the stops caught so far (15.3), wantCaught of them.
+func (r testRunner) checkReachedCall(res execResult, baseName string, hdr testHeader, cName string, wantCaught int) error {
 	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
 		return err
 	}
+	nCaught, rest := cutStopLines(res.stderr)
+	if nCaught > len(hdr.caught) || nCaught != wantCaught {
+		return errors.New(formatFailure(fmt.Sprintf("%d stop line(s) before the external call, expected %d of the test's %d caught ones (15.3)", nCaught, wantCaught, len(hdr.caught)), res, nil))
+	}
+	if nCaught > 0 {
+		if err := checkStopDiagnostics(strings.TrimSuffix(res.stderr, rest), baseName, hdr.caught[:nCaught]); err != nil {
+			return errors.New(formatFailure(err.Error(), res, nil))
+		}
+	}
+	res.stderr = rest
 	if err := checkUsageStderr(res); err != nil {
 		return err
 	}
@@ -393,6 +429,19 @@ func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName strin
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not report the external call %q (12.5)", cName), res, nil))
 	}
 	return checkOutputStart(res, hdr)
+}
+
+// cutStopLines counts the whole stop lines (13.2) that stderr begins with, and
+// returns what follows them.
+func cutStopLines(stderr string) (n int, rest string) {
+	for strings.HasPrefix(stderr, "stop[") {
+		_, after, found := strings.Cut(stderr, "\n")
+		if !found {
+			break
+		}
+		n, stderr = n+1, after
+	}
+	return n, stderr
 }
 
 // externCNameAt returns the C name of the external function called at place.
@@ -423,10 +472,15 @@ func checkOutputStart(res execResult, hdr testHeader) error {
 }
 
 // firstExternCall is where the first call of an external function that a test makes
-// stands, line:column of its name, and what the test prints before it (15.3). Both
-// come from the specification, not from a run: the record cut off before its first
-// call line stops every replay there (18.4).
-type firstExternCall struct{ place, stdout string }
+// stands, line:column of its name, what the test prints before it, and how many
+// stops were caught before it (15.3). All three come from the specification, not
+// from a run: the record cut off before its first call line stops every replay
+// there (18.4).
+type firstExternCall struct {
+	place  string
+	stdout string
+	caught int
+}
 
 // firstExternCalls gives the first external call of every test whose run calls one.
 // A later call of the same function stops the replays of the record cut off and of
@@ -434,43 +488,46 @@ type firstExternCall struct{ place, stdout string }
 // Keys without a version prefix apply to every version in suiteVersions that has
 // the file; version-prefixed keys override them for one version.
 var firstExternCalls = map[string]firstExternCall{
-	"10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
-	"10/extern_f32_valid.chi":                     {"25:11", ""},
-	"10/extern_f64_valid.chi":                     {"25:11", ""},
-	"10/extern_i32_valid.chi":                     {"24:11", ""},
-	"10/extern_i64_valid.chi":                     {"17:11", ""},
-	"10/extern_in_defer_valid.chi":                {"28:16", ""},
-	"10/extern_in_expressions_valid.chi":          {"46:28", ""},
-	"10/extern_in_loops_valid.chi":                {"13:9", ""},
-	"10/extern_many_calls_valid.chi":              {"14:16", ""},
-	"10/extern_mixed_types_valid.chi":             {"22:11", ""},
-	"10/extern_name_escape_valid.chi":             {"9:11", ""},
-	"10/extern_names_valid.chi":                   {"11:11", ""},
-	"10/extern_no_parameters_valid.chi":           {"12:11", ""},
-	"10/extern_no_result_valid.chi":               {"14:5", "1\n"},
-	"10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
-	"10/extern_u32_u16_valid.chi":                 {"20:11", ""},
-	"10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
-	"10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
-	"10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
-	"10/stop_extern_index_after_calls.chi":        {"12:18", ""},
-	"10/stop_extern_result_overflow.chi":          {"10:11", ""},
-	"10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
-	"18/record_after_inner_main_valid.chi":        {"16:11", ""},
-	"18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
-	"18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
-	"18/record_example_valid.chi":                 {"12:11", ""},
-	"18/record_f32_values_valid.chi":              {"26:11", ""},
-	"18/record_f64_values_valid.chi":              {"27:11", ""},
-	"18/record_replay_frexp_generic_run.chi":      {"11:13", ""},
-	"18/record_soa_clock_valid.chi":               {"24:23", ""},
-	"18/record_soa_stop_oob_after_clock.chi":      {"18:15", ""},
-	"18/stop_record_after_calls.chi":              {"17:48", ""},
-	"23/extern_same_c_name_run/main.chi":          {"11:13", ""},
-	"27/call_frexp_mut_i32_run.chi":               {"15:14", ""},
-	"27/call_modf_mut_f64_run.chi":                {"17:17", ""},
-	"29/mark_pub_extern_run/main.chi":             {"12:18", ""},
-	"29/marked_extern_frexp_run.chi":              {"13:13", ""},
+	"10/extern_arguments_left_to_right_valid.chi":    {"30:11", "2\n3\n0.5\n", 0},
+	"10/extern_f32_valid.chi":                        {"25:11", "", 0},
+	"10/extern_f64_valid.chi":                        {"25:11", "", 0},
+	"10/extern_i32_valid.chi":                        {"24:11", "", 0},
+	"10/extern_i64_valid.chi":                        {"17:11", "", 0},
+	"10/extern_in_defer_valid.chi":                   {"28:16", "", 0},
+	"10/extern_in_expressions_valid.chi":             {"46:28", "", 0},
+	"10/extern_in_loops_valid.chi":                   {"13:9", "", 0},
+	"10/extern_many_calls_valid.chi":                 {"14:16", "", 0},
+	"10/extern_mixed_types_valid.chi":                {"22:11", "", 0},
+	"10/extern_name_escape_valid.chi":                {"9:11", "", 0},
+	"10/extern_names_valid.chi":                      {"11:11", "", 0},
+	"10/extern_no_parameters_valid.chi":              {"12:11", "", 0},
+	"10/extern_no_result_valid.chi":                  {"14:5", "1\n", 0},
+	"10/extern_no_stack_cost_valid.chi":              {"14:11", "", 0},
+	"10/extern_u32_u16_valid.chi":                    {"20:11", "", 0},
+	"10/extern_with_clock_valid.chi":                 {"18:11", "0\n", 0},
+	"10/stop_extern_argument_in_defer.chi":           {"21:11", "", 0},
+	"10/stop_extern_in_defer_not_run.chi":            {"13:11", "", 0},
+	"10/stop_extern_index_after_calls.chi":           {"12:18", "", 0},
+	"10/stop_extern_result_overflow.chi":             {"10:11", "", 0},
+	"10/stop_extern_second_argument.chi":             {"13:17", "1\n", 0},
+	"18/record_after_inner_main_valid.chi":           {"16:11", "", 0},
+	"18/record_call_as_main_returns_valid.chi":       {"13:17", "1\n", 0},
+	"18/record_clock_before_call_valid.chi":          {"16:11", "0\n1000\n", 0},
+	"18/record_example_valid.chi":                    {"12:11", "", 0},
+	"18/record_f32_values_valid.chi":                 {"26:11", "", 0},
+	"18/record_f64_values_valid.chi":                 {"27:11", "", 0},
+	"18/record_replay_frexp_generic_run.chi":         {"11:13", "", 0},
+	"18/record_soa_clock_valid.chi":                  {"24:23", "", 0},
+	"18/record_soa_stop_oob_after_clock.chi":         {"18:15", "", 0},
+	"18/stop_record_after_calls.chi":                 {"17:48", "", 0},
+	"23/extern_same_c_name_run/main.chi":             {"11:13", "", 0},
+	"27/call_frexp_mut_i32_run.chi":                  {"15:14", "", 0},
+	"27/call_modf_mut_f64_run.chi":                   {"17:17", "", 0},
+	"29/mark_pub_extern_run/main.chi":                {"12:18", "", 0},
+	"29/marked_extern_frexp_run.chi":                 {"13:13", "", 0},
+	"34/extern_after_caught_stop_run.chi":            {"27:11", "301\n", 1},
+	"34/extern_in_attempt_after_caught_stop_run.chi": {"17:12", "301\n", 1},
+	"34/extern_record_replay_run.chi":                {"17:13", "", 0},
 }
 
 // firstCall gives the first external call of the test at relPath.
@@ -504,7 +561,7 @@ func (r testRunner) runExternInterp(workDir, relPath string, modules []programMo
 	if err != nil {
 		return fmt.Errorf("firstExternCalls[%q] (%s): %w", relPath, want.place, err)
 	}
-	if err := r.checkReachedCall(res, hdr, cName); err != nil {
+	if err := r.checkReachedCall(res, baseName, hdr, cName, want.caught); err != nil {
 		return err
 	}
 	if res.stdout != want.stdout {
@@ -561,6 +618,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		return err
 	}
 	var firstPlace, firstOut string
+	var firstCaught int
 	for i, p := range replayers {
 		res := r.replay(p, workDir, baseName, cutRecordName)
 		fail := func(err error) error {
@@ -569,7 +627,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		if err := r.checkExecOK(res, 101, "run", nil); err != nil {
 			return fail(err)
 		}
-		place, err := checkStopAtCallInModules(res.stderr, modules, cName)
+		place, nCaught, err := checkStopAtCallWithCaught(res.stderr, baseName, modules, cName, hdr.caught)
 		if err != nil {
 			return fail(errors.New(formatFailure(err.Error(), res, nil)))
 		}
@@ -582,16 +640,18 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		if err := r.checkExecOK(misfit, 101, "run with a first call line that does not fit", nil); err != nil {
 			return fail(err)
 		}
-		if first, _ := checkStopAtCallInModules(misfit.stderr, modules, cName); first != place {
+		if first, misfitCaught, _ := checkStopAtCallWithCaught(misfit.stderr, baseName, modules, cName, hdr.caught); first != place || misfitCaught != nCaught {
 			return fail(errors.New(formatFailure(fmt.Sprintf("it stops at %s, not at the first call, where a line that does not fit stops it", place), misfit, nil)))
 		}
 		if misfit.stdout != res.stdout {
 			return fail(errors.New(formatFailure("stdout differs from that of the replay where the first call line does not fit", misfit, &res.stdout)))
 		}
 		if i == 0 {
-			firstPlace, firstOut = place, res.stdout
+			firstPlace, firstOut, firstCaught = place, res.stdout, nCaught
 		} else if place != firstPlace {
 			return fail(fmt.Errorf("it stops at %s, the compiler at %s", place, firstPlace))
+		} else if nCaught != firstCaught {
+			return fail(fmt.Errorf("it caught %d stop(s) before the call, the compiler %d", nCaught, firstCaught))
 		} else if res.stdout != firstOut {
 			return fail(errors.New(formatFailure("stdout differs from the compiler's", res, &firstOut)))
 		}
@@ -600,14 +660,14 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 	if !wantCall {
 		return fmt.Errorf("%s calls %s, but firstExternCalls gives no first external call for it (15.3)", relPath, cName)
 	}
-	if firstPlace != want.place || firstOut != want.stdout {
-		return fmt.Errorf("the replays of the record cut off stop at %s after %q, but the first external call is at %s after %q (15.3)",
-			firstPlace, firstOut, want.place, want.stdout)
+	if firstPlace != want.place || firstOut != want.stdout || firstCaught != want.caught {
+		return fmt.Errorf("the replays of the record cut off stop at %s after %q and %d caught stop(s), but the first external call is at %s after %q and %d caught stop(s) (15.3)",
+			firstPlace, firstOut, firstCaught, want.place, want.stdout, want.caught)
 	}
 	if r.interp == "" {
 		return nil
 	}
-	if err := r.checkReachedCall(plain, hdr, cName); err != nil {
+	if err := r.checkReachedCall(plain, baseName, hdr, cName, firstCaught); err != nil {
 		return fmt.Errorf("interpreter without --replay: %w", err)
 	}
 	if plain.stdout != firstOut {
@@ -617,18 +677,25 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 }
 
 // The sources of the fake implementations below. The second one calls no
-// external function.
+// external function; the third catches one stop before the external call and
+// one after it.
 const (
 	fakeCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// 3\n// end\n" +
 		"extern \"abs\" fn absolute(x: i32) -> i32\n\nextern \"labs\" fn other(x: i32)\n\n" +
 		"fn main() {\n    print(clock_ns())\n    print(absolute(-3))\n    other(absolute(-4))\n}\n"
 	fakeNoCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// end\n" +
 		"extern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(clock_ns())\n}\n"
+	fakeCaughtCallSource = "// rule: 34.6\n// expect: run\n" +
+		"// caught: stop R0102 line 14 column 11\n" +
+		"// caught: stop R0201 line 16 column 11\n" +
+		"// stdout:\n// 0\n// 3\n// end\n" +
+		"extern \"abs\" fn absolute(x: i32) -> i32\n\nextern \"labs\" fn other(x: i32)\n\n" +
+		"fn main() {\n    print(clock_ns())\n    print(absolute(-3))\n    other(absolute(-4))\n}\n"
 )
 
 // TestExternHelperProcess is no test: it stands in for the compiler and the
 // interpreter in TestRunnerExternal, with the one fault that CHIDOLI_FAKE_FAULT
-// names, or none. It knows the two sources above and refuses arguments that 15.3
+// names, or none. It knows the three sources above and refuses arguments that 15.3
 // does not ask for.
 func TestExternHelperProcess(t *testing.T) {
 	fault := os.Getenv("CHIDOLI_FAKE_FAULT")
@@ -650,10 +717,22 @@ func TestExternHelperProcess(t *testing.T) {
 	if err != nil {
 		end(3, "", err.Error())
 	}
-	calls := string(source) == fakeCallSource
+	caught := string(source) == fakeCaughtCallSource
+	calls := string(source) == fakeCallSource || caught
 	fullOut, lines := "0\n", "clock 0\n"
+	fullErr, beforeErr := "", ""
+	callPlace := "13:11"
 	if calls {
 		fullOut, lines = "0\n3\n", "clock 0\ncall abs -3 = 3\n"
+	}
+	if caught {
+		const (
+			c1 = "stop[R0102] sample.chi:14:11: division by zero\n"
+			c2 = "stop[R0201] sample.chi:16:11: index out of range\n"
+		)
+		fullErr = c1 + c2
+		beforeErr = c1
+		callPlace = "15:11"
 	}
 	is := func(name string) bool { return fault == name }
 	impl, rest, _ := strings.Cut(args, " ")
@@ -708,28 +787,35 @@ func TestExternHelperProcess(t *testing.T) {
 			}
 		}
 		if is("record_exit") {
-			end(1, fullOut, "")
+			end(1, fullOut, fullErr)
 		}
 		if is("record_stdout") {
-			end(0, fullOut+"1\n", "")
+			end(0, fullOut+"1\n", fullErr)
 		}
-		end(0, fullOut, "")
+		end(0, fullOut, fullErr)
 	case "sample.chi --replay run.rec":
 		if is(impl+"_replay_stdout") || is("record_version_before_replay_stdout") && impl == "interpreter" {
-			end(0, "0\n", "")
+			end(0, "0\n", fullErr)
 		}
 		if is(impl + "_replay_stops") {
 			end(101, fullOut, "stop[R0602] sample.chi:11:4: lines left\n")
 		}
-		end(0, fullOut, "")
+		end(0, fullOut, fullErr)
 	case "sample.chi --replay cut.rec":
 		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != head+"clock 0\n" {
 			end(3, "", "the record is not cut off before its first call")
 		}
-		stop := "stop[R0601] sample.chi:13:11: no line left\n"
+		caughtPrefix := beforeErr
+		switch {
+		case is(impl+"_cut_missing_caught") || is("cut_missing_caught_both"):
+			caughtPrefix = ""
+		case is(impl+"_cut_extra_caught") || is("cut_extra_caught_both"):
+			caughtPrefix = fullErr
+		}
+		stop := caughtPrefix + "stop[R0601] sample.chi:" + callPlace + ": no line left\n"
 		switch {
 		case is(impl + "_cut_goes_on"):
-			end(0, fullOut, "")
+			end(0, fullOut, fullErr)
 		case is(impl + "_cut_code"):
 			stop = strings.Replace(stop, "R0601", "R0602", 1)
 		case is(impl+"_cut_place") || is("cut_place"):
@@ -754,36 +840,48 @@ func TestExternHelperProcess(t *testing.T) {
 		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != head+"clock 0\n"+misfitLine {
 			end(3, "", "the first call line is not replaced")
 		}
+		caughtPrefix := beforeErr
+		switch {
+		case is(impl+"_cut_missing_caught") || is("cut_missing_caught_both") || is("misfit_missing_caught"):
+			caughtPrefix = ""
+		case is(impl+"_cut_extra_caught") || is("cut_extra_caught_both") || is("misfit_extra_caught"):
+			caughtPrefix = fullErr
+		}
 		if is("misfit_stdout") || is("no_output_both") {
-			end(101, "", "stop[R0601] sample.chi:13:11: does not fit\n")
+			end(101, "", caughtPrefix+"stop[R0601] sample.chi:"+callPlace+": does not fit\n")
 		}
 		if is("later_call_both") {
-			end(101, "0\n", "stop[R0601] sample.chi:14:11: does not fit\n")
+			end(101, "0\n", caughtPrefix+"stop[R0601] sample.chi:14:11: does not fit\n")
 		}
-		end(101, "0\n", "stop[R0601] sample.chi:13:11: does not fit\n")
+		end(101, "0\n", caughtPrefix+"stop[R0601] sample.chi:"+callPlace+": does not fit\n")
 	case "sample.chi --virtual-clock":
-		const extMsg = "interp: sample.chi:13:11: call of the external function absolute (abs): the interpreter calls no C function\n"
+		extMsg := "interp: sample.chi:" + callPlace + ": call of the external function absolute (abs): the interpreter calls no C function\n"
 		if calls && !is("plain_goes_on") {
+			caughtPrefix := beforeErr
 			switch fault {
 			case "plain_exit":
-				end(1, "0\n", extMsg)
+				end(1, "0\n", caughtPrefix+extMsg)
 			case "plain_silent":
-				end(2, "0\n", "")
+				end(2, "0\n", caughtPrefix)
 			case "plain_crash":
 				end(2, "0\n", "panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n")
 			case "plain_wrong_name":
-				end(2, "0\n", "interp: sample.chi:13:11: call of the external function other (labs): the interpreter calls no C function\n")
+				end(2, "0\n", caughtPrefix+"interp: sample.chi:"+callPlace+": call of the external function other (labs): the interpreter calls no C function\n")
 			case "plain_stdout", "no_output_both":
-				end(2, "", extMsg)
+				end(2, "", caughtPrefix+extMsg)
 			case "plain_more_stdout":
-				end(2, "0\n5\n", extMsg)
+				end(2, "0\n5\n", caughtPrefix+extMsg)
+			case "plain_missing_caught":
+				caughtPrefix = ""
+			case "plain_extra_caught":
+				caughtPrefix = fullErr
 			}
-			end(2, "0\n", extMsg)
+			end(2, "0\n", caughtPrefix+extMsg)
 		}
 		if is("plain_ends_early") {
 			end(2, "0\n", extMsg)
 		}
-		end(0, fullOut, "")
+		end(0, fullOut, fullErr)
 	case "build sample.chi --virtual-clock", "build sample.chi --virtual-clock --sanitize":
 		self, err := os.Executable()
 		if err != nil {
@@ -797,9 +895,9 @@ func TestExternHelperProcess(t *testing.T) {
 		end(0, "", "")
 	case "started":
 		if is("exe_stdout") {
-			end(0, "", "")
+			end(0, "", fullErr)
 		}
-		end(0, fullOut, "")
+		end(0, fullOut, fullErr)
 	}
 	end(3, "", fmt.Sprintf("unexpected arguments %q", args))
 }
@@ -834,6 +932,7 @@ func TestRunnerExternal(t *testing.T) {
 		onCompiler = 1 << iota // the fault shows in the test of the compiler
 		onInterp               // in that of the interpreter alone
 		noCall                 // with the source that calls nothing
+		withCaught             // with the source that catches one stop before and one after the call
 	)
 	cases := []struct {
 		fault, wantErr string
@@ -841,6 +940,7 @@ func TestRunnerExternal(t *testing.T) {
 	}{
 		{"", "", onCompiler | onInterp},
 		{"", "", onCompiler | onInterp | noCall},
+		{"", "", onCompiler | onInterp | withCaught},
 		{"exe_stdout", "stdout mismatch", onCompiler},
 		{"record_exit", "compiler with --record", onCompiler},
 		{"record_stdout", "compiler with --record", onCompiler},
@@ -881,16 +981,27 @@ func TestRunnerExternal(t *testing.T) {
 		{"plain_goes_on", "exited with 0, want 2", onCompiler | onInterp},
 		{"plain_ends_early", "no external call in the record", onCompiler | noCall},
 		{"plain_ends_early", "no external call in firstExternCalls", onInterp | noCall},
+		{"compiler_cut_missing_caught", "caught 1 stop(s) before the call, the compiler 0", onCompiler | withCaught},
+		{"interpreter_cut_missing_caught", "caught 0 stop(s) before the call, the compiler 1", onCompiler | withCaught},
+		{"compiler_cut_extra_caught", "caught 1 stop(s) before the call, the compiler 2", onCompiler | withCaught},
+		{"interpreter_cut_extra_caught", "caught 2 stop(s) before the call, the compiler 1", onCompiler | withCaught},
+		{"cut_missing_caught_both", "first external call is at 15:11", onCompiler | withCaught},
+		{"cut_extra_caught_both", "first external call is at 15:11", onCompiler | withCaught},
+		{"misfit_missing_caught", "not at the first call", onCompiler | withCaught},
+		{"misfit_extra_caught", "not at the first call", onCompiler | withCaught},
+		{"plain_missing_caught", "0 stop line(s) before the external call, expected 1", onCompiler | onInterp | withCaught},
+		{"plain_extra_caught", "2 stop line(s) before the external call, expected 1", onCompiler | onInterp | withCaught},
 	}
 	for _, tc := range cases {
 		source := []byte(fakeCallSource)
-		if tc.where&noCall != 0 {
-			source = []byte(fakeNoCallSource)
-		}
-		// The source that calls nothing has no first call.
 		firstCalls := fakeFirstCalls
 		if tc.where&noCall != 0 {
+			source = []byte(fakeNoCallSource)
+			// The source that calls nothing has no first call.
 			firstCalls = map[string]firstExternCall{}
+		} else if tc.where&withCaught != 0 {
+			source = []byte(fakeCaughtCallSource)
+			firstCalls = fakeCaughtFirstCalls
 		}
 		hdr, issues := parseTestHeader(source)
 		if len(issues) > 0 {
@@ -940,7 +1051,12 @@ func TestRunnerExternal(t *testing.T) {
 
 // fakeFirstCalls gives the first external call of fakeCallSource.
 var fakeFirstCalls = map[string]firstExternCall{
-	"10/sample.chi": {"13:11", "0\n"},
+	"10/sample.chi": {"13:11", "0\n", 0},
+}
+
+// fakeCaughtFirstCalls gives the first external call of fakeCaughtCallSource.
+var fakeCaughtFirstCalls = map[string]firstExternCall{
+	"10/sample.chi": {"15:11", "0\n", 1},
 }
 
 // laterVersionDir is a version after all others, which has external functions and
@@ -1063,6 +1179,9 @@ func TestFirstExternCalls(t *testing.T) {
 		}
 		if err := checkOutputStart(execResult{stdout: want.stdout}, hdr); err != nil {
 			t.Errorf("%s: %q is no start of the expected output: %v", relPath, want.stdout, err)
+		}
+		if want.caught < 0 || want.caught > len(hdr.caught) {
+			t.Errorf("%s: caught count %d is out of range for %d caught header line(s)", relPath, want.caught, len(hdr.caught))
 		}
 	}
 	for key, want := range firstExternCalls {
@@ -1226,9 +1345,73 @@ func TestRecordHelpers(t *testing.T) {
 	crash := "panic: runtime error: abs\n\ngoroutine 1 [running]:\nmain.main()\n"
 	good := "interp: a.chi:4:11: call of the external function absolute (abs): the interpreter calls no C function\n"
 	localMatch := "interp: a.chi:4:11: call of the external function abs (labs): the interpreter calls no C function\n"
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "abs"), "")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, hdr, "abs"), "crash trace")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "labs"), "does not report the external call")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "abs"), "does not report the external call")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "labs"), "")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, "sample.chi", hdr, "abs", 0), "")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, "sample.chi", hdr, "abs", 0), "crash trace")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, "sample.chi", hdr, "labs", 0), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, "sample.chi", hdr, "abs", 0), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, "sample.chi", hdr, "labs", 0), "")
+}
+
+// TestCaughtBeforeExternalCall checks what 15.3 asks of the stops that a program
+// catches before its first call of an external function: in the replay of the record
+// cut off there, and in the run of the interpreter without --replay.
+func TestCaughtBeforeExternalCall(t *testing.T) {
+	t.Parallel()
+	const (
+		first  = "stop[R0102] sample.chi:4:11: division by zero\n"
+		second = "stop[R0201] sample.chi:5:9: index out of range\n"
+		moved  = "stop[R0102] sample.chi:4:12: division by zero\n"
+		end    = "stop[R0601] sample.chi:4:11: no line left\n"
+		call   = "call of the external function absolute (abs)\n"
+	)
+	hdr := testHeader{kind: expectRun, stdout: "0\n", caught: []expectedError{
+		{code: "R0102", line: 4, column: 11},
+		{code: "R0201", line: 5, column: 9},
+	}}
+	mods := []programModule{{file: "sample.chi", src: []byte("extern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")}}
+	for _, tc := range []struct {
+		stderr string
+		want   int // the caught stops, or -1 if the replay fails
+	}{
+		{end, 0},
+		{first + end, 1},
+		{first + second + end, 2},
+		{second + end, -1},
+		{second + first + end, -1},
+		{moved + end, -1},
+		{first + second + second + end, -1},
+		{first + second, -1},
+		{first, -1},
+		{"", -1},
+	} {
+		place, n, err := checkStopAtCallWithCaught(tc.stderr, "sample.chi", mods, "abs", hdr.caught)
+		if tc.want < 0 {
+			if err == nil {
+				t.Errorf("replay accepted %q", tc.stderr)
+			}
+		} else if err != nil || n != tc.want || place != "4:11" {
+			t.Errorf("replay with %q = (%q, %d, %v), want 4:11 after %d", tc.stderr, place, n, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		stderr string
+		caught int
+		want   string
+	}{
+		{call, 0, ""},
+		{first + call, 1, ""},
+		{first + second + call, 2, ""},
+		{call, 1, "0 stop line(s) before the external call"},
+		{first + call, 0, "1 stop line(s) before the external call"},
+		{first + call, 2, "1 stop line(s) before the external call"},
+		{moved + call, 1, "does not start with"},
+		{second + call, 1, "does not start with"},
+		{first + second + second + call, 3, "3 stop line(s) before the external call"},
+		{first, 1, "no message on stderr"},
+		{call + first, 0, "not a single error line"},
+	} {
+		r := testRunner{kind: implInterp}
+		err := r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: tc.stderr}, "sample.chi", hdr, "abs", tc.caught)
+		checkErrSubstr(t, err, tc.want)
+	}
 }

@@ -1,0 +1,11 @@
+// rule: 33.1, 33.3, 33.7
+// expect: compile-error E4020 line 10 column 36
+struct Enemy {
+    hp: i64
+}
+
+fn main() {
+    let data: [12]u8 = zeroed()
+    var at: i64 = 0
+    let h: Option[Handle[Enemy]] = read_bytes(data, mut at)
+}

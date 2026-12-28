@@ -1,0 +1,18 @@
+// rule: 33.2, 33.3, 11.2
+// expect: stop R0504 line 16 column 9
+// stdout:
+// 12
+// end
+struct Best {
+    score: i64
+    seconds: f32
+}
+
+fn main() {
+    arena a(16) {
+        var data: List[u8] = alloc_list(mut a, 16)
+        append_bytes(mut data, Best{score: 250, seconds: 1.5})
+        print(data.len)
+        append_bytes(mut data, Best{score: 1, seconds: 1.5})
+    }
+}

@@ -1,0 +1,8 @@
+// rule: 34.2
+// expect: compile-error E4017 line 6 column 9
+
+fn main() {
+    arena storage(64) {
+        attempt(mut storage, missing(1))
+    }
+}

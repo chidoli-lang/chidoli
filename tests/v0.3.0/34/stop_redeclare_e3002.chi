@@ -1,0 +1,8 @@
+// rule: 34.1
+// expect: compile-error E3002 line 4 column 8
+
+struct Stop {
+    code: i64
+}
+
+fn main() {}

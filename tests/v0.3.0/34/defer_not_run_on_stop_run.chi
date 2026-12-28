@@ -1,0 +1,48 @@
+// rule: 34.4, 7.12
+// expect: run
+// caught: stop R0301 line 34 column 5
+// stdout:
+// err_defer
+// 10
+// none_defer
+// 10
+// before_stop
+// 10
+// end
+
+fn log_and_bump(x: mut i64, msg: ref str) {
+    print(msg)
+    x += 100
+}
+
+fn ret_err(x: mut i64) -> Result[i64, i64] {
+    defer log_and_bump(mut x, "err_defer")
+    x += 1
+    return Err(1)
+}
+
+fn ret_none(x: mut i64) -> Option[i64] {
+    defer log_and_bump(mut x, "none_defer")
+    x += 1
+    return None
+}
+
+fn do_stop(x: mut i64) -> i64 {
+    defer log_and_bump(mut x, "must_not_print")
+    print("before_stop")
+    x += 1
+    assert(false)
+    return 0
+}
+
+fn main() {
+    arena a(64) {
+        var x: i64 = 10
+        let r1 = attempt(mut a, ret_err(mut x))
+        print(x)
+        let r2 = attempt(mut a, ret_none(mut x))
+        print(x)
+        let r3 = attempt(mut a, do_stop(mut x))
+        print(x)
+    }
+}

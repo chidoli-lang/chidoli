@@ -1,0 +1,24 @@
+// rule: 33.1, 33.2
+// expect: run
+// stdout:
+// 4
+// 12
+// 1
+// 255
+// end
+fn main() {
+    arena a(32) {
+        // The room is compared with the bytes of the value, not with the most
+        // bytes that a value of its type can have.
+        var four: List[u8] = alloc_list(mut a, 4)
+        let none: Option[Vec3] = None
+        append_bytes(mut four, none)
+        print(four.len)
+        var twelve: List[u8] = alloc_list(mut a, 12)
+        let some: Option[i64] = Some(-1)
+        append_bytes(mut twelve, some)
+        print(twelve.len)
+        print(twelve[0])
+        print(twelve[11])
+    }
+}

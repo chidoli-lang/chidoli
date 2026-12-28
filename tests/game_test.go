@@ -255,21 +255,9 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specifications from Appendices H, I and (for v0.2.0) J.
+// Game sample specification from Appendices H, I and J of v0.2.0, the version
+// that the compiler implements.
 var gameSamples = []gameSampleSpec{
-	{
-		version: "v0.1.0",
-		files: []gameSampleFile{
-			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
-			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
-			{name: "draw.chi", appendix: "appendix-i-game-sample-screen.md"},
-			{name: "main.chi", appendix: "appendix-i-game-sample-screen.md"},
-			{name: "screen.c", appendix: "appendix-i-game-sample-screen.md"},
-		},
-		// Appendix H of v0.1.0: 321 frames, every tenth saved -> (321-1)/10 + 1 = 33.
-		wantStdout:   "4\n321\n50\n0\n27\n3458353707\n",
-		wantPictures: 33,
-	},
 	{
 		version: "v0.2.0",
 		files: []gameSampleFile{
@@ -356,8 +344,8 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the v0.1.0 (Appendices H and I) and v0.2.0 (Appendices
-// H, I and J) game samples, per rules 15.5, 15.8, 27.6, 29, 32 and 33:
+// TestGameSample tests the v0.2.0 (Appendices H, I and J) game sample, per
+// rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
 //   - builds and runs with --link screen.c, with --sanitize, and records/replays
@@ -365,7 +353,7 @@ func checkPPMFrame(name string, data []byte) error {
 //   - checks @noalloc marks, and that an arena in a function that update calls is E5018
 //   - checks screen_open returning NULL prints 4 and no screen
 //   - checks CHIDOLI_FRAMES writes every tenth picture as a valid P6 PPM file
-//   - for v0.2.0, checks going-back limits and Appendix J refused bytes
+//   - checks going-back limits and Appendix J refused bytes
 func TestGameSample(t *testing.T) {
 	r, listed, recVer := setupCHeaderTest(t)
 
@@ -578,10 +566,6 @@ func TestGameSample(t *testing.T) {
 				}
 			})
 
-			if sample.version != "v0.2.0" {
-				return
-			}
-
 			// Appendix J: going back further than the kept frames reach changes nothing.
 			// First go-back at frame 30 by 60 (only 30 kept) is ignored, leaving only
 			// the second go-back of 25 at frame 200.
@@ -659,4 +643,121 @@ func TestGameSample(t *testing.T) {
 			})
 		})
 	}
+}
+
+func extractSingleCodeBlock(t *testing.T, path string) (src string, prose string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	prose = string(raw)
+	const openFence = "```text\n"
+	const closeFence = "\n```\n"
+	i := strings.Index(prose, openFence)
+	if i < 0 {
+		t.Fatalf("missing ```text block in %s", path)
+	}
+	rest := prose[i+len(openFence):]
+	j := strings.Index(rest, "\n```")
+	if j < 0 {
+		t.Fatalf("unterminated ```text block in %s", path)
+	}
+	return rest[:j] + "\n", prose
+}
+
+func orderBookExpectations() (wantRun testHeader, wantShort testHeader) {
+	wantRun = testHeader{
+		kind: expectRun,
+		caught: []expectedError{
+			{code: "R0301", line: 40, column: 13},
+			{code: "R0506", line: 37, column: 13},
+			{code: "R0101", line: 50, column: 30},
+			{code: "R0301", line: 40, column: 13},
+			{code: "R0506", line: 37, column: 13},
+			{code: "R0101", line: 50, column: 30},
+		},
+		stdout: "40\n0\n0\n40\n4\n6\n13387340002287522798\ntrue\n",
+	}
+	wantShort = testHeader{
+		kind:   expectStop,
+		code:   "R0503",
+		line:   120,
+		column: 11,
+	}
+	return wantRun, wantShort
+}
+
+// TestOrderBookSampleInterp tests Appendix K (book.chi) on the reference interpreter.
+func TestOrderBookSampleInterp(t *testing.T) {
+	requireImplDir(t, "interpreter", "../interp/cmd/interp")
+	bin := buildInterp(t)
+	r := testRunner{kind: implInterp, bin: bin}
+
+	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.3.0", "appendix-k-order-book-sample.md"))
+	if !strings.Contains(prose, "13387340002287522798") {
+		t.Fatalf("Appendix K prose does not state expected checksum")
+	}
+	wantRun, wantShort := orderBookExpectations()
+
+	t.Run("run", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), src)
+		res := r.execCmd(dir, r.bin, "book.chi", "--virtual-clock")
+		if err := r.checkRuntime(res, "book.chi", wantRun); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("room_one_byte_short", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		shortSrc := replaceOnce(t, "Appendix K room arena", src, "arena room(1656) {", "arena room(1655) {")
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), shortSrc)
+		res := r.execCmd(dir, r.bin, "book.chi", "--virtual-clock")
+		if err := r.checkRuntime(res, "book.chi", wantShort); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestOrderBookSampleCompiler tests Appendix K (book.chi) on the compiler:
+// fmt --check, run with checksum and caught stops, and 1655-byte R0503.
+func TestOrderBookSampleCompiler(t *testing.T) {
+	r, _, _ := setupCHeaderTest(t)
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	req, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
+	if err != nil {
+		t.Fatalf("reading compiler conformance list: %v", err)
+	}
+	listed := req["v0.3.0/34/order_book_run.chi"]
+	if !listed && os.Getenv("CHIDOLI_RUN_ALL") != "1" {
+		t.Skip("v0.3.0/34/order_book_run.chi not listed in compiler/conformance.txt")
+	}
+
+	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.3.0", "appendix-k-order-book-sample.md"))
+	wantRun, wantShort := orderBookExpectations()
+
+	t.Run("fmt_and_run", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), src)
+		fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", "book.chi")
+		checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "book.chi"))
+		res := r.execCmd(dir, r.bin, "run", "book.chi", "--virtual-clock")
+		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "book.chi", wantRun))
+	})
+
+	t.Run("room_one_byte_short", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		shortSrc := replaceOnce(t, "Appendix K room arena", src, "arena room(1656) {", "arena room(1655) {")
+		writeCLIFile(t, filepath.Join(dir, "book.chi"), shortSrc)
+		res := r.execCmd(dir, r.bin, "run", "book.chi", "--virtual-clock")
+		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "book.chi", wantShort))
+	})
 }

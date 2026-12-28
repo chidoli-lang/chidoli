@@ -1109,7 +1109,7 @@ void level_close(struct File *file);
 		}{
 			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\n"}},
 			{"no_file", false, "", testHeader{kind: expectRun, stdout: "none\n"}},
-			{"too_long_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "none\n"}},
+			{"stops_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectStop, code: "R0301", line: 18, column: 5}},
 		} {
 			tc := tc
 			t.Run(tc.name, func(t *testing.T) {

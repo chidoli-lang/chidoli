@@ -1,0 +1,21 @@
+// rule: 32.3, 10.10
+// expect: run
+// stdout:
+// 1
+// end
+struct World {
+    tag: u8
+    p1: Pool[u8]
+    p2: Pool[i64]
+}
+
+fn main() {
+    arena a(440) {
+        var w = World{tag: 1, p1: alloc_pool(mut a, 3), p2: alloc_pool(mut a, 2)}
+        var s: Saves[World] = alloc_saves(mut a, w, 2)
+        save(mut s, 0, w)
+        w.tag = 2
+        restore(mut w, s, 0)
+        print(w.tag)
+    }
+}

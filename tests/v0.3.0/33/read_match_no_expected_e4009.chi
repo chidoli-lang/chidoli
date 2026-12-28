@@ -1,0 +1,10 @@
+// rule: 33.3, 5.16
+// expect: compile-error E4009 line 6 column 11
+fn main() {
+    let data: [2]u8 = [0, 1]
+    var at: i64 = 0
+    match read_bytes(data, mut at) {
+        Some(v) {}
+        None {}
+    }
+}

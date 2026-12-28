@@ -1,0 +1,16 @@
+// rule: 32.5, 8.8
+// expect: compile-error E5011 line 13 column 21
+struct World {
+    enemies: Pool[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{enemies: alloc_pool(mut a, 4)}
+        var one: Saves[Pool[i64]] = alloc_saves(mut a, world.enemies, 2)
+        save(mut one, 0, world.enemies)
+        for i in 0..world.enemies.rows.len {
+            restore(mut world.enemies, one, 0)
+        }
+    }
+}

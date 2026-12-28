@@ -127,6 +127,16 @@ func run(args []string, recordVersion string, requireReplay bool, opts interp.Ru
 	}
 
 	opts.VirtualClock = virtualClock
+	if opts.OnStop == nil {
+		opts.OnStop = func(stop *interp.StopError) {
+			path := filePath
+			if stop.File != "" {
+				path = stop.File
+			}
+			_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
+				stop.Code, path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+		}
+	}
 	return ExitCode(interp.Run(checked, opts), filePath, stderr)
 }
 

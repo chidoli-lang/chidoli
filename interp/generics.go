@@ -169,7 +169,7 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 				b.WriteString(tb.key)
 				return
 			}
-			if PrimitiveType(t.Name) != nil || t.Name == "str" || t.Name == "Arena" || VectorType(t.Name) != nil || LanesOrMaskType(t.Name) != nil {
+			if PrimitiveType(t.Name) != nil || t.Name == "str" || t.Name == "Arena" || t.Name == "Stop" || VectorType(t.Name) != nil || LanesOrMaskType(t.Name) != nil {
 				b.WriteString(t.Name)
 				return
 			}

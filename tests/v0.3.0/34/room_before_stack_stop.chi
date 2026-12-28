@@ -1,0 +1,26 @@
+// rule: 34.3, 34.11
+// expect: stop R0503 line 13 column 17
+
+fn huge(x: mut i64) -> i64 {
+    let pad: [4194304]u8 = zeroed()
+    x += 1
+    return x + i64(pad[0])
+}
+
+fn climb(a: mut Arena, x: mut i64, depth: i64) -> i64 {
+    let pad: [4194304]u8 = zeroed()
+    if depth == 0 {
+        let r = attempt(mut a, huge(mut x))
+        return i64(pad[0])
+    }
+    return climb(mut a, mut x, depth - 1) + i64(pad[0])
+}
+
+fn main() {
+    // 7 frames of climb (~8 MiB each) leave < 8 MiB, so huge() would stop with R0401,
+    // and mem(0) cannot hold the 8-byte room for mut x. By 34.3, R0503 goes first.
+    arena mem(0) {
+        var x: i64 = 0
+        let v = climb(mut mem, mut x, 6)
+    }
+}

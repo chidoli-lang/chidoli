@@ -1,0 +1,81 @@
+// rule: 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 16 column 5
+// stdout:
+// before_stop
+// 2000
+// true
+// 2000
+// end
+
+fn work(a: mut Arena, out_h: mut Option[Handle[i64]]) -> Result[i64, Handle[i64]] {
+    print("before_stop")
+    let t = clock_ns()
+    var p: Pool[i64] = alloc_pool(mut a, 2)
+    let h = insert(mut p, 1)
+    assert(false)
+    return Err(h)
+}
+
+fn make_pool_err(a: mut Arena) -> Result[i64, Handle[i64]] {
+    let t = clock_ns()
+    var p: Pool[i64] = alloc_pool(mut a, 2)
+    let h = insert(mut p, 1)
+    return Err(h)
+}
+
+fn is_none(o: Option[i64]) -> bool {
+    match o {
+        Some(v) {
+            return false
+        }
+        None {
+            return true
+        }
+    }
+}
+
+fn main() {
+    arena att(128) {
+        arena work_a(128) {
+            let t0 = clock_ns()
+            var dummy: Option[Handle[i64]] = None
+            match attempt(mut att, work(mut work_a, mut dummy)) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    assert(stop.code == 301)
+                }
+            }
+            let t1 = clock_ns()
+            // Virtual clock steps by 1000 per call (10.4): t0=0, work()=1000, t1=2000.
+            assert(t1 - t0 == 2000)
+            print(t1 - t0)
+
+            // Allocate a pool in discarded attempt (returning Err with its handle), then allocate a new pool after.
+            // Pool id is NOT put back, so old handle must not match the new pool!
+            match attempt(mut att, make_pool_err(mut work_a)) {
+                Ok(res) {
+                    match res {
+                        Ok(v) {
+                            assert(false)
+                        }
+                        Err(old_h) {
+                            var p2: Pool[i64] = alloc_pool(mut work_a, 2)
+                            let h2 = insert(mut p2, 1)
+                            print(old_h != h2 and is_none(get(p2, old_h)))
+                        }
+                    }
+                }
+                Err(stop) {
+                    assert(false)
+                }
+            }
+            let t2 = clock_ns()
+            // Virtual clock after Err discard: t1=2000, make_pool_err()=3000, t2=4000.
+            assert(t2 - t1 == 2000)
+            print(t2 - t1)
+        }
+    }
+}
