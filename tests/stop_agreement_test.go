@@ -130,15 +130,16 @@ func TestCompilerStopAgreement(t *testing.T) {
 		}
 		hasStops := hdr.kind == expectStop || len(hdr.caught) > 0
 		wantCut, hasCut := (testRunner{}).firstCall(relPath)
-		hasRecord := hasCut
-		if hasStops && !hasRecord {
+		hasExtern := false
+		if hasStops && !hasCut {
 			modules, err := loadProgramModules(relPath, raw)
 			if err != nil {
 				t.Fatalf("loading modules of %s: %v", relPath, err)
 			}
-			hasRecord = programDeclaresExtern(modules)
+			hasExtern = programDeclaresExtern(modules)
 		}
-		if !hasStops && !hasRecord {
+		recordSub := recordAgreementSubtest(hasStops, hasCut, hasExtern)
+		if !hasStops && recordSub == "" {
 			continue
 		}
 		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
@@ -192,12 +193,8 @@ func TestCompilerStopAgreement(t *testing.T) {
 		// Rule 14.11, 15.3: also compare recording runs, full replays, and
 		// (when the program reaches an external call) the R0601 stop of a
 		// replay cut before the first external call across builds.
-		if hasRecord {
-			sub := "/record_replay"
-			if hasCut {
-				sub = "/cut_replay"
-			}
-			t.Run(relPath+sub, func(t *testing.T) {
+		if recordSub != "" {
+			t.Run(relPath+recordSub, func(t *testing.T) {
 				t.Parallel()
 				if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, hasCut, configs); err != nil {
 					if !listed {
@@ -209,6 +206,16 @@ func TestCompilerStopAgreement(t *testing.T) {
 		}
 	}
 	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
+}
+
+func recordAgreementSubtest(hasStops, hasCut, hasExtern bool) string {
+	if hasCut {
+		return "/cut_replay"
+	}
+	if hasStops && hasExtern {
+		return "/record_replay"
+	}
+	return ""
 }
 
 func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr testHeader, wantCut firstExternCall, hasCut bool, configs []compilerConfig) error {
@@ -257,8 +264,12 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 			t.Fatalf("%s: wantCut.caught (%d) exceeds header caught count (%d)", relPath, wantCut.caught, len(hdr.caught))
 		}
 		cutHdr.caught = hdr.caught[:wantCut.caught]
-	} else if _, cName := cutBeforeFirstCall(string(recRaws[0])); cName != "" {
-		return fmt.Errorf("%s: the record has a call of %s, but the program is not in firstExternCalls (15.3)", relPath, cName)
+	} else {
+		for i, cfg := range configs {
+			if _, cName := cutBeforeFirstCall(string(recRaws[i])); cName != "" {
+				return fmt.Errorf("%s (%s): the record has a call of %s, but the program is not in firstExternCalls (15.3)", relPath, cfg.name, cName)
+			}
+		}
 	}
 	fullRuns := make([]stopRun, 0, len(configs))
 	cutRuns := make([]stopRun, 0, len(configs))
@@ -746,6 +757,44 @@ exit 2
 		checkErrSubstr(t, err, "not in firstExternCalls")
 	})
 
+	t.Run("unlisted_call_in_second_build_fails_before_replay", func(t *testing.T) {
+		t.Parallel()
+		secondCall := filepath.Join(t.TempDir(), "fake-stop-second-call")
+		const secondScript = `#!/bin/sh
+case " $* " in
+    *" --record run.rec "*)
+        if [ "$CC" = "fake-clang-san-call" ]; then
+            printf 'chidoli-record v0.3.0\nprogram 00\ncall abs 1\n' > run.rec
+        else
+            printf 'chidoli-record v0.3.0\nprogram 00\n' > run.rec
+        fi
+        printf '1\n'
+        printf 'stop[R0102] sample.chi:11:22: division by zero\n' >&2
+        exit 101
+        ;;
+    *" --replay run.rec "*)
+        printf 'replay should not run when a record has an unexpected call\n' >&2
+        exit 2
+        ;;
+esac
+printf 'unexpected args: %s\n' "$*" >&2
+exit 2
+`
+		syscall.ForkLock.RLock()
+		err := os.WriteFile(secondCall, []byte(secondScript), 0o755)
+		syscall.ForkLock.RUnlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs := []compilerConfig{
+			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+			{name: "clang --sanitize", cc: "fake-clang-san-call", sanitize: sanitizeUBSan, timeout: processTimeout},
+		}
+		err = runCutReplayAgreement(t, secondCall, relPath, raw, hdr, firstExternCall{}, false, configs)
+		checkErrSubstr(t, err, "clang --sanitize")
+		checkErrSubstr(t, err, "not in firstExternCalls")
+	})
+
 	t.Run("replay_stderr_mismatch_fails", func(t *testing.T) {
 		t.Parallel()
 		configs := []compilerConfig{
@@ -755,4 +804,28 @@ exit 2
 		err := runCutReplayAgreement(t, bin, relPath, raw, hdr, firstExternCall{}, false, configs)
 		checkErrSubstr(t, err, "(replay)")
 	})
+}
+
+func TestRecordAgreementSubtest(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		hasStops  bool
+		hasCut    bool
+		hasExtern bool
+		want      string
+	}{
+		{"extern_with_first_call_and_stops", true, true, true, "/cut_replay"},
+		{"extern_with_first_call_no_stops", false, true, true, "/cut_replay"},
+		{"extern_without_first_call_and_stops", true, false, true, "/record_replay"},
+		{"extern_without_first_call_no_stops", false, false, true, ""},
+		{"no_extern_with_stops", true, false, false, ""},
+		{"no_extern_no_stops", false, false, false, ""},
+	}
+	for _, tc := range cases {
+		if got := recordAgreementSubtest(tc.hasStops, tc.hasCut, tc.hasExtern); got != tc.want {
+			t.Errorf("%s: recordAgreementSubtest(%v, %v, %v) = %q, want %q",
+				tc.name, tc.hasStops, tc.hasCut, tc.hasExtern, got, tc.want)
+		}
+	}
 }

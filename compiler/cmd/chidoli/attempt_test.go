@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -665,6 +667,50 @@ int main(void) {
 	}
 }
 
+// 10.10, 34.5. A caught stop does not return the last pool ID.
+func TestAttemptDoesNotReusePoolID(t *testing.T) {
+	const source = `fn stop_after_pool(a: mut Arena) -> i64 {
+    var p: Pool[u8] = alloc_pool(mut a, 1)
+    assert(false)
+    return p.rows.len
+}
+
+fn main() {
+    arena storage(24) {
+        arena scratch(8) {
+            let r = attempt(mut scratch, stop_after_pool(mut storage))
+            var p: Pool[u8] = alloc_pool(mut storage, 1)
+            print(p.rows.len)
+        }
+    }
+}
+`
+	dir := t.TempDir()
+	file := filepath.Join(dir, "pool-id.c")
+	_, path := buildProgram(t, source, "--emit-c", file)
+	code, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after, ok := strings.Cut(string(code), "static uint32_t chd_pools_made;")
+	if !ok {
+		t.Fatal("missing pool counter")
+	}
+	testFile(t, file, before+"static uint32_t chd_pools_made = UINT32_MAX - 1;"+after, 0600)
+	exe := filepath.Join(dir, "instrumented")
+	var stderr bytes.Buffer
+	if _, err := interrupts(nil).compileC(compilerName(), file, exe, true, &stderr); err != nil {
+		t.Fatalf("%v: %s", err, &stderr)
+	}
+	out, err := exec.Command(exe).CombinedOutput()
+	want := "stop[R0301] " + path + ":3:5: assertion failed\n" +
+		"stop[R0507] " + path + ":11:31: no pool id left\n"
+	checkExit(t, err, 101)
+	if string(out) != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
 // 11.8, 34.9. The three reports plus 16 bytes each fit exactly.
 func TestAttemptReports(t *testing.T) {
 	const a = "chd_attempt_2_chdu_run"
@@ -685,6 +731,108 @@ func TestAttemptReports(t *testing.T) {
 		if err != nil || (len(failures) == 0) != tc.pass || len(failures) > 0 && failures[0].name != "chdu_run" {
 			t.Fatalf("%q: %v %v", tc.report, failures, err)
 		}
+	}
+}
+
+// The first compilation inlines the helpers of a snapshot with the flags of a
+// real build, which lower Clang's limit for inlining.
+func TestAttemptHelpersInlined(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+set -eu
+"$REAL_CC" "$@"
+if [ "$1" = --version ]; then exit; fi
+while [ "$1" != -o ]; do shift; done
+cat "$2"*.su >> reports
+`, 0700))
+	path := testFile(t, "program.chi", "fn step(x: mut i64) -> i64 {\n    x += 1\n    return x\n}\n\nfn main() {\n    arena a(16) {\n        var x = 0\n        let r = attempt(mut a, step(mut x))\n        print(x)\n    }\n}\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", path, "-o", "out", "--no-cache"}, &stderr); code != 0 {
+		t.Fatalf("build exit %d, stderr %q", code, &stderr)
+	}
+	reports, err := os.ReadFile("reports")
+	if err != nil || !bytes.Contains(reports, []byte(":chd_attempt_")) {
+		t.Fatalf("no report of the attempt: %v\n%s", err, reports)
+	}
+	if line := regexp.MustCompile(`(?m)^.*:chd_(room|snapshot_part)[.\t].*$`).Find(reports); line != nil {
+		t.Errorf("a helper is out of line: %s", line)
+	}
+}
+
+// Rules 11.8 and 34.9. The third compilation must fit many snapshots even
+// when the attempt functions are marked unoptimized.
+func TestAttemptManyMutStackRetry(t *testing.T) {
+	var source, params, args strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&params, "    m%d: mut Map[i64, i64],\n", i)
+		fmt.Fprintf(&args, "            mut m%d,\n", i)
+	}
+	fmt.Fprintf(&source, "fn f(\n%s) -> i64 {\n    return 0\n}\n\nfn go(\n    s: mut Arena,\n%s) {\n", &params, &params)
+	for i := range 8 {
+		fmt.Fprintf(&source, "    let r%d = attempt(\n        mut s,\n        f(\n%s        ),\n    )\n", i, &args)
+	}
+	source.WriteString("}\n\nfn main() {}\n")
+	for _, mode := range []string{"plain", "sanitize"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("REAL_CC", compilerName())
+			t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
+printf x >> calls
+case "$TMPDIR" in
+    */retry/retry)
+        "$REAL_CC" "$@"
+        while [ "$1" != -o ]; do shift; done
+        report="$2.su"
+        if [ ! -f "$report" ]; then report="$2-program.su"; fi
+        cp "$report" final.su
+        ;;
+    *)
+        while [ "$1" != -o ]; do source=$1; shift; done
+        {
+            printf 'program.c:1:chdu_go\t1000000\tstatic\n'
+            for name in chdu_f chdu_main $(sed -n 's/^static .* void \(chd_attempt_[0-9]*_chdu_go\)(.* {$/\1/p' "$source"); do
+                printf 'program.c:1:%s\t16\tstatic\n' "$name"
+            done
+        } > "$2.su"
+        ;;
+esac
+`, 0700))
+			path := testFile(t, "program.chi", source.String(), 0600)
+			flags := []string{"build", path, "-o", "out", "--no-cache"}
+			if mode == "sanitize" {
+				flags = append(flags, "--sanitize")
+			}
+			var stderr bytes.Buffer
+			code := run(flags, &stderr)
+			report, err := os.ReadFile("final.su")
+			if err != nil {
+				t.Fatalf("build exit %d, stderr %q, report: %v", code, &stderr, err)
+			}
+			requireFileContents(t, "calls", "xxx")
+			records := regexp.MustCompile(`(?m):(?:chdu_go|chd_attempt_[0-9]+_chdu_go)(?:\.[^\t]+)?\t([0-9]+)\t`).FindAllSubmatch(report, -1)
+			if len(records) < 9 {
+				t.Fatalf("missing stack reports for go or its attempts:\n%s", report)
+			}
+			total, largestAttempt := 0, 0
+			for _, record := range records {
+				size, err := strconv.Atoi(string(record[1]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				total += size + 16
+				if bytes.HasPrefix(record[0], []byte(":chd_attempt_")) {
+					largestAttempt = max(largestAttempt, size)
+				}
+			}
+			const limit = 76864 // Four times the cost of go in this fixture.
+			t.Logf("third compilation: %d bytes including report overhead, limit %d, largest attempt frame %d bytes", total, limit, largestAttempt)
+			if code != 0 || total > limit {
+				t.Fatalf("build exit %d, frame total %d, stderr %q", code, total, &stderr)
+			}
+		})
 	}
 }
 

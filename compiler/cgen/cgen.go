@@ -134,7 +134,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	// Registration selects the optional runtime sections, which must
 	// precede the streamed typedefs.
-	runtime, entry := g.runtime()
+	runtime, entry := g.runtime(len(singleLoops) != 0)
 	const initGlobals = "static void chd_init_globals(void) {\n"
 	g.collectRuntimeSymbols(runtime, entry, initGlobals)
 	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
