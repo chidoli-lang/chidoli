@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +52,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, appG, appH, mod10k, lanes1k, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, mod10k, lanes1k, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -69,6 +71,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appG = w
 		case "Appendices H and I":
 			appH = w
+		case "Appendices H to J":
+			appHToJ = w
 		case "Modules 10,000":
 			mod10k = w
 		case "Lanes 1,000":
@@ -88,7 +92,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix E", appE},
 		{"Appendix F", appF},
 		{"Appendix G", appG},
-		{"Appendices H and I", appH},
+		{"Appendices H to J", appHToJ},
 		{"Modules 10,000", mod10k},
 		{"Lanes 1,000", lanes1k},
 	} {
@@ -102,18 +106,21 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			t.Fatalf("%s must not be in a linearity group, got %q", tc.name, tc.w.group)
 		}
 	}
+	if appH == nil || appH.measureC || appH.group != "" {
+		t.Fatal("Appendices H and I (v0.1.0) must stay unmeasured for item 4 and outside linearity groups")
+	}
 	if late == nil || late.measureC {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
-	// Appendix F, Appendices H and I, and Modules 10,000 sum source bytes across all module files.
+	// Appendix F, Appendices H to J, and Modules 10,000 sum source bytes across all module files.
 	for _, tc := range []struct {
 		name  string
 		w     *workload
 		files []gen.File
 	}{
 		{"Appendix F", appF, gen.AppendixF()},
-		{"Appendices H and I", appH, gen.AppendixH()},
+		{"Appendices H to J", appHToJ, gen.AppendixHToJ()},
 		{"Modules 10,000", mod10k, gen.Modules(10000)},
 	} {
 		wantBytes := 0
@@ -140,6 +147,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appF.netC = appF.srcBytes()
 	appG.netC = appG.srcBytes()
 	appH.netC = appH.srcBytes()
+	appHToJ.netC = appHToJ.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
 	lanes1k.netC = lanes1k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
@@ -200,7 +208,7 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 	}
 	want := []string{
 		"Appendix A", "Appendix B", "Appendix C", "Appendix D",
-		"Appendix E", "Appendix F", "Appendix G", "Appendices H and I",
+		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J",
 		"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000",
 		"LongFunction 300", "LongFunction 3,000",
 		"SliceLoops 125", "SliceLoops 250",
@@ -209,7 +217,7 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("measureC workloads =\n got %q\nwant %q", got, want)
 	}
-	wantUnmeasured := []string{"LateError 10,000"}
+	wantUnmeasured := []string{"LateError 10,000", "Appendices H and I"}
 	if !reflect.DeepEqual(unmeasured, wantUnmeasured) {
 		t.Fatalf("unmeasured workloads = %q, want %q", unmeasured, wantUnmeasured)
 	}
@@ -608,7 +616,8 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, "", 1},
 		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, "level.c", 3},
 		"Appendix G":         {"3: Build Appendix G", 0, 0, "", false, "", 1},
-		"Appendices H and I": {"3: Build Appendices H and I", 300 * time.Millisecond, 0, "", true, "screen.c", 4},
+		"Appendices H and I": {"3: Build Appendices H and I", 0, 0, "", true, "screen.c", 4},
+		"Appendices H to J":  {"3: Build Appendices H to J", 300 * time.Millisecond, 0, "", true, "screen.c", 5},
 		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", 1},
 		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", 1},
 		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", 1},
@@ -643,7 +652,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J",
 		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -657,7 +666,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		byName[w.name] = w
 	}
 	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -672,7 +681,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want = []string{"Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -761,28 +770,131 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 	}
 	for _, fam := range families {
 		t.Run(fam.name, func(t *testing.T) {
-			for i, name := range fam.members {
+			for _, name := range fam.members {
 				if byName[name] == nil {
 					t.Fatalf("workload %q missing", name)
 				}
-				for _, w := range ws {
-					w.netC = w.srcBytes() * 10
-				}
-				// Make this member super-linear against the rest of its family:
-				// halve the smallest member (so larger ones grow 2x) or double
-				// any larger member (so it grows 2x over smaller ones).
-				if i == 0 {
-					byName[name].netC = byName[name].srcBytes() * 5
-				} else {
-					byName[name].netC = byName[name].srcBytes() * 20
-				}
-				got, missed, undef := maxCLinearity(ws)
-				if !missed || undef || got < 1.99 || got > 2.01 {
-					t.Fatalf("%s (%s): maxCLinearity = %.3f (missed=%v undef=%v), want 2.000 (missed=true undef=false)",
-						fam.name, name, got, missed, undef)
+			}
+			// For every ordered pair (a, b) with a < b in the family, set netC
+			// ratios so that ONLY (a, b) exceeds 1.2: r_a = 10, r_b = 13
+			// (13/10 = 1.3), and every other member has r = 11 (at most
+			// 13/11 = 1.182 <= 1.2). Leaving any pair out drops maxCLinearity
+			// below 1.2 and flips missed to false.
+			for a := 0; a < len(fam.members); a++ {
+				for b := a + 1; b < len(fam.members); b++ {
+					for _, w := range ws {
+						w.netC = w.srcBytes() * 11
+					}
+					byName[fam.members[a]].netC = byName[fam.members[a]].srcBytes() * 10
+					byName[fam.members[b]].netC = byName[fam.members[b]].srcBytes() * 13
+					got, missed, undef := maxCLinearity(ws)
+					if !missed || undef || got < 1.29 || got > 1.31 {
+						t.Fatalf("%s (%s -> %s): maxCLinearity = %.3f (missed=%v undef=%v), want 1.300 (missed=true undef=false)",
+							fam.name, fam.members[a], fam.members[b], got, missed, undef)
+					}
 				}
 			}
 		})
+	}
+}
+
+// TestSampleTargetMatchesVersionInREADME checks that the 300 ms sample target
+// (D26, 3) is on the game sample of the version named in bench/README.md.
+func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`Chidoli (v\d+\.\d+\.\d+)`).FindSubmatch(readme)
+	if m == nil {
+		t.Fatal("bench/README.md does not name a Chidoli version")
+	}
+	version := string(m[1])
+
+	var sample *workload
+	for _, w := range buildWorkloads() {
+		if w.buildTarget == target3Sample {
+			if sample != nil {
+				t.Fatalf("multiple workloads have target3Sample: %q and %q", sample.name, w.name)
+			}
+			sample = w
+		}
+	}
+	if sample == nil {
+		t.Fatal("no workload has target3Sample")
+	}
+
+	specDir := filepath.Join("..", "..", "spec", version)
+	matches, err := filepath.Glob(filepath.Join(specDir, "appendix-[h-z]-*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(matches)
+	if len(matches) == 0 {
+		t.Fatalf("no game sample appendices found in %s", specDir)
+	}
+
+	// Extract every named code block (`name.chi` or `name.c`) from the version's
+	// game sample appendices.
+	wantChi := map[string][]byte{}
+	wantC := map[string][]byte{}
+	reFile := regexp.MustCompile("`([a-z0-9_]+\\.(?:chi|c))`")
+	for _, path := range matches {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		var pendingName string
+		inFence := false
+		var buf bytes.Buffer
+		for _, line := range lines {
+			if !inFence {
+				if strings.HasPrefix(line, "```") {
+					inFence = true
+					buf.Reset()
+					continue
+				}
+				if fm := reFile.FindStringSubmatch(line); fm != nil {
+					pendingName = fm[1]
+				}
+				continue
+			}
+			if line == "```" {
+				inFence = false
+				if strings.HasSuffix(pendingName, ".chi") {
+					wantChi[pendingName] = append([]byte(nil), buf.Bytes()...)
+				} else if strings.HasSuffix(pendingName, ".c") {
+					wantC[pendingName] = append([]byte(nil), buf.Bytes()...)
+				}
+				pendingName = ""
+				continue
+			}
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+		}
+	}
+
+	if len(sample.files) != len(wantChi) {
+		t.Fatalf("target3Sample workload %q has %d .chi files, want %d from spec/%s",
+			sample.name, len(sample.files), len(wantChi), version)
+	}
+	for _, f := range sample.files {
+		want, ok := wantChi[f.Name]
+		if !ok {
+			t.Fatalf("target3Sample workload %q has unexpected file %q for spec/%s", sample.name, f.Name, version)
+		}
+		if !bytes.Equal(f.Src, want) {
+			t.Fatalf("target3Sample workload %q file %s differs from spec/%s", sample.name, f.Name, version)
+		}
+	}
+	if len(wantC) == 1 {
+		for name, want := range wantC {
+			if sample.linkFile != name || !bytes.Equal(sample.link, want) {
+				t.Fatalf("target3Sample workload %q link file %q differs from %s in spec/%s",
+					sample.name, sample.linkFile, name, version)
+			}
+		}
 	}
 }
 
