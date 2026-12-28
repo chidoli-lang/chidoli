@@ -158,7 +158,7 @@ the rows in use have to be copied, of a pool also every slot that was ever used;
 ([v0.2.0](syntax-v0.2.0.md#what-it-costs)). `runtime.md` says that large arrays are not passed around by copy, and that stays the advice:
 a phase over a large state takes it as `ref`, puts its changes into a list, and a second, small phase
 applies them; or one attempt covers a whole batch. An implementation may keep only what changes. A new workload measures all this. D19's 1.05x holds
-for it too, against checked C that can also go on after a stop it catches (#1151).
+for it too, against checked C that recovers from stops (#1151).
 
 ## Allocation that can fail
 
