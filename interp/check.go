@@ -77,6 +77,7 @@ type checker struct {
 	floatCache   map[floatCacheKey]floatCacheVal
 	arrayLens    map[Expr]int64
 	formalTypes  map[formalTypeKey]*formalTypeEntry
+	byteTypes    map[*Type]bool
 	useTokens    int
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
@@ -94,6 +95,13 @@ func qualModName(modName, name string) string {
 		return name
 	}
 	return modName + "." + name
+}
+
+func (c *checker) isByteType(t *Type) bool {
+	if c.byteTypes == nil {
+		c.byteTypes = make(map[*Type]bool)
+	}
+	return t.isByteType(c.byteTypes)
 }
 
 func (c *checker) lookupMod(modName string, pos Pos) *Module {
@@ -2224,7 +2232,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			pos := exprPos(args[1])
 			failf("E4001: append_bytes() value is not a value type at %d:%d", pos.Line, pos.Col)
 		}
-		if !vt.IsByteType() {
+		if !c.isByteType(vt) {
 			failf("E4020: append_bytes() value is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 	case CallReadBytes:
@@ -2234,7 +2242,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if expected.Kind != TyOption {
 			failf("E4001: read_bytes() with non-Option expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
-		if !expected.Elem.IsByteType() {
+		if !c.isByteType(expected.Elem) {
 			failf("E4020: read_bytes() element type is not a byte type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected

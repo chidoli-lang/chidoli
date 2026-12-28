@@ -694,18 +694,17 @@ func (t *Type) IsByteType() bool {
 	return t.isByteType(map[*Type]bool{})
 }
 
-// isByteType looks at each type once: seen holds those that are byte types.
+// isByteType looks at each type once: seen caches both byte types and
+// non-byte types.
 func (t *Type) isByteType(seen map[*Type]bool) bool {
 	if t == nil {
 		return false
 	}
-	if seen[t] {
-		return true
+	if ok, known := seen[t]; known {
+		return ok
 	}
 	ok := t.partsHaveBytes(seen)
-	if ok {
-		seen[t] = true
-	}
+	seen[t] = ok
 	return ok
 }
 
