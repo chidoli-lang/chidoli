@@ -166,6 +166,10 @@ if [ -z "$source" ]; then
     test "$#" = 3 && test "$3" = -lm
     test "$linked" = yes
     printf x >> final-link-calls
+    case "$RETRY" in
+        link-error) echo 'link error' >&2; exit 1 ;;
+        link-message) echo 'link message' >&2 ;;
+    esac
     cp "$object" "$2"
     exit 0
 fi
@@ -189,6 +193,7 @@ else
     report="$2.su"
 fi
 printf x >> calls
+if [ "$RETRY" = all-warn ]; then echo 'compiler warning' >&2; fi
 printf 'p.chi:1:chdu_f\t16\tstatic\np.chi:2:chdu_h\t16\tstatic\np.chi:3:chdu_main\t16\tstatic\n' > "$report"
 printf 'p.chi:4:chdu_ext\t16384\tstatic\n' >> "$report"
 printf 'p.chi:5:chdu_k\t16\tstatic\n' >> "$report"
@@ -214,8 +219,11 @@ case "$TMPDIR" in
             printf '%s:1:chdu_f.cold\t4096\tstatic\n' "$source" >> "$report"
             echo 'retry warning' >&2
             ;;
+        all-warn)
+            printf 'p.chi:1:chdu_f.cold\t4096\tstatic\n' >> "$report"
+            ;;
         compiler-error) echo 'retry diagnostic' >&2; exit 1 ;;
-        warning) echo 'retry warning' >&2 ;;
+        warning|link-error|link-message) echo 'retry warning' >&2 ;;
         signal) kill -TERM "$PPID"; while :; do :; done ;;
     esac
     output=retry
@@ -324,6 +332,42 @@ func TestStackRetryOutcomes(t *testing.T) {
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("temporary files after retry: %v, %v", entries, err)
 			}
+		})
+	}
+}
+
+// Rule 11.8. Only the last compilation's warning precedes the frame error.
+func TestStackRetryLastDiagnostics(t *testing.T) {
+	setupStackRetry(t)
+	t.Setenv("RETRY", "all-warn")
+	var stderr bytes.Buffer
+	code := run([]string{"build", "p.chi", "-o", "out"}, &stderr)
+	const want = "compiler warning\ninternal error: C stack frames for chdu_f exceed their limit (adding chdu_f.cold: 4096 bytes plus 16 to 32 bytes, limit 1024)\n"
+	if code != 3 || stderr.String() != want {
+		t.Fatalf("exit %d, stderr %q, want exit 3 and %q", code, &stderr, want)
+	}
+	requireFileContents(t, "calls", "xxx")
+}
+
+// Rule 14.9. Preserve diagnostic order on link failure and suppress generated
+// C warnings on link success.
+func TestStackRetryLinkDiagnostics(t *testing.T) {
+	for _, mode := range []string{"link-error", "link-message"} {
+		t.Run(mode, func(t *testing.T) {
+			setupStackRetry(t)
+			t.Setenv("RETRY", mode)
+			var stderr bytes.Buffer
+			code := run([]string{"build", "p.chi", "-o", "out", "--link", "link.c"}, &stderr)
+			wantCode, want := 0, "link message\n"
+			if mode == "link-error" {
+				wantCode = 2
+				want = fmt.Sprintf("retry warning\nlink error\nusage error: C compiler %q: exit status 1\n", os.Getenv("CC"))
+			}
+			if code != wantCode || stderr.String() != want {
+				t.Fatalf("exit %d, stderr %q, want exit %d and %q", code, &stderr, wantCode, want)
+			}
+			requireFileContents(t, "calls", "xxx")
+			requireFileContents(t, "final-link-calls", "x")
 		})
 	}
 }

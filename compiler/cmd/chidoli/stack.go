@@ -25,6 +25,15 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		return interrupted, err, nil
 	}
 	diagnostics, _ := stderr.(*compilerDiagnostics)
+	var output, linkOutput bytes.Buffer
+	defer func() {
+		if interrupted != 0 || err != nil || stackErr != nil {
+			output.WriteTo(stderr)
+		}
+		if _, writeErr := linkOutput.WriteTo(stderr); writeErr != nil && interrupted == 0 && err == nil {
+			err = fmt.Errorf("C compiler %q: %w", cc, writeErr)
+		}
+	}()
 	// compile compiles source and checks its frames. With link inputs it makes
 	// only an object, which finish links; otherwise it makes image.
 	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
@@ -51,7 +60,12 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	// 11.8 speaks of: it is the same with and without the marks.
 	finish := func(object, image string) (int, error, error) {
 		if object != "" {
-			interrupted, err := signals.linkC(cc, object, exe, stderr, linkFlags, inputs)
+			linkDiagnostics := stderr
+			if output.Len() != 0 {
+				// On failure, the generated C warnings must precede the link output.
+				linkDiagnostics = &linkOutput
+			}
+			interrupted, err := signals.linkC(cc, object, exe, linkDiagnostics, linkFlags, inputs)
 			return interrupted, err, nil
 		}
 		if image != exe {
@@ -92,13 +106,8 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		}
 	}
 	original, image := source, exe
-	var output bytes.Buffer
-	defer func() {
-		if interrupted != 0 || err != nil || stackErr != nil {
-			output.WriteTo(stderr)
-		}
-	}()
 	for attempt := range 3 {
+		output.Reset()
 		object, failures, interrupted, err, stackErr := compile(source, image, &output)
 		if interrupted != 0 || err != nil || stackErr != nil {
 			return interrupted, err, stackErr
