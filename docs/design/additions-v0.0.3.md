@@ -118,7 +118,7 @@ addition may only find the cause.
 
 Not in v0.0.3 (#274) nor v0.0.4 (#276), whose sample relates elements
 through handles. Reconsidered when a sample passes indices of fixed-size
-arrays between functions (next: the SoA of v0.0.5).
+arrays of two kinds between functions (#661).
 
 An index is an ordinary integer, so the index of an enemy can read the array
 of bullets, and each use of an index is checked again. A `distinct` type with a
