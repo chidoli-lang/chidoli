@@ -163,9 +163,11 @@ jobs:
   # The compile time is also measured in turns with that of the last passing
   # nightly (a pull request: with main); a reproduced slowdown fails
   # (status 3), and so does a benchmark that cannot measure (status 2). See
-  # docs/design/compile-time.md and bench/README.md. The run-time benchmark
-  # only reports.
-  bench:
+  # docs/design/compile-time.md and bench/README.md. Comparing two versions
+  # takes about ten minutes, and a suspected slowdown is measured once more, so
+  # this job has a longer limit than others ("Keeping CI fast" in
+  # docs/workflow.md, #1080).
+  compile-time:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
@@ -173,10 +175,10 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'bench'))
     # A new push to a pull request cancels the run it replaces.
     concurrency:
-      group: bench-${{ github.event.pull_request.number || github.run_id }}
+      group: compile-time-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       actions: read   # the results and commits of earlier nightly runs
@@ -260,6 +262,24 @@ jobs:
           name: compile-time
           path: ${{ runner.temp }}/compile-time.json
           if-no-files-found: ignore
+
+  # What the generated programs need beside C. It only reports.
+  run-time:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'bench') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench'))
+    # A new push to a pull request cancels the run it replaces.
+    concurrency:
+      group: run-time-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Run time
-        if: always()
         run: go run ./bench/runtime >> "$GITHUB_STEP_SUMMARY"
