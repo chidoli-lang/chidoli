@@ -236,7 +236,10 @@ func (p *parser) patternBindingAt(i int) bool {
 
 func (p *parser) call(name ast.Reference, at ast.ExprAt) *ast.Call {
 	p.mark(p.next, TightBefore)
+	depth := p.indexDepth
+	p.indexDepth = 0
 	args := list(p, p.expect("("), ")", 0, p.argument)
+	p.indexDepth = depth
 	p.callCount++
 	return &ast.Call{ExprAt: at, Callee: name, Args: args, Close: p.tokens[p.next-1].Position}
 }

@@ -1,13 +1,63 @@
 package check
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 const resourceHelp = "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
+
+// 12.6, 34.10. Count the function sites read when formatting a route.
+func TestMemoryRouteSteps(t *testing.T) {
+	graph := make(memoryGraph)
+	var head *memoryFunction
+	for i := 1; i <= 1000; i++ {
+		node := graph.function(&ast.Function{Name: lexer.Token{Text: fmt.Sprintf("f%d", i)}})
+		if head == nil {
+			node.direct(memorySite{name: lexer.Token{Text: "arena"}})
+		} else {
+			head.addCaller(node, lexer.Position{Line: 1})
+		}
+		head = node
+	}
+	graph.reachSources(false)
+	site := memorySite{callee: head}
+	const want = "`f1000` calls `f999`, which calls `f998`, which calls `f997`, which calls …, which calls `f4`, which calls `f3`, which calls `f2`, which calls `f1`"
+	for _, tc := range []struct {
+		resources bool
+		help      string
+	}{
+		{true, want + "."},
+		{false, want + ", which calls `arena`."},
+	} {
+		steps := 0
+		if got := site.route(&ast.Program{}, 0, tc.resources, &steps); got != tc.help {
+			t.Errorf("got %q, want %q", got, tc.help)
+		}
+		if steps > 8 {
+			t.Errorf("read %d function sites, want at most 8", steps)
+		}
+	}
+}
+
+func TestCheckCallRejectsDuplicate(t *testing.T) {
+	tree := parse(t, "fn main() {\n    let now = clock_ns()\n}\n")
+	fn := tree.Decls[0].(*ast.Function)
+	call := fn.Body.Stmts[0].(*ast.Binding).Value.(*ast.Call)
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	c.function = functionContext{body: newBody(fn), locals: make(map[string]*local)}
+	c.bodyCall(call, nil, false)
+	defer func() {
+		if got := recover(); got != "each call must be checked once per body" {
+			t.Errorf("checking a call twice panicked with %v", got)
+		}
+	}()
+	c.bodyCall(call, nil, false)
+}
 
 // 34.1, 34.2, 34.7, 34.8, 34.10.
 func TestAttemptDiagnostics(t *testing.T) {
@@ -45,6 +95,10 @@ fn measure(file: ref File) -> i64 {
 
 fn fill(a: mut Arena) -> i64 {
     return 0
+}
+
+fn identity(n: i64) -> i64 {
+    return n
 }
 
 fn pay(total: mut i32, amounts: mut List[i32], amount: i32) -> Result[i32, i32] {
@@ -86,6 +140,7 @@ fn large() -> [16777216]u8 {
 		{"let x = attempt(mut storage, @show(Err(Stop{code: 1})))", "E4017", "Give the function a result"},
 		{"let x = attempt(mut storage, pay(@mut total, mut amounts, total))", "E5009", "Nothing else"},
 		{"let x = attempt(@mut storage, fill(mut storage))", "E5009", "Use another arena"},
+		{"let x = attempt(@mut storage, identity(fill(mut storage)))", "E5009", "Nothing else"},
 		{"@attempt(mut storage, missing(1))", "E4017", ""},
 		{"defer @attempt(mut storage, 1)", "E4017", ""},
 		{"let x = attempt(mut storage, @open_it(path))", "E4020", ""},
@@ -225,7 +280,7 @@ func TestWrongArityNestedCall(t *testing.T) {
 	}
 }
 
-// 34.7, 34.10. Only the expression open_f() uses a resource in load.
+// 34.7, 34.10. Both open_f() and None are resource expressions.
 func TestAttemptModuleHelp(t *testing.T) {
 	const lib = `resource File
 
@@ -249,12 +304,17 @@ pub fn load() -> i64 {
     return keep(open_f())
 }
 
+pub fn empty() -> i64 {
+    return keep(None)
+}
+
 pub fn relay() -> i64 {
     return load()
 }
 `
 	for _, tc := range []struct{ call, help string }{
 		{"lib.load()", resourceHelp},
+		{"lib.empty()", resourceHelp},
 		{"lib.relay()", resourceHelp + " `lib.relay` calls `lib.load`."},
 	} {
 		p := parse(t, "import lib\n\nfn main() {\n    arena a(0) {\n        let r = attempt(mut a, "+tc.call+")\n    }\n}\n")
