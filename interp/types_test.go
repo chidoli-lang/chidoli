@@ -1143,8 +1143,6 @@ fn main() {
 }
 
 func TestTypeEqualSharedDAG(t *testing.T) {
-	t.Parallel()
-
 	const depth = 20
 	build := func(leaf *Type) *Type {
 		cur := leaf
@@ -1164,10 +1162,29 @@ func TestTypeEqualSharedDAG(t *testing.T) {
 	if steps > maxSteps {
 		t.Fatalf("Equal took %d steps for depth %d, want <= %d", steps, depth, maxSteps)
 	}
+	allocs := testing.AllocsPerRun(5, func() {
+		if !a.Equal(b) {
+			t.Fatal("expected equal shared Result DAGs")
+		}
+	})
+	const maxAllocs = 50 // right ~5, nested Equal call ~6,208 at depth 20
+	if allocs > maxAllocs {
+		t.Fatalf("Equal did %.0f allocs/run for depth %d, want <= %d", allocs, depth, maxAllocs)
+	}
 
 	c := build(TypeI32)
 	if a.Equal(c) {
 		t.Fatal("expected unequal shared Result DAGs")
+	}
+
+	// Cache key must hold both sides: S == S1 must not cache S == S2.
+	s := NewResultType(TypeI64, TypeI64)
+	s1 := NewResultType(TypeI64, TypeI64)
+	s2 := NewResultType(TypeI64, TypeU64)
+	r1 := NewResultType(s, s)
+	r2 := NewResultType(s1, s2)
+	if r1.Equal(r2) || r2.Equal(r1) {
+		t.Fatal("expected Result[S, S] != Result[S1, S2] in both directions")
 	}
 
 	// Shared equal left sub-DAGs, differing only at one deep leaf on the right.

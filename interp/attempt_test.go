@@ -365,6 +365,46 @@ fn main() {
 	}
 }
 
+// TestAttemptStoppedPoolIDNotPutBack checks 10.10 and 34.5: a pool number
+// used in a stopped attempt is not given again after the stop.
+func TestAttemptStoppedPoolIDNotPutBack(t *testing.T) {
+	t.Parallel()
+
+	const src = `fn make_and_stop(a: mut Arena) -> i64 {
+    let p: Pool[i64] = alloc_pool(mut a, 0)
+    assert(false)
+    return 0
+}
+
+fn main() {
+    arena att(64) {
+        arena work(64) {
+            match attempt(mut att, make_and_stop(mut work)) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            let p: Pool[i64] = alloc_pool(mut work, 0)
+            print(p.rows.len)
+        }
+    }
+}
+`
+	out, caught, stop := runWithStops(t, src, math.MaxUint32-1, 1)
+	if out != "301\n" {
+		t.Fatalf("stdout = %q, want %q", out, "301\n")
+	}
+	if len(caught) != 1 || caught[0].Code != "R0301" || caught[0].Pos.Line != 3 || caught[0].Pos.Col != 5 {
+		t.Fatalf("caught = %+v, want 1 R0301 at line 3 col 5", caught)
+	}
+	if stop == nil || stop.Code != "R0507" || stop.Pos.Line != 18 || stop.Pos.Col != 32 {
+		t.Fatalf("stop = %+v, want R0507 at line 18 col 32", stop)
+	}
+}
+
 // TestAttemptUncaughtStopsAndReplay checks 34.6 and 18.5:
 //   - record replay continues across a caught stop;
 //   - R0601, R0602, exit 103 (write error), exit 104 (arena refusal), and
