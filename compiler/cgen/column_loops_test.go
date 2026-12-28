@@ -143,7 +143,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"column array", "let x = a[i].pos", 1, false},
 		{"not the counter", "ps[0].pos = 1.0", 1, false},
 		{"local slice", "arena mem(32) {\n            var local: soa []Row = alloc_zeroed(mut mem, 2)\n            local[i].pos = 1.0\n        }", 1, false},
-		{"only proved checks", "ps[i].pos = 1.0", 1, false},
+		{"only proved checks", "ps[i].pos = 1.0", 2, true},
+		{"proved reduction", "sum += ps[i].pos", 1, false},
 		{"some proved checks", "ps[i].pos = other[i].pos", 2, false},
 		{"floating sum", "sum += ps[i].pos", 2, false},
 		{"predecessor", "ps[i].pos = ps[i - 1].pos", 2, false},
@@ -197,7 +198,7 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		t.Run(tc.name, func(t *testing.T) {
 			source, end := header, "n"
 			switch tc.name {
-			case "only proved checks", "some proved checks":
+			case "only proved checks", "proved reduction", "some proved checks":
 				end = "ps.len"
 			case "too many updates with a narrow index":
 				source += "    let narrow: u8 = 0\n"
@@ -243,6 +244,10 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 			if got := len(names) != 0; got != tc.loopFunction {
 				t.Errorf("loop function = %t, want %t:\n%s", got, tc.loopFunction, body)
 			}
+			if tc.name == "only proved checks" && (strings.Contains(body, "CHD_INDEX(") ||
+				!strings.Contains(code, "float *restrict chd_col0")) {
+				t.Errorf("expected a restricted column and no bounds check:\n%s", body)
+			}
 			if tc.name == "two slices" && !strings.Contains(body, "<= (int64_t)chdu_ps.len &&") {
 				t.Errorf("missing guard for ps:\n%s", body)
 			}
@@ -258,6 +263,36 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 				t.Errorf("expected a guard for both slices and a check for other:\n%s", body)
 			}
 		})
+	}
+}
+
+// Each local update costs one of the 16 values for doubled loops (21.9).
+func TestColumnLoopBudgetPriority(t *testing.T) {
+	const proved = `    for i in 0..ps.len {
+        var x = ps[i].x
+        x += 1.0
+        ps[i].x = x
+    }
+`
+	const checked = `    for j in 0..n {
+        var x = ps[j].x
+        x += 1.0
+        ps[j].x = x
+    }
+`
+	many := strings.Repeat(proved, 20)
+	for _, loops := range []string{many + checked, checked + many} {
+		code := translateConstantData(t, "fn step(ps: mut soa []Vec2, n: i64) {\n"+loops+"}\n\nfn main() {}\n")
+		body := generatedFunction(t, code, "step")
+		names := loopFunctionNames(code, "step")
+		for _, name := range names {
+			body += generatedSymbol(t, code, name)
+		}
+		if len(names) != 16 || strings.Count(body, "for (int64_t chdu_j = ") != 2 ||
+			strings.Count(body, "CHD_INDEX(") != 2 {
+			t.Fatalf("expected 15 proved pairs and one checked pair, got %d helpers and %d copies of j",
+				len(names), strings.Count(body, "for (int64_t chdu_j = "))
+		}
 	}
 }
 
