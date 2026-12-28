@@ -26,10 +26,7 @@ and 96–104 used shot slots (12 bytes each), and 44–52 live enemy rows
 (32 bytes each) and 88–104 live shot rows (40 bytes each). The default run
 copies 6,912–7,808 bytes per save. A restore copies back the used slots and
 live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists and a
-360,000-byte buffer across ten encode and decode passes per frame. `attempts` measures
-v0.3.0 `attempt` calls over a pool struct (capacity 64), a `List[Entry]` (capacity 128),
-and a 32-element `[]i64` slice in a 4,696-byte attempt room, with one in eight steps
-discarded by returning `Err` (recorded only, no target).
+360,000-byte buffer across ten encode and decode passes per frame.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -48,7 +45,7 @@ discarded by returning `Err` (recorded only, no target).
 | `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
 | `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
-| `attempts` | Batch of steps on a pool struct (capacity 64), a `List[Entry]` (capacity 128) and a 32-element `[]i64` slice, each called by `attempt`, with 1 in 8 discarded by `Err` | 2,400 | none | none |
+| `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | none | none |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -59,11 +56,11 @@ cannot be compared across the v0.1.0 length-0 guard change, which changed its
 inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
-targeted workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
+workload except `attempts`, which is recorded only
+([why](../../docs/design/syntax-v0.3.0.md#what-it-costs)). The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
-belongs in the acceptance pull request. Workloads with `none` for their targets
-(`attempts`) are recorded only and never fail `-accept`. A workload meets a figure when the
+belongs in the acceptance pull request. A workload meets a figure when the
 unrounded median of five ratios from five separate `bench/runtime` runs is at
 most the figure on the idle reference machine (D19, D26).
 
@@ -109,7 +106,7 @@ source or section 30 changes, compare the two again:
 | `maps` | overflow of `found`, `absent`, `offset + k`, `batch - 1 - k`, `offset + rev`, `frame + k`; zero check of `% n`; bounds of `live_keys[pos]`; map capacity in `put` | bounds of `lookup_keys[i]` and `values[i]` (7); overflow of `% n` (3); `i64(key)` (5) |
 | `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
-| `attempts` | `attempt` room capacity check (R0503); zero checks of remainders by `n`, `buckets.len` and `state.items.rows.len`; bounds of `state.items.rows[idx]`, `buckets[b0]`, `buckets[b1]` and `handle_at`; `insert` generation and capacity checks (R0506); handle tests in `get` and `remove`; `append` list capacity check (R0504); overflow of `step_num`, `value`, `energy`, `delta`, `buckets`, `total`, `kept`, `discarded`, `digest` | `k * 7`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
+| `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of kept sums | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
 
 ## Differences between Chidoli and C baselines
 
@@ -139,7 +136,7 @@ sections 14.7 and 14.9 not replicated in C:
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
   lets the compiler do the same.
-- In `attempts`, the C baselines copy and put back the pool struct, list and
-  slice by hand around `run_step` and check its return value without `_setjmp`,
-  since `run_step` only discards via `Err`.
+- In `attempts`, C copies and puts back by hand. No stop happens, and checked C
+  could catch none: the ratio includes `_setjmp` and a call that is not inlined
+  (34.9).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

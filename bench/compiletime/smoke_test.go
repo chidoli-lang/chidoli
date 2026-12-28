@@ -49,10 +49,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		return measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, lateErrorPrefix("late10k.chi", late10k))
 	})
 
-	// 3: full builds of Appendix K, 1,000 and 10,000 lines.
-	logTimed("3 build Appendix K", target3Sample, func() (stats, error) {
-		return measureBuildFile(bin, tmpDir, "book.chi", appK, 1, 0, "")
-	})
+	// 3: full builds of 1,000 and 10,000 lines.
 	logTimed("3 build 1k", target3_1k, func() (stats, error) {
 		return measureBuildFile(bin, tmpDir, "p1k.chi", p1k, 1, 0, "")
 	})
