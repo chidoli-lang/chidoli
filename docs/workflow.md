@@ -176,7 +176,7 @@ or issue of the milestone is open, `non-blocking` included, or while
   useful from them into the inbox.
 
 Boundary values are tested, and random inputs check that the compiler
-never crashes and that formatting twice changes nothing.
+never crashes on invalid input and that formatting twice changes nothing.
 
 ## Specification format
 

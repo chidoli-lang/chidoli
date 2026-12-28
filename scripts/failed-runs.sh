@@ -16,17 +16,17 @@ repo="${CHIDOLI_REPO:-tkakkie/chidoli}"
 over_time() {
   local jobs job notes
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$1/jobs?filter=all&per_page=100" \
-    --jq '.jobs[] | select(.conclusion == "cancelled") | .id') || exit 1
+    --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "timed_out") | .id') || exit 1
   for job in $jobs; do
     notes=$(gh api --paginate "repos/$repo/check-runs/$job/annotations?per_page=100" \
-      --jq '.[] | select(.message | contains("exceeded the maximum execution time")) | "over"') || exit 1
+      --jq '.[] | select(.message | test("^The job (running on runner .* )?has exceeded the maximum execution time of ")) | "over"') || exit 1
     [ -z "$notes" ] || return 0
   done
   return 1
 }
 
 runs=$(gh run list --repo "$repo" --branch main --limit 1000 --json databaseId,status,conclusion \
-  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.conclusion)"')
+  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.conclusion)"') || exit 1
 while read -r id conclusion; do
   [ -n "$id" ] || continue   # no run at all
   case "$conclusion" in

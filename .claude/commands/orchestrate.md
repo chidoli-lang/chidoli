@@ -44,7 +44,7 @@ For every pass:
    GitHub calls it cancelled);
    for each id that no issue names
    (`gh issue list --state all --search '<id> in:body,comments' --json number,author --jq '.[] | select(.author.login | IN("tkakkie", "app/chidoli-agents")) | .number'`),
-   read its failure (`gh run view <id> --log-failed`; over a time limit, `--log`) and write the issue
+   read its failure (`gh run view <id> --log-failed`; over a time limit, `--job <job> --log`) and write the issue
    or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
