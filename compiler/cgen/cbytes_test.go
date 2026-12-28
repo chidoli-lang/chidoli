@@ -668,6 +668,13 @@ fn main() {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
 	code := out.String()
+	boundary := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\w+)\(chd_bytes \*b, const chdu_Boundary \*s,`).FindAllStringSubmatch(code, -1)
+	if len(boundary) != 1 || strings.Contains(boundary[0][1], "_chunk_") {
+		t.Errorf("want one unsplit byte function for Boundary, got definitions %v", boundary)
+	}
+	if regexp.MustCompile(`(?m)^static bool \(\*const chd_bytes_\w+\[\]\)\(chd_bytes \*, const chdu_Boundary \*,`).MatchString(code) {
+		t.Error("Boundary has a table of parts")
+	}
 	chunks := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\d+_(?:row_)?(?:chunk_\d+|tag))\(`).FindAllStringSubmatch(code, -1)
 	if len(chunks) != 9 {
 		t.Fatalf("got %d helpers, want four pairs of chunks and a tag", len(chunks))

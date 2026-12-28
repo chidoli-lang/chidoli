@@ -283,7 +283,7 @@ func TestStackRetryOutcomes(t *testing.T) {
 		{"late-frame", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
 		{"unsupported-compiler", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
 		{"compiler-error", "retry diagnostic", "xxx", 2},
-		{"warning", "retry warning", "xxx", 0},
+		{"warning", "", "xxx", 0},
 		{"signal", "", "xxx", 143},
 		{"external-only", "internal error: C stack frame for chdu_ext exceeds its limit", "x", 3},
 		{"unknown", "internal error: unknown C stack usage symbol chd_fake", "x", 3},
@@ -299,7 +299,9 @@ func TestStackRetryOutcomes(t *testing.T) {
 				flags = append(flags, "--sanitize")
 			}
 			var stderr bytes.Buffer
-			if code := run(flags, &stderr); code != tc.exit || !strings.Contains(stderr.String(), tc.diagnostic) {
+			code := run(flags, &stderr)
+			if code != tc.exit || tc.diagnostic == "" && stderr.Len() != 0 ||
+				tc.diagnostic != "" && !strings.Contains(stderr.String(), tc.diagnostic) {
 				t.Fatalf("exit = %d, stderr = %q, want %d and %q", code, &stderr, tc.exit, tc.diagnostic)
 			}
 			requireFileContents(t, "calls", tc.calls)

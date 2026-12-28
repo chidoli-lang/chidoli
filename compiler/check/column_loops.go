@@ -355,7 +355,9 @@ func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) 
 			}
 			pending = append(pending, operand{n.Base, write})
 		case *ast.Index:
-			// Arrays and slices are unavailable as standalone values in the loop helper.
+			// Only guarded column indices can read an array or slice here.
+			// A lane or mask index can be check-free, but the body cannot
+			// capture a lanes or mask value or call a function to make one.
 			if !in.indices[n.Open] {
 				return false
 			}

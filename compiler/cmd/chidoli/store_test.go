@@ -359,7 +359,7 @@ func TestResultNotPublished(t *testing.T) {
 			t.Setenv(flag, "yes")
 			var stderr bytes.Buffer
 			code := run([]string{"build", "p.chi", "-o", "out"}, &stderr)
-			if flag == "FAIL" && code != 2 || flag != "FAIL" && code != 0 || flag == "WARN" && stderr.String() != "warning\n" {
+			if flag == "FAIL" && code != 2 || flag != "FAIL" && (code != 0 || stderr.Len() != 0) {
 				t.Fatal(code, stderr.String())
 			}
 			resultEntries(t, dir, 0)

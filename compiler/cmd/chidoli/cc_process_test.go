@@ -120,7 +120,11 @@ wait
 				checkExit(t, cmd.Wait(), 128+int(tc.sig))
 				checkAbsent(t, output)
 			}
-			if got, want := diagnostics.String(), "driver stdout\ndriver stderr\n"; got != want {
+			want := "driver stdout\ndriver stderr\n"
+			if tc.sig == 0 {
+				want = ""
+			}
+			if got := diagnostics.String(); got != want {
 				t.Errorf("output = %q, want %q", got, want)
 			}
 			if _, err := reader.ReadByte(); err != io.EOF {

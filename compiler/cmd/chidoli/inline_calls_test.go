@@ -238,15 +238,20 @@ fn main() {
 const inlineCC = `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
-source= output= flags= last=
+source= output= flags= last= warnings=yes link_input=no
 for arg do
+    if [ "$arg" = -w ]; then warnings=no; fi
     case "$last/$arg" in
         -o/*) output=$arg ;;
         */program.c) source=$arg ;;
+        */./twice.c) link_input=yes ;;
         *) flags="$flags $arg" ;;
     esac
     last=$arg
 done
+if [ "$link_input/$INLINE/$warnings" = yes/link-warning/yes ]; then
+    echo "link input warning" >&2
+fi
 if [ -z "$source" ]; then exec "$REAL_CC" "$@"; fi
 case "$TMPDIR" in
     */inline) name=inline ;;
@@ -264,6 +269,9 @@ cp "$source" "$KEEP/$name.c"
 case "$INLINE/$name" in
     third/retry2) fault=good ;;
     never/*|third/*) fault=large ;;
+    plain-warning/inline|plain-error/inline) fault=error ;;
+    plain-warning/plain) fault=plain-warning ;;
+    plain-error/plain) fault=plain-error ;;
     */inline) fault=$INLINE ;;
     *) fault=good ;;
 esac
@@ -271,8 +279,10 @@ case "$fault" in
     error) echo "inline diagnostic" >&2; exit 1 ;;
     crash) kill -KILL $$ ;;
     signal) kill -TERM "$PPID"; while :; do :; done ;;
-    warning) echo "inline warning" >&2 ;;
+    warning) if [ "$warnings" = yes ]; then echo "inline warning" >&2; fi ;;
     printed) echo "inline warning" ;;
+    plain-warning) if [ "$warnings" = yes ]; then echo "plain warning" >&2; fi ;;
+    plain-error) echo "plain diagnostic" >&2; exit 1 ;;
 esac
 "$REAL_CC" "$@"
 case "$fault" in warning|printed) echo rejected > "$output"; exit 0 ;; esac
@@ -576,6 +586,28 @@ func TestInlinedBuildUnprepared(t *testing.T) {
 			requireFileContents(t, exe, "plain\n")
 			if !written.written {
 				t.Error("the result can be stored")
+			}
+		})
+	}
+}
+
+// Rules 11.8 and 14.9. Diagnostics from the marked attempt are discarded.
+// A later compiler failure reports its output, and link input warnings are visible.
+func TestBuildCompilerDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		mode, calls, stderr string
+		link                bool
+		code                int
+	}{
+		{"warning", "inline plain", "", false, 0},
+		{"plain-warning", "inline plain", "", false, 0},
+		{"plain-error", "inline plain", "plain diagnostic\nusage error: C compiler \"./cc\": exit status 1\n", true, 2},
+		{"link-warning", "inline", "link input warning\n", true, 0},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			code, stderr, calls := buildInline(t, tc.mode, tc.link, "--no-cache")
+			if code != tc.code || calls != tc.calls || stderr != tc.stderr {
+				t.Errorf("exit %d, stderr %q, compilations %q, want %d, %q and %q", code, stderr, calls, tc.code, tc.stderr, tc.calls)
 			}
 		})
 	}
