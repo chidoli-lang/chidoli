@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chooses what the nightly benchmark job compares HEAD with
+# Chooses what the nightly job compile-time compares HEAD with
 # (.github/workflows/nightly.yml, docs/design/compile-time.md).
 # Usage: scripts/nightly-history.sh <true|false> < <runs>
 #   <runs>: the finished nightly runs on main, newest first, one for each
