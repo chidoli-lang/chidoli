@@ -526,3 +526,78 @@ fn main() {
 		}
 	})
 }
+
+// TestAttemptExecActivateArena checks that execAttempt calls activateArena for
+// a mut Arena argument: in onStop (before restore), the arena's mem is a new
+// memObj distinct from the one before the attempt, and after the run that inner
+// memObj is marked discarded.
+func TestAttemptExecActivateArena(t *testing.T) {
+	t.Parallel()
+
+	const src = `fn work(a: mut Arena) -> i64 {
+    let s: []i64 = alloc_zeroed(mut a, 2)
+    assert(false)
+    return s.len
+}
+
+fn main() {
+    arena att(64) {
+        arena work_a(64) {
+            print(1)
+            let r = attempt(mut att, work(mut work_a))
+        }
+    }
+}
+`
+	cp := mustCheck(t, src)
+	var workArena *arenaObj
+	var memBefore, memInStop *memObj
+	var stopCode string
+	var discardedInStop, onStopCalled bool
+
+	ev := &evaluator{
+		globals:       make([]localSlot, len(cp.Globals)),
+		stackUsed:     cp.Main.FrameCost,
+		allocArenaMem: func(n int64) ([]byte, error) { return make([]byte, n), nil },
+		freeArenaMem:  func([]byte) {},
+	}
+	ev.writeLine = func([]byte) error {
+		if len(ev.openArenas) >= 2 {
+			workArena = ev.openArenas[1]
+			memBefore = workArena.mem
+		}
+		return nil
+	}
+	ev.onStop = func(se *StopError) {
+		onStopCalled = true
+		stopCode = se.Code
+		if workArena != nil {
+			memInStop = workArena.mem
+			if memInStop != nil {
+				discardedInStop = memInStop.discarded
+			}
+		}
+	}
+
+	ev.pushFrame(cp.Main, cp.Main.code)
+	ev.exec()
+
+	if workArena == nil || memBefore == nil {
+		t.Fatal("failed to capture workArena.mem before attempt")
+	}
+	if !onStopCalled || stopCode != "R0301" {
+		t.Fatalf("onStopCalled=%v stopCode=%q, want true R0301", onStopCalled, stopCode)
+	}
+	if memInStop == nil {
+		t.Fatal("workArena.mem is nil in onStop")
+	}
+	if memInStop == memBefore {
+		t.Fatal("workArena.mem in onStop equals mem before attempt; activateArena was not called")
+	}
+	if discardedInStop {
+		t.Fatal("workArena.mem was already discarded in onStop before restore")
+	}
+	if !memInStop.discarded {
+		t.Fatal("inner memObj is not marked discarded after attempt restore")
+	}
+}

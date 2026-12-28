@@ -189,7 +189,14 @@ fn main() {
                     assert(stop.code == 301)
                 }
             }
-            assert(soas[0].x == 1.0 and soas[0].y == 2.0 and soas[1].x == 3.0 and soas[1].y == 4.0)
+            assert(
+                soas[0].x == 1.0 and
+                    soas[0].y == 2.0 and
+                    soas[1].x == 3.0 and
+                    soas[1].y == 4.0 and
+                    soas[2].x == 5.0 and
+                    soas[2].y == 6.0,
+            )
         }
     }
     print("ok")
