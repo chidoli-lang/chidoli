@@ -1,0 +1,67 @@
+// rule: 34.5
+// expect: run
+// stdout:
+// 2
+// 12
+// 2
+// 12
+// 2
+// 12
+// 2
+// 12
+// end
+
+struct Wide {
+    a: i64
+    b: i64
+}
+
+fn pool_change(p: mut Pool[Wide]) -> Option[i64] {
+    p.rows[0].b = 0
+    p.rows[1].b = 0
+    return None
+}
+
+fn list_change(p: mut List[Wide]) -> Option[i64] {
+    p[0].b = 0
+    p[1].b = 0
+    return None
+}
+
+fn slice_change(p: mut []Wide) -> Option[i64] {
+    p[0].b = 0
+    p[1].b = 0
+    return None
+}
+
+fn map_change(p: mut Map[i64, Wide]) -> Option[i64] {
+    p.values[0].b = 0
+    p.values[1].b = 0
+    return None
+}
+
+fn main() {
+    arena mem(4096) {
+        var p: Pool[Wide] = alloc_pool(mut mem, 2)
+        let h0 = insert(mut p, Wide{a: 1, b: 2})
+        let h1 = insert(mut p, Wide{a: 11, b: 12})
+        let r0 = attempt(mut mem, pool_change(mut p))
+        print(p.rows[0].b)
+        print(p.rows[1].b)
+        var l: List[Wide] = alloc_list(mut mem, 2)
+        append(mut l, Wide{a: 1, b: 2})
+        append(mut l, Wide{a: 11, b: 12})
+        let r1 = attempt(mut mem, list_change(mut l))
+        print(l[0].b)
+        print(l[1].b)
+        let r2 = attempt(mut mem, slice_change(mut l))
+        print(l[0].b)
+        print(l[1].b)
+        var m: Map[i64, Wide] = alloc_map(mut mem, 2)
+        let a = put(mut m, 1, Wide{a: 1, b: 2})
+        let b = put(mut m, 2, Wide{a: 11, b: 12})
+        let r3 = attempt(mut mem, map_change(mut m))
+        print(m.values[0].b)
+        print(m.values[1].b)
+    }
+}

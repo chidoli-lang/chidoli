@@ -5,18 +5,25 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
 // TestAttemptRestoreState checks 34.5 and 32.4: discarding an attempt via
 // abortAttempt restores every reachable field (and pointer identity) of every
-// kind of attemptSnapshot, plus the evaluator's own state (attempt arena used,
-// stackUsed, frames, operands, places, callArgs, borrows, openArenas, attempts),
-// for single, nested, and multi-parameter attempts, under both direct in-place
-// mutations and interpreter operations.
+// kind of attemptSnapshot, plus the attempt's arena used, stackUsed and the
+// lengths of the evaluator's stacks (frames, operands, places, callArgs,
+// borrows, openArenas, attempts), for single, nested, and multi-parameter
+// attempts, under both direct in-place mutations and interpreter operations.
+// Every attempt also has a scalar and a ref parameter before the mut ones.
+// Kinds ending in _wide have elements of 16 bytes, those in _empty none.
 //
-// Not covered here: discard by a returned Err or None, and an inner attempt
-// that is kept (covered by other tests and the random programs).
+// The few fields that may differ afterwards are listed in diffImage.
+//
+// Not covered here: the result of the attempt and its room (34.3); discard by
+// a returned Err or None, and an inner attempt that is kept; closing the
+// arenas and releasing the borrows that a stop leaves open (covered by other
+// tests and the random programs).
 func TestAttemptRestoreState(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -26,13 +33,21 @@ func TestAttemptRestoreState(t *testing.T) {
 		{"value", []string{"value"}},
 		{"struct", []string{"struct"}},
 		{"slice", []string{"slice"}},
+		{"slice_wide", []string{"slice_wide"}},
 		{"soa_slice", []string{"soa_slice"}},
 		{"list", []string{"list"}},
+		{"list_wide", []string{"list_wide"}},
+		{"list_empty", []string{"list_empty"}},
 		{"pool", []string{"pool"}},
+		{"pool_wide", []string{"pool_wide"}},
+		{"pool_empty", []string{"pool_empty"}},
 		{"pool_struct", []string{"pool_struct"}},
 		{"map_i64", []string{"map_i64"}},
+		{"map_i64_wide", []string{"map_i64_wide"}},
+		{"map_i64_empty", []string{"map_i64_empty"}},
 		{"map_handle", []string{"map_handle"}},
 		{"saves", []string{"saves"}},
+		{"saves_wide", []string{"saves_wide"}},
 		{"saves_empty", []string{"saves_empty"}},
 		{"saves_struct", []string{"saves_struct"}},
 		{"arena", []string{"arena"}},
@@ -83,14 +98,17 @@ func TestAttemptRestoreState(t *testing.T) {
 							rec.imgs[i], rec.igs[i] = takeImage(root), ignoreFor(root)
 						}
 						fn := &FnDecl{
-							Params:        params,
-							ParamTypes:    paramTypes,
-							NumSlotParams: n,
-							NumSlots:      n,
-							FrameCost:     64,
-							ReturnType:    TypeI64,
+							Params:          append([]Param{{Mode: ModeNone}, {Mode: ModeRef}}, params...),
+							ParamTypes:      append([]*Type{TypeI64, TypeI64}, paramTypes...),
+							NumScalarParams: 1,
+							NumSlotParams:   n + 1,
+							NumSlots:        n + 1,
+							FrameCost:       64,
+							ReturnType:      TypeI64,
 						}
+						ev.pushOp(Value{u: 7})
 						ev.callArgs = append(ev.callArgs, localSlot{ref: snapAr})
+						ev.callArgs = append(ev.callArgs, localSlot{mem: &memObj{buf: make([]byte, 8)}})
 						ev.callArgs = append(ev.callArgs, slots...)
 						ev.startAttempt(instr{typ: NewResultType(TypeI64, TypeStop), extra: &instrExtra{fn: fn}})
 						for _, ar := range arenas {
@@ -181,13 +199,13 @@ var (
 	attemptPairTyp  = ComputeStructLayout("Pair", []StructField{{Name: "a", Type: TypeI64}, {Name: "b", Type: TypeI32}})
 	attemptPoolTyp  = NewPoolType(TypeI64)
 	attemptWorldTyp = ComputeStructLayout("World", []StructField{{Name: "p0", Type: attemptPoolTyp}, {Name: "p1", Type: attemptPoolTyp}, {Name: "score", Type: TypeI64}})
-	attemptOptI64   = NewOptionType(TypeI64)
+	attemptWideTyp  = ComputeStructLayout("Wide", []StructField{{Name: "a", Type: TypeI64}, {Name: "b", Type: TypeI64}})
 	typeOfType      = reflect.TypeOf((*Type)(nil))
 )
 
 func makeAttemptPoolStruct(ev *evaluator, base0, base1 int64) *poolStructObj {
 	ar := newTestArena(1024)
-	p0, p1 := populateTestPool(ev, ar, base0), populateTestPool(ev, ar, base1)
+	p0, p1 := populateTestPool(ev, ar, TypeI64, base0), populateTestPool(ev, ar, TypeI64, base1)
 	ps := &poolStructObj{
 		typ:   attemptWorldTyp,
 		mem:   &memObj{buf: make([]byte, attemptWorldTyp.Size)},
@@ -198,6 +216,11 @@ func makeAttemptPoolStruct(ev *evaluator, base0, base1 int64) *poolStructObj {
 }
 
 func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
+	elem := TypeI64
+	kind, wide := strings.CutSuffix(kind, "_wide")
+	if wide {
+		elem = attemptWideTyp
+	}
 	switch kind {
 	case "value":
 		m := &memObj{buf: make([]byte, 40)}
@@ -215,49 +238,59 @@ func makeAttemptObj(ev *evaluator, kind string) (*Type, any, localSlot) {
 		writeVal(m.buf, 16+attemptPairTyp.Fields[1].Offset, TypeI32, Value{u: 41})
 		return attemptPairTyp, m, localSlot{mem: m, off: 16}
 	case "slice":
-		mem, off := ev.allocArena(newTestArena(128), 3, 8, 8, Pos{})
-		sv := &sliceView{mem: mem, off: off, elemType: TypeI64, length: 3}
-		writeI64s(sv.mem.buf, sv.off, 3, 101)
-		return NewSliceType(TypeI64), sv, localSlot{ref: sv}
+		mem, off := ev.allocArena(newTestArena(128), 3, elem.Size, 8, Pos{})
+		sv := &sliceView{mem: mem, off: off, elemType: elem, length: 3}
+		writeElems(sv.mem.buf, sv.off, elem, 3, 101)
+		return NewSliceType(elem), sv, localSlot{ref: sv}
 	case "soa_slice":
 		mem, off, tot := ev.allocSoaArena(newTestArena(256), 3, attemptPairTyp, Pos{})
 		sv := &soaSliceView{mem: mem, off: off, elemType: attemptPairTyp, length: 3, totalSize: tot}
 		writeSoaPairs(sv, 10)
 		return NewSoaSliceType(attemptPairTyp), sv, localSlot{ref: sv}
-	case "list":
-		mem, off := ev.allocArena(newTestArena(256), 6, 8, 8, Pos{})
-		lh := &listHeader{mem: mem, off: off, elemType: TypeI64, length: 3, capacity: 6}
-		writeI64s(lh.mem.buf, lh.off, 3, 201)
-		return NewListType(TypeI64), lh, localSlot{ref: lh}
+	case "list", "list_empty":
+		mem, off := ev.allocArena(newTestArena(256), 6, elem.Size, 8, Pos{})
+		lh := &listHeader{mem: mem, off: off, elemType: elem, capacity: 6}
+		if kind == "list" {
+			lh.length = 3
+			writeElems(lh.mem.buf, lh.off, elem, 3, 201)
+		}
+		return NewListType(elem), lh, localSlot{ref: lh}
 	case "pool":
-		p := populateTestPool(ev, newTestArena(512), 10)
-		return attemptPoolTyp, p, localSlot{ref: p}
+		p := populateTestPool(ev, newTestArena(512), elem, 10)
+		return NewPoolType(elem), p, localSlot{ref: p}
+	case "pool_empty":
+		p := ev.allocPool(newTestArena(512), 6, elem, Pos{})
+		return NewPoolType(elem), p, localSlot{ref: p}
 	case "pool_struct":
 		ps := makeAttemptPoolStruct(ev, 100, 200)
 		return attemptWorldTyp, ps, localSlot{ref: ps}
-	case "map_i64", "map_handle":
+	case "map_i64", "map_handle", "map_i64_empty":
 		kt := TypeI64
 		if kind == "map_handle" {
 			kt = NewHandleType(TypeI64)
 		}
-		m := ev.allocMap(newTestArena(512), 6, kt, TypeI64, Pos{})
+		m := ev.allocMap(newTestArena(512), 6, kt, elem, Pos{})
 		for i := range uint32(3) {
+			if kind == "map_i64_empty" {
+				break
+			}
 			k := Value{u: uint64(10 + i*10)}
 			if kind == "map_handle" {
 				k = makeHandle(1, i, i+1)
 			}
-			m.put(k, Value{u: uint64(100 + i*100)}, attemptOptI64, Pos{})
+			m.put(k, elemVal(elem, int64(100+i*100)), NewOptionType(elem), Pos{})
 		}
-		return NewMapType(kt, TypeI64), m, localSlot{ref: m}
+		return NewMapType(kt, elem), m, localSlot{ref: m}
 	case "saves", "saves_empty":
-		w := populateTestPool(ev, newTestArena(512), 300)
-		sv := ev.allocSaves(newTestArena(2048), attemptPoolTyp, w, 3, Pos{})
+		pt := NewPoolType(elem)
+		w := populateTestPool(ev, newTestArena(512), elem, 300)
+		sv := ev.allocSaves(newTestArena(2048), pt, w, 3, Pos{})
 		if kind == "saves" {
 			ev.saveWorld(sv, Value{u: 0}, true, w, Pos{})
 			mutatePool(w, true, 0)
 			ev.saveWorld(sv, Value{u: 2}, true, w, Pos{}) // places 0 & 2 filled, 1 empty
 		}
-		return NewSavesType(attemptPoolTyp), sv, localSlot{ref: sv}
+		return NewSavesType(pt), sv, localSlot{ref: sv}
 	case "saves_struct":
 		ps := makeAttemptPoolStruct(ev, 300, 400)
 		sv := ev.allocSaves(newTestArena(4096), attemptWorldTyp, ps, 3, Pos{})
@@ -289,9 +322,9 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 		}
 	case *sliceView:
 		if !ops {
-			flipBytes(o.mem.buf[o.off:o.off+o.length*8], byte(0x33+s))
+			flipBytes(o.mem.buf[o.off:o.off+o.length*o.elemType.Size], byte(0x33+s))
 		} else {
-			writeI64s(o.mem.buf, o.off, o.length, int64(500+s*10))
+			writeElems(o.mem.buf, o.off, o.elemType, o.length, int64(500+s*10))
 		}
 	case *soaSliceView:
 		if !ops {
@@ -301,11 +334,11 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 		}
 	case *listHeader:
 		if !ops {
-			flipBytes(o.mem.buf[o.off:o.off+o.capacity*8], byte(0x66+s))
+			flipBytes(o.mem.buf[o.off:o.off+o.capacity*o.elemType.Size], byte(0x66+s))
 			o.length = int64(1 + s%4)
 		} else {
-			o.length = 4
-			writeI64s(o.mem.buf, o.off, 4, int64(600+s*10))
+			o.length = int64(4 + s%2)
+			writeElems(o.mem.buf, o.off, o.elemType, o.length, int64(600+s*10))
 		}
 	case *poolObj:
 		mutatePool(o, ops, s)
@@ -320,28 +353,33 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 	case *mapObj:
 		if !ops {
 			flipBytes(o.mem.buf[o.keysOff:o.keysOff+o.capacity*o.keyType.Size], byte(0x88+s))
-			flipBytes(o.mem.buf[o.valsOff:o.valsOff+o.capacity*8], byte(0x99+s))
+			flipBytes(o.mem.buf[o.valsOff:o.valsOff+o.capacity*o.valType.Size], byte(0x99+s))
 			for k, v := range o.indexScalar {
 				o.indexScalar[k] = v + int64(s+1)
 			}
 			for k, v := range o.indexHandle {
 				o.indexHandle[k] = v + int64(s+1)
 			}
+			// setKeyIndex also makes the index of a map that was empty.
 			if o.keyType.Kind == TyHandle {
-				o.indexHandle[handleKey(makeHandle(9, uint32(s), 7))] = 0
+				o.setKeyIndex(makeHandle(9, uint32(s), 7), 0)
 			} else {
-				o.indexScalar[uint64(999+s)] = 0
+				o.setKeyIndex(Value{u: uint64(999 + s)}, 0)
 			}
-			o.length = 1
+			o.length = int64(1 + s%2)
 		} else {
 			k0, k1, kNew := Value{u: 10}, Value{u: 20}, Value{u: uint64(50 + s)}
 			if o.keyType.Kind == TyHandle {
 				k0, k1, kNew = makeHandle(1, 0, 1), makeHandle(1, 1, 2), makeHandle(2, uint32(s), 5)
 			}
-			o.remove(k1, attemptOptI64)
-			o.put(k0, Value{u: uint64(777 + s)}, attemptOptI64, Pos{})
+			opt := NewOptionType(o.valType)
+			o.remove(k1, opt)
+			o.put(k0, elemVal(o.valType, int64(777+s)), opt, Pos{})
 			o.clear()
-			o.put(kNew, Value{u: uint64(555 + s)}, attemptOptI64, Pos{})
+			o.put(kNew, elemVal(o.valType, int64(555+s)), opt, Pos{})
+			if s%2 == 1 { // another length than step 0 leaves
+				o.put(k0, elemVal(o.valType, int64(333+s)), opt, Pos{})
+			}
 		}
 	case *savesObj:
 		if !ops {
@@ -356,7 +394,9 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 			if o.places == nil {
 				o.places = map[int64]*savedPlace{}
 			}
-			o.places[1] = &savedPlace{pools: make([]savedPoolMeta, len(o.poolIDs))}
+			sp := &savedPlace{pools: make([]savedPoolMeta, len(o.poolIDs))}
+			sp.pools[0].length = int64(s + 1)
+			o.places[1] = sp
 		} else if o.elemType.Kind == TyStruct {
 			ps := makeAttemptPoolStruct(ev, 400+int64(s*10), 500+int64(s*10))
 			ps.pools[0].id = o.poolIDs[0]
@@ -369,7 +409,7 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 				ev.saveWorld(o, Value{u: idx}, true, ps, Pos{})
 			}
 		} else {
-			w := populateTestPool(ev, newTestArena(512), 400+int64(s*10))
+			w := populateTestPool(ev, newTestArena(512), o.elemType.Elem, 400+int64(s*10))
 			w.id = o.poolIDs[0]
 			if o.places[0] != nil {
 				ev.restoreWorld(w, o, Value{u: 0}, true, Pos{})
@@ -408,6 +448,21 @@ func writeI64s(buf []byte, off, n, base int64) {
 	}
 }
 
+func elemVal(t *Type, u int64) Value {
+	if t == TypeI64 {
+		return Value{u: uint64(u)}
+	}
+	b := make([]byte, attemptWideTyp.Size)
+	writeI64s(b, 0, 2, u*1000)
+	return Value{ref: b}
+}
+
+func writeElems(buf []byte, off int64, t *Type, n, base int64) {
+	for i := range n {
+		writeVal(buf, off+i*t.Size, t, elemVal(t, base+i))
+	}
+}
+
 func writeSoaPairs(sv *soaSliceView, base int64) {
 	buf := make([]byte, attemptPairTyp.Size)
 	for i := range sv.length {
@@ -417,22 +472,22 @@ func writeSoaPairs(sv *soaSliceView, base int64) {
 	}
 }
 
-func populateTestPool(ev *evaluator, ar *arenaObj, base int64) *poolObj {
-	p := ev.allocPool(ar, 6, TypeI64, Pos{})
+func populateTestPool(ev *evaluator, ar *arenaObj, elem *Type, base int64) *poolObj {
+	p := ev.allocPool(ar, 6, elem, Pos{})
 	var hs [5]Value
 	for i := range 5 {
-		hs[i] = p.insert(Value{u: uint64(base + int64(i))}, Pos{})
+		hs[i] = p.insert(elemVal(elem, base+int64(i)), Pos{})
 	}
-	p.remove(hs[1], attemptOptI64)
-	p.remove(hs[3], attemptOptI64)
+	p.remove(hs[1], NewOptionType(elem))
+	p.remove(hs[3], NewOptionType(elem))
 	return p
 }
 
 func mutatePoolTables(slots []poolSlot, rowToSlot, freeStack []uint32, s int) {
 	for i := range slots {
 		slots[i].gen += uint32(s + 1)
-		slots[i].row ^= 1
-		slots[i].live = !slots[i].live
+		slots[i].row ^= uint32(s + 1)
+		slots[i].live = s%2 == 1
 	}
 	for i := range rowToSlot {
 		rowToSlot[i] ^= uint32(s + 1)
@@ -446,15 +501,16 @@ func mutatePool(p *poolObj, ops bool, s int) {
 	if !ops {
 		flipBytes(p.mem.buf[p.rowsOff:p.rowsOff+p.capacity*p.elemSize], byte(0x21+s))
 		mutatePoolTables(p.slots, p.rowToSlot, p.freeStack, s)
-		p.length = 1
+		p.freeStack = append(p.freeStack, uint32(s)) // it may have been empty
+		p.length = int64(1 + s%2)                    // another length than step 0 leaves
 		return
 	}
 	if p.length > 0 {
 		si := p.rowToSlot[0]
-		p.remove(makeHandle(p.id, si, p.slots[si].gen), attemptOptI64)
+		p.remove(makeHandle(p.id, si, p.slots[si].gen), NewOptionType(p.elemType))
 	}
-	p.insert(Value{u: uint64(900 + s*2)}, Pos{})
-	p.insert(Value{u: uint64(901 + s*2)}, Pos{})
+	p.insert(elemVal(p.elemType, int64(900+s*2)), Pos{})
+	p.insert(elemVal(p.elemType, int64(901+s*2)), Pos{})
 }
 
 func ignoreFor(root any) map[uintptr][][2]int64 {
@@ -464,7 +520,7 @@ func ignoreFor(root any) map[uintptr][][2]int64 {
 	}
 	switch o := root.(type) {
 	case *listHeader:
-		m[ptrAddr(o.mem)] = [][2]int64{{o.off + o.length*8, o.off + o.capacity*8}}
+		m[ptrAddr(o.mem)] = [][2]int64{{o.off + o.length*o.elemType.Size, o.off + o.capacity*o.elemType.Size}}
 	case *poolObj:
 		addPool(o)
 	case *poolStructObj:
