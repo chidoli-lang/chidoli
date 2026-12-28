@@ -64,7 +64,7 @@ func runAcceptChildHelper() {
 			}
 			os.Exit(0)
 		}
-	case "pass", "miss-binding", "miss-goal", "omit-workload-run-4", "checksum-mismatch-run-4", "missing-checksum-run-4", "fail-run-3", "fail-silent-run-3":
+	case "pass", "miss-binding", "miss-attempts", "miss-goal", "omit-workload-run-4", "checksum-mismatch-run-4", "missing-checksum-run-4", "fail-run-3", "fail-silent-run-3":
 	default:
 		fmt.Fprintf(os.Stderr, "unknown %s=%q\n", acceptModeEnv, mode)
 		os.Exit(2)
@@ -79,6 +79,9 @@ func runAcceptChildHelper() {
 		unc := 1.02
 		if mode == "miss-binding" && j == 0 && cfg.offset >= 2 {
 			chk = w.targetChecked + 0.05
+		}
+		if mode == "miss-attempts" && w.name == "attempts" && cfg.offset >= 2 {
+			chk = 1.06
 		}
 		if mode == "miss-goal" && j == 0 {
 			unc = w.targetUnchecked + 0.05
@@ -446,7 +449,7 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 		{name: "maps", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 		{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 		{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
-		{name: "attempts", count: 2400, warmup: 50, measured: 1000},
+		{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	}
 	if len(defaultWorkloads) != len(want) {
 		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))
