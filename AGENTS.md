@@ -48,7 +48,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
   Do not read `log/`. See "Budgets" in `docs/workflow.md`.
 - Keep pull requests to one topic and about 400 changed lines, not counting
   tests. Tests must be deterministic. Use only the Go standard library.
-- Run `scripts/check.sh` before handing work over.
+- Run `scripts/check.sh` before handing work over (Claude Code: only in the
+  sandbox, "Running the agents" in `docs/workflow.md`).
 - Reviews follow [`docs/workflow.md`](docs/workflow.md#reviews): at most two
   rounds; review only the change; open a `found-in-review` issue for anything
   outside it; answer every finding as fixed, issue or won't fix.

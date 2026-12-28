@@ -1364,6 +1364,11 @@ git add a.other
 expect 1 "languages: also once it is tracked" $C
 echo a.other > .gitignore; git rm -q --cached a.other
 expect 0 "languages: an ignored file is not looked at" $C
+mkdir -p .claude/x; echo '{}' > .claude/settings.json
+expect 0 "languages: the settings of Claude Code" $C
+mv .claude/settings.json .claude/x/
+expect 1 "languages: such a file elsewhere" $C
+rm .claude/x/settings.json
 # .in and .out: only directly in the folder of the formatter's pairs.
 pairs=tests/v0.0.2/16
 mkdir -p $pairs/sub tests/v0.0.2/160 tests/v0.0.1/16 x/$pairs
