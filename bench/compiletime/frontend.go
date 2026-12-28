@@ -429,7 +429,7 @@ func frontEndResults(cur []feMetric, targetLinesPerSec int64, cal, ref time.Dura
 		name string
 		lin  float64
 	}{
-		{"1: Front-end time linearity (max growth/r)", timeLin},
+		{feTimeLinearityItem, timeLin},
 		{"1: Front-end bytes linearity (max growth/r)", bytesLin},
 	} {
 		status := "pass"

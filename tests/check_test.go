@@ -173,7 +173,7 @@ var knownCopySizes = map[string][]int{
 	"31/constants_generics_and_ranges_run.chi":                   {8, 1, 1},
 	"33/bool_and_distinct_run.chi":                               {8},
 	"33/cutoff_each_kind_run.chi":                                {8, 8, 12},
-	"33/depth_limit_read_and_write_run.chi":                      {8},
+	"33/depth_limit_read_and_write_run.chi":                      {8, 1, 8},
 	"33/example_33_3_reads_run.chi":                              {8, 8},
 	"33/size_limit_read_and_write_run.chi":                       {16777216},
 	"33/soa_array_run.chi":                                       {12, 12},

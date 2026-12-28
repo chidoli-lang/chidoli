@@ -529,67 +529,137 @@ func TestCompilerLimitCommands(t *testing.T) {
 	}
 }
 
+// offsetAtLineCol returns the byte offset in src of 1-based (line, col).
+func offsetAtLineCol(src []byte, line, col int) (int, bool) {
+	if line < 1 || col < 1 {
+		return -1, false
+	}
+	curLine, curCol := 1, 1
+	for i, b := range src {
+		if curLine == line && curCol == col {
+			return i, true
+		}
+		if b == '\n' {
+			curLine++
+			curCol = 1
+		} else {
+			curCol++
+		}
+	}
+	return -1, false
+}
+
 func TestLimitGenerators(t *testing.T) {
 	t.Parallel()
 
-	src, anchor := genFileSize(0)
-	if len(src) != limitFileSize || anchor != -1 {
-		t.Fatalf("file_size_at_limit: len=%d anchor=%d, want len=%d anchor=-1", len(src), anchor, limitFileSize)
-	}
-	src, anchor = genFileSize(1)
-	if len(src) != limitFileSize+1 || anchor != limitFileSize || src[anchor] != '}' {
-		t.Fatalf("file_size_over_limit: len=%d anchor=%d byte=%q", len(src), anchor, src[anchor])
-	}
-
-	src, anchor = genTokens(limitTokens)
-	if got := countSimpleTokens(src); got != limitTokens || anchor != -1 {
-		t.Fatalf("tokens_at_limit: tokens=%d anchor=%d, want %d and -1", got, anchor, limitTokens)
-	}
-	if len(src) > limitFileSize {
-		t.Fatalf("tokens_at_limit exceeds 4 MiB: %d", len(src))
-	}
-	src, anchor = genTokens(limitTokens + 1)
-	if got := countSimpleTokens(src); got != limitTokens+1 || anchor < 0 || src[anchor] != '}' {
-		t.Fatalf("tokens_over_limit: tokens=%d anchor=%d", got, anchor)
-	}
-	if len(src) > limitFileSize {
-		t.Fatalf("tokens_over_limit exceeds 4 MiB: %d", len(src))
-	}
-
-	src, anchor = genStructFields(limitStructFields)
-	if bytes.Count(src, []byte(": u8\n")) != limitStructFields || anchor != -1 {
-		t.Fatalf("struct_fields_at_limit: unexpected count or anchor %d", anchor)
-	}
-	src, anchor = genStructFields(limitStructFields + 1)
-	if !bytes.HasPrefix(src[anchor:], []byte("f65536: u8\n")) {
-		t.Fatalf("struct_fields_over_limit: bad anchor at %d", anchor)
-	}
-
-	src, anchor = genFnParams(limitFnParams)
-	if bytes.Count(src, []byte(": u8,\n")) != limitFnParams || anchor != -1 {
-		t.Fatalf("fn_params_at_limit: unexpected count or anchor %d", anchor)
-	}
-	src, anchor = genFnParams(limitFnParams + 1)
-	if !bytes.HasPrefix(src[anchor:], []byte("p65536: u8,\n")) {
-		t.Fatalf("fn_params_over_limit: bad anchor at %d", anchor)
-	}
-
-	src, anchor = genArrayElements(limitArrayElements)
-	if bytes.Count(src, []byte("        0,\n")) != limitArrayElements || anchor != -1 {
-		t.Fatalf("array_elements_at_limit: unexpected count or anchor %d", anchor)
-	}
-	src, anchor = genArrayElements(limitArrayElements + 1)
-	if !bytes.HasPrefix(src[anchor:], []byte("0,\n    ]\n")) {
-		t.Fatalf("array_elements_over_limit: bad anchor at %d", anchor)
-	}
-
-	for _, g := range moreLimitGens {
-		if src, anchor := g.gen(g.limit); anchor != -1 || len(src) > limitFileSize || bytes.Count(src, []byte(g.each)) != g.limit {
-			t.Fatalf("%s_at_limit: anchor %d, size %d", g.name, anchor, len(src))
+	cases := generateLimitCases()
+	byName := make(map[string]limitCase, len(cases))
+	for _, tc := range cases {
+		if _, dup := byName[tc.name]; dup {
+			t.Fatalf("duplicate limit case %q", tc.name)
 		}
-		src, anchor := g.gen(g.limit + 1)
-		if anchor < 0 || len(src) > limitFileSize || !bytes.HasPrefix(src[anchor:], []byte(g.last)) {
-			t.Fatalf("%s_over_limit: bad anchor at %d or size %d", g.name, anchor, len(src))
+		byName[tc.name] = tc
+	}
+
+	type limitSpec struct {
+		name      string
+		limit     int
+		count     func([]byte) int
+		overCheck func(src []byte, off int) bool
+		allowBig  bool
+	}
+	specs := []limitSpec{
+		{
+			name:  "file_size",
+			limit: limitFileSize,
+			count: func(b []byte) int { return len(b) },
+			overCheck: func(b []byte, off int) bool {
+				return off == limitFileSize && b[off] == '}'
+			},
+			allowBig: true,
+		},
+		{
+			name:  "tokens",
+			limit: limitTokens,
+			count: countSimpleTokens,
+			overCheck: func(b []byte, off int) bool {
+				return b[off] == '}' && countSimpleTokens(b[:off]) == limitTokens
+			},
+		},
+		{
+			name:  "struct_fields",
+			limit: limitStructFields,
+			count: func(b []byte) int { return bytes.Count(b, []byte(": u8\n")) },
+			overCheck: func(b []byte, off int) bool {
+				return bytes.HasPrefix(b[off:], []byte("f65536: u8\n"))
+			},
+		},
+		{
+			name:  "fn_params",
+			limit: limitFnParams,
+			count: func(b []byte) int { return bytes.Count(b, []byte(": u8,\n")) },
+			overCheck: func(b []byte, off int) bool {
+				return bytes.HasPrefix(b[off:], []byte("p65536: u8,\n"))
+			},
+		},
+		{
+			name:  "array_elements",
+			limit: limitArrayElements,
+			count: func(b []byte) int { return bytes.Count(b, []byte("        0,\n")) },
+			overCheck: func(b []byte, off int) bool {
+				return bytes.HasPrefix(b[off:], []byte("0,\n    ]\n"))
+			},
+		},
+	}
+	for _, g := range moreLimitGens {
+		g := g
+		specs = append(specs, limitSpec{
+			name:  g.name,
+			limit: g.limit,
+			count: func(b []byte) int { return bytes.Count(b, []byte(g.each)) },
+			overCheck: func(b []byte, off int) bool {
+				return bytes.HasPrefix(b[off:], []byte(g.last))
+			},
+		})
+	}
+
+	if len(cases) != 2*len(specs) {
+		t.Fatalf("generateLimitCases returned %d cases, want %d", len(cases), 2*len(specs))
+	}
+
+	for _, sp := range specs {
+		atName := "rule_12_6/" + sp.name + "_at_limit"
+		at, ok := byName[atName]
+		if !ok {
+			t.Fatalf("missing case %q from generateLimitCases", atName)
+		}
+		if at.expectErr || at.code != "" || at.line != 0 || at.col != 0 {
+			t.Fatalf("%s: want no error (expectErr=%v code=%q line=%d col=%d)", atName, at.expectErr, at.code, at.line, at.col)
+		}
+		if got := sp.count(at.src); got != sp.limit {
+			t.Fatalf("%s: count=%d, want %d", atName, got, sp.limit)
+		}
+		if len(at.src) > limitFileSize {
+			t.Fatalf("%s: size=%d exceeds 4 MiB", atName, len(at.src))
+		}
+
+		overName := "rule_12_6/" + sp.name + "_over_limit"
+		over, ok := byName[overName]
+		if !ok {
+			t.Fatalf("missing case %q from generateLimitCases", overName)
+		}
+		if !over.expectErr || over.code != "E9001" {
+			t.Fatalf("%s: want E9001 error (expectErr=%v code=%q)", overName, over.expectErr, over.code)
+		}
+		if got := sp.count(over.src); got != sp.limit+1 {
+			t.Fatalf("%s: count=%d, want %d", overName, got, sp.limit+1)
+		}
+		if !sp.allowBig && len(over.src) > limitFileSize {
+			t.Fatalf("%s: size=%d exceeds 4 MiB", overName, len(over.src))
+		}
+		off, ok := offsetAtLineCol(over.src, over.line, over.col)
+		if !ok || !sp.overCheck(over.src, off) {
+			t.Fatalf("%s: bad error place %d:%d (offset=%d ok=%v)", overName, over.line, over.col, off, ok)
 		}
 	}
 }
@@ -1680,8 +1750,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 			}
 			if fmtListed || runAll {
 				t.Run("fmt", func(t *testing.T) {
-					fmtRes := runner.execCmd(workDir, runner.bin, "fmt", "--check", tc.fileName)
-					failListed(t, fmtListed, checkCleanSuccess(runner, fmtRes, "fmt --check"))
+					failListed(t, fmtListed, checkFmtCheckClean(runner, workDir, tc.fileName, tc.src))
 				})
 			}
 			cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"

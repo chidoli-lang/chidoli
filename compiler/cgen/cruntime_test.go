@@ -28,6 +28,15 @@ func TestArenaRegionPadding(t *testing.T) {
 	}
 }
 
+func TestRuntimeSharesAlignment(t *testing.T) {
+	code := translateConstantData(t, "fn main() {}\n")
+	generatedSymbol(t, code, "chd_align_up")
+	reserve := generatedSymbol(t, code, "chd_try_reserve")
+	if !strings.Contains(reserve, "start = chd_align_up(a->used, align);") {
+		t.Fatal("arena reservation must use the shared alignment helper")
+	}
+}
+
 // 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
 func TestRuntimeParts(t *testing.T) {
 	const entry = "entry.c"
@@ -47,10 +56,10 @@ func TestRuntimeParts(t *testing.T) {
 		{"record", "", "", "trace.c record.c " + entry},
 		{"replay", "", "", "trace.c replay.c " + entry},
 		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},
-		{"saves", "fn keep(s: ref Saves[Pool[u8]]) {}\n\n", "handle.c pool.c saves.c columns.c", "pool.c saves.c " + entry},
+		{"saves", "fn keep(s: ref Saves[Pool[u8]]) {}\n\n", "handle.c pool.c saves.c", "pool.c saves.c " + entry},
 		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + entry},
 		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + entry},
-		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "columns.c", entry},
+		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "", entry},
 		{"modules", "import support\n\n", "", entry},
 		{"external", scalar, "", entry},
 		{"resource", resource, "", entry},

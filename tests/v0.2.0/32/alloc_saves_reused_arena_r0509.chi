@@ -1,0 +1,34 @@
+// rule: 32.3, 32.2, 32.8, 11.2
+// expect: stop R0509 line 32 column 9
+// stdout:
+// 7
+// end
+fn fill_arena() {
+    arena a(400) {
+        var buf: []u8 = alloc_zeroed(mut a, 400)
+        for i in 0..400 {
+            buf[i] = 255
+        }
+    }
+}
+
+fn main() {
+    fill_arena()
+    arena a(400) {
+        var p: Pool[u8] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 4)
+        let h = insert(mut p, 7)
+        save(mut s, 0, p)
+        let dead = remove(mut p, h)
+        restore(mut p, s, 0)
+        match get(p, h) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        restore(mut p, s, 3)
+    }
+}

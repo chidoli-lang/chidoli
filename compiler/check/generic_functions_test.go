@@ -268,6 +268,36 @@ func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
 	}
 }
 
+// Rule 24.6 checks a substituted array at the function use's origin, even
+// when an earlier layout attempt had to leave the same array pending.
+func TestGenericFunctionRetriesLimitedLayout(t *testing.T) {
+	tree := parse(t, `struct Box[T] {
+    n: u8
+}
+
+fn use[T](x: ref T) {
+    let a: [16777217]T
+}
+
+fn origin(x: ref Box[u8]) {
+    use(x)
+}
+
+fn later(x: ref [16777217]Box[u8]) {}
+
+fn main() {}
+`)
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	// Simulate earlier layout work reaching the provisional budget. The
+	// ordered use walk has a fresh budget and can finish the Box instance.
+	c.genericLimits.programLayoutBudget = maxUseTokens
+	c.checkTypes(tree, nil)
+	c.checkFlow(tree)
+	if d := c.collectUses(); d == nil || d.Code != "E4012" || d.Line != 10 || d.Column != 5 {
+		t.Fatalf("got %+v, want E4012 at use (10:5)", d)
+	}
+}
+
 func TestZeroedStoredParameterWork(t *testing.T) {
 	const depth, assignments = 256, 1024
 	for _, test := range []struct{ base, code string }{

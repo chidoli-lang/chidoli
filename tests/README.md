@@ -191,6 +191,23 @@ the C helper. `TestRandomResourcesGenerator` checks that every form appears in
 variables below, is skipped with `-short`, and caps its count with
 `max(min(count, 20), count/20)` (so 200 gives 20 and 1000 gives 50).
 
+`TestRandomSavesBytes` (`random_saves_bytes_test.go`) generates deterministic
+programs for sections 32 (saves) and 33 (bytes) with an independent model that
+predicts exact output and stop locations: one or two pools in a struct with
+plain fields, modeled `insert`, `set`, `remove`, `save` and `restore` sequences
+(including old and repeated restores, handles kept outside, a `List` or `Map`
+left alone by restores, and `R0201`, `R0509` and `R0510` stops), and random
+byte-type values (all integer types, floats with NaN, infinities and `-0.0`,
+`bool`, distinct types, structs, unions, arrays, column arrays, `Option`,
+`Result`, vectors, lanes and masks) written with `append_bytes`, read back with
+`read_bytes`, and tested with shortened, out-of-range and changed bytes (plus
+`R0504`). Each program runs through `chidoli fmt --check`, `chidoli check --checks`,
+the compiler and the interpreter; every fifth program also runs under `--sanitize`
+and `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset. `TestRandomSavesBytesGenerator`
+checks determinism and verifies that every construct and stop appears in a sample
+of 64 programs. `TestRandomSavesBytes` follows the same three variables below and
+is skipped with `-short`.
+
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
 - `CHIDOLI_RANDOM_ONLY`: non-negative index to repeat a single program.

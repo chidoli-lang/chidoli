@@ -1,0 +1,131 @@
+struct Record {
+    id: i64
+    kind: u16
+    flags: u8
+    active: bool
+    pos: Vec3
+    speed: f32
+    tag: [8]u8
+}
+
+let count: i64 = 100000
+let round_trips: i64 = 5
+let batch: i64 = (count + 2 * round_trips - 1) / (2 * round_trips)
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn encode_pass(src: ref List[Record], out: mut List[u8]) {
+    clear(mut out)
+    for i in 0..src.len {
+        append_bytes(mut out, src[i])
+    }
+}
+
+fn decode_pass(data: ref []u8, dst: mut List[Record], n: i64, step: u8) -> i64 {
+    clear(mut dst)
+    var at: i64 = 0
+    var ok: i64 = 0
+    for i in 0..n {
+        let item: Option[Record] = read_bytes(data, mut at)
+        match copy(item) {
+            Some(rec) {
+                var next = copy(rec)
+                next.id = wrapping_add(next.id, i64(step))
+                next.tag[0] = wrapping_add(next.tag[0], step)
+                append(mut dst, copy(next))
+                ok += 1
+            }
+            None {
+                break
+            }
+        }
+    }
+    return wrapping_add(ok, at)
+}
+
+fn main() {
+    let cap_bytes = batch * 128 + 4096
+    var times: [measured_frames]i64 = zeroed()
+    var total: i64 = 0
+    arena mem(cap_bytes) {
+        var a: List[Record] = alloc_list(mut mem, batch)
+        var b: List[Record] = alloc_list(mut mem, batch)
+        var buf: List[u8] = alloc_list(mut mem, batch * 36)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..batch {
+            var tag: [8]u8 = zeroed()
+            for j in 0..8 {
+                tag[j] = u8((i * 13 + j * 7 + bias) & 255)
+            }
+            let rec = Record{
+                id: i * 17 + 1 + bias,
+                kind: u16((i * 31 + bias) & 65535),
+                flags: u8((i * 5 + bias) & 255),
+                active: (i & 1) == 0,
+                pos: Vec3{
+                    x: f32((i * 3) % 256 + bias) * 0.25,
+                    y: f32((i * 5) % 256 + bias) * 0.5,
+                    z: f32((i * 7) % 256 + bias) * 0.125,
+                },
+                speed: f32((i * 11) % 128 + 1 + bias) * 0.25,
+                tag: copy(tag),
+            }
+            append(mut a, copy(rec))
+        }
+
+        for frame in 0..(warmup_frames + measured_frames) {
+            let step = u8((frame % 7) + 1)
+            let t0 = clock_ns()
+            var d: i64 = 0
+            for trip in 0..round_trips {
+                encode_pass(a, mut buf)
+                let forward = decode_pass(buf, mut b, batch, step)
+                d = wrapping_add(d, forward)
+                encode_pass(b, mut buf)
+                let backward = decode_pass(buf, mut a, batch, step)
+                d = wrapping_add(d, backward)
+            }
+            let t1 = clock_ns()
+            total = wrapping_add(wrapping_mul(total, 131), d)
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for i in 0..a.len {
+            let r = copy(a[i])
+            var v = r.id
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.kind))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.flags))
+            v = wrapping_add(wrapping_mul(v, 31), select(r.active, 1, 0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 8.0))
+            for j in 0..8 {
+                v = wrapping_add(wrapping_mul(v, 31), i64(r.tag[j]))
+            }
+            total = wrapping_add(wrapping_mul(total, 131), v)
+        }
+        for i in 0..b.len {
+            let r = copy(b[i])
+            var v = r.id
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.kind))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.flags))
+            v = wrapping_add(wrapping_mul(v, 31), select(r.active, 1, 0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 8.0))
+            for j in 0..8 {
+                v = wrapping_add(wrapping_mul(v, 31), i64(r.tag[j]))
+            }
+            total = wrapping_add(wrapping_mul(total, 131), v)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}

@@ -1402,6 +1402,10 @@ fn main() {
 			runtime.ReadMemStats(&atLeaf)
 			return nil
 		},
+		AllocArena: func(size int64) ([]byte, error) {
+			return make([]byte, size), nil
+		},
+		FreeArena: func([]byte) {},
 	})
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)

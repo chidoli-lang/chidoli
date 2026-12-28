@@ -73,36 +73,7 @@ func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
 		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header)}
 	}
 
-	e := p.primary(header)
-	for hasKind(p.peek().Kind, ".", "[") {
-		at := p.exprAt(e.Position())
-		switch p.peek().Kind {
-		case ".":
-			dot := p.take()
-			name := p.expect(lexer.Identifier)
-			if p.peek().Kind == "(" {
-				base, _ := e.(*ast.Name)
-				var receiver ast.Reference
-				if base != nil {
-					receiver = base.Ref
-				}
-				p.methodSyntax(dot, name, receiver)
-			}
-			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
-		case "[":
-			p.mark(p.next, TightBefore)
-			open := p.take()
-			p.indexDepth++
-			index := p.delimitedExpr("]")
-			p.indexDepth--
-			if p.peek().Kind == "(" {
-				fail(p.peek(), "E2001", "unexpected ( after an index", "A call has no types in brackets; they follow from the arguments.")
-			}
-			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: index}
-		default:
-			panic("unexpected postfix operator")
-		}
-	}
+	e := p.postfix(p.primary(header), nil)
 	if question := p.peek(); question.Kind == "?" {
 		p.mark(p.next, TightBefore)
 		p.take()
@@ -118,6 +89,45 @@ func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
 	return e
 }
 
+func (p *parser) postfix(e ast.Expr, outerError *bool) ast.Expr {
+	for hasKind(p.peek().Kind, ".", "[") {
+		at := p.exprAt(e.Position())
+		switch p.peek().Kind {
+		case ".":
+			dot := p.take()
+			name := p.expect(lexer.Identifier)
+			if p.peek().Kind == "(" {
+				if outerError != nil {
+					*outerError = true
+				}
+				base, _ := e.(*ast.Name)
+				var receiver ast.Reference
+				if base != nil {
+					receiver = base.Ref
+				}
+				p.methodSyntax(dot, name, receiver)
+			}
+			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
+		case "[":
+			p.mark(p.next, TightBefore)
+			open := p.take()
+			p.indexDepth++
+			index := p.delimitedExpr("]")
+			p.indexDepth--
+			if p.peek().Kind == "(" {
+				if outerError != nil {
+					*outerError = true
+				}
+				fail(p.peek(), "E2001", "unexpected ( after an index", "A call has no types in brackets; they follow from the arguments.")
+			}
+			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: index}
+		default:
+			panic("unexpected postfix operator")
+		}
+	}
+	return e
+}
+
 func (p *parser) primary(header bool) ast.Expr {
 	t := p.peek()
 	at := p.exprAt(t.Position)
@@ -125,24 +135,7 @@ func (p *parser) primary(header bool) ast.Expr {
 	case lexer.Integer, lexer.Float, lexer.String, lexer.Byte, "true", "false":
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
-		p.take()
-		name := p.qualify(t)
-		if p.peek().Kind == "(" {
-			return p.call(name, at)
-		}
-		if typeName(name.Text) {
-			switch p.peek().Kind {
-			case ".":
-				return p.caseValue(name, at)
-			case "{":
-				if !header {
-					p.mark(p.next, TightBefore)
-					fields := list(p, p.take(), "}", 0, p.fieldInit)
-					return &ast.StructLiteral{ExprAt: at, Name: name, Fields: fields}
-				}
-			}
-		}
-		return &ast.Name{ExprAt: at, Ref: name}
+		return p.namedOperand(p.qualify(p.take()), at, header)
 	case "(":
 		p.take()
 		return &ast.Group{ExprAt: at, Value: p.delimitedExpr(")")}
@@ -157,6 +150,25 @@ func (p *parser) primary(header bool) ast.Expr {
 		p.expected("expected an expression")
 	}
 	panic("unreachable")
+}
+
+func (p *parser) namedOperand(name ast.Reference, at ast.ExprAt, header bool) ast.Expr {
+	if p.peek().Kind == "(" {
+		return p.call(name, at)
+	}
+	if typeName(name.Text) {
+		switch p.peek().Kind {
+		case ".":
+			return p.caseValue(name, at)
+		case "{":
+			if !header {
+				p.mark(p.next, TightBefore)
+				fields := list(p, p.take(), "}", 0, p.fieldInit)
+				return &ast.StructLiteral{ExprAt: at, Name: name, Fields: fields}
+			}
+		}
+	}
+	return &ast.Name{ExprAt: at, Ref: name}
 }
 
 func typeName(text string) bool { return text[0] >= 'A' && text[0] <= 'Z' }
