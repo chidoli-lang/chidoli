@@ -101,12 +101,13 @@ func TestWriteReadCanonicalNaNs(t *testing.T) {
 }
 
 func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
-	// Huge tag values, extreme at positions, and malformed bytes never stop
-	// and never allocate in proportion to any decoded number (33.3).
-	optU := NewOptionType(NewUnionType("U", []UnionCase{
+	// 33.3: huge tag values, extreme at positions, and malformed bytes never
+	// stop. The allocation checks below are bounds on the interpreter, not 33.3.
+	uType := NewUnionType("U", []UnionCase{
 		{Name: "A"},
 		{Name: "B", Payload: TypeU64},
-	}))
+	})
+	optU := NewOptionType(uType)
 	data := []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 	sv := &sliceView{mem: &memObj{buf: data}, off: 0, elemType: TypeU8, length: int64(len(data))}
 
@@ -124,42 +125,64 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 		}
 	}
 
-	// Measure bytes allocated per read across equal-sized inputs with a small
-	// invalid tag and huge tags; allocation must stay below a small fixed bound.
+	// Interpreter bound: reads with huge tags must not allocate more bytes than
+	// a read with a small invalid tag plus a small margin.
 	const reads = 1000
-	const maxBytesPerRead = 256
-	tagCases := []struct {
-		name string
-		tag  uint32
-	}{
-		{"small_invalid_tag", 2},
-		{"tag_65535", 65535},
-		{"tag_max_u32", math.MaxUint32},
-	}
+	const byteMargin = 64
 	atMem := &memObj{buf: make([]byte, 8)}
-	for _, tc := range tagCases {
+	measureBytesPerRead := func(name string, tag uint32) uint64 {
 		buf := make([]byte, 12)
-		binary.LittleEndian.PutUint32(buf[:4], tc.tag)
+		binary.LittleEndian.PutUint32(buf[:4], tag)
 		caseSV := &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: int64(len(buf))}
 		writeVal(atMem.buf, 0, TypeI64, Value{u: 0})
 		// Warm up once before measuring.
-		if tag := caseTag(optU, readBytes(optU, caseSV, atMem, 0).bytes()); tag != 0 {
-			t.Fatalf("%s: warmup got Some, want None", tc.name)
+		if gotTag := caseTag(optU, readBytes(optU, caseSV, atMem, 0).bytes()); gotTag != 0 {
+			t.Fatalf("%s: warmup got Some, want None", name)
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		for range reads {
 			res := readBytes(optU, caseSV, atMem, 0)
-			if tag := caseTag(optU, res.bytes()); tag != 0 {
-				t.Fatalf("%s: got Some, want None", tc.name)
+			if gotTag := caseTag(optU, res.bytes()); gotTag != 0 {
+				t.Fatalf("%s: got Some, want None", name)
 			}
 		}
 		runtime.ReadMemStats(&after)
 		perRead := (after.TotalAlloc - before.TotalAlloc) / reads
-		t.Logf("%s: %d bytes/read", tc.name, perRead)
-		if perRead > maxBytesPerRead {
-			t.Fatalf("%s: allocated %d bytes/read, want <= %d", tc.name, perRead, maxBytesPerRead)
+		t.Logf("%s: %d bytes/read", name, perRead)
+		return perRead
+	}
+	baseBytes := measureBytesPerRead("small_invalid_tag", 2)
+	for _, tc := range []struct {
+		name string
+		tag  uint32
+	}{
+		{"tag_65535", 65535},
+		{"tag_max_u32", math.MaxUint32},
+	} {
+		perRead := measureBytesPerRead(tc.name, tc.tag)
+		if perRead > baseBytes+byteMargin {
+			t.Fatalf("%s: allocated %d bytes/read, want <= %d (base %d + margin %d)", tc.name, perRead, baseBytes+byteMargin, baseBytes, byteMargin)
 		}
+	}
+
+	// Interpreter bound: decoding a value with many tags must take O(1)
+	// allocations, so allocating per tag fails.
+	const tagCount = 100
+	const maxAllocs = 10
+	optMany := NewOptionType(NewArrayType(uType, tagCount))
+	manyBuf := make([]byte, tagCount*4) // tagCount copies of case 0 (A)
+	manySV := &sliceView{mem: &memObj{buf: manyBuf}, off: 0, elemType: TypeU8, length: int64(len(manyBuf))}
+	allocs := testing.AllocsPerRun(100, func() {
+		binary.LittleEndian.PutUint64(atMem.buf, 0)
+		res := readBytes(optMany, manySV, atMem, 0)
+		if caseTag(optMany, res.bytes()) != 1 {
+			t.Fatalf("many tags: got None, want Some")
+		}
+	})
+	t.Logf("many_tags (%d tags): %.1f allocs/run", tagCount, allocs)
+	if allocs > maxAllocs {
+		t.Fatalf("many tags (%d tags): %.1f allocs/run, want <= %d", tagCount, allocs, maxAllocs)
 	}
 }
 

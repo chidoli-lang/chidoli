@@ -373,8 +373,76 @@ func assertPoolUnchanged(t *testing.T, label string, p *poolObj, want poolSnapsh
 		t.Fatalf("%s: pool length=%d lowGen=%d, want %d, %d", label, p.length, p.lowGen, want.length, want.lowGen)
 	}
 	row, _, ok := p.lookupHandle(h)
-	if !ok || p.readRow(row).u != wantVal {
-		t.Fatalf("%s: handle lookup ok=%v val=%d, want true and %d", label, ok, p.readRow(row).u, wantVal)
+	if !ok {
+		t.Fatalf("%s: handle lookup failed, want live handle with value %d", label, wantVal)
+	}
+	if gotVal := p.readRow(row).u; gotVal != wantVal {
+		t.Fatalf("%s: handle lookup val=%d, want %d", label, gotVal, wantVal)
+	}
+}
+
+type savesSnapshot struct {
+	buf    []byte
+	places map[int64]*savedPlace
+}
+
+func snapshotSaves(s *savesObj) savesSnapshot {
+	size := s.count * s.layout.placeSize
+	snap := savesSnapshot{
+		buf:    append([]byte(nil), s.mem.buf[s.off:s.off+size]...),
+		places: make(map[int64]*savedPlace, len(s.places)),
+	}
+	for idx, sp := range s.places {
+		if sp == nil {
+			snap.places[idx] = nil
+			continue
+		}
+		pools := make([]savedPoolMeta, len(sp.pools))
+		for i, pm := range sp.pools {
+			pools[i] = savedPoolMeta{
+				length:    pm.length,
+				slots:     append([]poolSlot(nil), pm.slots...),
+				rowToSlot: append([]uint32(nil), pm.rowToSlot...),
+				freeStack: append([]uint32(nil), pm.freeStack...),
+			}
+		}
+		snap.places[idx] = &savedPlace{pools: pools}
+	}
+	return snap
+}
+
+func assertSavesUnchanged(t *testing.T, label string, s *savesObj, want savesSnapshot) {
+	t.Helper()
+	size := s.count * s.layout.placeSize
+	if !bytes.Equal(s.mem.buf[s.off:s.off+size], want.buf) {
+		t.Fatalf("%s: saves memory changed", label)
+	}
+	if len(s.places) != len(want.places) {
+		t.Fatalf("%s: saves places count = %d, want %d", label, len(s.places), len(want.places))
+	}
+	for idx, wantPlace := range want.places {
+		gotPlace, ok := s.places[idx]
+		if !ok {
+			t.Fatalf("%s: saves place %d missing", label, idx)
+		}
+		if (gotPlace == nil) != (wantPlace == nil) {
+			t.Fatalf("%s: saves place %d nil=%v, want %v", label, idx, gotPlace == nil, wantPlace == nil)
+		}
+		if gotPlace == nil {
+			continue
+		}
+		if len(gotPlace.pools) != len(wantPlace.pools) {
+			t.Fatalf("%s: saves place %d pool count = %d, want %d", label, idx, len(gotPlace.pools), len(wantPlace.pools))
+		}
+		for i, wantMeta := range wantPlace.pools {
+			gotMeta := gotPlace.pools[i]
+			if gotMeta.length != wantMeta.length ||
+				!slices.Equal(gotMeta.slots, wantMeta.slots) ||
+				!slices.Equal(gotMeta.rowToSlot, wantMeta.rowToSlot) ||
+				!slices.Equal(gotMeta.freeStack, wantMeta.freeStack) {
+				t.Fatalf("%s: saves place %d pool %d changed: got %+v, want %+v", label, idx, i, gotMeta, wantMeta)
+			}
+		}
 	}
 }
 
@@ -443,7 +511,7 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 	}
 
 	// 32.2: R0509, R0201, and R0510 on restore and save leave the entire pool
-	// state unchanged and live handles still find their values.
+	// and saves state unchanged and live handles still find their values.
 	ar3 := newArena(2048)
 	p3 := ev.allocPool(ar3, 4, TypeI64, pos)
 	s3 := ev.allocSaves(ar3, NewPoolType(TypeI64), p3, 2, pos)
@@ -455,6 +523,8 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 	hKeep := p3.insert(Value{u: 77}, pos)
 	p3.remove(hDrop, optI64)
 	snap := snapshotPool(p3)
+	s3Snap := snapshotSaves(s3)
+	otherSavesSnap := snapshotSaves(otherSaves)
 
 	stopCases := []struct {
 		name string
@@ -464,9 +534,12 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 		{"restore_R0509", "R0509", func() { ev.restoreWorld(p3, s3, Value{u: 1}, true, pos) }},
 		{"restore_R0201_neg", "R0201", func() { ev.restoreWorld(p3, s3, Value{u: ^uint64(0)}, true, pos) }},
 		{"restore_R0201_hi", "R0201", func() { ev.restoreWorld(p3, s3, Value{u: 2}, true, pos) }},
+		{"restore_R0201_wrong_world", "R0201", func() { ev.restoreWorld(p3, otherSaves, Value{u: 2}, true, pos) }},
 		{"restore_R0510", "R0510", func() { ev.restoreWorld(p3, otherSaves, Value{u: 0}, true, pos) }},
+		{"restore_R0510_empty", "R0510", func() { ev.restoreWorld(p3, otherSaves, Value{u: 1}, true, pos) }},
 		{"save_R0201_neg", "R0201", func() { ev.saveWorld(s3, Value{u: ^uint64(0)}, true, p3, pos) }},
 		{"save_R0201_hi", "R0201", func() { ev.saveWorld(s3, Value{u: 2}, true, p3, pos) }},
+		{"save_R0201_wrong_world", "R0201", func() { ev.saveWorld(otherSaves, Value{u: 2}, true, p3, pos) }},
 		{"save_R0510", "R0510", func() { ev.saveWorld(otherSaves, Value{u: 0}, true, p3, pos) }},
 	}
 	for _, tc := range stopCases {
@@ -475,6 +548,14 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 			t.Fatalf("%s: got stop=%+v, want %s", tc.name, got, tc.code)
 		}
 		assertPoolUnchanged(t, tc.name, p3, snap, hKeep, 77)
+		assertSavesUnchanged(t, tc.name+" s3", s3, s3Snap)
+		assertSavesUnchanged(t, tc.name+" otherSaves", otherSaves, otherSavesSnap)
+	}
+	if got := catchStop(func() { ev.restoreWorld(otherPool, otherSaves, Value{u: 0}, true, pos) }); got != nil {
+		t.Fatalf("restore otherSaves[0] into otherPool: unexpected stop %+v", got)
+	}
+	if otherPool.length != 0 {
+		t.Fatalf("otherPool.length after restore = %d, want 0", otherPool.length)
 	}
 }
 
@@ -483,13 +564,13 @@ func TestSavesUntypedConstantIndexIsI64(t *testing.T) {
 
 	// 32.2: untyped constant index of save and restore defaults to i64.
 	src := `fn main() {
-    arena a(32768) {
+    arena a(256) {
         var p: Pool[i64] = alloc_pool(mut a, 2)
-        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 257)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
         let h = insert(mut p, 42)
-        save(mut s, 255 + 1, p)
+        save(mut s, 2147483647 + 1 - 2147483647, p)
         let dead = remove(mut p, h)
-        restore(mut p, s, 255 + 1)
+        restore(mut p, s, 2147483647 + 1 - 2147483647)
         print(p.rows[0])
         assert(handle_at(p, 0) == h)
     }
@@ -575,9 +656,9 @@ func TestSavesCopyTablesOnSaveAndRestore(t *testing.T) {
 		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
 
 		next := p.insert(Value{u: 40}, pos)
-		_, slot, _ := unpackHandle(next)
-		if slot != 0 {
-			t.Fatalf("next insert after repeated restore took slot %d, want 0", slot)
+		_, slot, gen := unpackHandle(next)
+		if slot != 0 || gen != 3 {
+			t.Fatalf("next insert after repeated restore = (slot %d, gen %d), want (0, 3)", slot, gen)
 		}
 	})
 
@@ -601,9 +682,9 @@ func TestSavesCopyTablesOnSaveAndRestore(t *testing.T) {
 		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
 
 		next := p.insert(Value{u: 40}, pos)
-		_, slot, _ := unpackHandle(next)
-		if slot != 0 {
-			t.Fatalf("next insert after restore took slot %d, want 0", slot)
+		_, slot, gen := unpackHandle(next)
+		if slot != 0 || gen != 3 {
+			t.Fatalf("next insert after restore = (slot %d, gen %d), want (0, 3)", slot, gen)
 		}
 	})
 }

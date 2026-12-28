@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,8 +13,8 @@ import (
 )
 
 func TestInterpRecordsVersion(t *testing.T) {
-	// 18.2, 18.4: interp-records takes the expected record version as its first
-	// argument, replays records of that version, and checks the program hash.
+	// 18.2, 18.4, 23.14: interp-records takes the expected record version as its
+	// first argument, replays records of that version, and checks the program hash.
 	dir := t.TempDir()
 	src := "extern \"c_fn\" fn c_fn(a: i64) -> i64\nfn main() {\n    print(clock_ns())\n    print(c_fn(2))\n}\n"
 	write := func(name, body string) {
@@ -21,16 +22,22 @@ func TestInterpRecordsVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	programHash := func(body string) string {
+		// 18.2, 23.14: SHA-256 of "<sha256(file)>\n" for a single-module program.
+		fileSum := sha256.Sum256([]byte(body))
+		progSum := sha256.Sum256([]byte(fmt.Sprintf("%x\n", fileSum)))
+		return fmt.Sprintf("%x", progSum)
+	}
 	write("a.chi", src)
 	bSrc := "fn main() {\n    print(1)\n}\n"
 	write("b.chi", bSrc)
-	hash := fmt.Sprintf("%x", interp.RecordProgramHash([]*interp.Module{{Src: []byte(src)}}))
+	hash := programHash(src)
 	recBody := "program " + hash + "\nclock 1\ncall c_fn 2 = 3\n"
 	write("a.rec", "chidoli-record v0.2.0\n"+recBody)
 	write("old.rec", "chidoli-record v0.1.0\n"+recBody)
 	write("v7.rec", "chidoli-record v0.0.7\n"+recBody)
 	write("next.rec", "chidoli-record v0.2.1\n"+recBody)
-	bHash := fmt.Sprintf("%x", interp.RecordProgramHash([]*interp.Module{{Src: []byte(bSrc)}}))
+	bHash := programHash(bSrc)
 	write("b.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\n")
 	write("bad_same.rec", "chidoli-record v0.2.0\nprogram "+hash+"\nclock 1\ncall c_fn 9 = 3\n")
 	write("bad_other.rec", "chidoli-record v0.2.0\nprogram "+bHash+"\nclock 1\ncall c_fn 9 = 3\n")
