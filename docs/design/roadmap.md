@@ -19,7 +19,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 
 After it: calling Chidoli functions from a C program. An allocation that fails
-without a stop waits for a sample that needs it (D36). Parallelism and lanes of integers and `f64` come
+without a stop waits for a sample (D36). Parallelism and lanes of integers and `f64` come
 later, and a few small conveniences per version that meet D14.
 
 Reasons for the order:
@@ -50,7 +50,7 @@ Later samples include audio effects.
 | v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
 | v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
 | v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
-| v0.3.0 | A small order book | Puts back a pool, a map and a list together |
+| v0.3.0 | A small order book | Puts back a pool, a map and a list |
 
 ## Compiler architecture
 
@@ -62,13 +62,13 @@ representation for now:
 
 - One may be proposed if a concrete need is confirmed, such as safety
   checks that grow complicated or repeat work.
-- The design must not prevent introducing a separate representation or, if needed,
-  an LLVM backend later.
+- The design must not prevent introducing a separate representation or an LLVM
+  backend later.
 
 The first backend emits C and builds it with Clang. To avoid undefined
 behavior on the C side, argument evaluation order is fixed with temporaries,
 and tests confirm that integer arithmetic, bounds, aliasing and alignment
-behave as the language specifies.
+behave as the language specifies. LLVM IR is considered only when needed (D11).
 
 Integer arithmetic is emitted with Clang's checked builtins such as
 `__builtin_add_overflow`. Emitting a plain `a + b` and checking afterwards
@@ -166,7 +166,7 @@ type Hash = wrapping u32
 ```
 
 - Record inputs, results, layout, safety checks and optimization settings. State what cannot be aligned.
-- Frame time: mean, median, P95, P99, P99.9 and max. Also allocation count
+- Frame time: mean, median, P95, P99, P99.9 and max; allocation count
   and peak memory.
 - CI measures every run. A 5% slowdown triggers a re-run; a reproduced 10%
   slowdown fails the build.
