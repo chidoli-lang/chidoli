@@ -69,12 +69,21 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 type byteEncoding struct {
 	size    int64 // -1 for a length that can depend on tags.
 	parts   int64 // -1 for a forbidden kind, saturated at 17 otherwise.
+	depth   int64 // Levels of structs and arrays.
 	integer bool  // Storage consists entirely of contiguous integers.
 }
 
-const maxByteParts = 16
+// Limits of rule 33.6. Paths and inlined copies would otherwise make the C, or
+// the time to compile it, grow faster than the source.
+const (
+	maxByteParts   = 16
+	maxByteDepth   = 16
+	maxInlineParts = 256 // In the function of a type without a fixed form.
+)
 
-func (e byteEncoding) fixed() bool { return e.parts >= 0 && e.parts <= maxByteParts }
+func (e byteEncoding) fixed() bool {
+	return e.parts >= 0 && e.parts <= maxByteParts && e.depth <= maxByteDepth
+}
 
 func (g *generator) encodingOf(t check.Type) byteEncoding {
 	t = t.Underlying()
@@ -97,6 +106,7 @@ func (g *generator) encodingOf(t check.Type) byteEncoding {
 		}
 	case check.ArrayKind:
 		elem := g.encodingOf(t.Elem())
+		encoding.depth = elem.depth + 1
 		encoding.parts = min(maxByteParts+1, t.Length()*elem.parts)
 		if t.Length() != 0 {
 			encoding.size = -1
@@ -115,6 +125,7 @@ func (g *generator) encodingOf(t check.Type) byteEncoding {
 		for i := range g.program.FieldCount(t) {
 			_, field := g.program.Field(t, i)
 			child := g.encodingOf(field)
+			encoding.depth = max(encoding.depth, child.depth+1)
 			if child.size < 0 {
 				encoding.size = -1
 				encoding.parts = -1
@@ -148,6 +159,65 @@ func (g *generator) emitByteHelpers() {
 	}
 }
 
+// fixedPartsIn counts the parts of all fields, payloads and elements of a fixed
+// form that the function of t would hold, an element once.
+func (g *generator) fixedPartsIn(t check.Type) int64 {
+	var parts int64
+	add := func(typ check.Type) {
+		if enc := g.encodingOf(typ); enc.fixed() {
+			parts += enc.parts
+		}
+	}
+	fields := func(row check.Type) {
+		for i := range g.program.FieldCount(row) {
+			_, field := g.program.Field(row, i)
+			add(field)
+		}
+	}
+	// exhaustiveness: omit UnknownKind IntegerKind FloatKind BoolKind StringKind LaneKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
+	switch t.Kind() {
+	case check.StructKind:
+		fields(t)
+	case check.ArrayKind:
+		if t.Columns() {
+			fields(t.Elem())
+		} else {
+			add(t.Elem())
+		}
+	case check.UnionKind, check.OptionKind, check.ResultKind:
+		for tag := range t.CaseCount() {
+			if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) {
+				add(p.typ)
+			}
+		}
+	}
+	return parts
+}
+
+// byteCall gives the function that wide types call for a part of a fixed form,
+// so that its C stands once and not in each of them.
+func (g *generator) byteCall(t check.Type) string {
+	name := g.byteHelper(t) + "_part"
+	if g.helperFrames[name] {
+		return name
+	}
+	g.helperFrames[name] = true
+	storage := g.elementType(t)
+	fmt.Fprintf(&g.pendingBytes, noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {\n", name, storage, storage)
+	g.pendingBytes.WriteString(g.fixedBytePart(t, ""))
+	g.pendingBytes.WriteString("return true; }\n")
+	return name
+}
+
+// fixedBytePart reads or writes one part of a fixed form at the cursor.
+func (g *generator) fixedBytePart(t check.Type, path string) string {
+	fn, size, output := g.byteHelper(t), g.encodingOf(t).size, "0"
+	if size != 0 {
+		output = "b->output + b->pos"
+	}
+	return fmt.Sprintf("if (d) { if (!%s_read(b->input, b->len, b->pos, &(*d)%s)) return false; } else if (b->output) %s_write(%s, &(*s)%s);\nb->pos += %d;\n", fn, path, fn, output, path, size)
+}
+
 // Child definitions precede their callers, even across buffered body passes.
 func (g *generator) byteHelper(t check.Type) string {
 	t = t.Underlying()
@@ -173,18 +243,18 @@ func (g *generator) byteHelper(t check.Type) string {
 	g.helperFrames[name] = true
 	var body strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&body, format+"\n", args...) }
+	wide := g.fixedPartsIn(t) > maxInlineParts
 	child := func(typ check.Type, path string) {
-		fn := g.byteHelper(typ)
-		if enc := g.encodingOf(typ); enc.fixed() {
-			output := "0"
-			if enc.size != 0 {
-				output = "b->output + b->pos"
-			}
-			line("if (d) { if (!%s_read(b->input, b->len, b->pos, &(*d)%s)) return false; } else if (b->output) %s_write(%s, &(*s)%s);", fn, path, fn, output, path)
-			line("b->pos += %d;", enc.size)
-		} else {
-			line("if (!%s(b, s ? &(*s)%s : 0, d ? &(*d)%s : 0)) return false;", fn, path, path)
+		fixed := g.encodingOf(typ).fixed()
+		if fixed && !wide {
+			body.WriteString(g.fixedBytePart(typ, path))
+			return
 		}
+		fn := g.byteHelper(typ)
+		if fixed {
+			fn = g.byteCall(typ)
+		}
+		line("if (!%s(b, s ? &(*s)%s : 0, d ? &(*d)%s : 0)) return false;", fn, path, path)
 	}
 	fields := func(row check.Type, index string) {
 		for i := range g.program.FieldCount(row) {

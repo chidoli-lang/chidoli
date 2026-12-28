@@ -424,6 +424,52 @@ func TestBytesDeep(t *testing.T) {
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
 
+// Rules 11.8 and 33.6. With every part inlined, the C compiler would need
+// minutes for these fields. The values pass through the shared functions.
+func TestBytesWide(t *testing.T) {
+	const fields = 3000
+	var src strings.Builder
+	src.WriteString("struct Wide {\n    tag: Option[u8]\n")
+	for i := range fields {
+		fmt.Fprintf(&src, "    x%d: [16]bool\n", i)
+	}
+	fmt.Fprintf(&src, `}
+
+fn main() {
+    arena a(262144) {
+        var data: List[u8] = alloc_list(mut a, 60000)
+        var value: Wide = zeroed()
+        value.x0[0] = true
+        value.x%[1]d[15] = true
+        append_bytes(mut data, value)
+        assert(data.len == %[2]d)
+        assert(data[4] == 1)
+        assert(data[data.len - 1] == 1)
+        var at = 0
+        let back: Option[Wide] = read_bytes(data, mut at)
+        assert(at == data.len)
+        match copy(back) {
+            None {
+                assert(false)
+            }
+            Some(wide) {
+                assert(wide.x0[0] and wide.x%[1]d[15] and not wide.x1[0])
+            }
+        }
+        data[data.len - 2] = 2
+        at = 0
+        let bad: Option[Wide] = read_bytes(data, mut at)
+        assert(at == 0)
+    }
+}
+`, fields-1, 4+16*fields)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > time.Minute {
+		t.Errorf("the build took %v", took)
+	}
+}
+
 // Rules 14.9 and 33.1–33.4. GCC devirtualization can take exponential time to
 // compile the byte helpers when both cases carry the same nested union.
 func TestBytesNestedTaggedPayloads(t *testing.T) {

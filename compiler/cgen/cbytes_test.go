@@ -274,7 +274,8 @@ fn main() {
 	})
 }
 
-// Rule 33.6. Fields and elements without bytes add nothing to the C.
+// Rule 33.6. Fields and elements without bytes add no C of their own, nor for
+// their copy.
 func TestByteFixedFormEmptyParts(t *testing.T) {
 	code := translateConstantData(t, `struct Row {
     none: [1000000][0]u8
@@ -298,4 +299,71 @@ fn main() {
 			t.Errorf("%s names %d fields, want count only:\n%s", name, got, helper)
 		}
 	}
+}
+
+// Rule 33.6. A fixed form is at most 16 deep, and at most 256 parts of such
+// forms stand in the function of another type; above that it calls a shared
+// function for each part.
+func TestByteFixedFormLimits(t *testing.T) {
+	const use = `fn main() {
+    arena mem(64) {
+        var dst: List[u8] = alloc_list(mut mem, 16)
+        let value: %s = zeroed()
+        append_bytes(mut dst, value)
+        var at = 0
+        let back: Option[%s] = read_bytes(dst, mut at)
+    }
+}
+`
+	for depth, fixed := range map[int]bool{16: true, 17: false} {
+		var src strings.Builder
+		prev := "bool"
+		for i := 1; i <= depth; i++ {
+			fmt.Fprintf(&src, "struct D%d {\n    v: %s\n}\n\n", i, prev)
+			prev = fmt.Sprintf("D%d", i)
+		}
+		fmt.Fprintf(&src, use, prev, prev)
+		main := generatedFunction(t, translateConstantData(t, src.String()), "main")
+		if cursor := strings.Contains(main, "chd_bytes chd_byte_cursor;"); cursor == fixed {
+			t.Errorf("depth %d: cursor = %t", depth, cursor)
+		}
+	}
+	for _, tc := range []struct {
+		name, decl, typ string
+		wide            bool
+	}{
+		{"struct of 256", "struct W {\n    o: Option[u8]\n" + fields(16, "[16]bool") + "}\n\n", "W", false},
+		{"struct of 257", "struct W {\n    o: Option[u8]\n    b: bool\n" + fields(16, "[16]bool") + "}\n\n", "W", true},
+		{"union of 257", "union W {\n    B(bool)\n" + cases(16, "[16]bool") + "}\n\n", "W", true},
+		{"columns of 257", "struct W {\n    b: bool\n" + fields(16, "[16]bool") + "}\n\n", "soa [2]W", true},
+		{"long array", "", "[300]bool", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := translateConstantData(t, tc.decl+fmt.Sprintf(use, tc.typ, tc.typ))
+			// Each of the two types is written once, however many fields have it.
+			want := 0
+			if tc.wide {
+				want = 2
+			}
+			if got := len(regexp.MustCompile(`noinline\)\) bool chd_bytes_\d+_part\(`).FindAllString(code, -1)); got != want {
+				t.Errorf("%d functions for a part, want %d", got, want)
+			}
+		})
+	}
+}
+
+func fields(n int, typ string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "    x%d: %s\n", i, typ)
+	}
+	return b.String()
+}
+
+func cases(n int, typ string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "    X%d(%s)\n", i, typ)
+	}
+	return b.String()
 }
