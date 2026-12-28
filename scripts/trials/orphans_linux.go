@@ -17,12 +17,14 @@ func adoptOrphans() error {
 	return nil
 }
 
-// reapOrphans takes the result of the orphans that have ended. Until then each
-// keeps its number. No command may run meanwhile: it would lose its result.
-func reapOrphans() {
+// childLeft takes the results of the children that have ended, and says whether
+// this process has another one. No command may run meanwhile: it would lose its
+// result.
+func childLeft() bool {
 	for {
-		if pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); pid <= 0 && err != syscall.EINTR {
-			return
+		pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil)
+		if pid <= 0 && err != syscall.EINTR {
+			return err != syscall.ECHILD
 		}
 	}
 }

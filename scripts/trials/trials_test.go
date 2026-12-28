@@ -497,9 +497,11 @@ const file, clear = FILE, CLEAR
 
 func TestStart(t *testing.T) {
 	if os.Getenv("CHILD") != "" {
-		const setDumpable = 4 // PR_SET_DUMPABLE of linux/prctl.h
-		if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, setDumpable, 0, 0); !clear && errno != 0 {
-			t.Fatal(errno)
+		if !clear {
+			const setDumpable = 4 // PR_SET_DUMPABLE of linux/prctl.h
+			if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, setDumpable, 0, 0); errno != 0 {
+				t.Fatal(errno)
+			}
 		}
 		_ = os.WriteFile(file+".new", []byte(strconv.Itoa(os.Getpid())), 0o600)
 		_ = os.Rename(file+".new", file)
@@ -553,12 +555,25 @@ func TestStart(t *testing.T) {
 	}
 }
 
-// A process that does not end is an error, not left without a word.
+// A process that does not end is an error, not left without a word, also if
+// /proc does not show it.
 func TestKillRefused(t *testing.T) {
 	proc, killWait = t.TempDir(), 50*time.Millisecond
 	defer func() { proc, killWait = "/proc", 10*time.Second }()
-	if err := killMarked("M=1"); err != nil {
+	if err := cleanUp("M=1"); err != nil {
 		t.Errorf("without a process: %v", err)
+	}
+	if runtime.GOOS == "linux" {
+		hidden := exec.Command("sleep", "300")
+		if err := hidden.Start(); err != nil {
+			t.Fatal(err)
+		}
+		err := cleanUp("M=1")
+		_ = hidden.Process.Kill()
+		_ = hidden.Wait()
+		if err == nil || !strings.Contains(err.Error(), "does not end, 0 found") {
+			t.Errorf("with a child that is not listed: error %v", err)
+		}
 	}
 	// No process has this number, so ending it changes nothing in the list.
 	dir := filepath.Join(proc, strconv.Itoa(1<<30))
@@ -568,7 +583,7 @@ func TestKillRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "environ"), []byte("M=1\x00"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := killMarked("M=1"); err == nil || !strings.Contains(err.Error(), "do not end") {
+	if err := cleanUp("M=1"); err == nil || !strings.Contains(err.Error(), "does not end") {
 		t.Errorf("error %v", err)
 	}
 }
@@ -716,7 +731,7 @@ func TestWatchOfEndlessTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := fmt.Sprintf("%s=%d", marker, os.Getpid())
-	defer killMarked(mark)
+	defer func() { _ = cleanUp(mark) }()
 	defer func() { proc = "/proc" }()
 	for name, want := range map[string]string{
 		"the time ends":        context.Canceled.Error(),
@@ -796,6 +811,10 @@ func TestOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { // Only if run leaves it.
+		_ = syscall.Kill(orphan, syscall.SIGKILL)
+		_ = childLeft()
+	}()
 	above, err := parent(orphan)
 	if ours, unread := descends(orphan); above != os.Getpid() || err != nil || !ours || unread != nil {
 		t.Errorf("the parent of the orphan is %d, errors %v, %v", above, err, unread)
@@ -854,11 +873,11 @@ func TestMemoryOf(t *testing.T) {
 	proc = t.TempDir()
 	defer func() { proc = "/proc" }()
 	write := func(pid int, name, text string) {
-		dir := filepath.Join(proc, strconv.Itoa(pid))
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		file := filepath.Join(proc, strconv.Itoa(pid), name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -877,6 +896,13 @@ func TestMemoryOf(t *testing.T) {
 	page := int64(os.Getpagesize())
 	if got, err := memoryOf("M=1"); got != 23*page || err != nil {
 		t.Errorf("%d, error %v; want %d", got, err, 23*page)
+	}
+	// The first thread of a process has ended; another one shows the memory.
+	write(two, "statm", "0 0 0 0 0 0 0\n")
+	write(two, "task/"+strconv.Itoa(two)+"/statm", "0 0 0 0 0 0 0\n")
+	write(two, "task/7/statm", "100 6 7 6 0 5 0\n")
+	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
+		t.Errorf("without the first thread: %d, error %v; want %d", got, err, 26*page)
 	}
 	write(two, "statm", "x\n")
 	if got, err := memoryOf("M=1"); got != 20*page || err == nil {
@@ -917,14 +943,16 @@ func TestMemoryOf(t *testing.T) {
 			write(unread, "environ", "")
 		}
 		for stat, want := range map[string]origin{
-			"9 (a) S 1 9 77 0\n":                            foreign, // of the system, in this session
-			"9 (a) b) S 1 9 77 0\n":                         foreign,
-			fmt.Sprintf("9 (a) S %d 9 77 0\n", self):        ours,
-			fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):     ours,    // in a session of its own
-			fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):      ours,    // started by what this one started
-			fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):        foreign, // its parent stays hidden
-			fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):        foreign, // ended, so without memory
-			fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)): unknown, // a circle
+			"9 (a) S 1 9 77 0\n":                                                  foreign, // of the system, in this session
+			"9 (a) b) S 1 9 77 0\n":                                               foreign,
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", self):                              ours,
+			fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):                           ours,    // in a session of its own
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):                            ours,    // started by what this one started
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):                              foreign, // its parent stays hidden
+			fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):                              foreign, // ended, so without memory
+			fmt.Sprintf("9 (a) Z %d 9 77 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0\n", self): foreign,
+			fmt.Sprintf("9 (a) Z %d 9 77 0 0 0 0 0 0 0 0 0 0 0 20 0 2 0\n", self): ours,    // only its first thread has ended
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)):                       unknown, // a circle
 			"9 (a) S\n": unknown,
 		} {
 			write(unread, "stat", stat)

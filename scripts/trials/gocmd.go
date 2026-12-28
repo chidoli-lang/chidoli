@@ -306,8 +306,7 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 	if s := cmd.ProcessState; s != nil {
 		g.cpu += s.UserTime() + s.SystemTime()
 	}
-	left := killMarked(mark)
-	reapOrphans()
+	left := cleanUp(mark)
 	if stopped == nil || errors.Is(stopped, errMemory) && left != nil {
 		stopped = left
 	}
@@ -355,7 +354,7 @@ func (g *goCommand) watch(group int, mark string, ended <-chan struct{}) error {
 			default:
 				_ = syscall.Kill(-group, syscall.SIGKILL)
 			}
-			_ = killMarked(mark) // run does it again and tells what is left.
+			killMarked(mark) // run does it again and tells what is left.
 			return err
 		}
 		select {
@@ -388,15 +387,17 @@ func memoryOf(mark string) (int64, error) {
 	var sum int64
 	// This process is there for certain, so if it cannot be read, none can.
 	for i, pid := range append([]int{os.Getpid()}, pids...) {
-		text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "statm"))
+		resident, err := statm(filepath.Join(proc, strconv.Itoa(pid)))
+		if err == nil && i > 0 && resident == 0 {
+			// If the first thread has ended, only the others show the memory.
+			threads, _ := filepath.Glob(filepath.Join(proc, strconv.Itoa(pid), "task", "*"))
+			for _, thread := range threads {
+				pages, _ := statm(thread)
+				resident = max(resident, pages)
+			}
+		}
 		if i > 0 && gone(err) {
 			continue // It has ended.
-		}
-		var size, resident int64
-		if err == nil {
-			if _, err = fmt.Sscan(string(text), &size, &resident); err != nil {
-				err = fmt.Errorf("%q: %w", text, err)
-			}
 		}
 		if err != nil {
 			unread = err
@@ -410,33 +411,64 @@ func memoryOf(mark string) (int64, error) {
 	return sum, nil
 }
 
-// killMarked ends what a command left running, also one that passed. The tests
-// start programs in process groups of their own, so the group of the go
-// command is not enough. It returns an error if one does not end: it would
-// take memory beside the next command, and nothing would watch it.
-func killMarked(mark string) error {
-	for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
-		// watch has said what cannot be read.
-		pids, _ := marked(mark)
-		if len(pids) == 0 {
-			return nil
+// killMarked ends the processes of a command, also those in process groups of
+// their own, and says how many it found. It takes no results, so a command may
+// still run.
+func killMarked(mark string) (found int, err error) {
+	pids, err := marked(mark)
+	for _, pid := range pids {
+		// The handle stays that of this process, also if it ends now and
+		// another one gets its number, so look at the process once more.
+		p, gotten := os.FindProcess(pid)
+		if gotten != nil {
+			err = gotten
+			continue
 		}
-		why := errors.New("they are still there")
-		for _, pid := range pids {
-			// Again and again, since it may start another one meanwhile.
-			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !gone(err) {
-				why = err
+		if ours, _ := belongs(pid, mark); ours {
+			if failed := p.Kill(); failed != nil && !errors.Is(failed, os.ErrProcessDone) {
+				err = failed
 			}
 		}
-		// The system can take a while to free much memory.
+		_ = p.Release()
+	}
+	return len(pids), err
+}
+
+// cleanUp ends what a command left running, also one that passed, and takes the
+// results. No command may run meanwhile: it would lose its result. All that a
+// command started comes from this process (adoptOrphans), so when the system
+// says that this process has no child, nothing is left, whatever /proc shows. If
+// something is left, it would take memory beside the next command, and nothing
+// would watch it: an error.
+func cleanUp(mark string) error {
+	for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		// Again and again: one may start another one meanwhile, and the
+		// system can take a while to free much memory.
+		found, err := killMarked(mark)
+		if !childLeft() && found == 0 {
+			return nil
+		}
 		if time.Since(began) > killWait {
-			return fmt.Errorf("processes %v do not end: %w", pids, why)
+			return errors.Join(fmt.Errorf("a process that a command started does not end, %d found", found), err)
 		}
 	}
 }
 
-// killWait is how long killMarked waits. Only a test changes it.
+// killWait is how long cleanUp waits. Only a test changes it.
 var killWait = 10 * time.Second
+
+// statm reads how many pages of a process or a thread are in memory.
+func statm(dir string) (resident int64, err error) {
+	text, err := os.ReadFile(filepath.Join(dir, "statm"))
+	if err != nil {
+		return 0, err
+	}
+	var size int64
+	if _, err := fmt.Sscan(string(text), &size, &resident); err != nil {
+		return 0, fmt.Errorf("%q: %w", text, err)
+	}
+	return resident, nil
+}
 
 // gone says whether reading failed because the process has ended.
 func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) }
@@ -455,13 +487,9 @@ func marked(mark string) (pids []int, err error) {
 		if notNumber != nil || pid == os.Getpid() {
 			continue
 		}
-		environment, _ := os.ReadFile(filepath.Join(proc, entry.Name(), "environ"))
-		ours := slices.Contains(strings.Split(string(environment), "\x00"), mark)
-		if !ours {
-			var unread error
-			if ours, unread = descends(pid); unread != nil {
-				err = unread
-			}
+		ours, unread := belongs(pid, mark)
+		if unread != nil {
+			err = unread
 		}
 		if ours {
 			pids = append(pids, pid)
@@ -470,9 +498,19 @@ func marked(mark string) (pids []int, err error) {
 	return pids, err
 }
 
+// belongs says whether a process has the mark or comes from this one.
+func belongs(pid int, mark string) (bool, error) {
+	environment, _ := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "environ"))
+	if slices.Contains(strings.Split(string(environment), "\x00"), mark) {
+		return true, nil
+	}
+	return descends(pid)
+}
+
 // descends says whether a process comes from this one. If an ancestor ends, its
 // children become those of this process (adoptOrphans), so it looks again from
-// the start, up to three times: an ancestor of another user can stay hidden.
+// the start, up to three times: an ancestor of another user can stay hidden, and
+// then the process most likely is of another program (if not, cleanUp says so).
 // One that has ended itself does not count.
 func descends(pid int) (bool, error) {
 	at, tries := pid, 0
@@ -495,7 +533,8 @@ func descends(pid int) (bool, error) {
 
 // parent reads the number of the parent of a process, the second entry after
 // its name, which is in brackets and can have any text. One that has ended and
-// waits for its parent has no memory any more: as if not there.
+// waits for its parent has no memory any more: as if not there. If only its
+// first thread has ended, it goes on: the 18th entry is the number of threads.
 func parent(pid int) (int, error) {
 	text, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
 	if err != nil {
@@ -505,7 +544,7 @@ func parent(pid int) (int, error) {
 	if len(fields) < 2 {
 		return 0, fmt.Errorf("the parent of a process: %q", text)
 	}
-	if fields[0] == "Z" || fields[0] == "X" {
+	if (fields[0] == "Z" || fields[0] == "X") && (len(fields) < 18 || fields[17] == "1" || fields[17] == "0") {
 		return 0, fs.ErrNotExist
 	}
 	return strconv.Atoi(fields[1])
