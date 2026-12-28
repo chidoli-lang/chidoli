@@ -73,6 +73,10 @@ const (
 	sbCovReadBadBool
 	sbCovReadBadTag
 	sbCovReadBadNaN
+	sbCovReadBadMask
+	sbCovReadBadLaneNaN
+	sbCovPoolSaves
+	sbCovRowHandles
 	sbCovReadOOBPos
 	sbCovReadChangedValid
 	sbCovCount
@@ -89,6 +93,7 @@ var sbCovNames = [sbCovCount]string{
 	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
 	"f32x4", "f32x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
+	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
 	"read_oob_pos", "read_changed_valid",
 }
 
@@ -101,12 +106,15 @@ type sbProgram struct {
 	cov      [sbCovCount]int
 }
 
+const sbSanitizeEvery = 5
+
 // --- Independent pool / saves model (section 32) ---
 
 type sbPoolRow struct {
-	id  int
-	val int64
-	tag int32
+	id   int
+	val  int64
+	tag  int32
+	link int
 }
 
 type sbPoolState struct {
@@ -120,8 +128,8 @@ func (p *sbPoolState) clone() sbPoolState {
 	return out
 }
 
-func (p *sbPoolState) insert(id int, val int64, tag int32) {
-	p.rows = append(p.rows, sbPoolRow{id: id, val: val, tag: tag})
+func (p *sbPoolState) insert(row sbPoolRow) {
+	p.rows = append(p.rows, row)
 }
 
 func (p *sbPoolState) get(id int) (sbPoolRow, bool) {
@@ -543,8 +551,12 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		f32 := sbType{kind: sbTyFloat, name: "f32", bits: 32}
 		elems := make([]string, t.bits)
 		var bs []byte
+		nanLane := g.rng.intn(t.bits)
 		for i := 0; i < t.bits; i++ {
 			v := g.genFloatVal(f32, -1)
+			if i == nanLane {
+				v = g.genFloatVal(f32, 0)
+			}
 			elems[i] = v.expr
 			bs = append(bs, v.bytes...)
 		}
@@ -562,7 +574,7 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		elems := make([]string, t.bits)
 		bs := make([]byte, t.bits)
 		for i := 0; i < t.bits; i++ {
-			if g.rng.intn(2) == 1 {
+			if i == 0 || (i != t.bits-1 && g.rng.intn(2) == 1) {
 				elems[i] = "1.0"
 				bs[i] = 1
 			} else {
@@ -731,10 +743,11 @@ func (g *sbGen) buildByteDecls() (decls []string, soaStructIdx int, bStructIdx i
 		{kind: sbTyUnion, name: "BUnion", unionIdx: bUnionIdx},
 	}
 	nf := 2 + g.rng.intn(3)
-	fields := make([]sbStructField, nf)
+	fields := make([]sbStructField, nf, nf+1)
 	for i := 0; i < nf; i++ {
 		fields[i] = sbStructField{name: fmt.Sprintf("f%d", i), typ: fieldChoices[g.rng.intn(len(fieldChoices))]}
 	}
+	fields = append(fields, sbStructField{name: "ready", typ: boolT})
 	bStruct := sbStructDef{name: "BStruct", fields: fields}
 	bStructIdx = len(g.structs)
 	g.structs = append(g.structs, bStruct)
@@ -767,7 +780,101 @@ func formatSbUnion(ud sbUnionDef) string {
 	return b.String()
 }
 
-func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT, dFloatT, dBoolT sbType, stopR0504 bool) (bodyLines []string, stopNeedle string) {
+type sbByteChange struct {
+	offset int
+	value  byte
+	cov    sbCovKind
+}
+
+// Follow the layout of a valid encoding (33.1) and collect single-byte
+// replacements that make it invalid (33.3), including inside payloads.
+func (g *sbGen) invalidBytes(t sbType, data []byte, start int, changes *[]sbByteChange) int {
+	at := start
+	add := func(offset int, value byte, cov sbCovKind) {
+		*changes = append(*changes, sbByteChange{offset, value, cov})
+	}
+	fields := func(sd sbStructDef) {
+		for _, f := range sd.fields {
+			at = g.invalidBytes(f.typ, data, at, changes)
+		}
+	}
+	float := func(width int, cov sbCovKind) {
+		canonical := sbCanonicalNaN32()
+		if width == 8 {
+			canonical = sbCanonicalNaN64()
+		}
+		if string(data[at:at+width]) == string(canonical) {
+			// Change a fraction bit or the sign, leaving the exponent intact.
+			add(at, byte(1+g.rng.intn(255)), cov)
+			add(at+width-1, data[at+width-1]^0x80, cov)
+		}
+		at += width
+	}
+	switch t.kind {
+	case sbTyInt:
+		at += t.bits / 8
+	case sbTyFloat:
+		float(t.bits/8, sbCovReadBadNaN)
+	case sbTyBool:
+		add(at, byte(2+g.rng.intn(254)), sbCovReadBadBool)
+		at++
+	case sbTyDistinct:
+		at = g.invalidBytes(*t.distinctOf, data, at, changes)
+	case sbTyVec, sbTyLanes:
+		cov := sbCovReadBadNaN
+		if t.kind == sbTyLanes {
+			cov = sbCovReadBadLaneNaN
+		}
+		for i := 0; i < t.bits; i++ {
+			float(4, cov)
+		}
+	case sbTyMask:
+		for i := 0; i < t.bits; i++ {
+			add(at+i, byte(2+g.rng.intn(254)), sbCovReadBadMask)
+		}
+		at += t.bits
+	case sbTyStruct:
+		fields(g.structs[t.structIdx])
+	case sbTyArray:
+		for i := 0; i < t.arrLen; i++ {
+			at = g.invalidBytes(*t.elem, data, at, changes)
+		}
+	case sbTySoa:
+		for i := 0; i < t.arrLen; i++ {
+			fields(g.structs[t.structIdx])
+		}
+	case sbTyUnion, sbTyOption, sbTyResult:
+		var payloads []*sbType
+		switch t.kind {
+		case sbTyUnion:
+			for _, c := range g.unions[t.unionIdx].cases {
+				var payload *sbType
+				if c.hasPay {
+					payload = &c.payload
+				}
+				payloads = append(payloads, payload)
+			}
+		case sbTyOption:
+			payloads = []*sbType{nil, t.elem}
+		case sbTyResult:
+			payloads = []*sbType{t.elem, t.errElem}
+		}
+		add(at, byte(len(payloads)+g.rng.intn(256-len(payloads))), sbCovReadBadTag)
+		for i := 1; i < 4; i++ {
+			add(at+i, byte(1+g.rng.intn(255)), sbCovReadBadTag)
+		}
+		payload := payloads[binary.LittleEndian.Uint32(data[at:])]
+		at += 4
+		if payload != nil {
+			at = g.invalidBytes(*payload, data, at, changes)
+		}
+	default:
+		panic(fmt.Sprintf("unhandled sbTypeKind %d", t.kind))
+	}
+	return at
+}
+
+func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT, dFloatT, dBoolT sbType) []string {
 	f32T := sbType{kind: sbTyFloat, name: "f32", bits: 32}
 	f64T := sbType{kind: sbTyFloat, name: "f64", bits: 64}
 	boolT := sbType{kind: sbTyBool, name: "bool"}
@@ -800,8 +907,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	intA := allInts[g.index%len(allInts)]
 	intB := allInts[(g.index+3)%len(allInts)]
 	vecT := allVecs[g.index%len(allVecs)]
-	lanesT := allLanes[g.index%len(allLanes)]
-	maskT := allMasks[g.index%len(allMasks)]
+	laneWidth := g.rng.intn(len(allLanes))
+	lanesT := allLanes[laneWidth]
+	maskT := allMasks[laneWidth]
 	distT := distincts[g.index%len(distincts)]
 	arrLen := 1 + g.rng.intn(3)
 	if g.index%4 == 0 {
@@ -812,6 +920,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		soaLen = 0
 	}
 	arrElem := allInts[(g.index+5)%len(allInts)]
+	if g.rng.intn(2) == 0 {
+		arrElem = boolT
+	}
 	optElem := []sbType{u8T, i32T, vecT, {kind: sbTyStruct, name: "BStruct", structIdx: bStructIdx}}[g.rng.intn(4)]
 	resOk := []sbType{i16T, f32T, boolT}[g.rng.intn(3)]
 	resErr := []sbType{u8T, dIntT}[g.rng.intn(2)]
@@ -870,7 +981,7 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"let half4: f32x4 = filled(0.5)",
 		"let half8: f32x8 = filled(0.5)",
 	}
-	listCap := len(allBytes) + 32
+	listCap := len(allBytes)
 	lines = append(lines,
 		fmt.Sprintf("var out: List[u8] = alloc_list(mut ar, %d)", listCap),
 		fmt.Sprintf("var back: List[u8] = alloc_list(mut ar, %d)", listCap),
@@ -904,13 +1015,34 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 			"    Some(val) {",
 			"        append_bytes(mut back, val)",
 			"        print(at)",
+		)
+		g.emitLine(strconv.Itoa(offsets[i][1]))
+		switch {
+		case v.typ.name == "BStruct":
+			lines = append(lines, "        print(val.ready)")
+			g.emitLine(strconv.FormatBool(v.bytes[len(v.bytes)-1] == 1))
+		case v.typ.kind == sbTyMask:
+			width := v.typ.bits
+			lines = append(lines,
+				fmt.Sprintf("        let yes: f32x%d = filled(1.0)", width),
+				fmt.Sprintf("        let no: f32x%d = filled(2.0)", width),
+				fmt.Sprintf("        var picked: [%d]f32 = zeroed()", width),
+				fmt.Sprintf("        store%d(mut picked, 0, select(val, yes, no))", width),
+				"        for lane in 0..picked.len {",
+				"            print(picked[lane] == f32(1.0))",
+				"        }",
+			)
+			for _, b := range v.bytes {
+				g.emitLine(strconv.FormatBool(b == 1))
+			}
+		}
+		lines = append(lines,
 			"    }",
 			"    None {",
 			"        print(\"read_none\")",
 			"    }",
 			"}",
 		)
-		g.emitLine(strconv.Itoa(offsets[i][1]))
 	}
 
 	// Verify back == out byte for byte (rule 33.4).
@@ -998,75 +1130,38 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	g.emitLine("past_none")
 	g.emitLine(strconv.Itoa(len(allBytes) + 1))
 
-	// 4. Changed bytes: invalid bool, invalid union/Option/Result tag, non-canonical NaN, and valid mutation.
-	g.cov[sbCovReadBadBool]++
-	badBoolByte := 2 + g.rng.intn(254)
-	lines = append(lines,
-		fmt.Sprintf("let bad_bool_buf: [2]u8 = [0, %d]", badBoolByte),
-		"var bb_at: i64 = 1",
-		"let r_bb: Option[bool] = read_bytes(bad_bool_buf, mut bb_at)",
-		"match r_bb {",
-		"    Some(u) {",
-		"        print(\"bb_some\")",
-		"    }",
-		"    None {",
-		"        print(\"bb_none\")",
-		"    }",
-		"}",
-		"print(bb_at)",
-	)
-	g.emitLine("bb_none")
-	g.emitLine("1")
-
-	g.cov[sbCovReadBadTag]++
-	lines = append(lines,
-		"let bad_tag_buf: [8]u8 = [3, 0, 0, 0, 0, 0, 0, 0]",
-		"var bt_at: i64 = 0",
-		"let r_bt: Option[BUnion] = read_bytes(bad_tag_buf, mut bt_at)",
-		"match r_bt {",
-		"    Some(u) {",
-		"        print(\"bt_some\")",
-		"    }",
-		"    None {",
-		"        print(\"bt_none\")",
-		"    }",
-		"}",
-		"print(bt_at)",
-	)
-	g.emitLine("bt_none")
-	g.emitLine("0")
-
-	g.cov[sbCovReadBadNaN]++
-	lines = append(lines,
-		"let bad_nan32_buf: [4]u8 = [1, 0, 192, 127]",
-		"var bn_at: i64 = 0",
-		"let r_bn: Option[f32] = read_bytes(bad_nan32_buf, mut bn_at)",
-		"match r_bn {",
-		"    Some(u) {",
-		"        print(\"bn_some\")",
-		"    }",
-		"    None {",
-		"        print(\"bn_none\")",
-		"    }",
-		"}",
-		"print(bn_at)",
-		"let bad_nan64_buf: [8]u8 = [1, 0, 0, 0, 0, 0, 248, 127]",
-		"var bn64_at: i64 = 0",
-		"let r_bn64: Option[f64] = read_bytes(bad_nan64_buf, mut bn64_at)",
-		"match r_bn64 {",
-		"    Some(u) {",
-		"        print(\"bn64_some\")",
-		"    }",
-		"    None {",
-		"        print(\"bn64_none\")",
-		"    }",
-		"}",
-		"print(bn64_at)",
-	)
-	g.emitLine("bn_none")
-	g.emitLine("0")
-	g.emitLine("bn64_none")
-	g.emitLine("0")
+	// 4. Corrupt one byte of each encoding that has an invalid replacement.
+	// Restore the original byte before trying the next value.
+	for i, v := range vals {
+		start := offsets[i][0]
+		var changes []sbByteChange
+		if end := g.invalidBytes(v.typ, allBytes, start, &changes); end != offsets[i][1] {
+			panic(fmt.Sprintf("wrong modeled width for %s", v.typ.name))
+		}
+		if len(changes) == 0 {
+			continue
+		}
+		change := changes[g.rng.intn(len(changes))]
+		g.cov[change.cov]++
+		name := fmt.Sprintf("bad_%d", i)
+		lines = append(lines,
+			fmt.Sprintf("out[%d] = %d", change.offset, change.value),
+			fmt.Sprintf("at = %d", start),
+			fmt.Sprintf("let %s: Option[%s] = read_bytes(out, mut at)", name, v.typ.name),
+			fmt.Sprintf("match %s {", g.matchTarget(v.typ, name)),
+			"    Some(u) {",
+			"        print(\"bad_some\")",
+			"    }",
+			"    None {",
+			"        print(\"bad_none\")",
+			"    }",
+			"}",
+			"print(at)",
+			fmt.Sprintf("out[%d] = %d", change.offset, allBytes[change.offset]),
+		)
+		g.emitLine("bad_none")
+		g.emitLine(strconv.Itoa(start))
+	}
 
 	// Valid changed byte: flip a byte of a 4-byte i32 and check read_bytes advances by 4 and yields the changed value.
 	g.cov[sbCovReadChangedValid]++
@@ -1092,19 +1187,10 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	g.emitLine(strconv.Itoa(int(changedI32)))
 	g.emitLine("5")
 
-	if stopR0504 {
-		g.cov[sbCovStopR0504]++
-		// Capacity 3 is 1 byte too short for an i32 (4 bytes).
-		stopNeedle = "append_bytes(mut tight_buf, i32(7))"
-		lines = append(lines,
-			"var tight_buf: List[u8] = alloc_list(mut ar, 3)",
-			stopNeedle,
-		)
-	}
-	return lines, stopNeedle
+	return lines
 }
 
-func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decls []string, lines []string, stopCode string, stopNeedle string) {
+func (g *sbGen) emitSavesSection(twoPools, useMap, poolSaves bool, stopKind, otherPlace int) (decls []string, lines []string, stopCode string, stopNeedle string) {
 	if twoPools {
 		g.cov[sbCovTwoPools]++
 	} else {
@@ -1117,36 +1203,67 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 	}
 
 	decls = append(decls,
-		"struct ItemA {\n    val: i64\n    tag: i32\n}",
+		"struct ItemA {\n    val: i64\n    tag: i32\n    link: Option[Handle[ItemA]]\n}",
 	)
-	if twoPools {
-		decls = append(decls,
-			"struct ItemB {\n    val: i64\n    tag: i32\n}",
-			"struct World {\n    pa: Pool[ItemA]\n    pb: Pool[ItemB]\n    frame: i64\n    score: i32\n}",
-		)
-	} else {
-		decls = append(decls,
-			"struct World {\n    pa: Pool[ItemA]\n    frame: i64\n    score: i32\n}",
-		)
+	capA := 4 + g.rng.intn(3)
+	capB := 3 + g.rng.intn(3)
+	type worldField struct{ name, typ, init string }
+	fields := []worldField{
+		{"pa", "Pool[ItemA]", fmt.Sprintf("alloc_pool(mut ar, %d)", capA)},
+		{"frame", "i64", "0"},
+		{"score", "i32", "10"},
 	}
+	if twoPools {
+		decls = append(decls, "struct ItemB {\n    val: i64\n    tag: i32\n}")
+		fields = append(fields, worldField{"pb", "Pool[ItemB]", fmt.Sprintf("alloc_pool(mut ar, %d)", capB)})
+	}
+	for i := len(fields) - 1; i > 0; i-- {
+		j := g.rng.intn(i + 1)
+		fields[i], fields[j] = fields[j], fields[i]
+	}
+	var fieldDecls, initializers []string
+	for _, f := range fields {
+		fieldDecls = append(fieldDecls, "    "+f.name+": "+f.typ)
+		initializers = append(initializers, f.name+": "+f.init)
+	}
+	decls = append(decls, "struct World {\n"+strings.Join(fieldDecls, "\n")+"\n}")
+	worldInit := "World{" + strings.Join(initializers, ", ") + "}"
 
 	// Helper functions to probe handles without bloating main.
-	decls = append(decls,
-		"fn show_a(p: ref Pool[ItemA], h: Handle[ItemA]) {\n    match get(p, h) {\n        Some(it) {\n            print(it.val)\n            print(it.tag)\n        }\n        None {\n            print(\"none\")\n        }\n    }\n}",
-	)
+	decls = append(decls, `fn show_a(p: ref Pool[ItemA], h: Handle[ItemA]) {
+    match get(p, h) {
+        Some(it) {
+            print(it.val)
+            print(it.tag)
+            match it.link {
+                Some(link) {
+                    match get(p, link) {
+                        Some(target) {
+                            print(target.val)
+                        }
+                        None {
+                            print("link_gone")
+                        }
+                    }
+                }
+                None {
+                    print("no_link")
+                }
+            }
+        }
+        None {
+            print("none")
+        }
+    }
+}`)
 	if twoPools {
 		decls = append(decls,
 			"fn show_b(p: ref Pool[ItemB], h: Handle[ItemB]) {\n    match get(p, h) {\n        Some(it) {\n            print(it.val)\n            print(it.tag)\n        }\n        None {\n            print(\"none\")\n        }\n    }\n}",
 		)
 	}
 
-	capA := 4 + g.rng.intn(3)
-	capB := 3 + g.rng.intn(3)
-	nPlaces := 3 + g.rng.intn(2) // 3 or 4; reserve place nPlaces-1 empty when stopKind == 5 (R0509)
-	usablePlaces := nPlaces
-	if stopKind == 5 {
-		usablePlaces = nPlaces - 1
-	}
+	nPlaces := 3 + g.rng.intn(2)
+	usablePlaces := nPlaces - 1 // reserve the last place for empty-place stops
 
 	world := sbWorldState{
 		pa:    sbPoolState{cap: capA},
@@ -1162,13 +1279,14 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 	var extMapOrder []int64
 	var handles []sbHandleRef
 	nextElemID := 1
+	hasRestored := false
 
-	if twoPools {
-		lines = append(lines, fmt.Sprintf("var world = World{pa: alloc_pool(mut ar, %d), pb: alloc_pool(mut ar, %d), frame: 0, score: 10}", capA, capB))
-	} else {
-		lines = append(lines, fmt.Sprintf("var world = World{pa: alloc_pool(mut ar, %d), frame: 0, score: 10}", capA))
-	}
+	lines = append(lines, "var world = "+worldInit)
 	lines = append(lines, fmt.Sprintf("var saves: Saves[World] = alloc_saves(mut ar, world, %d)", nPlaces))
+	if poolSaves {
+		g.cov[sbCovPoolSaves]++
+		lines = append(lines, "var pool_saves: Saves[Pool[ItemA]] = alloc_saves(mut ar, world.pa, 1)")
+	}
 	if useMap {
 		lines = append(lines, "var ext_map: Map[i64, i64] = alloc_map(mut ar, 32)")
 	} else {
@@ -1182,12 +1300,27 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 		val := int64(100 + g.rng.intn(900))
 		tag := int32(g.rng.intn(50) - 25)
 		hName := fmt.Sprintf("h_%d", id)
+		row := sbPoolRow{id: id, val: val, tag: tag}
 		if poolIdx == 0 {
-			world.pa.insert(id, val, tag)
-			lines = append(lines, fmt.Sprintf("let %s = insert(mut world.pa, ItemA{val: %d, tag: %d})", hName, val, tag))
+			link := "None"
+			if len(world.pa.rows) > 0 {
+				row.link = world.pa.rows[g.rng.intn(len(world.pa.rows))].id
+				link = fmt.Sprintf("Some(h_%d)", row.link)
+				g.cov[sbCovRowHandles]++
+			}
+			world.pa.insert(row)
+			lines = append(lines, fmt.Sprintf("let %s = insert(mut world.pa, ItemA{val: %d, tag: %d, link: %s})", hName, val, tag, link))
 		} else {
-			world.pb.insert(id, val, tag)
+			world.pb.insert(row)
 			lines = append(lines, fmt.Sprintf("let %s = insert(mut world.pb, ItemB{val: %d, tag: %d})", hName, val, tag))
+		}
+		if hasRestored {
+			for _, earlier := range handles {
+				if earlier.pool == poolIdx {
+					lines = append(lines, fmt.Sprintf("print(%s == %s)", hName, earlier.name))
+					g.emitLine("false")
+				}
+			}
 		}
 		handles = append(handles, sbHandleRef{name: hName, id: id, pool: poolIdx})
 		world.frame++
@@ -1215,7 +1348,7 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 		var ok bool
 		if h.pool == 0 {
 			old, ok = world.pa.set(h.id, val, tag)
-			lines = append(lines, fmt.Sprintf("let set_%d = set(mut world.pa, %s, ItemA{val: %d, tag: %d})", g.varSeq+1, h.name, val, tag))
+			lines = append(lines, fmt.Sprintf("let set_%d = set(mut world.pa, %s, ItemA{val: %d, tag: %d, link: None})", g.varSeq+1, h.name, val, tag))
 		} else {
 			old, ok = world.pb.set(h.id, val, tag)
 			lines = append(lines, fmt.Sprintf("let set_%d = set(mut world.pb, %s, ItemB{val: %d, tag: %d})", g.varSeq+1, h.name, val, tag))
@@ -1309,6 +1442,13 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 					if r, ok := world.pa.get(h.id); ok {
 						g.emitLine(strconv.FormatInt(r.val, 10))
 						g.emitLine(strconv.Itoa(int(r.tag)))
+						if r.link == 0 {
+							g.emitLine("no_link")
+						} else if target, ok := world.pa.get(r.link); ok {
+							g.emitLine(strconv.FormatInt(target.val, 10))
+						} else {
+							g.emitLine("link_gone")
+						}
 					} else {
 						g.emitLine("none")
 					}
@@ -1364,6 +1504,7 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 		restoredCount[place]++
 		world = saved[place].clone()
 		lines = append(lines, fmt.Sprintf("restore(mut world, saves, %d)", place))
+		hasRestored = true
 		probeWorld()
 	}
 
@@ -1380,6 +1521,16 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 	}
 	doInsert(0)
 	doSave(0)
+
+	if poolSaves {
+		lines = append(lines, "save(mut pool_saves, 0, world.pa)")
+		savedPool := world.pa.clone()
+		doSet(handles[0])
+		lines = append(lines, "restore(mut world.pa, pool_saves, 0)")
+		world.pa = savedPool
+		hasRestored = true
+		probeWorld()
+	}
 
 	// Mutate after save 0.
 	doSet(handles[0])
@@ -1414,7 +1565,7 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 				doRemove(handles[g.rng.intn(len(handles))])
 			}
 		case 3:
-			pl := g.rng.intn(usablePlaces)
+			pl := 1 + g.rng.intn(usablePlaces-1)
 			doSave(pl)
 		case 4:
 			var filled []int
@@ -1431,24 +1582,12 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 
 	// Ensure old restore (place 0 after place 1 was saved), new insert, repeated restore (place 0 again), and restore of place 1.
 	doRestore(0)
-	if len(world.pa.rows) < world.pa.cap {
-		prevLen := len(handles)
-		doInsert(0)
-		// Check handle inequality with an earlier handle of the same pool (32.4).
-		for j := prevLen - 1; j >= 0; j-- {
-			if handles[j].pool == 0 {
-				lines = append(lines, fmt.Sprintf("print(%s == %s)", handles[len(handles)-1].name, handles[j].name))
-				g.emitLine("false")
-				break
-			}
-		}
-	}
-	// Repeated restore from place 0.
+	doInsert(0)
+	// Reuse the same slot again after restoring the same state.
 	doRestore(0)
+	doInsert(0)
 	// Restore from place 1 (brings back elements inserted after place 0).
-	if saved[1] != nil {
-		doRestore(1)
-	}
+	doRestore(1)
 
 	// Final stop (if any).
 	switch stopKind {
@@ -1477,26 +1616,22 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 		stopCode = "R0509"
 		stopNeedle = fmt.Sprintf("restore(mut world, saves, %d)", nPlaces-1)
 		lines = append(lines, stopNeedle)
-	case 6: // R0510 on save with another world
-		g.cov[sbCovStopR0510Save]++
+	case 6, 7: // Another world (32.2): check bounds, identity, then emptiness.
+		place := [...]int{0, nPlaces - 1, -1, nPlaces}[otherPlace]
 		stopCode = "R0510"
-		if twoPools {
-			lines = append(lines, fmt.Sprintf("var other = World{pa: alloc_pool(mut ar, %d), pb: alloc_pool(mut ar, %d), frame: 0, score: 0}", capA, capB))
-		} else {
-			lines = append(lines, fmt.Sprintf("var other = World{pa: alloc_pool(mut ar, %d), frame: 0, score: 0}", capA))
+		saveCov, restoreCov := sbCovStopR0510Save, sbCovStopR0510Restore
+		if place < 0 || place >= nPlaces {
+			stopCode = "R0201"
+			saveCov, restoreCov = sbCovStopR0201Save, sbCovStopR0201Restore
 		}
-		stopNeedle = "save(mut saves, 0, other)"
-		lines = append(lines, stopNeedle)
-	case 7: // R0510 on restore with another world
-		g.cov[sbCovStopR0510Restore]++
-		stopCode = "R0510"
-		if twoPools {
-			lines = append(lines, fmt.Sprintf("var other = World{pa: alloc_pool(mut ar, %d), pb: alloc_pool(mut ar, %d), frame: 0, score: 0}", capA, capB))
+		if stopKind == 6 {
+			g.cov[saveCov]++
+			stopNeedle = fmt.Sprintf("save(mut saves, %d, other)", place)
 		} else {
-			lines = append(lines, fmt.Sprintf("var other = World{pa: alloc_pool(mut ar, %d), frame: 0, score: 0}", capA))
+			g.cov[restoreCov]++
+			stopNeedle = fmt.Sprintf("restore(mut other, saves, %d)", place)
 		}
-		stopNeedle = "restore(mut other, saves, 0)"
-		lines = append(lines, stopNeedle)
+		lines = append(lines, "var other = "+worldInit, stopNeedle)
 	}
 
 	return decls, lines, stopCode, stopNeedle
@@ -1504,54 +1639,59 @@ func (g *sbGen) emitSavesSection(twoPools bool, useMap bool, stopKind int) (decl
 
 func generateSavesBytesProgram(seed uint64, index int) sbProgram {
 	g := &sbGen{rng: newRNG(seed^0x5a7eb17e, index), index: index}
-	twoPools := index%2 == 1
-	useMap := (index/2)%2 == 1
-	stopKind := 0
-	if index%2 == 1 {
-		stopKind = 1 + ((index / 2) % 8) // 1..7 saves stops, 8 = R0504 bytes stop
+	twoPools := g.rng.intn(2) == 1
+	useMap := g.rng.intn(2) == 1
+	poolSaves := g.rng.intn(2) == 1
+	// The first of each five runs under both sanitizers. Each group also
+	// tests save and restore with the wrong world at one of four places.
+	stops := [...][sbSanitizeEvery]int{
+		{5, 6, 7, 1, 0},
+		{7, 6, 7, 2, 0},
+		{3, 6, 7, 4, 0},
+		{8, 6, 7, 0, 0},
 	}
+	group := (index / sbSanitizeEvery) % len(stops)
+	stopKind := stops[group][index%sbSanitizeEvery]
 
 	byteDecls, soaIdx, bStructIdx, bUnionIdx, dIntT, dFloatT, dBoolT := g.buildByteDecls()
-	byteLines, bytesStopNeedle := g.emitBytesSection(soaIdx, bStructIdx, bUnionIdx, dIntT, dFloatT, dBoolT, stopKind == 8)
+	byteLines := g.emitBytesSection(soaIdx, bStructIdx, bUnionIdx, dIntT, dFloatT, dBoolT)
 
 	savesStopKind := stopKind
 	if stopKind == 8 {
 		savesStopKind = 0
 	}
-	savesDecls, savesLines, stopCode, savesStopNeedle := g.emitSavesSection(twoPools, useMap, savesStopKind)
+	savesDecls, savesLines, stopCode, stopNeedle := g.emitSavesSection(twoPools, useMap, poolSaves, savesStopKind, group)
 
-	stopNeedle := savesStopNeedle
+	body := append(byteLines, savesLines...)
 	if stopKind == 8 {
+		g.cov[sbCovStopR0504]++
 		stopCode = "R0504"
-		stopNeedle = bytesStopNeedle
-	}
-
-	var body []string
-	if stopKind == 8 {
-		// Run saves first so the bytes R0504 stop happens last.
-		body = append(body, savesLines...)
-		body = append(body, byteLines...)
-	} else {
-		body = append(body, byteLines...)
-		body = append(body, savesLines...)
-	}
-	// Note: g.out was emitted in bytes-then-saves order! If stopKind == 8,
-	// keep bytes first and put the R0504 stop line at the very end so g.out
-	// matches execution order.
-	if stopKind == 8 {
-		// Move the 2 R0504 lines from the end of byteLines to the very end of body.
-		n := len(byteLines)
-		body = append([]string{}, byteLines[:n-2]...)
-		body = append(body, savesLines...)
-		body = append(body, byteLines[n-2:]...)
+		// Capacity 3 is 1 byte too short for an i32 (33.2).
+		stopNeedle = "append_bytes(mut tight_buf, i32(7))"
+		body = append(body, "var tight_buf: List[u8] = alloc_list(mut ar, 3)", stopNeedle)
 	}
 
 	var allDecls []string
 	allDecls = append(allDecls, byteDecls...)
 	allDecls = append(allDecls, savesDecls...)
 
+	const arenaSize = 16384
 	var mainBuf strings.Builder
-	mainBuf.WriteString("fn main() {\n    arena ar(16384) {\n")
+	mainBuf.WriteString("fn main() {\n")
+	if stopKind == 5 {
+		// Give the allocator a recently freed arena with nonzero markers
+		// before testing an empty place (32.3).
+		allDecls = append(allDecls, fmt.Sprintf(`fn fill_arena() {
+    arena dirty(%d) {
+        var bytes: List[u8] = alloc_list(mut dirty, %d)
+        for i in 0..%d {
+            append(mut bytes, u8(255))
+        }
+    }
+}`, arenaSize, arenaSize, arenaSize))
+		mainBuf.WriteString("    fill_arena()\n")
+	}
+	fmt.Fprintf(&mainBuf, "    arena ar(%d) {\n", arenaSize)
 	for _, ln := range body {
 		mainBuf.WriteString("        ")
 		mainBuf.WriteString(ln)
@@ -1605,8 +1745,12 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	t.Parallel()
 	const sampleN = 64
 	var tot [sbCovCount]int
+	sanitizedStops := make(map[string]bool)
 	for i := 0; i < sampleN; i++ {
-		p := generateSavesBytesProgram(1, i)
+		p := generateSavesBytesProgram(defaultRandomSeed, i)
+		if i < defaultRandomCount && i%sbSanitizeEvery == 0 {
+			sanitizedStops[p.stopCode] = true
+		}
 		if i < 8 {
 			p2 := generateSavesBytesProgram(1, i)
 			if p.src != p2.src || p.wantOut != p2.wantOut || p.stopCode != p2.stopCode {
@@ -1615,6 +1759,11 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 		}
 		for k := sbCovKind(0); k < sbCovCount; k++ {
 			tot[k] += p.cov[k]
+		}
+	}
+	for _, code := range []string{"R0509", "R0510", "R0201", "R0504"} {
+		if !sanitizedStops[code] {
+			t.Errorf("default sanitizer sample never covered %s", code)
 		}
 	}
 	p0 := generateSavesBytesProgram(1, 0)
@@ -1716,7 +1865,7 @@ func TestRandomSavesBytes(t *testing.T) {
 
 			// Run a deterministic subset under both UBSan (--sanitize) and ASan
 			// (-fsanitize=address) even on a default suite run.
-			if cfg.sanitize == sanitizeNone && idx%5 == 0 {
+			if cfg.sanitize == sanitizeNone && idx%sbSanitizeEvery == 0 {
 				for _, sr := range []struct {
 					name   string
 					runner testRunner
