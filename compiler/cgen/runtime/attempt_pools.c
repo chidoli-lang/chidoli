@@ -3,7 +3,17 @@ static void chd_snapshot_saves(chd_snapshot *, chd_saves *, const chd_world *);
 /* CHD_ATTEMPT_POOL_RUNTIME */
 // Keep the generation scan out of the copy path.
 static __attribute__((noinline)) void chd_restore_snapshot_world(uint8_t *place, void *world, const chd_world *w) {
-    chd_transfer(place, world, w);
+    // The copy is used once, so it can take the lowest generations. Then
+    // the header goes back in one piece.
+    for (int64_t j = 0; j < w->count; ++j) {
+        const uint8_t *p = (const uint8_t *)world + w->pools[j].offset;
+        chd_slot *slots;
+        memcpy(&slots, p + offsetof(chd_pool_layout, slots), sizeof slots);
+        uint32_t low = chd_next_low(p, slots);
+        memcpy(place + w->pools[j].offset + offsetof(chd_pool_layout, low), &low, sizeof low);
+    }
+    memcpy(world, place, w->size);
+    chd_world_data(place, place, true, w);
 }
 
 static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w) {
@@ -15,8 +25,7 @@ static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w)
         chd_room(s, cap * w->pools[j].size);
     }
     if (s->phase == CHD_COPY) {
-        memcpy(place, world, w->size);
-        chd_transfer(place, NULL, w);
+        chd_save_world(place, world, w);
     } else {
         chd_restore_snapshot_world(place, world, w);
     }

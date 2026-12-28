@@ -63,14 +63,14 @@ static uint32_t chd_next_low(const uint8_t *pool, const chd_slot *slots) {
     return low;
 }
 
-// The saved header determines both copy lengths, even on restore.
+// Copies slots and rows between a world and its place. The header at from
+// determines both copy lengths: the world's to save, the saved one to go back.
 // Pool storage and capacity are invariant for the lifetime of a world.
-static void chd_transfer(uint8_t *place, uint8_t *restore, const chd_world *w) {
+static void chd_world_data(uint8_t *place, const uint8_t *from, bool back, const chd_world *w) {
     uint8_t *data = place + chd_align_up(w->size, 8);
-    int64_t start = 0;
     for (int64_t j = 0; j < w->count; ++j) {
-        int64_t offset = w->pools[j].offset, size = w->pools[j].size;
-        const uint8_t *p = place + offset;
+        int64_t size = w->pools[j].size;
+        const uint8_t *p = from + w->pools[j].offset;
         chd_slot *slots;
         void *rows;
         memcpy(&slots, p + CHD_MEMBER(slots), sizeof slots);
@@ -79,12 +79,7 @@ static void chd_transfer(uint8_t *place, uint8_t *restore, const chd_world *w) {
         size_t entries = chd_pool_word(p, CHD_MEMBER(fresh)) * sizeof(chd_slot);
         size_t values = chd_pool_word(p, CHD_MEMBER(len)) * size;
         uint8_t *elements = data + chd_saved_bytes(cap, sizeof(chd_slot));
-        if (restore) {
-            uint32_t low = chd_next_low(restore + offset, slots);
-            int64_t end = offset + CHD_MEMBER(low);
-            memcpy(restore + start, place + start, end - start);
-            memcpy(restore + end, &low, sizeof low);
-            start = end + sizeof low;
+        if (back) {
             if (entries) memcpy(slots, data, entries);
             if (values) memcpy(rows, elements, values);
         } else {
@@ -93,15 +88,19 @@ static void chd_transfer(uint8_t *place, uint8_t *restore, const chd_world *w) {
         }
         data = elements + chd_saved_bytes(cap, size);
     }
-    if (restore && start < w->size)
-        memcpy(restore + start, place + start, w->size - start);
+}
+
+// The header goes last: right after the program has written its fields,
+// reading them in larger pieces makes the processor wait.
+static void chd_save_world(uint8_t *place, const uint8_t *world, const chd_world *w) {
+    chd_world_data(place, world, false, w);
+    memcpy(place, world, w->size);
 }
 
 static void chd_save(chd_saves *s, uint64_t i, const void *world,
                      const chd_world *w, int line, int column) {
     uint8_t *place = chd_place(s, i, world, w->pools[0].offset + CHD_MEMBER(id), line, column);
-    memcpy(place, world, w->size);
-    chd_transfer(place, NULL, w);
+    chd_save_world(place, world, w);
 }
 
 static void chd_restore(void *world, const chd_saves *s, uint64_t i,
@@ -110,6 +109,19 @@ static void chd_restore(void *world, const chd_saves *s, uint64_t i,
     uint8_t *place = chd_place(s, i, world, marker, line, column);
     if (!chd_pool_word(place, marker))
         chd_stop("R0509", line, column, "empty save place");
-    chd_transfer(place, world, w);
+    int64_t start = 0;
+    for (int64_t j = 0; j < w->count; ++j) {
+        const uint8_t *p = (const uint8_t *)world + w->pools[j].offset;
+        chd_slot *slots;
+        memcpy(&slots, p + CHD_MEMBER(slots), sizeof slots);
+        uint32_t low = chd_next_low(p, slots);
+        int64_t end = w->pools[j].offset + CHD_MEMBER(low);
+        memcpy((uint8_t *)world + start, place + start, end - start);
+        memcpy((uint8_t *)world + end, &low, sizeof low);
+        start = end + sizeof low;
+    }
+    if (start < w->size)
+        memcpy((uint8_t *)world + start, place + start, w->size - start);
+    chd_world_data(place, place, true, w);
 }
 #undef CHD_MEMBER
