@@ -1,6 +1,6 @@
 // rule: 34.5, 34.6, 21.9
 // expect: run
-// caught: stop R0101 line 17 column 23
+// caught: stop R0101 line 17 column 27
 // stdout:
 // 101
 // 1
@@ -12,11 +12,11 @@ struct Item {
     b: i32
 }
 
-fn step_cols(xs: mut []i32, ys: ref []i32) -> i32 {
-    for i in 0..xs.len {
-        xs[i] = xs[i] + ys[i]
+fn step(ps: mut soa []Item, n: i64) -> i32 {
+    for i in 0..n {
+        ps[i].a = ps[i].a + ps[i].b
     }
-    return xs[0]
+    return ps[0].a
 }
 
 fn main() {
@@ -26,7 +26,7 @@ fn main() {
         items[1] = Item{a: 2, b: 10}
         items[2] = Item{a: 2147483647, b: 1}
         items[3] = Item{a: 4, b: 10}
-        match attempt(mut mem, step_cols(mut items.a, items.b)) {
+        match attempt(mut mem, step(mut items, 4)) {
             Ok(v) {
                 print(v)
             }
