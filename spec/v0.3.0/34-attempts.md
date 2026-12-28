@@ -305,7 +305,7 @@ The examples of 34.1 to 34.7 apply to this translation.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| One or more pairs of parentheses, with nothing but a call in the innermost | E4036 | Leave out the parentheses. |
+| The argument is a call in one or more pairs of parentheses, with nothing else in any of them | E4036 | Leave out the parentheses. |
 | Any other argument with E4036 | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
 | `f` has no result | E4017 | Give the function a result, such as the number of rows that it changed. |
 | `f` uses resources | E5019 | A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`. If only the third point of 34.7 holds for `f`, one way follows by the names of the functions, as for E5018, with the module of a function in another module than the attempt; it ends with the first function for which one of the first two points holds. |
