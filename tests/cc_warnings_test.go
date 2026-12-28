@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -37,7 +39,9 @@ type expectedCCWarning struct {
 // emit a default C compiler warning, together with which compiler(s) emit it
 // and the warning flag name (for example "-Warray-bounds"). Every entry is
 // checked in both directions: an unlisted warning fails, and a listed warning
-// that no longer appears fails so the list cannot become stale.
+// that no longer appears fails so the list cannot become stale. Only the
+// builds of the conformance programs are looked at, not those with --record or
+// --replay and not those of TestCompilerStopAgreement.
 var knownCCWarnings = map[string][]expectedCCWarning{}
 
 const ccWarningWrapperScript = `#!/bin/sh
@@ -47,6 +51,8 @@ fi
 if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
     exec "$CHIDOLI_REAL_CC" "$@"
 fi
+LC_ALL=C
+export LC_ALL
 tmp="${CHIDOLI_CC_STDERR_LOG}.$$"
 "$CHIDOLI_REAL_CC" "$@" 2>"$tmp"
 rc=$?
@@ -61,13 +67,19 @@ exit $rc
 // writeCCWarningWrapper writes the CC wrapper script into dir and returns its
 // path. The wrapper runs $CHIDOLI_REAL_CC with the same arguments, passes on
 // its output and exit code, and appends any stderr to $CHIDOLI_CC_STDERR_LOG.
-// A lone --version invocation is passed straight through with exec.
+// A lone --version invocation is passed straight through with exec. The
+// compiler stores no result of a build with a script as CC (12.9).
 func writeCCWarningWrapper(dir string) (string, error) {
 	path := filepath.Join(dir, "cc-warn-wrapper")
-	if err := os.WriteFile(path, []byte(ccWarningWrapperScript), 0o755); err != nil {
-		return "", err
-	}
-	return path, nil
+	return path, writeScript(path, ccWarningWrapperScript)
+}
+
+// writeScript writes a program. It holds ForkLock, so that no test that forks
+// meanwhile keeps the file open for writing (ETXTBSY).
+func writeScript(path, text string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, []byte(text), 0o755)
 }
 
 type ccWarning struct {
@@ -94,13 +106,16 @@ func extractWarningFlag(line string) string {
 	return flag
 }
 
+// linkerWarning is a line of the linker, whatever its path and its prefix are.
+var linkerWarning = regexp.MustCompile(`^(\S*[/-])?(ld|ld64|collect2)(\.\w+)?: warning:`)
+
 // parseCCWarnings extracts C compiler warning lines from stderr. Linker
 // warnings are not about the generated C and are ignored.
 func parseCCWarnings(stderr string) []ccWarning {
 	var out []ccWarning
 	for _, raw := range strings.Split(stderr, "\n") {
 		line := strings.TrimSuffix(raw, "\r")
-		if strings.HasPrefix(line, "ld: warning:") || strings.HasPrefix(line, "ld64.lld: warning:") {
+		if linkerWarning.MatchString(line) {
 			continue
 		}
 		if strings.Contains(line, ": warning:") || strings.HasPrefix(line, "warning:") {
@@ -224,7 +239,8 @@ func TestCheckCCWarnings(t *testing.T) {
 		gccOOB    = "oob.c:20:5: warning: array subscript 5 is above array bounds of 'int64_t[3]' [-Warray-bounds=]\n"
 		gccDiv    = "oob.c:21:5: warning: division by zero [-Wdiv-by-zero]\n"
 		unnamed   = "oob.c:22:5: warning: something unexpected\n"
-		ldWarn    = "ld: warning: ignoring duplicate libraries: '-lm'\n"
+		ldWarn    = "ld: warning: ignoring duplicate libraries: '-lm'\nld64.lld: warning: x\n/usr/bin/ld: warning: y\n/usr/bin/x86_64-linux-gnu-ld.bfd: warning: z\n"
+		ownFile   = "/work/world.c:3:1: warning: an ld: warning: in the text\n"
 	)
 
 	known := map[string][]expectedCCWarning{
@@ -248,6 +264,7 @@ func TestCheckCCWarnings(t *testing.T) {
 		{"unlisted_ld_warning_ignored", prog, ccClang, ldWarn, ""},
 		{"unlisted_clang_warning", prog, ccClang, shiftWarn, "-Wshift-count-overflow"},
 		{"unlisted_gcc_warning", prog, ccGCC, gccOOB, "-Warray-bounds="},
+		{"unlisted_ld_in_text", prog, ccClang, ownFile, "world.c"},
 		{"unlisted_unnamed_warning", prog, ccClang, unnamed, "something unexpected"},
 
 		{"clang_only_on_clang_warns", "v0.3.0/06/clang_only.chi", ccClang, clangOOB, ""},
@@ -314,7 +331,7 @@ if [ -n "$FAKE_STDERR" ]; then
 fi
 exit "${FAKE_EXIT:-0}"
 `
-	if err := os.WriteFile(fakeCC, []byte(fakeScript), 0o755); err != nil {
+	if err := writeScript(fakeCC, fakeScript); err != nil {
 		t.Fatal(err)
 	}
 
@@ -435,7 +452,7 @@ if [ "$rc" -eq 0 ]; then
 fi
 exit $rc
 `, quote(realCC), quote(realCC), quote(fakeWarn))
-	if err := os.WriteFile(warnCC, []byte(warnCCScript), 0o755); err != nil {
+	if err := writeScript(warnCC, warnCCScript); err != nil {
 		t.Fatal(err)
 	}
 
