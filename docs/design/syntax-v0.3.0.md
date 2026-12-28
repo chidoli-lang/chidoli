@@ -6,24 +6,26 @@ sizes belong to the specification.
 
 ## What the trial showed
 
-The game of v0.2.0 was used in two ways (D14).
+Recovery is planned since D7, so it does not rest on counting repeated code (D14). The game of v0.2.0
+was used in two ways, to see what is needed.
 
-**By hand, in the language as it is.** The update of the game has over 60 places that can stop: sums
-that overflow, conversions, indices, full lists and pools. Each would need a test before it and a way
-out, and one forgotten test ends the program. `Saves` can put the world back when a function gives an
-`Err`, but nothing can after a stop, and it does not cover the list of commands.
+**By hand, in the language as it is.** The C of the game's update has 60 checks that can stop: 36 for sums,
+conversions, indices, full lists and pools, each of which would need a test before it, and 24 for the stack budget, which no
+test can foresee. `Saves` can put the world back after an `Err`, but nothing can after a stop, and it does not
+cover the list of commands. The function of that sample that reads a saved world inserts rows and may then
+leave by `?` with `None`: its caller has half a world.
 
 **With the C of the game changed by hand**, so that a stop jumps back to the call of `game.update`.
 At each frame the update was stopped at 200 checks chosen at random, put back each time, and then run
 in full: 257,000 stops with six different codes.
 
-- **After a stop the state is torn**: in 256,880 of them the world or the list had changed already.
-- **Putting back what was passed as `mut` is enough.** World, list and runtime counters were the same
-  bytes as before, and the game printed what the unchanged game prints. A second run with 25,700
-  stops under the address and undefined behavior sanitizers found nothing.
-- **It costs nothing elsewhere.** Twelve of the run-time workloads, built with a stop that can jump
-  back, took 0.995 to 1.007 times as long as without (medians of 5 runs, a first look and not a
-  measurement for D19).
+- **After a stop the state is torn**: after 253,090 of them the world or the list differed from before.
+- **Putting back what was passed as `mut` is enough**, together with what the runtime counts for itself: the
+  stack budget and the open arenas. All was the same as before, and the game printed what the unchanged game
+  prints. A second run with 25,700 stops under the address and undefined behavior sanitizers found nothing.
+- **A stop that can jump back did not slow other code.** Twelve of the run-time workloads with only that
+  change took 0.995 (`bytes`) to 1.007 (`slices`) times as long as without: ratios of medians of 5 runs, a
+  first look and not a measurement for D19. No copy was made in them.
 
 The second point holds because of rules that exist already: there is no global mutable state, so **all
 that a function can change in memory stands with `mut` in its call**, and no view leaves a function.
@@ -32,7 +34,9 @@ that a function can change in memory stands with `mut` in its call**, and no vie
 
 Three payments: one succeeds, one is refused after the account was changed, and one stops, since the
 receiver's balance overflows. It prints `95`, `-405`, `101`, `95` and `1`: the last two are the payer's
-balance and the length of `paid`, which only the first payment changed. (The C prototype gave these numbers.)
+balance and the length of `paid`, which only the first payment changed. (C changed by hand
+gave these numbers; it ended after the caught stop and printed the last two itself.) The third
+payment also writes the line of its stop to standard error.
 
 ```text
 struct Account {
@@ -102,45 +106,54 @@ fn main() {
 ## `attempt`
 
 `attempt(mut a, f(...))` calls the function `f` of the program and gives a `Result[T, Stop]`, where `T`
-is the result type of `f`. `Ok(v)` has what `f` returned. `Err(stop)` says that a stop happened in `f` or in
-anything it called; `stop.code` is the number of the stop as an `i64`, 101 for R0101.
+is the result type of `f`. `Ok(v)` has what `f` returned. `Err(stop)` says that a stop happened in `f`, in
+anything it called, or because the call of `f` itself went over the stack budget (R0401); `stop.code` is the number of the stop as an `i64`, 101 for R0101.
 
-- **When it is discarded.** After a stop, and also when `f` returns an `Err`. Then everything passed as
-  `mut` is as it was before the call. An `Ok` or any other result keeps the changes.
-- **What is put back.** Values, slices, lists, maps, pools and structs of pools, saves, and how much of an arena is
-  used: every kind that `mut` allows, except resources. The program names nothing twice, so nothing
-  can be forgotten.
+- **When it is discarded.** After a stop, and also when `f` fails in the way that `?` passes on: its result type, with its type arguments
+  put in, is `Result` and it returns an `Err`, or it is `Option` and it returns `None`. Then everything passed to `f` as `mut` is as it
+  was before the call, but for the generations below. Everything else keeps the changes, `Ok(Err(e))` too.
+- **What is put back.** Values, slices (of columns too), lists, maps, pools and structs of pools, saves with all their places, and
+  how much of an arena is used: every kind that `mut` allows, except resources. Arenas that the phase
+  opened are closed. The program names nothing twice, so nothing can be forgotten.
 - **Handles** follow D35: a handle finds the element of its own `insert` or nothing. One
-  made in a discarded phase and carried out of it by an `Err` finds nothing, and no later `insert` gives it again.
+  of an element inserted in a discarded phase, carried out by an `Err`, finds nothing, and no later `insert` gives it again.
+  So a pool is put back as by `restore` (32.4 of v0.2.0): the generations given out stay used up, also when
+  an outer attempt is discarded. A pool whose generations a discarded phase used up takes no new element (R0506).
 - **Where the copy is kept.** In the arena `a`, from the call until it ends; then the arena is as full
-  as before. The room depends on capacities and types, not on contents. If it does not fit, `attempt` itself stops
-  (R0503), before `f` runs. Because it takes from an arena, a function marked `@noalloc` cannot use it; `f` can be marked.
+  as before. The room follows from the types, the capacities of lists, maps, pools and saves, and the length of
+  slices. How full a list, map or pool is does not matter, unless its elements are passed as a slice. If it does not fit, `attempt` itself stops
+  (R0503), before `f` runs; only an attempt around it catches that. Because it takes from an arena, a function marked `@noalloc` cannot use it; `f` can be marked.
 - **Arguments** are evaluated first, outside the attempt, so a wrong index in them stops as usual.
   `a` cannot also be passed to `f` (exclusivity).
 - **Attempts can stand inside attempts.** A stop goes to the nearest one around it.
-- **`f` must have a result**, so that there is one form. A phase with nothing to say returns, for example, how many rows it changed.
+- **`f`** is a function of the program, generic or not, called directly. It must have a result, so that there is one form; a phase with nothing
+  to say returns, for example, how many rows it changed.
+- **`Stop`** is a struct with the one field `code`. `attempt` and `Stop` are predeclared names, not keywords. `attempt(...)?` takes off
+  only the outer `Result`, in a function whose own error type is `Stop`.
 
 ### What is not taken back
 
 - **`print` and external functions.** What was printed stays printed, and what C did stays done. The
-  numbers of pools and the values of `clock_ns` are used up. So a program computes in the phase and
+  numbers of pools and the values of `clock_ns` are used up, and a record keeps its entries, so a replay
+  meets the same calls and the same stops. So a program computes in the phase and
   sends or writes after it has succeeded.
 - **Resources.** A stop runs no `defer`, so a file opened inside would stay open. Therefore neither `f` nor
-  anything it calls may take over or get a resource of its own, and `f` has no `mut` or `move` parameter
-  of a resource type: compile errors. A resource from outside can be lent with `ref`.
-- **What is no stop of the program**: memory that the system refuses (exit code 104), a crash in C, a
+  anything it calls may have a variable, a result or a `mut` or `move` parameter of a resource type (`Option` and `Result` of
+  one included): a compile error. A resource from outside can be lent with `ref`.
+- **What is not caught**: memory that the system refuses (exit code 104), failed output (103), a crash in C, a
   loop without end, and a replay that differs from its record (R0601, R0602). They end the program.
 
 ### A stop is still a mistake to be seen
 
 The line on standard error (13.2) is written also for a stop that is caught, so that nobody loses the
-file and the line of a bug. The program itself gets the code only: with line numbers in values, a new layout
+file and the line of a bug. Compiler and interpreter
+agree on each of these lines, in their order, up to the column (D23 asks this of the first line today). The program itself gets the code only: with line numbers in values, a new layout
 of the source would change what a program does.
 
 ### What it costs
 
-One copy of what is passed as `mut`, at each call, and one more if it is discarded. Of a list, a map or a pool only the used part is
-copied. A `memcpy` of the size of the game's world took 0.25 µs, and one of 100,000 elements of 32 bytes 53 µs
+One copy of what is passed as `mut`, at each call, and one more if it is discarded. Of lists and pools only the rows
+and slots in use have to be copied; a map has a table that is copied whole. A `memcpy` of the size of the game's world took 0.25 µs, and one of 100,000 elements of 32 bytes 53 µs
 ([v0.2.0](syntax-v0.2.0.md#what-it-costs)). `runtime.md` says that large arrays are not passed around by copy, and that stays the advice:
 a phase over a large state takes it as `ref`, puts its changes into a list, and a second, small phase
 applies them; or one attempt covers a whole batch. The meaning leaves room for an implementation that keeps only
@@ -148,13 +161,14 @@ what changes. A new workload measures all this, and D19 holds for the others.
 
 ## Allocation that can fail
 
-D7 also asks for this. The proposal is that `attempt` covers it, with no second form. A phase that
-loads data whose size comes from outside allocates in its own arena or in one that it is lent. If the
-data does not fit, that is the stop 502 or 503, the phase is discarded, and the arena is as full as before.
+D7 also asks for this, and the roadmap says "without a stop". **`attempt` gives less than that**: an allocation that does
+not fit is still a stop (502 or 503) with its line on standard error, but the phase is discarded and the
+program goes on. That is enough for a phase that allocates while it works and writes its results into what
+it was lent. (Nothing that a function allocates outlives it, since views are not returned.) It is clumsy for "a list of 1,000, else one of 100": a
+trial phase must first find out whether the first one fits.
 
-What this does not give is a view that lives on where the allocation failed or not, such as "a list of 1,000, else
-one of 100". That needs lists and slices inside `Option`, which 5.10 forbids: a large change to the
-rules for views. No sample has needed it.
+A question asked before the allocation, whether so many elements fit into an arena, would close that gap without new
+rules for views. The proposal is to wait for a sample that needs it.
 
 ## Alternatives not taken
 
@@ -163,9 +177,9 @@ rules for views. No sample has needed it.
 | `attempt(mut a, f(...))` | A block, `attempt { ... } else { ... }` | What it changes would be spread over its lines, and jumps out of it need rules. A call shows it with `mut` |
 | Everything is put back | The program calls `save` and `restore` | Lists, maps and plain values are left out, and a forgotten `restore` goes on with a torn state |
 | Everything is put back | Only allow `ref`, and give the new state as the result | Pools and lists cannot be returned |
-| The copy is made before | Each write is noted, to be undone | Every write in every function would cost more, or each function would be there twice |
+| The copy is made before | Each write is noted, to be undone | Cheaper for a large state with few changes, but functions would be compiled a second time or every write would cost more. It can come later behind the same form |
 | Room in a named arena | Room from the runtime | Memory that no line shows, and a limit nobody chose |
-| `Err` discards too | Only a stop discards | A phase left half-way by `?` is torn in the same way |
+| `Err` and `None` discard too | Only a stop discards | A phase left half-way by `?` is torn in the same way |
 | No resources inside | `defer` runs after a stop | It would run on a torn state, and could stop again |
 | A result is required | `Option[Stop]` for a function without one | A `?` after it would leave the function on success |
 
