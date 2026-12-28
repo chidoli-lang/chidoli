@@ -4,3 +4,6 @@
 
 # idx was declared in the same turn of the loop, so it is 0 already.
 interp/check.go | parseSwizzle@699ca7b9 | statement left out | idx = 0
+
+# The names are read in groups until none is left, so their size is free.
+compiler/cmd/chidoli/modules.go | moduleFiles@f628c452 | 128 plus 1 | names, err := dir.Readdirnames(128)
