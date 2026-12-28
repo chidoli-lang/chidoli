@@ -138,14 +138,23 @@ func (c *checker) finishColumnRange(r *columnRange) {
 }
 
 func (c *checker) plainColumnType(t *checkedType) bool {
-	if t == nil || t.open {
+	return t != nil && !t.open && c.plainColumnShape(t)
+}
+
+// In a declaration, a parameter can be plain if its argument is plain.
+// Only stored arguments matter once the declaration's shape is plain.
+func (c *checker) plainColumnShape(t *checkedType) bool {
+	if c.testCounts.columnTypeStep != nil {
+		c.testCounts.columnTypeStep()
+	}
+	if t == nil {
 		return false
 	}
 	switch t.kind {
-	case integerKind, floatKind, boolKind:
+	case integerKind, floatKind, boolKind, parameterKind:
 		return true
 	case distinctKind:
-		return c.plainColumnType(t.base)
+		return c.plainColumnShape(t.base)
 	case structKind:
 		if t.vectorWidth != 0 {
 			return true
@@ -158,14 +167,34 @@ func (c *checker) plainColumnType(t *checkedType) bool {
 		}
 		// A rejected recursive record may still reach body checking.
 		c.typeCache.plainColumns[t] = false
-		for i := range c.fields[t.record] {
-			if !c.plainColumnType(c.fieldType(t, i)) {
+		if t.generic != nil {
+			g := t.generic.decl
+			if g.column == nil {
+				g.column = new(bool)
+				plain := true
+				c.recordTypes(g.decl, func(node ast.Type) {
+					plain = plain && c.plainColumnShape(c.types[node])
+				})
+				*g.column = plain
+			}
+			if !*g.column {
 				return false
+			}
+			for _, i := range g.stored {
+				if !c.plainColumnShape(t.generic.args[i]) {
+					return false
+				}
+			}
+		} else {
+			for i := range c.fields[t.record] {
+				if !c.plainColumnShape(c.fieldType(t, i)) {
+					return false
+				}
 			}
 		}
 		c.typeCache.plainColumns[t] = true
 		return true
-	case unknownKind, arrayKind, stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
+	case unknownKind, arrayKind, stringKind, sliceKind, listKind, savesKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, laneKind:
 		return false
 	default:
 		panic("unexpected column element type")

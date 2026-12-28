@@ -10,6 +10,25 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+// Rule 24.6 allows two independent budgets for reachable and unused types.
+func TestSeparateUnusedGenericBudget(t *testing.T) {
+	const depth = 14
+	source := genericStorageTree(depth, true, "u8") + `fn used(x: Handle[S0[u8]]) {}
+
+fn unused[T](x: Handle[S0[i8]], v: ref T) {}
+
+fn main() {}
+`
+	c := checkedV003(t, source)
+	tokens := 0
+	for i, decl := range c.syntax.Decls[:depth+1] {
+		tokens += (1 << i) * c.generics[decl].tokens
+	}
+	if tokens > maxUseTokens || 2*tokens <= maxUseTokens {
+		t.Fatalf("each tree costs %d tokens, want between half and one use budget", tokens)
+	}
+}
+
 func genericError(t *testing.T, source, code string) {
 	t.Helper()
 	before, after, ok := strings.Cut(source, "@")

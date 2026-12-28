@@ -1,7 +1,9 @@
 package interp
 
 import (
+	"bytes"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -333,6 +335,117 @@ func TestSavesPlaceLayoutAndTypeSize(t *testing.T) {
 	}
 }
 
+type poolSnapshot struct {
+	buf       []byte
+	slots     []poolSlot
+	rowToSlot []uint32
+	freeStack []uint32
+	length    int64
+	lowGen    uint32
+}
+
+func snapshotPool(p *poolObj) poolSnapshot {
+	return poolSnapshot{
+		buf:       append([]byte(nil), p.mem.buf...),
+		slots:     append([]poolSlot(nil), p.slots...),
+		rowToSlot: append([]uint32(nil), p.rowToSlot...),
+		freeStack: append([]uint32(nil), p.freeStack...),
+		length:    p.length,
+		lowGen:    p.lowGen,
+	}
+}
+
+func assertPoolUnchanged(t *testing.T, label string, p *poolObj, want poolSnapshot, h Value, wantVal uint64) {
+	t.Helper()
+	if !bytes.Equal(p.mem.buf, want.buf) {
+		t.Fatalf("%s: pool memory changed", label)
+	}
+	if !slices.Equal(p.slots, want.slots) {
+		t.Fatalf("%s: pool slots = %+v, want %+v", label, p.slots, want.slots)
+	}
+	if !slices.Equal(p.rowToSlot, want.rowToSlot) {
+		t.Fatalf("%s: pool rowToSlot = %v, want %v", label, p.rowToSlot, want.rowToSlot)
+	}
+	if !slices.Equal(p.freeStack, want.freeStack) {
+		t.Fatalf("%s: pool freeStack = %v, want %v", label, p.freeStack, want.freeStack)
+	}
+	if p.length != want.length || p.lowGen != want.lowGen {
+		t.Fatalf("%s: pool length=%d lowGen=%d, want %d, %d", label, p.length, p.lowGen, want.length, want.lowGen)
+	}
+	row, _, ok := p.lookupHandle(h)
+	if !ok {
+		t.Fatalf("%s: handle lookup failed, want live handle with value %d", label, wantVal)
+	}
+	if gotVal := p.readRow(row).u; gotVal != wantVal {
+		t.Fatalf("%s: handle lookup val=%d, want %d", label, gotVal, wantVal)
+	}
+}
+
+type savesSnapshot struct {
+	buf    []byte
+	places map[int64]*savedPlace
+}
+
+func snapshotSaves(s *savesObj) savesSnapshot {
+	size := s.count * s.layout.placeSize
+	snap := savesSnapshot{
+		buf:    append([]byte(nil), s.mem.buf[s.off:s.off+size]...),
+		places: make(map[int64]*savedPlace, len(s.places)),
+	}
+	for idx, sp := range s.places {
+		if sp == nil {
+			snap.places[idx] = nil
+			continue
+		}
+		pools := make([]savedPoolMeta, len(sp.pools))
+		for i, pm := range sp.pools {
+			pools[i] = savedPoolMeta{
+				length:    pm.length,
+				slots:     append([]poolSlot(nil), pm.slots...),
+				rowToSlot: append([]uint32(nil), pm.rowToSlot...),
+				freeStack: append([]uint32(nil), pm.freeStack...),
+			}
+		}
+		snap.places[idx] = &savedPlace{pools: pools}
+	}
+	return snap
+}
+
+func assertSavesUnchanged(t *testing.T, label string, s *savesObj, want savesSnapshot) {
+	t.Helper()
+	size := s.count * s.layout.placeSize
+	if !bytes.Equal(s.mem.buf[s.off:s.off+size], want.buf) {
+		t.Fatalf("%s: saves memory changed", label)
+	}
+	if len(s.places) != len(want.places) {
+		t.Fatalf("%s: saves places count = %d, want %d", label, len(s.places), len(want.places))
+	}
+	for idx, wantPlace := range want.places {
+		gotPlace, ok := s.places[idx]
+		if !ok {
+			t.Fatalf("%s: saves place %d missing", label, idx)
+		}
+		if (gotPlace == nil) != (wantPlace == nil) {
+			t.Fatalf("%s: saves place %d nil=%v, want %v", label, idx, gotPlace == nil, wantPlace == nil)
+		}
+		if gotPlace == nil {
+			continue
+		}
+		if len(gotPlace.pools) != len(wantPlace.pools) {
+			t.Fatalf("%s: saves place %d pool count = %d, want %d", label, idx, len(gotPlace.pools), len(wantPlace.pools))
+		}
+		for i, wantMeta := range wantPlace.pools {
+			gotMeta := gotPlace.pools[i]
+			if gotMeta.length != wantMeta.length ||
+				!slices.Equal(gotMeta.slots, wantMeta.slots) ||
+				!slices.Equal(gotMeta.rowToSlot, wantMeta.rowToSlot) ||
+				!slices.Equal(gotMeta.freeStack, wantMeta.freeStack) {
+				t.Fatalf("%s: saves place %d pool %d changed: got %+v, want %+v", label, idx, i, gotMeta, wantMeta)
+			}
+		}
+	}
+}
+
 func TestSavesWatchAndStopInvariants(t *testing.T) {
 	t.Parallel()
 
@@ -342,28 +455,51 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 		t.Fatalf("checkSaves(nil) = %+v, want internal uninitialized saves", got)
 	}
 
-	// Closed arena triggers internal watch on saveWorld and restoreWorld.
-	ar := &arenaObj{capacity: 512}
-	ar.mem = &memObj{arena: ar, buf: make([]byte, 512)}
 	ev := &evaluator{}
 	pos := Pos{Line: 1, Col: 1}
-	p := ev.allocPool(ar, 2, TypeI64, pos)
-	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+	optI64 := NewOptionType(TypeI64)
+
+	// Closed arena of the saves alone triggers internal watch on saveWorld and restoreWorld.
+	newArena := func(cap int64) *arenaObj {
+		ar := &arenaObj{capacity: cap}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, cap)}
+		return ar
+	}
+	arPool := newArena(512)
+	arSaves := newArena(512)
+	p := ev.allocPool(arPool, 2, TypeI64, pos)
+	s := ev.allocSaves(arSaves, NewPoolType(TypeI64), p, 1, pos)
 	ev.saveWorld(s, Value{u: 0}, true, p, pos)
 
-	ar.closed = true
+	arSaves.closed = true
 	gotSave := catchStop(func() { ev.saveWorld(s, Value{u: 0}, true, p, pos) })
 	if gotSave == nil || !gotSave.IsInternal || gotSave.Msg != "access through closed arena" {
-		t.Fatalf("saveWorld on closed arena = %+v, want internal closed arena", gotSave)
+		t.Fatalf("saveWorld on closed saves arena = %+v, want internal closed arena", gotSave)
 	}
 	gotRestore := catchStop(func() { ev.restoreWorld(p, s, Value{u: 0}, true, pos) })
 	if gotRestore == nil || !gotRestore.IsInternal || gotRestore.Msg != "access through closed arena" {
-		t.Fatalf("restoreWorld on closed arena = %+v, want internal closed arena", gotRestore)
+		t.Fatalf("restoreWorld on closed saves arena = %+v, want internal closed arena", gotRestore)
+	}
+
+	// Closed arena of the pool alone triggers internal watch on saveWorld and restoreWorld.
+	arPool2 := newArena(512)
+	arSaves2 := newArena(512)
+	pClosed := ev.allocPool(arPool2, 2, TypeI64, pos)
+	sOpen := ev.allocSaves(arSaves2, NewPoolType(TypeI64), pClosed, 1, pos)
+	ev.saveWorld(sOpen, Value{u: 0}, true, pClosed, pos)
+
+	arPool2.closed = true
+	gotSave = catchStop(func() { ev.saveWorld(sOpen, Value{u: 0}, true, pClosed, pos) })
+	if gotSave == nil || !gotSave.IsInternal || gotSave.Msg != "access through closed arena" {
+		t.Fatalf("saveWorld on closed pool arena = %+v, want internal closed arena", gotSave)
+	}
+	gotRestore = catchStop(func() { ev.restoreWorld(pClosed, sOpen, Value{u: 0}, true, pos) })
+	if gotRestore == nil || !gotRestore.IsInternal || gotRestore.Msg != "access through closed arena" {
+		t.Fatalf("restoreWorld on closed pool arena = %+v, want internal closed arena", gotRestore)
 	}
 
 	// R0503 on allocSaves leaves ar.used unchanged.
-	ar2 := &arenaObj{capacity: 120}
-	ar2.mem = &memObj{arena: ar2, buf: make([]byte, 120)}
+	ar2 := newArena(120)
 	p2 := ev.allocPool(ar2, 3, TypeU8, pos)
 	usedBefore := ar2.used
 	gotOOM := catchStop(func() { ev.allocSaves(ar2, NewPoolType(TypeU8), p2, 1, pos) })
@@ -374,18 +510,231 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 		t.Fatalf("allocSaves OOM changed ar2.used from %d to %d", usedBefore, ar2.used)
 	}
 
-	// R0509 on restoreWorld leaves pool state and lowGen unchanged.
-	ar3 := &arenaObj{capacity: 512}
-	ar3.mem = &memObj{arena: ar3, buf: make([]byte, 512)}
-	p3 := ev.allocPool(ar3, 2, TypeI64, pos)
+	// 32.2: R0509, R0201, and R0510 on restore and save leave the entire pool
+	// and saves state unchanged and live handles still find their values.
+	ar3 := newArena(2048)
+	p3 := ev.allocPool(ar3, 4, TypeI64, pos)
 	s3 := ev.allocSaves(ar3, NewPoolType(TypeI64), p3, 2, pos)
-	p3.insert(Value{u: 77}, pos)
-	gotEmpty := catchStop(func() { ev.restoreWorld(p3, s3, Value{u: 1}, true, pos) })
-	if gotEmpty == nil || gotEmpty.Code != "R0509" {
-		t.Fatalf("restoreWorld empty = %+v, want R0509", gotEmpty)
+	otherPool := ev.allocPool(ar3, 4, TypeI64, pos)
+	otherSaves := ev.allocSaves(ar3, NewPoolType(TypeI64), otherPool, 2, pos)
+	// Each saves has a full place, so that a stop that clears one shows.
+	otherPool.insert(Value{u: 55}, pos)
+	ev.saveWorld(otherSaves, Value{u: 0}, true, otherPool, pos)
+
+	hDrop := p3.insert(Value{u: 11}, pos)
+	hKeep := p3.insert(Value{u: 77}, pos)
+	ev.saveWorld(s3, Value{u: 0}, true, p3, pos)
+	p3.remove(hDrop, optI64)
+	snap := snapshotPool(p3)
+	s3Snap := snapshotSaves(s3)
+	otherSavesSnap := snapshotSaves(otherSaves)
+
+	stopCases := []struct {
+		name string
+		code string
+		fn   func()
+	}{
+		{"restore_R0509", "R0509", func() { ev.restoreWorld(p3, s3, Value{u: 1}, true, pos) }},
+		{"restore_R0201_neg", "R0201", func() { ev.restoreWorld(p3, s3, Value{u: ^uint64(0)}, true, pos) }},
+		{"restore_R0201_hi", "R0201", func() { ev.restoreWorld(p3, s3, Value{u: 2}, true, pos) }},
+		{"restore_R0201_wrong_world", "R0201", func() { ev.restoreWorld(p3, otherSaves, Value{u: 2}, true, pos) }},
+		{"restore_R0510", "R0510", func() { ev.restoreWorld(p3, otherSaves, Value{u: 0}, true, pos) }},
+		{"restore_R0510_empty", "R0510", func() { ev.restoreWorld(p3, otherSaves, Value{u: 1}, true, pos) }},
+		{"save_R0201_neg", "R0201", func() { ev.saveWorld(s3, Value{u: ^uint64(0)}, true, p3, pos) }},
+		{"save_R0201_hi", "R0201", func() { ev.saveWorld(s3, Value{u: 2}, true, p3, pos) }},
+		{"save_R0201_wrong_world", "R0201", func() { ev.saveWorld(otherSaves, Value{u: 2}, true, p3, pos) }},
+		{"save_R0510", "R0510", func() { ev.saveWorld(otherSaves, Value{u: 0}, true, p3, pos) }},
 	}
-	if p3.lowGen != 1 || p3.length != 1 {
-		t.Fatalf("R0509 modified pool: lowGen=%d length=%d, want 1, 1", p3.lowGen, p3.length)
+	for _, tc := range stopCases {
+		got := catchStop(tc.fn)
+		if got == nil || got.Code != tc.code {
+			t.Fatalf("%s: got stop=%+v, want %s", tc.name, got, tc.code)
+		}
+		assertPoolUnchanged(t, tc.name, p3, snap, hKeep, 77)
+		assertSavesUnchanged(t, tc.name+" s3", s3, s3Snap)
+		assertSavesUnchanged(t, tc.name+" otherSaves", otherSaves, otherSavesSnap)
+	}
+	// The place still holds the pool of the save: the later element goes.
+	hLater := otherPool.insert(Value{u: 66}, pos)
+	if got := catchStop(func() { ev.restoreWorld(otherPool, otherSaves, Value{u: 0}, true, pos) }); got != nil {
+		t.Fatalf("restore otherSaves[0] into otherPool: unexpected stop %+v", got)
+	}
+	if otherPool.length != 1 {
+		t.Fatalf("otherPool.length after restore = %d, want 1", otherPool.length)
+	}
+	if _, _, ok := otherPool.lookupHandle(hLater); ok {
+		t.Fatal("restore otherSaves[0] into otherPool: the later handle is still valid")
+	}
+}
+
+func TestSavesUntypedConstantIndexIsI64(t *testing.T) {
+	t.Parallel()
+
+	// 32.2: untyped constant index of save and restore defaults to i64. The steps of
+	// the sum fit no other integer type.
+	src := `fn main() {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 2)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
+        let h = insert(mut p, 42)
+        save(mut s, 1 - 4294967296 + 4294967296, p)
+        let dead = remove(mut p, h)
+        restore(mut p, s, 1 - 4294967296 + 4294967296)
+        print(p.rows[0])
+        assert(handle_at(p, 0) == h)
+    }
+}
+`
+	out, stop := runPoolProg(t, src, 0, 1)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v (stdout=%q)", stop, out)
+	}
+	if out != "42\n" {
+		t.Fatalf("got stdout %q, want %q", out, "42\n")
+	}
+}
+
+func TestSavesCopyTablesOnSaveAndRestore(t *testing.T) {
+	t.Parallel()
+
+	// 32.2, 32.4: save and restore copy rowToSlot and freeStack rather than
+	// sharing backing slices with the pool.
+	t.Run("repeated_restore_rows", func(t *testing.T) {
+		t.Parallel()
+		src := `fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        let x = insert(mut p, 10)
+        let y = insert(mut p, 20)
+        save(mut s, 0, p)
+        restore(mut p, s, 0)
+        let dead = remove(mut p, x)
+        restore(mut p, s, 0)
+        assert(handle_at(p, 0) == x)
+        print(p.rows[0])
+    }
+}
+`
+		out, stop := runPoolProg(t, src, 0, 1)
+		if stop != nil || out != "10\n" {
+			t.Fatalf("got out=%q stop=%+v, want 10\\n and nil", out, stop)
+		}
+	})
+
+	t.Run("mutate_rows_after_save", func(t *testing.T) {
+		t.Parallel()
+		src := `fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        let x = insert(mut p, 10)
+        let y = insert(mut p, 20)
+        save(mut s, 0, p)
+        let dead = remove(mut p, x)
+        restore(mut p, s, 0)
+        assert(handle_at(p, 0) == x)
+        print(p.rows[0])
+    }
+}
+`
+		out, stop := runPoolProg(t, src, 0, 1)
+		if stop != nil || out != "10\n" {
+			t.Fatalf("got out=%q stop=%+v, want 10\\n and nil", out, stop)
+		}
+	})
+
+	t.Run("repeated_restore_free_slots", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 2048}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, 2048)}
+		ev := &evaluator{}
+		pos := Pos{Line: 1, Col: 1}
+		optI64 := NewOptionType(TypeI64)
+
+		p := ev.allocPool(ar, 4, TypeI64, pos)
+		s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+		h0 := p.insert(Value{u: 10}, pos) // slot 0
+		h1 := p.insert(Value{u: 20}, pos) // slot 1
+		p.remove(h0, optI64)              // free slot 0
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		_ = p.insert(Value{u: 30}, pos) // pops slot 0
+		p.remove(h1, optI64)            // pushes slot 1
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+
+		next := p.insert(Value{u: 40}, pos)
+		_, slot, gen := unpackHandle(next)
+		if slot != 0 || gen != 3 {
+			t.Fatalf("next insert after repeated restore = (slot %d, gen %d), want (0, 3)", slot, gen)
+		}
+	})
+
+	t.Run("mutate_free_slots_after_save", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 2048}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, 2048)}
+		ev := &evaluator{}
+		pos := Pos{Line: 1, Col: 1}
+		optI64 := NewOptionType(TypeI64)
+
+		p := ev.allocPool(ar, 4, TypeI64, pos)
+		s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+		h0 := p.insert(Value{u: 10}, pos) // slot 0
+		h1 := p.insert(Value{u: 20}, pos) // slot 1
+		p.remove(h0, optI64)              // free slot 0
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+		_ = p.insert(Value{u: 30}, pos) // pops slot 0
+		p.remove(h1, optI64)            // pushes slot 1
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+
+		next := p.insert(Value{u: 40}, pos)
+		_, slot, gen := unpackHandle(next)
+		if slot != 0 || gen != 3 {
+			t.Fatalf("next insert after restore = (slot %d, gen %d), want (0, 3)", slot, gen)
+		}
+	})
+}
+
+func TestAllocSavesZeroPlacesRoundsUpTo8(t *testing.T) {
+	t.Parallel()
+
+	// 32.3: alloc_saves with 0 places still rounds arena used up to 8.
+	srcCap7 := `fn main() {
+    arena b(64) {
+        var p: Pool[u8] = alloc_pool(mut b, 2)
+        arena a(7) {
+            var x: []u8 = alloc_zeroed(mut a, 1)
+            var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 0)
+        }
+    }
+}
+`
+	out, stop := runPoolProg(t, srcCap7, 0, 1)
+	if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 6 || stop.Pos.Col != 38 {
+		t.Fatalf("cap 7: got stop=%+v (out=%q), want R0503 at 6:38", stop, out)
+	}
+
+	srcCap8 := `fn main() {
+    arena b(64) {
+        var p: Pool[u8] = alloc_pool(mut b, 2)
+        arena a(8) {
+            var x: []u8 = alloc_zeroed(mut a, 1)
+            var s: Saves[Pool[u8]] = alloc_saves(mut a, p, 0)
+            print(1)
+            var y: []u8 = alloc_zeroed(mut a, 1)
+        }
+    }
+}
+`
+	out, stop = runPoolProg(t, srcCap8, 0, 1)
+	if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 8 || stop.Pos.Col != 27 {
+		t.Fatalf("cap 8: got stop=%+v (out=%q), want R0503 at 8:27", stop, out)
+	}
+	if out != "1\n" {
+		t.Fatalf("cap 8: got out=%q, want %q", out, "1\n")
 	}
 }
 
