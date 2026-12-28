@@ -258,7 +258,8 @@ func (g *generator) byteHelper(t check.Type) string {
 	}
 	name := fmt.Sprintf("chd_bytes_%d", len(g.byteHelpers))
 	g.byteHelpers[t] = name
-	if encoding := g.encodingOf(t); encoding.fixed() {
+	encoding := g.encodingOf(t)
+	if encoding.fixed() {
 		g.fixedByteHelpers(t, name, encoding.size)
 		return name
 	}
@@ -268,7 +269,11 @@ func (g *generator) byteHelper(t check.Type) string {
 	line := func(format string, args ...any) { fmt.Fprintf(&body, format+"\n", args...) }
 	wide := g.fixedPartsIn(t) > maxInlineParts
 	child := func(typ check.Type, path string) {
-		fixed := g.encodingOf(typ).fixed()
+		enc := g.encodingOf(typ)
+		if enc.size == 0 {
+			return // The cursor is already in bounds and there is no value to set.
+		}
+		fixed := enc.fixed()
 		if fixed && !wide {
 			body.WriteString(g.fixedBytePart(typ, path))
 			return
@@ -290,7 +295,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		}
 	}
 	storage := g.elementType(t)
-	columns := t.Kind() == check.ArrayKind && t.Length() != 0 && t.Columns()
+	columns := t.Kind() == check.ArrayKind && t.Columns() && encoding.size != 0
 	if columns {
 		// A loop here would let the C compiler keep an address for each
 		// column, which has no limit. The row is a level of its own (5.6),
@@ -301,18 +306,21 @@ func (g *generator) byteHelper(t check.Type) string {
 		line("return true; }")
 	}
 	line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {", name, storage, storage)
+	if encoding.size == 0 {
+		line("(void)b; (void)s; (void)d;")
+	}
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.StructKind:
 		fields(t, "")
 	case check.ArrayKind:
-		if encoding := g.encodingOf(t); encoding.integer {
+		if encoding.integer {
 			line("if (d) {")
 			line("if (%d > b->len - b->pos) return false;", encoding.size)
 			line("__builtin_memcpy(d, b->input + b->pos, %d);", encoding.size)
 			line("} else if (b->output) __builtin_memcpy(b->output + b->pos, s, %d);", encoding.size)
 			line("b->pos += %d;", encoding.size)
-		} else if t.Length() != 0 {
+		} else if encoding.size != 0 {
 			line("for (int64_t i = 0; i < %d; ++i) {", t.Length())
 			if columns {
 				line("if (!%s_row(b, s, d, i)) return false;", name)
@@ -320,7 +328,7 @@ func (g *generator) byteHelper(t check.Type) string {
 				child(t.Elem(), "[i]")
 			}
 			line("}")
-		} else {
+		} else if t.Length() == 0 {
 			line("if (d) __builtin_memset(d, 0, sizeof *d);")
 		}
 	case check.UnionKind, check.OptionKind, check.ResultKind:
@@ -331,7 +339,7 @@ func (g *generator) byteHelper(t check.Type) string {
 		line("} else { tag = s->tag; chd_put_bytes(b, 4, tag); }")
 		line("switch (tag) {")
 		for tag := range t.CaseCount() {
-			if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) {
+			if p := g.taggedPayload(t, tag); p.typ != (check.Type{}) && g.encodingOf(p.typ).size != 0 {
 				path := "." + p.access()
 				if arrayStorage(p.typ) {
 					path += ".e"

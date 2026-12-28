@@ -301,6 +301,35 @@ fn main() {
 	}
 }
 
+// Rule 33.6. Neither inline calls nor shared calls are needed for empty fields.
+func TestByteSkipEmptyFields(t *testing.T) {
+	for _, n := range []int{8, 9} {
+		code := translateConstantData(t, `struct Empty {
+    a: [0]u8
+    b: [0]bool
+}
+
+struct Row {
+    tag: Option[u8]
+    none: [0]u8
+    empty: Empty
+`+fields(n, "[16]bool")+`}
+
+fn main() {
+    arena a(256) {
+        var dst: List[u8] = alloc_list(mut a, 256)
+        let row: Row = zeroed()
+        append_bytes(mut dst, row)
+    }
+}
+`)
+		body := generatedSymbol(t, code, "chd_bytes_0")
+		if strings.Contains(body, "chdu_none") || strings.Contains(body, "chdu_empty") {
+			t.Errorf("%d parts: byte helper names an empty field", n*16)
+		}
+	}
+}
+
 // Rule 33.6. A fixed form is at most 16 deep, and at most 128 parts of such
 // forms stand in the function of another type or in a Chidoli function; above
 // that it calls shared functions.

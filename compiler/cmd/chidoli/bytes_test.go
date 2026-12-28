@@ -74,10 +74,16 @@ struct Dot {
     y: u16
 }
 
+struct Empty {
+    a: [0]u8
+    b: [0]bool
+}
+
 union Item {
     Empty
     Pair([2]u8)
     Other([2]u8)
+    Zero([0]u8)
 }
 
 struct Tag[T] {
@@ -102,6 +108,11 @@ fn main() {
 		{"[3][2]f32", "filled([1.0, 2.0])", strings.Repeat("0000803f00000040", 3)},
 		{"[0]u8", "[]", ""}, {"soa [0]Dot", "zeroed()", ""},
 		{"soa [2]Dot", "filled(Dot{x: 7, y: 258})", "070201070201"},
+		{"soa [2]Empty", "zeroed()", ""},
+		{"[2]Empty", "zeroed()", ""},
+		{"[2]Option[[0]u8]", "filled(Some([]))", "0100000001000000"},
+		{"[2]Result[[0]u8, [0]bool]", "[Ok([]), Err([])]", "0000000001000000"},
+		{"[2]Item", "filled(Item.Zero([]))", "0300000003000000"},
 		{"Item", "Item.Empty", "00000000"}, {"Item", "Item.Other([2, 3])", "020000000203"},
 		{"Option[u8]", "None", "00000000"}, {"Option[u8]", "Some(7)", "0100000007"},
 		{"Option[Vec3]", "Some(Vec3{x: 1.0, y: 2.0, z: 3.0})", "010000000000803f0000004000004040"},
@@ -463,6 +474,43 @@ fn main() {
     }
 }
 `, fields-1, 4+16*fields)
+	began := time.Now()
+	runProgram(t, src.String(), "", "")
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the build took %v", took)
+	}
+}
+
+// Rule 33.6. Empty fields count no parts, so even thousands stay inline.
+func TestBytesManyEmptyFields(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("struct Many {\n    tag: Option[u8]\n")
+	for i := range 10000 {
+		fmt.Fprintf(&src, "    x%d: [0]u8\n", i)
+	}
+	src.WriteString(`    last: u8
+}
+
+fn main() {
+    arena a(16) {
+        var data: List[u8] = alloc_list(mut a, 16)
+        var value: Many = zeroed()
+        value.last = 42
+        append_bytes(mut data, value)
+        var at = 0
+        let back: Option[Many] = read_bytes(data, mut at)
+        assert(at == 5)
+        match copy(back) {
+            None {
+                assert(false)
+            }
+            Some(v) {
+                assert(v.last == 42)
+            }
+        }
+    }
+}
+`)
 	began := time.Now()
 	runProgram(t, src.String(), "", "")
 	if took := time.Since(began); took > 20*time.Second {
