@@ -210,7 +210,10 @@ case "$TMPDIR" in
             printf '%s\n' "$expanded" | grep -qx '[[:space:]]*fallback[[:space:]]*'
             printf 'p.chi:1:chdu_f\t4096\tstatic\n' >> "$report"
             ;;
-        late-frame) printf '%s:1:chdu_f.cold\t4096\tstatic\n' "$source" >> "$report" ;;
+        late-frame)
+            printf '%s:1:chdu_f.cold\t4096\tstatic\n' "$source" >> "$report"
+            echo 'retry warning' >&2
+            ;;
         compiler-error) echo 'retry diagnostic' >&2; exit 1 ;;
         warning) echo 'retry warning' >&2 ;;
         signal) kill -TERM "$PPID"; while :; do :; done ;;
@@ -233,7 +236,10 @@ case "$TMPDIR" in
     grep -q '^static __attribute__((used)) void chdu_h(void) {$' "$source"
     grep -q '^static __attribute__((used)) void chdu_k(void) {$' "$source"
     case "$RETRY" in
-        external-only) printf 'p.chi:4:chdu_ext\t16385\tstatic\n' >> "$report" ;;
+        external-only)
+            printf 'p.chi:4:chdu_ext\t16385\tstatic\n' >> "$report"
+            echo 'initial warning' >&2
+            ;;
         unknown) printf 'p.chi:4:chd_fake\t0\tstatic\n' >> "$report" ;;
         unknown-copy) printf 'p.chi:4:chd_fake.cold.1\t0\tstatic\n' >> "$report" ;;
         *) printf 'p.chi:1:chdu_f.constprop.0\t4096\tdynamic,bounded\np.chi:2:chdu_h\t32\tdynamic\n' >> "$report" ;;
@@ -280,12 +286,12 @@ func TestStackRetryOutcomes(t *testing.T) {
 		name, diagnostic, calls string
 		exit                    int
 	}{
-		{"late-frame", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
+		{"late-frame", "retry warning\ninternal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
 		{"unsupported-compiler", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
 		{"compiler-error", "retry diagnostic", "xxx", 2},
 		{"warning", "", "xxx", 0},
 		{"signal", "", "xxx", 143},
-		{"external-only", "internal error: C stack frame for chdu_ext exceeds its limit", "x", 3},
+		{"external-only", "initial warning\ninternal error: C stack frame for chdu_ext exceeds its limit", "x", 3},
 		{"unknown", "internal error: unknown C stack usage symbol chd_fake", "x", 3},
 		{"unknown-copy", "internal error: unknown C stack usage symbol chd_fake.cold.1", "x", 3},
 	} {

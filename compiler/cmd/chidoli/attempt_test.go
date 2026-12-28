@@ -665,6 +665,50 @@ int main(void) {
 	}
 }
 
+// 10.10, 34.5. A caught stop does not return the last pool ID.
+func TestAttemptDoesNotReusePoolID(t *testing.T) {
+	const source = `fn stop_after_pool(a: mut Arena) -> i64 {
+    var p: Pool[u8] = alloc_pool(mut a, 1)
+    assert(false)
+    return p.rows.len
+}
+
+fn main() {
+    arena storage(24) {
+        arena scratch(8) {
+            let r = attempt(mut scratch, stop_after_pool(mut storage))
+            var p: Pool[u8] = alloc_pool(mut storage, 1)
+            print(p.rows.len)
+        }
+    }
+}
+`
+	dir := t.TempDir()
+	file := filepath.Join(dir, "pool-id.c")
+	_, path := buildProgram(t, source, "--emit-c", file)
+	code, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after, ok := strings.Cut(string(code), "static uint32_t chd_pools_made;")
+	if !ok {
+		t.Fatal("missing pool counter")
+	}
+	testFile(t, file, before+"static uint32_t chd_pools_made = UINT32_MAX - 1;"+after, 0600)
+	exe := filepath.Join(dir, "instrumented")
+	var stderr bytes.Buffer
+	if _, err := interrupts(nil).compileC(compilerName(), file, exe, true, &stderr); err != nil {
+		t.Fatalf("%v: %s", err, &stderr)
+	}
+	out, err := exec.Command(exe).CombinedOutput()
+	want := "stop[R0301] " + path + ":3:5: assertion failed\n" +
+		"stop[R0507] " + path + ":11:31: no pool id left\n"
+	checkExit(t, err, 101)
+	if string(out) != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
 // 11.8, 34.9. The three reports plus 16 bytes each fit exactly.
 func TestAttemptReports(t *testing.T) {
 	const a = "chd_attempt_2_chdu_run"

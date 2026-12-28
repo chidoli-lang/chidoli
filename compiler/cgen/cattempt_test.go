@@ -30,6 +30,11 @@ fn main() {
 	if d != nil || err != nil {
 		t.Fatalf("%v %v", d, err)
 	}
+	for _, signature := range []string{"uint8_t *chd_room(chd_snapshot *s,", "void chd_snapshot_part(chd_snapshot *s,"} {
+		if !strings.Contains(out.String(), "\nstatic inline __attribute__((always_inline)) "+signature) {
+			t.Errorf("missing always_inline definition for %s", signature)
+		}
+	}
 	if frames.Costs["chdu_run"] != 256+16+16+16+16+8+512 || len(frames.Inline) != 0 || len(frames.Attempts) != 1 {
 		t.Fatalf("%v %v %v", frames.Costs, frames.Inline, frames.Attempts)
 	}

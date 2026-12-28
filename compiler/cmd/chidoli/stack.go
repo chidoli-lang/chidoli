@@ -93,11 +93,14 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	}
 	original, image := source, exe
 	var output bytes.Buffer
-	for attempt := range 3 {
-		output.Reset()
-		object, failures, interrupted, err, stackErr := compile(source, image, &output)
+	defer func() {
 		if interrupted != 0 || err != nil || stackErr != nil {
 			output.WriteTo(stderr)
+		}
+	}()
+	for attempt := range 3 {
+		object, failures, interrupted, err, stackErr := compile(source, image, &output)
+		if interrupted != 0 || err != nil || stackErr != nil {
 			return interrupted, err, stackErr
 		}
 		// Keep generated C warnings out of successful builds and runs.
