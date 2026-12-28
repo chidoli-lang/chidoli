@@ -110,6 +110,7 @@ type (
 		modName                       string
 		index, kLim, stopKind, seq    int
 		samePairIsUnion               bool
+		hasRowWriteMark               bool
 		samePairMain                  int
 		distincts                     []mDistinctDecl
 		structs, genStructs           []mStructDecl
@@ -1348,6 +1349,16 @@ func (g *modGen) mapHelperDecls(pub bool, suf, kName string) []string {
 	}
 }
 
+func (g *modGen) ensureRowWriteMark() {
+	if g.hasRowWriteMark {
+		return
+	}
+	g.hasRowWriteMark = true
+	g.mapHelpD = append(g.mapHelpD,
+		fmt.Sprintf("fn mark_row_write[V](v: V) -> V {\n    print(%q)\n    return copy(v)\n}", mapRowWriteMarker),
+	)
+}
+
 func (g *modGen) ensureMainMapHelpers(ki mapKeyInfo) (string, string) {
 	if ki.distinct && ki.mod {
 		return g.modName + ".map_get_mod", g.modName + ".map_put_mod"
@@ -1546,6 +1557,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 	}
 	mpName, vName := fmt.Sprintf("mp%d", mi), valTyp.name(g, true)
 	getFn, putFn := g.ensureMainMapHelpers(ki)
+	g.ensureRowWriteMark()
 	optValT := mType{kind: mkOption, elem: mPtr(valTyp)}
 	keyPrint := func(expr string) string {
 		if ki.distinct {
@@ -1562,7 +1574,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		"let m%d_vals: [%d]%s = [%s]\nvar %s: Map[%s, %s] = alloc_map(mut ar, %d)\n"+
 			"for st%d in 0..%d {\n    let op = %s[st%d]\n    let ak = %s[st%d]\n"+
 			"    if op == 0 {\n        %s\n    } else if op == 1 {\n        %s\n    } else if op == 2 {\n        %s\n"+
-			"    } else if op == 3 {\n        %s.values[ak] = %s\n        print(%q)\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
+			"    } else if op == 3 {\n        %s.values[ak] = mark_row_write(%s)\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
 			"    } else if op == 5 {\n        for ri in 0..%s.keys.len {\n            %s\n        }\n"+
 			"    } else if op == 6 {\n        let gv = %s(%s, m%d_keys[ak], %s)\n        %s\n    } else {\n        %s\n    }\n}\n"+
 			"print(%s.keys.len)\nfor ef%d in 0..%s.keys.len {\n    %s\n    %s\n}",
@@ -1572,7 +1584,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		g.emitPrintCall(optValT, fmt.Sprintf("put(mut %s, m%d_keys[ak], %s)", mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("get(%s, m%d_keys[ak])", mpName, mi), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("remove(mut %s, m%d_keys[ak])", mpName, mi), true),
-		mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)), mapRowWriteMarker,
+		mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)),
 		mpName, mpName, mpName, keyPrint(fmt.Sprintf("%s.keys[ri]", mpName)),
 		getFn, mpName, mi, valAt("0"), g.emitPrintCall(valTyp, "gv", true),
 		g.emitPrintCall(optValT, fmt.Sprintf("%s(mut %s, m%d_keys[ak], %s)", putFn, mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
@@ -1795,7 +1807,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		return func(p modProgram) bool { return re.MatchString(p.mainSrc) }
 	}
 	reGenArr, reGenSlice, reGenPool := regexp.MustCompile(`\[[0-9]+\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`\[\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`Pool\[([a-z_]+\.)?(Box|Choice|LBox|LChoice)[0-9]+\[`)
-	reMapRowWrite := regexp.MustCompile(`\bmp[0-9]+\.values\[[^\]]+\]\s*=[^=]`)
+	reMapRowWrite := regexp.MustCompile(`\bmp[0-9]+\.values\[[^\]]+\]\s*=\s*mark_row_write\(`)
 	checks := []struct {
 		name  string
 		min   int

@@ -553,10 +553,11 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		var bs []byte
 		nanLane := g.rng.intn(t.bits)
 		for i := 0; i < t.bits; i++ {
-			v := g.genFloatVal(f32, -1)
+			kind := -1
 			if i == nanLane {
-				v = g.genFloatVal(f32, 0)
+				kind = 0
 			}
+			v := g.genFloatVal(f32, kind)
 			elems[i] = v.expr
 			bs = append(bs, v.bytes...)
 		}
@@ -905,7 +906,7 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	// every integer width, float special, vector, lane, mask, array, soa,
 	// option, result, struct, union and distinct type is covered quickly.
 	intA := allInts[g.index%len(allInts)]
-	intB := allInts[(g.index+3)%len(allInts)]
+	intB := allInts[(g.index%len(allInts)+3)%len(allInts)]
 	vecT := allVecs[g.index%len(allVecs)]
 	laneWidth := g.rng.intn(len(allLanes))
 	lanesT := allLanes[laneWidth]
@@ -919,7 +920,7 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	if g.index%4 == 1 {
 		soaLen = 0
 	}
-	arrElem := allInts[(g.index+5)%len(allInts)]
+	arrElem := allInts[(g.index%len(allInts)+5)%len(allInts)]
 	if g.rng.intn(2) == 0 {
 		arrElem = boolT
 	}
@@ -951,7 +952,7 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 			// Force special float values in rotation so NaN, +Inf, -Inf, -0.0 are guaranteed.
 			vals[i] = g.genFloatVal(f32T, g.index%5)
 		} else if i == 3 {
-			vals[i] = g.genFloatVal(f64T, (g.index+2)%5)
+			vals[i] = g.genFloatVal(f64T, (g.index%5+2)%5)
 		} else {
 			vals[i] = g.genVal(t)
 		}
@@ -1795,6 +1796,21 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	if p0.src == p1.src || p0.src == p2.src {
 		t.Fatal("expected distinct saves/bytes programs for different indices/seeds")
 	}
+	if pMax := generateSavesBytesProgram(1, math.MaxInt); pMax.src == "" {
+		t.Fatal("expected non-empty saves/bytes program for math.MaxInt")
+	}
+	if generateRandomProgram(1, math.MaxInt) == "" {
+		t.Fatal("expected non-empty random program for math.MaxInt")
+	}
+	if generateChecksProgram(1, math.MaxInt) == "" {
+		t.Fatal("expected non-empty checks program for math.MaxInt")
+	}
+	if generateRandomModuleProgram(1, math.MaxInt).mainSrc == "" {
+		t.Fatal("expected non-empty module program for math.MaxInt")
+	}
+	if generateRandomResourceProgram(1, math.MaxInt).src == "" {
+		t.Fatal("expected non-empty resource program for math.MaxInt")
+	}
 	var summary []string
 	for k := sbCovKind(0); k < sbCovCount; k++ {
 		summary = append(summary, fmt.Sprintf("%s=%d", sbCovNames[k], tot[k]))
@@ -1876,8 +1892,8 @@ func TestRandomSavesBytes(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(workDir, fn), []byte(p.src), 0o644); err != nil {
 				t.Fatalf("writing %s: %v", fn, err)
 			}
-			repro := fmt.Sprintf("CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
-				cfg.seed, idx, t.Name())
+			repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
+				os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx, t.Name())
 
 			if err := checkFmtCheckClean(compRunner, workDir, fn, []byte(p.src)); err != nil {
 				t.Fatalf("non-canonical layout\nreproduce: %s\n%v\nprogram:\n%s", repro, err, p.src)
@@ -1936,6 +1952,10 @@ func TestRandomSavesBytes(t *testing.T) {
 					sRes := sr.runner.runCompiledExe(sDir, sExe)
 					if err := checkSavesBytesRun("compiler/"+sr.name, sRes, fn, p); err != nil {
 						t.Fatalf("%s vs model\nreproduce: %s\n%v\nprogram:\n%s", sr.name, repro, err, p.src)
+					}
+					if firstLine(sRes.stderr) != firstLine(cRes.stderr) {
+						t.Fatalf("%s vs compiler stderr[1] mismatch (14.11)\nreproduce: %s\ncompiler: %q\n%s: %q",
+							sr.name, repro, firstLine(cRes.stderr), sr.name, firstLine(sRes.stderr))
 					}
 				}
 			}
