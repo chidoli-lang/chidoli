@@ -1,17 +1,61 @@
 // rule: 34.4, 34.5, 34.11
 // expect: run
-// caught: stop R0301 line 27 column 9
-// caught: stop R0301 line 66 column 9
-// caught: stop R0301 line 27 column 9
-// caught: stop R0301 line 66 column 9
-// caught: stop R0301 line 66 column 9
-// caught: stop R0301 line 66 column 9
-// caught: stop R0301 line 27 column 9
-// caught: stop R0301 line 27 column 9
+// caught: stop R0301 line 73 column 9
+// caught: stop R0301 line 133 column 9
+// caught: stop R0301 line 73 column 9
+// caught: stop R0301 line 133 column 9
+// caught: stop R0301 line 133 column 9
+// caught: stop R0301 line 133 column 9
+// caught: stop R0301 line 73 column 9
+// caught: stop R0301 line 73 column 9
 // stdout:
+// ok
+// 11
+// 11
+// stop
+// 301
+// 1
+// err
+// 2
+// 1
+// none
+// 1
 // 111 101 101 101
+// ok
+// 11
+// 11
+// stop
+// 301
+// 1
+// err
+// 2
+// 1
+// none
+// 1
 // 0 0 0 0
+// ok
+// 11
+// 11
+// stop
+// 301
+// 1
+// err
+// 2
+// 1
+// none
+// 1
 // 0 0 0 0
+// ok
+// 11
+// 11
+// stop
+// 301
+// 1
+// err
+// 2
+// 1
+// none
+// 1
 // 0 0 0 0
 // end
 
@@ -20,6 +64,8 @@
 // Outer adds 1 before inner, inner adds 10, outer adds 100 after inner.
 // Result: if outer is kept -> 111 when inner kept, 101 otherwise;
 // if outer is discarded -> 0 in all cases.
+// Each case also prints the inner result (tag and payload) and x before 100 is
+// added and before the outer attempt is discarded.
 
 fn inner_res(x: mut i64, mode: i64) -> Result[i64, i64] {
     x += 10
@@ -37,30 +83,51 @@ fn inner_opt(x: mut i64) -> Option[i64] {
     return None
 }
 
-fn run_inner(a: mut Arena, x: mut i64, im: i64) -> i64 {
+fn run_inner(a: mut Arena, x: mut i64, im: i64) {
     if im == 3 {
         match attempt(mut a, inner_opt(mut x)) {
-            Ok(v) {
-                return 0
+            Ok(opt) {
+                match opt {
+                    Some(v) {
+                        print("some")
+                        print(v)
+                    }
+                    None {
+                        print("none")
+                    }
+                }
             }
             Err(stop) {
-                return stop.code
+                print("stop")
+                print(stop.code)
+            }
+        }
+    } else {
+        match attempt(mut a, inner_res(mut x, im)) {
+            Ok(res) {
+                match res {
+                    Ok(v) {
+                        print("ok")
+                        print(v)
+                    }
+                    Err(e) {
+                        print("err")
+                        print(e)
+                    }
+                }
+            }
+            Err(stop) {
+                print("stop")
+                print(stop.code)
             }
         }
     }
-    match attempt(mut a, inner_res(mut x, im)) {
-        Ok(v) {
-            return 0
-        }
-        Err(stop) {
-            return stop.code
-        }
-    }
+    print(x)
 }
 
 fn outer_res(a: mut Arena, x: mut i64, im: i64, om: i64) -> Result[i64, i64] {
     x += 1
-    let r = run_inner(mut a, mut x, im)
+    run_inner(mut a, mut x, im)
     x += 100
     if om == 1 {
         assert(false)
@@ -73,7 +140,7 @@ fn outer_res(a: mut Arena, x: mut i64, im: i64, om: i64) -> Result[i64, i64] {
 
 fn outer_opt(a: mut Arena, x: mut i64, im: i64) -> Option[i64] {
     x += 1
-    let r = run_inner(mut a, mut x, im)
+    run_inner(mut a, mut x, im)
     x += 100
     return None
 }

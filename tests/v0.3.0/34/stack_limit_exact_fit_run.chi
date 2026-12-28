@@ -1,0 +1,46 @@
+// rule: 34.3, 11.3, 11.4
+// expect: run
+// stdout:
+// 16776611
+// end
+
+// Frame costs by 11.3 and 34.9 (stack budget = 64 MiB = 67,108,864 bytes):
+//   cost(last) = 256 + 8 (param n) + 8 (result i64)
+//              + 16776611 (let a) + 16776611 (zeroed())
+//              + 8 (n) + 8 (0) + 1 (n == 0) + 8 (1)
+//              + 8 (n) + 8 (1) + 1 (n == 1) + 8 (1)
+//              + 8 (a.len)
+//              = 330 + 33,553,222 = 33,553,552
+//   cost(main) = 256 + 16777216 (let big) + 16777216 (zeroed())
+//              + 24 (arena) + 8 (0)
+//              + 512 (attempt) + 16 (attempt expr Result[i64, Stop])
+//              + 16 (mut a) + 8 (last(...)) + 8 (big.len)
+//              + 8 (Ok payload v) + 8 (v)
+//              + 8 (Err payload s) + 8 (s.code)
+//              = 880 + 33,554,432 = 33,555,312
+//   cost(main) + cost(last) = 33,555,312 + 33,553,552 = 67,108,864 (exact budget).
+
+fn last(n: i64) -> i64 {
+    let a: [16776611]u8 = zeroed()
+    if n == 0 {
+        return 1
+    }
+    if n == 1 {
+        return 1
+    }
+    return a.len
+}
+
+fn main() {
+    let big: [16777216]u8 = zeroed()
+    arena a(0) {
+        match attempt(mut a, last(big.len)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}
