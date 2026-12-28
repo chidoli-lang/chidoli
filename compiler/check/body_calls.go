@@ -80,8 +80,9 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			body := c.function.body
 			body.attempts = append(body.attempts, n)
 		}
-		if c.resources != nil {
-			c.resourceCall(n, target)
+		// External resource calls already have a resource argument or result (34.7).
+		if callee, ok := decl.(*ast.Function); ok && c.resources != nil {
+			c.resources.function(callee).addCaller(c.resources.function(c.function.body.fn), n.Callee.Position)
 		}
 		if c.memory != nil {
 			c.memory.call(c.function.body.fn, n.Callee, target)

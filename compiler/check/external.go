@@ -23,7 +23,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 				panic("unexpected external type syntax")
 			}
 			if decl := c.lookup(name); decl != nil && c.hidden(name) {
-				c.error(node.Position(), "E4020", "invalid C function type", externalHelp(c.records[decl], mode, result, false))
+				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false))
 			}
 		}
 		return
@@ -52,7 +52,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	}
 	at := node.Position()
 	if !allowed {
-		c.error(at, "E4020", "invalid C function type", externalHelp(t, mode, result, badBits))
+		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits))
 		c.types[node] = unknown
 		return
 	}
@@ -139,7 +139,7 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 	}
 }
 
-func externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool) string {
+func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool) string {
 	const primitive = "A C function takes and returns only numbers and `bool`."
 	switch {
 	case t == nil:
@@ -150,7 +150,7 @@ func externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool) string 
 		return "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
 	case mode == "mut" && badBits:
 		return "C could write bytes that are no value. Pass numbers and convert them."
-	case !result && mode == "" && t.kind == structKind:
+	case !result && mode == "" && t.kind == structKind && c.externalShape(t).status == cValueValid:
 		return "Pass it with `ref`: C gets a pointer."
 	case !result && mode == "" && t.kind == stringKind:
 		return "Write `ref` before the type: `p: ref str`."

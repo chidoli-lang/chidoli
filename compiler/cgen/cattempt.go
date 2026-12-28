@@ -104,7 +104,6 @@ s.cursor.used = start;
 chd_snapshot_part(&s, 0, 0, 0);
 %sif (s.phase == CHD_DISCARD) break;
 if (s.phase == CHD_MEASURE) {
-    a->used = s.cursor.used;
     s.phase = CHD_COPY;
     continue;
 }
@@ -139,7 +138,6 @@ if (_setjmp(here) == 0) {
 s.phase = CHD_DISCARD;
 }
 chd_handler = outer;
-a->used = start;
 }
 `, g.taggedPayload(result, 1).access(), user("code"))
 	g.sourceLine = 0

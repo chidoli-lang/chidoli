@@ -39,7 +39,7 @@ func (c *checker) attempt(n *ast.Call, b builtin.Function) expression {
 	c.builtinArgument(n, b, 0, nil, false)
 	arg := n.Args[1]
 	if arg.Mut.Line != 0 || moving(arg.Value) {
-		c.error(arg.Position(), "E4021", "unexpected mode on attempted call", "")
+		c.unexpectedMode(arg)
 		return invalid()
 	}
 	call, ok := arg.Value.(*ast.Call)
@@ -71,16 +71,6 @@ func resourceHead(fn *ast.Function, types map[ast.Type]*checkedType) bool {
 	return false
 }
 
-func (c *checker) resourceCall(call *ast.Call, target CallTarget) {
-	node := c.resources.function(c.function.body.fn)
-	at := call.Callee.Position
-	if fn, ok := target.Decl.(*ast.Function); ok {
-		c.resources.function(fn).addCaller(node, at)
-	} else if ext, ok := target.Decl.(*ast.Extern); ok && resourceHead(ext.Head(), c.types) {
-		node.direct(memorySite{at: at, external: true, name: ext.Name})
-	}
-}
-
 func (f *flowCheck) checkAttempts(graph memoryGraph, p *ast.Program) {
 	var first *memoryFunction
 	var pos lexer.Position
@@ -96,7 +86,7 @@ func (f *flowCheck) checkAttempts(graph memoryGraph, p *ast.Program) {
 	}
 	if first != nil {
 		help := "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
-		if first.best.callee != nil || first.best.external {
+		if first.best.callee != nil {
 			help += " " + (memorySite{callee: first}).route(p, f.fn.Name.File, true)
 		}
 		f.errorWithHelp(pos, "E5019", "attempted function uses resources", help)

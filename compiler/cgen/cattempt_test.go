@@ -17,6 +17,8 @@ fn run(a: mut Arena) {
 }
 
 fn main() {
+    let bytes: [4096]u8 = zeroed()
+    print(bytes[0])
     arena a(0) {
         run(mut a)
         print(step())

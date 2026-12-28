@@ -621,8 +621,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		panic("unexpected callee declaration")
 	}
 	b := target.Builtin
-	switch b.Op {
-	case builtin.Attempt:
+	if b.Op == builtin.Attempt {
 		return g.attemptCall(n, t)
 	}
 	args := make([]string, len(n.Args))

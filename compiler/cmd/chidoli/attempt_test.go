@@ -731,3 +731,103 @@ fn main() {
 	runAttempts(t, src, "", 0, "R0301:13:5")
 	runAttempts(t, strings.Replace(src, "scratch(304)", "scratch(303)", 1), "", 101, "R0503:28:21")
 }
+
+// 34.5, 34.9. Leaving room would itself reset both arena counters.
+func TestAttemptArenaAfterStop(t *testing.T) {
+	runAttempts(t, `fn stop_in(n: i64) -> i64 {
+    arena x(n) {
+        assert(false)
+    }
+    return 0
+}
+
+fn main() {
+    arena room(0) {
+        for i in 0..3 {
+            let r = attempt(mut room, stop_in(600000000))
+        }
+        arena y(1000000000) {
+            let pad: List[u8] = alloc_list(mut y, 999999999)
+            var last: []u8 = alloc_zeroed(mut y, 1)
+            last[0] = 42
+            print(last[0])
+        }
+    }
+}
+`, "42\n", 0, "R0301:3:9", "R0301:3:9", "R0301:3:9")
+}
+
+// 34.4, 34.9. The stack charge must not accumulate on normal returns.
+func TestAttemptKeptStack(t *testing.T) {
+	runAttempts(t, `fn big() -> i64 {
+    let a: [16777216]u8 = zeroed()
+    return a.len
+}
+
+fn main() {
+    arena room(0) {
+        for i in 0..20 {
+            match attempt(mut room, big()) {
+                Ok(n) {
+                    assert(n == 16777216)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+}
+`, "", 0)
+}
+
+// 34.3. Even without a single part to copy, round the start.
+func TestAttemptNoMutRoom(t *testing.T) {
+	runAttempts(t, `fn step() -> i64 {
+    return 1
+}
+
+fn main() {
+    arena a(7) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        let r = attempt(mut a, step())
+    }
+}
+`, "", 101, "R0503:8:17")
+}
+
+// 34.5, 34.9. All three slots belong to the free list in the saved
+// state, even though there are no rows to copy.
+func TestAttemptSavedSlots(t *testing.T) {
+	runAttempts(t, `fn fill(p: mut Pool[i64]) {
+    for i in 0..3 {
+        let h = insert(mut p, i)
+    }
+}
+
+fn discard(p: mut Pool[i64], s: mut Saves[Pool[i64]]) -> Option[i64] {
+    fill(mut p)
+    let h = handle_at(p, 0)
+    let old = remove(mut p, h)
+    save(mut s, 0, p)
+    return None
+}
+
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        fill(mut p)
+        for i in 0..3 {
+            let h = handle_at(p, 0)
+            let old = remove(mut p, h)
+        }
+        save(mut s, 0, p)
+        let r = attempt(mut a, discard(mut p, mut s))
+        restore(mut p, s, 0)
+        fill(mut p)
+        print(p.rows.len)
+    }
+}
+`, "3\n", 0)
+}

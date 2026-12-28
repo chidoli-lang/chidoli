@@ -147,10 +147,10 @@ func (site memorySite) route(program *ast.Program, file lexer.FileIndex, resourc
 		site = site.callee.best
 	}
 	functions := len(names)
-	if site.external || !resources && site.name.Text != "arena" {
-		functions++
-	}
-	if !resources || site.external {
+	if !resources {
+		if site.external || site.name.Text != "arena" {
+			functions++
+		}
 		names = append(names, site.name)
 	}
 
