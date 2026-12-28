@@ -2,7 +2,7 @@
 
 Before a version is complete, its whole codebase is reviewed once, apart from
 the reviews of pull requests ([`review-tiers.md`](review-tiers.md)) and of the
-workflow. Decided in #196.
+workflow.
 
 ## When
 
@@ -13,8 +13,8 @@ workflow. Decided in #196.
    `scripts/check-version.sh <version> --before-review` passes.
 2. The codebase review, on one named commit of `main`, in an issue labeled
    `codebase-review` that quotes the output of that check in a code block.
-   The improvements deferred to the version that it lists are taken up by
-   the review: each is done, closed with a reason, or deferred again.
+   The review takes up the improvements deferred to the version that it
+   lists: each is done, closed with a reason, or deferred again.
 3. Fixes, then one re-review.
 4. The final measurements on the code as it will be accepted, then the
    question of acceptance, once `--before-acceptance` passes: it also fails
@@ -26,10 +26,10 @@ workflow. Decided in #196.
 
 ## Records
 
-The check reads these records (decided in #392). It fails on a record that
+The check reads these records (#392). It fails on a record that
 is missing, doubled, edited, unreadable or not settled by these rules, and
 on any error reading GitHub; it never passes on doubt. It checks the
-records, not the work: running a real search stays the orchestrator's duty.
+records, not the work, which stays the orchestrator's duty.
 
 - **The search for holes.** When step 4 of the loop starts, the App opens an
   issue "Hole search <version>" with the milestone and the label
@@ -73,21 +73,17 @@ records, not the work: running a real search stays the orchestrator's duty.
   not newer than the line before it, when it was made before its decision,
   or when its version is not later than that of the line before it.
 - **Transition for #389.** The acceptance pull request of v0.0.3 (#389)
-  predates these rules: its section names v0.0.4 once, in its prose, not on
-  each row, and one row's title names other versions. For the first line of
-  each issue it lists, citing #389, to v0.0.4, the version is read from that
-  prose (exactly one mention, outside the rows) instead of the row; nothing
-  else changes. The check holds it to #389 and v0.0.4, and every later pull
-  request names the version on each row. It ended with v0.0.4 and is
-  kept only to read those past lines.
+  predates these rules: for the first lines citing it, to v0.0.4, the version
+  is read from the section's prose (one mention, outside the rows), not from
+  the row.
 
 ## Who reviews what
 
 Never the author. First the orchestrator posts an inventory on the review's
 issue: every file of `compiler/`, `interp/`, `tests/` and `bench/`, every rule
-of the specification and every topic has a part. It collects the facts that
-need no judgment (package dependencies, test coverage, rules without a test,
-profiles of compile time and memory) and hands them to the parts.
+of the specification and every topic has a part. It hands the parts the facts
+that need no judgment (package dependencies, test coverage, rules without a
+test, profiles of compile time and memory).
 
 | Part | Reviewer | Topics of its own |
 | --- | --- | --- |
@@ -98,11 +94,10 @@ profiles of compile time and memory) and hands them to the parts.
 | E. Conformance tests, random programs, benchmarks | Codex, GPT-6.3 Astra | Agreement with sections 13 and 15; rules and boundaries without a test, tests that cannot fail |
 | F. The compiler as a whole | Claude Code subagent | Architecture, packages and their dependencies, duplicates across them, compile time and memory |
 
-Every part also looks, in its own files and their tests, for duplicates, dead
-code and leftovers, unclear names and responsibilities, places where an agent
-could not easily find and change one rule, weak tests, and structure that
-stands in the way of the next version. The prompt says what the roadmap plans
-for it.
+Every part also looks, in its files and their tests, for duplicates, dead
+code and leftovers, unclear names and responsibilities, rules that are hard to
+find and change, weak tests, and structure in the way of the next version,
+whose plans the prompt names.
 
 - Antigravity takes no part in the normal review.
 - The compiler and the interpreter stay independent: Codex does not see
@@ -145,8 +140,8 @@ duplicates, gives it a class and lists it with its answer on the issue.
 - A kind of finding that comes back gets [one check](fault-trials.md).
 - A gap in the specification takes the usual way.
 - **Deferred improvements** are opened in the next version's milestone with
-  the reason, as `non-blocking`, listed in the acceptance pull request, and
-  recorded as [Records](#records) says once it merges.
+  the reason, as `non-blocking`, and listed and recorded as
+  [Records](#records) says.
   The next codebase review does each one or closes it with a reason.
   Deferring one again needs the maintainer. Issues labeled `safety-hole`,
   `question` or `needs-human` are never deferred.
@@ -155,14 +150,14 @@ duplicates, gives it a class and lists it with its answer on the issue.
 
 Done only for a gain that the finding names, and required only where a
 finding that must be fixed needs it. What counts most: code that agents can
-understand and change, readability for people, separate responsibilities, no
+understand and change and people can read, separate responsibilities, no
 duplicates. It is a pull request of its own, reviewed by its tier:
 
 - No change to the language, its syntax or its safety, and no changed
   expected result in an existing conformance test.
 - The same diagnostics for every conformance program.
 - Byte for byte the same generated C for every conformance program, unless
-  the pull request says what changes in the C and why.
+  the pull request explains the change.
 - No code shared between the compiler and the interpreter.
 - No abstraction without a named gain, no needless rewrite; fewer lines alone
   are no gain.
@@ -184,5 +179,12 @@ duplicates. It is a pull request of its own, reviewed by its tier:
   and the final measurements run again. A fix that one of them makes
   necessary gets the same single check and the same question.
 - A part is reviewed again in full only if a fix of class 1 replaced its
-  design, and only once. The whole codebase is never reviewed again for the
-  same version unless the maintainer asks for it.
+  design, and only once. The whole codebase is reviewed again for the
+  same version only if the maintainer asks.
+- The App closes the review's issue, by *Settled issues* or *Closing decided
+  issues* in [`workflow.md`](workflow.md), only once every finding is settled
+  as [Findings](#findings) allows, every fix is merged, each deferral has its
+  [record](#records), and the final checks above have passed, with every
+  binding target met. If the acceptance pull request decides a deferral, the issue
+  stays open until that has merged and the record is written; once all else
+  holds, it does not block the question of acceptance.
