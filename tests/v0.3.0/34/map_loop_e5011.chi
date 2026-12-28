@@ -1,0 +1,14 @@
+// rule: 34.2, 25.5
+// expect: compile-error E5011 line 11 column 42
+fn touch(m: mut Map[i64, i64]) -> i64 {
+    return m.keys.len
+}
+
+fn main() {
+    arena a(1024) {
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        for i in 0..m.keys.len {
+            let r = attempt(mut a, touch(mut m))
+        }
+    }
+}

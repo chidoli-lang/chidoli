@@ -1,0 +1,32 @@
+// rule: 34.5, 32.4
+// expect: run
+// caught: stop R0509 line 14 column 5
+// stdout:
+// 509
+// end
+
+fn do_save(s: mut Saves[Pool[i64]], p: ref Pool[i64]) -> Option[i64] {
+    save(mut s, 0, p)
+    return None
+}
+
+fn try_restore(p: mut Pool[i64], s: ref Saves[Pool[i64]]) -> i64 {
+    restore(mut p, s, 0)
+    return 1
+}
+
+fn main() {
+    arena mem(4096) {
+        var p: Pool[i64] = alloc_pool(mut mem, 4)
+        var s: Saves[Pool[i64]] = alloc_saves(mut mem, p, 2)
+        let r = attempt(mut mem, do_save(mut s, p))
+        match attempt(mut mem, try_restore(mut p, s)) {
+            Ok(v) {
+                print(v)
+            }
+            Err(st) {
+                print(st.code)
+            }
+        }
+    }
+}

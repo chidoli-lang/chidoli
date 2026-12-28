@@ -1,0 +1,42 @@
+// rule: 34.4, 34.5
+// expect: run
+// caught: stop R0301 line 17 column 9
+// caught: stop R0301 line 17 column 9
+// caught: stop R0301 line 17 column 9
+// stdout:
+// 21
+// 42
+// 63
+// 84
+// 3007
+// end
+
+fn maybe_stop(v: mut i64, fail: bool) -> i64 {
+    v += 1000
+    if fail {
+        assert(false)
+    }
+    return v
+}
+
+fn main() {
+    arena a(64) {
+        var l1: i64 = 0
+        var l2: i64 = 0
+        var l3: i64 = 0
+        var l4: i64 = 0
+        var kept: i64 = 7
+        for i in 1..7 {
+            l1 += i
+            let r = attempt(mut a, maybe_stop(mut kept, i % 2 == 0))
+            l2 += i * 2
+            l3 += i * 3
+            l4 += i * 4
+        }
+        print(l1)
+        print(l2)
+        print(l3)
+        print(l4)
+        print(kept)
+    }
+}
