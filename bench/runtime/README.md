@@ -122,14 +122,14 @@ sections 14.7 and 14.9 not replicated in C:
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9), which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
-  inline a helper in the baselines only; that makes the targets harder to meet.
+  inline a helper in the baselines only, which makes the targets harder to meet.
 - The arena of each frame in `sprites` has the budget check of `arena`, but the C
-  takes its memory from one buffer: a test and an addition less in each frame.
+  takes its memory from one buffer: a test and an addition less.
 - `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
-  the baselines link an object compiled with the flags above.
+  the baselines link one compiled with the flags above.
 - The map of `maps` in C stores the mask of its table; the struct of 25.6 has no
   room for one, so Chidoli works it out from `cap`. The hash (one multiplication)
-  and the linear search are the C's own choice (25.6). The mask makes the target harder. Compare the two again when the
+  and the linear search are the C's own choice (25.6). The mask makes the target harder. Compare again when the
   compiler's map changes.
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
