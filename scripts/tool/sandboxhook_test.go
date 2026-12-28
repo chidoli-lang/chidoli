@@ -2,11 +2,31 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestSandboxHook(t *testing.T) {
+	// M is the main checkout, W a worktree with a script of the same name.
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, w := filepath.Join(top, "main"), filepath.Join(top, "wt")
+	for _, dir := range []string{m, w} {
+		if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "scripts/isolate.sh"), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(m, filepath.Join(top, "link")); err != nil {
+		t.Fatal(err)
+	}
+	paths := strings.NewReplacer("M/", m+"/", "W/", w+"/", "L/", filepath.Join(top, "link")+"/")
 	for _, c := range []struct{ command, want string }{
 		{"go test ./...", "go test"},
 		{"cd /tmp/wt && GOFLAGS= go test -run X ./tests 2>&1 | tail", "go test"},
@@ -46,8 +66,23 @@ func TestSandboxHook(t *testing.T) {
 		{"command -p go test", "go test"},
 		{"echo ${x:-$(true)} && go test", "go test"},
 
+		{"W/scripts/isolate.sh check wt -- go test", "W/scripts/isolate.sh"},
+		{"./isolate.sh check wt -- go test", "./isolate.sh"},
+		{"bash W/scripts/isolate.sh check wt -- go test", "W/scripts/isolate.sh"},
+		{"cd W/ && scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
+		{"cd ../wt; scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
+		{"cd $X; scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
+		{"cd W/; (cd M/; ls); scripts/isolate.sh check . -- go test", "scripts/isolate.sh"},
+		{"cd W/; bash -c 'scripts/isolate.sh check . -- go test'", "scripts/isolate.sh"},
+		{"$X/scripts/isolate.sh check . -- go test", "$X/scripts/isolate.sh"},
+
+		{"cd W/; ../main/scripts/isolate.sh check . -- go test", ""},
+		{"cd $X && M/scripts/isolate.sh check . -- go test", ""},
+		{"cd $X; cd M/ && scripts/isolate.sh check . -- go test", ""},
+		{"n=$(cd W/ && ls); (cd W/; ls); scripts/isolate.sh check . -- go test", ""},
+		{"L/scripts/isolate.sh check . -- go test", ""},
 		{"scripts/isolate.sh check $S/wt -- go test ./tests", ""},
-		{"/repo/scripts/isolate.sh check wt -- bash -c 'go build ./x && ./chidoli run a.chi; ./interp b'", ""},
+		{"M/scripts/isolate.sh check wt -- bash -c 'go build ./x && ./chidoli run a.chi; ./interp b'", ""},
 		{"scripts/orchestrate-lock.sh hold $T 60 -- env A=b scripts/isolate.sh check wt -- go test > log 2>&1; tail log", ""},
 		{"scripts/isolate.sh check wt -- \"$PWD/scripts/check.sh\" impl/x", ""},
 		{"go vet ./... && go list ./... && gofmt -l . && go env GOROOT", ""},
@@ -68,10 +103,11 @@ func TestSandboxHook(t *testing.T) {
 		{"cat <<", ""},
 		{"echo \\", ""},
 	} {
-		if got := unsandboxed(c.command); got != c.want {
+		c.command, c.want = paths.Replace(c.command), paths.Replace(c.want)
+		if got := unsandboxed(c.command, place{m, filepath.Join(m, "scripts/isolate.sh")}); got != c.want {
 			t.Errorf("unsandboxed(%q) = %q, want %q", c.command, got, c.want)
 		}
-		in, err := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]string{"command": c.command}})
+		in, err := json.Marshal(map[string]any{"tool_name": "Bash", "cwd": m, "tool_input": map[string]string{"command": c.command}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,14 +115,40 @@ func TestSandboxHook(t *testing.T) {
 		if c.want != "" {
 			want = 2
 		}
-		if status, err := sandboxHook(strings.NewReader(string(in))); status != want || (err != nil) != (want == 2) {
+		if status, err := sandboxHook(m, strings.NewReader(string(in))); status != want || (err != nil) != (want == 2) {
 			t.Errorf("sandboxHook(%q) = %d, %v; want %d", c.command, status, err, want)
 		}
 	}
 	for _, in := range []string{"", "{}", `{"tool_input": {}}`, `{"tool_input": {"command": 1}}`,
 		`{"tool_input": {"command": "ls"}} x`, `{"tool_input": {"command": "ls"}} {}`} {
-		if status, err := sandboxHook(strings.NewReader(in)); status != 2 || err == nil {
+		if status, err := sandboxHook(m, strings.NewReader(in)); status != 2 || err == nil {
 			t.Errorf("sandboxHook(%q) = %d, %v; want 2 and an error", in, status, err)
 		}
+	}
+}
+
+// A failure that the hook itself cannot turn into a refusal, such as one that
+// takes too long, is Claude Code's to refuse (onFailure).
+func TestSandboxHookSettings(t *testing.T) {
+	text, err := os.ReadFile("../../.claude/settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type hook struct{ Type, Command, OnFailure string }
+	var s struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []hook
+		}
+	}
+	if err := json.Unmarshal(text, &s); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Hooks["PreToolUse"]
+	if len(before) != 1 || before[0].Matcher != "Bash|Monitor" || len(before[0].Hooks) != 1 {
+		t.Fatalf("not one hook for Bash and Monitor: %+v", before)
+	}
+	if h := before[0].Hooks[0]; h.Type != "command" || h.OnFailure != "block" || !strings.HasSuffix(h.Command, " || exit 2") {
+		t.Errorf("a failure of this hook lets the command through: %+v", h)
 	}
 }

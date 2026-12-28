@@ -29,7 +29,7 @@ cp "$src/check-docs.sh" "$src/needs-script-tests.sh" scripts/
 # mark outside the repository when it runs.
 mark=$(mktemp)
 trap 'rm -rf "$tmp" "$mark"' EXIT
-for stub in check-inbox check-languages test-needs-script-tests; do
+for stub in check-inbox check-languages test-needs-script-tests test-sandbox-hook; do
   printf '#!/bin/sh\nexit 0\n' > "scripts/$stub.sh"
 done
 printf '#!/bin/sh\necho ran >> "%s"\nexit "${SUITE_STATUS:-0}"\n' "$mark" > scripts/test-scripts.sh
