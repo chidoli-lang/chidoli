@@ -120,8 +120,7 @@ sections 14.7 and 14.9 not replicated in C:
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
   `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
-  `noinline` since v0.0.6 (other than `attempt_run_step` in `attempts_checked.c`,
-  as 34.9 requires), which lets the C compiler inline Chidoli functions
+  `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9), which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
   inline a helper in the baselines only; that makes the targets harder to meet.
 - The arena of each frame in `sprites` has the budget check of `arena`, but the C
@@ -130,15 +129,13 @@ sections 14.7 and 14.9 not replicated in C:
   the baselines link an object compiled with the flags above.
 - The map of `maps` in C stores the mask of its table; the struct of 25.6 has no
   room for one, so Chidoli works it out from `cap`. The hash (one multiplication)
-  and the linear search are the C's own choice, as 25.6 leaves them to Chidoli's
-  compiler. The mask makes the target harder. Compare the two again when the
+  and the linear search are the C's own choice (25.6). The mask makes the target harder. Compare the two again when the
   compiler's map changes.
 - Checked C in `bytes` makes one range check for all 36 bytes of a record.
   The encoded size is constant, so rule 33.6 of specification revision 5
   lets the compiler do the same.
 - In `attempts`, C copies and restores by hand. Checked C recovers as well,
-  with `_setjmp` and a `noinline` attempt function while `run_step` may be
-  inlined (34.9); no step of the timed run stops, so `chd_open` and `chd_top`
-  are not kept (the step opens no arena) and a caught stop has no number and no
-  line on standard error.
+  with `_setjmp` in a `noinline` function (34.9). The step opens no arena, so
+  `chd_open` and `chd_top` are not kept; none stops when timed, so a caught
+  stop has no number and no line.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
