@@ -164,7 +164,7 @@ Syntax: section 3. Others:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type not allowed there, the `[` of the array literal (6.16), or the name of `Some`, of the built-in or of the function that an attempt calls (5.14, 24.3, 33, 34.2) |
+| E4020 | The first token of the type not allowed there, the `[` of the array literal (6.16), or the name of `Some`, built-in or function (5.14, 24.3, 33, 34.2) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E4023 | The first token of the expression after `match` |
@@ -245,7 +245,7 @@ are not such cases.
 | E4017 | 7.4, 22.5 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10, 5.14, 6.16, 21.1, 26.1, 27.1, 34.2 | Type not allowed in this position |
+| E4020 | 5.10, 5.14, 6.16, 21.1, 26.1, 27.1 | Type not allowed in this position |
 | E4021 | 6.20, 26.2 | `mut` or `move` missing before an argument, or not wanted there |
 | E4022 | 7.1 | View, managed or resource type uninitialized |
 | E4023 | 7.10 | `match` on a type without cases |

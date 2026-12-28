@@ -89,7 +89,7 @@ The room is the sum of these parts for each argument that `f` takes as `mut`, ea
 | Type of the parameter | Parts |
 | --- | --- |
 | A value type | Its size |
-| `[]E`, `soa []E` | The size of its elements: length × the size of `E`; for `soa []E` the size of `soa [n]E` (21.2) for the length `n`, and 0 if `n` is 0 |
+| `[]E`, `soa []E` | The size of its elements: length × the size of `E`; for `soa []E` of the length `n` that of `soa [n]E` (21.2), without the limits of 5.6 as in 21.6, and 0 if `n` is 0 |
 | `List[E]` | 24, and capacity × the size of `E` |
 | `Pool[E]`, a pool struct | The size of one place of a `Saves` of this type (32.3) |
 | `Map[K, V]` | The size of the map (5.11), 4 × the `b` of 25.4, capacity × the size of `K`, and capacity × the size of `V` |
@@ -292,7 +292,7 @@ fn load(path: ref str) -> i64 {
 - **The copy.** Only what counts has to be copied: of a list the elements up to its length, of a pool the rows and the entries of all slots that were ever used, of a `Saves` which places are empty, and the state in each other one. An implementation may keep and put back in any other way that has the results of 34.3 to 34.5, the exact room and R0503 included.
 - **The lowest generation.** It is kept out of what is put back, and the new one is found as in 32.7, in the state that ends.
 - **The arenas and the stack budget.** The function for the attempt keeps `chd_open`, `chd_top` (14.13) and `chd_used` (14.7) before the call of `f`, and sets them back after a stop. That closes the arenas opened inside. It reads nothing of the frames that the stop left, whose objects no longer exist.
-- **The frames.** Each attempt adds 512 to the cost of the function that it stands in (11.3). The reports of the function for the attempt belong to that function: in item 1 of 11.8 they are added to its own, and those of its copies and pieces are found by its name in C as there. If item 3 has that function not optimized, the functions for its attempts are marked in the same way. A function that an attempt calls, and one that has an attempt in it, is none to inline.
+- **The frames.** Each attempt adds 512 to the cost of the function that it stands in (11.3). The reports of the function for the attempt belong to that function: in item 1 of 11.8 they are added to its own. They are those with the name in C of the function for the attempt, and those with this name followed by a `.` and more. If item 3 has that function not optimized, the functions for its attempts are marked in the same way. A function that an attempt calls, and one that has an attempt in it, is none to inline.
 
 The examples of 34.1 to 34.7 apply to this translation.
 
@@ -305,7 +305,7 @@ The examples of 34.1 to 34.7 apply to this translation.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| Parentheses around a call, and nothing else | E4036 | Leave out the parentheses. |
+| One or more pairs of parentheses, with nothing but a call in the innermost | E4036 | Leave out the parentheses. |
 | Any other argument with E4036 | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
 | `f` has no result | E4017 | Give the function a result, such as the number of rows that it changed. |
 | `f` uses resources | E5019 | A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`. If only the third point of 34.7 holds for `f`, one way follows by the names of the functions, as for E5018, with the module of a function in another module than the attempt; it ends with the first function for which one of the first two points holds. |
