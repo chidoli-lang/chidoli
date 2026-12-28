@@ -535,6 +535,7 @@ func TestStart(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "pid")
 			text := strings.NewReplacer("FILE", strconv.Quote(file), "CLEAR", strconv.FormatBool(clear), "MARKER", marker).Replace(child)
 			g := &goCommand{ctx: context.Background(), root: module(t, map[string]string{"interp/i_test.go": text})}
+			defer func() { _ = cleanUp("no mark") }() // If run leaves it.
 			if outcome, by, err := g.test([]string{"./interp/..."}); outcome != passed || err != nil {
 				t.Errorf("outcome %v, %s, error %v", outcome, by, err)
 			}
@@ -548,7 +549,6 @@ func TestStart(t *testing.T) {
 			}
 			// run has waited for its end and taken its result.
 			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
 				t.Errorf("the child is still there: %v", err)
 			}
 		})
