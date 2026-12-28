@@ -5,7 +5,9 @@
 // 7
 // 101
 // 101
-// 8
+// -42
+// -42
+// 16
 // 101
 // end
 
@@ -29,10 +31,22 @@ fn main() {
             print(stop.code)
             arena mem(16) {
                 var buf: List[u8] = alloc_list(mut mem, 16)
+                let neg = Stop{code: -42}
                 append_bytes(mut buf, stop)
+                append_bytes(mut buf, neg)
                 var at: i64 = 0
                 let back: Option[Stop] = read_bytes(buf, mut at)
                 match back {
+                    Some(v) {
+                        print(v.code)
+                    }
+                    None {
+                        print(-1)
+                    }
+                }
+                print(neg.code)
+                let back_neg: Option[Stop] = read_bytes(buf, mut at)
+                match back_neg {
                     Some(v) {
                         print(v.code)
                     }

@@ -95,6 +95,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 	for _, f := range AppendixHToJ() {
 		checkCanonicalLayout(t, "AppendixHToJ/"+f.Name, f.Src)
 	}
+	checkCanonicalLayout(t, "AppendixK", AppendixK())
 
 	for _, n := range []int{200, 1000} {
 		src := Lanes(n)
@@ -384,6 +385,19 @@ func TestAppendixHToJMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixHToJLink(), blocksI[1]) {
 		t.Fatalf("AppendixHToJLink() differs from second code block in %s", specI)
+	}
+}
+
+// TestAppendixKMatchesSpec checks that the sample of v0.3.0 is the code block
+// of Appendix K.
+func TestAppendixKMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.3.0", "appendix-k-order-book-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 1 {
+		t.Fatalf("%s: %d code blocks, want 1", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixK(), blocks[0]) {
+		t.Fatalf("AppendixK() differs from first code block in %s", specPath)
 	}
 }
 
@@ -897,6 +911,46 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		want := "4\n277\n85\n85\n792\n1200\n960\n11\n24\n301222018\n"
 		if string(out) != want {
 			t.Fatalf("appendix_h_to_j printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("appendix_k", func(t *testing.T) {
+		src := AppendixK()
+		p := filepath.Join(tmp, "book.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(bin, "fmt", "--check", p).CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check book.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified book.chi (err=%v)", err)
+		}
+		exePath := filepath.Join(tmp, "appendix_k")
+		if out, err := exec.Command(bin, "build", p, "-o", exePath).CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendix K failed: %v\n%s", err, out)
+		}
+		var stdout, stderr bytes.Buffer
+		runCmd := exec.Command(exePath)
+		runCmd.Stdout = &stdout
+		runCmd.Stderr = &stderr
+		if err := runCmd.Run(); err != nil {
+			t.Fatalf("running appendix_k failed: %v\nstderr:\n%s", err, stderr.String())
+		}
+		wantOut := "40\n0\n0\n40\n4\n6\n13387340002287522798\ntrue\n"
+		if stdout.String() != wantOut {
+			t.Fatalf("appendix_k printed %q, want %q", stdout.String(), wantOut)
+		}
+		errLines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
+		wantCodes := []string{"R0301", "R0506", "R0101", "R0301", "R0506", "R0101"}
+		if len(errLines) != len(wantCodes) {
+			t.Fatalf("appendix_k stderr had %d lines, want %d:\n%s", len(errLines), len(wantCodes), stderr.String())
+		}
+		for i, code := range wantCodes {
+			if !strings.Contains(errLines[i], code) {
+				t.Fatalf("appendix_k stderr line %d = %q, want code %s", i, errLines[i], code)
+			}
 		}
 	})
 

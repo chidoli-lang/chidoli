@@ -1,0 +1,10 @@
+// rule: 34.1
+// expect: run
+// stdout:
+// 0
+// end
+
+fn main() {
+    var x: Stop = zeroed()
+    print(x.code)
+}
