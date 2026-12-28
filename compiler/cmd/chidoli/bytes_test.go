@@ -481,7 +481,8 @@ fn main() {
 	}
 }
 
-// Rule 33.6. Empty fields count no parts, so even thousands stay inline.
+// Rule 33.6. Empty fields count no parts, so the limit of 128 does not stop
+// thousands of them: there must be no C for them.
 func TestBytesManyEmptyFields(t *testing.T) {
 	var src strings.Builder
 	src.WriteString("struct Many {\n    tag: Option[u8]\n")
