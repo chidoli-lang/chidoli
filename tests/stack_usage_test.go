@@ -224,7 +224,9 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		realCC = "clang"
 	}
 
-	const bytesStackProgram = "struct Pair {\n    a: i64\n    b: i64\n}\n\nfn main() {\n    arena a(32) {\n        var out: List[u8] = alloc_list(mut a, 32)\n        append_bytes(mut out, Pair{a: 1, b: 2})\n        print(out.len)\n    }\n}\n"
+	// An Option has no fixed form (33.6), so its function for bytes is never
+	// inlined and stays chd_bytes_0 in the stack-usage report.
+	const bytesStackProgram = "fn main() {\n    arena a(32) {\n        var out: List[u8] = alloc_list(mut a, 32)\n        let v: Option[i64] = Some(1)\n        append_bytes(mut out, v)\n        print(out.len)\n    }\n}\n"
 
 	// Rule 11.8: valid -fstack-usage reports build and run.
 	for _, tc := range []struct {
@@ -237,7 +239,7 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		{"rule_11_8/unchanged_builds_and_runs", "pass", cliValidProgram, "42\n", []string{"chdu_main\t"}},
 		{"rule_11_8/at_limit_builds_and_runs", "at_limit", cliValidProgram, "42\n", []string{"chdu_main\t1040\tstatic"}},
 		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", cliValidProgram, "42\n", []string{"chdu_main\t64\tdynamic,bounded"}},
-		{"rule_11_8/bytes_at_limit_builds_and_runs", "bytes_at_limit", bytesStackProgram, "16\n", []string{"chd_bytes_0\t4080\tstatic"}},
+		{"rule_11_8/bytes_at_limit_builds_and_runs", "bytes_at_limit", bytesStackProgram, "12\n", []string{"chd_bytes_0\t4080\tstatic"}},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
