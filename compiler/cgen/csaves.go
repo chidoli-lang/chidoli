@@ -10,6 +10,13 @@ import (
 
 // Each concrete Saves type contributes one table, in field order (32.7).
 func (g *generator) emitWorld(t check.Type) {
+	if g.worlds == nil {
+		g.worlds = make(map[check.Type]bool)
+	}
+	if g.worlds[t] {
+		return
+	}
+	g.worlds[t] = true
 	name := "chd_world_" + g.typeNames[t]
 	fmt.Fprintf(&g.types, "static const chd_saved_pool %s_pools[] = {\n", name)
 	count := 0

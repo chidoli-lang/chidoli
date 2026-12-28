@@ -17,9 +17,11 @@ type local struct {
 
 func (c *checker) checkBodies(program *ast.Program) {
 	for _, decl := range program.Decls {
-		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc {
+		if _, ok := decl.(*ast.Resource); ok && c.resources == nil {
+			c.resources = make(memoryGraph)
+		}
+		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc && c.memory == nil {
 			c.memory = make(memoryGraph)
-			break
 		}
 	}
 	for _, decl := range program.Decls {
@@ -40,6 +42,9 @@ func (c *checker) checkBodies(program *ast.Program) {
 			}
 		}
 		c.function.result = c.function.body.types[fn.Result].valueContext()
+		if c.resources != nil && resourceHead(fn, c.function.body.types) {
+			c.resources.function(fn).direct(memorySite{at: fn.Name.Position})
+		}
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
 		c.checkNamedUses(firstUse)
@@ -64,6 +69,9 @@ func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast
 		return
 	}
 	c.naming(*name, false)
+	if typ.owns() && c.resources != nil {
+		c.resources.function(c.function.body.fn).direct(memorySite{at: name.Position})
+	}
 	mutable := typ.kind == arenaKind
 	if binding != nil {
 		mutable = binding.Keyword == "var"

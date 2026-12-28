@@ -72,7 +72,7 @@ func TestGenericFunctionHelp(t *testing.T) {
 }
 
 func TestGenericFunctionDoesNotSettleAfterAnError(t *testing.T) {
-	const source = `fn f[A, B](prior: ref A, attempt: Result[A, B], later: B, again: B, check: A) {}
+	const source = `fn f[A, B](prior: ref A, candidate: Result[A, B], later: B, again: B, check: A) {}
 
 fn use() {
     let known: u8 = 3

@@ -208,10 +208,20 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	for name, cost := range frames.Costs {
 		add(name, cost > 0)
 	}
+	for name, owner := range frames.Attempts {
+		if !usage[name].exact {
+			failures = append(failures, stackFrameFailure{owner, fmt.Errorf("missing C stack usage report for %s", name), true})
+		}
+	}
 	for name := range frames.HelperFrames {
 		add(name, false)
 	}
-	slices.SortFunc(failures, func(a, b stackFrameFailure) int { return strings.Compare(a.name, b.name) })
+	slices.SortFunc(failures, func(a, b stackFrameFailure) int {
+		if a.name == b.name {
+			return strings.Compare(a.err.Error(), b.err.Error())
+		}
+		return strings.Compare(a.name, b.name)
+	})
 	return failures, nil
 }
 
@@ -231,6 +241,13 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		symbol := location[strings.LastIndexByte(location, ':')+1:]
 		// Copies and pieces have a nonempty suffix after the first dot.
 		name, suffix, copy := strings.Cut(symbol, ".")
+		owner := frames.Attempts[name]
+		if owner != "" {
+			if !copy {
+				usage[name] = stackUsage{exact: true}
+			}
+			name = owner
+		}
 		cost, checked := frames.Costs[name]
 		helper := frames.HelperFrames[name]
 		if copy && suffix == "" || !checked && !helper && !frames.Runtime[name] {
@@ -247,7 +264,7 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 			return fmt.Errorf("invalid C stack frame size %q for %s", fields[1], symbol)
 		}
 		u := usage[name]
-		u.exact = u.exact || !copy
+		u.exact = u.exact || !copy && owner == ""
 		u.seen = true
 		limit := 4 * cost
 		switch {
