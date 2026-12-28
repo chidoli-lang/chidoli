@@ -9023,6 +9023,7 @@ v0.3.0/34/call_void_fn_e4017.chi
 v0.3.0/34/clock_and_pool_always_stop_run.chi
 v0.3.0/34/columns_loop_stop_run.chi
 v0.3.0/34/defer_not_run_on_stop_run.chi
+v0.3.0/34/empty_containers_put_back_run.chi
 v0.3.0/34/extern_after_caught_stop_run.chi
 v0.3.0/34/extern_in_attempt_after_caught_stop_run.chi
 v0.3.0/34/extern_modf_put_back_run.chi
@@ -9030,6 +9031,7 @@ v0.3.0/34/extern_record_replay_run.chi
 v0.3.0/34/frame_cost_512_fit_run.chi
 v0.3.0/34/frame_cost_512_over_stop.chi
 v0.3.0/34/handles_all_cases_run.chi
+v0.3.0/34/inner_map_length_put_back_run.chi
 v0.3.0/34/lanes_put_back_run.chi
 v0.3.0/34/locals_across_attempts_run.chi
 v0.3.0/34/map_handle_keys_order_put_back_run.chi
@@ -9087,3 +9089,4 @@ v0.3.0/34/stop_struct_run.chi
 v0.3.0/34/stop_type_only_zeroed_run.chi
 v0.3.0/34/stop_unknown_field_e4005.chi
 v0.3.0/34/two_resource_attempts_first_e5019.chi
+v0.3.0/34/wide_elements_put_back_run.chi
