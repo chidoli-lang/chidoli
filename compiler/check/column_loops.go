@@ -142,7 +142,8 @@ func (c *checker) finishColumnRange(r *columnRange) {
 			return
 		}
 		// Plan while the enclosing locals are in scope, but wait until
-		// all checked loops have had their share of the budget.
+		// all checked loops have had their share of the budget. A loop
+		// that costs nothing takes no share.
 		if values != 0 {
 			c.function.provedLoops = append(c.function.provedLoops, provedColumnLoop{r.loop, plan, values})
 			return
