@@ -12,18 +12,22 @@ func TestByteCursorPerFunction(t *testing.T) {
 	source := `fn append_later() {
     arena a(16) {
         var out: List[u8] = alloc_list(mut a, 16)
-        defer append_bytes(mut out, u8(1))
+        let x: Option[u8] = Some(1)
+        defer append_bytes(mut out, x)
     }
 }
 
-fn empty() {}
+fn fixed(out: mut List[u8]) {
+    append_bytes(mut out, u8(1))
+}
 
 fn main() {
     arena a(512) {
         var out: List[u8] = alloc_list(mut a, 512)
         var at: i64 = 0
-` + strings.Repeat("        append_bytes(mut out, u8(1))\n", 400) + `        let first: Option[u8] = read_bytes(out, mut at)
-        let second: Option[u8] = read_bytes(out, mut at)
+        let x: Option[u8] = Some(1)
+` + strings.Repeat("        append_bytes(mut out, x)\n", 400) + `        let first: Option[Option[u8]] = read_bytes(out, mut at)
+        let second: Option[Option[u8]] = read_bytes(out, mut at)
     }
     append_later()
 }
@@ -32,7 +36,7 @@ fn main() {
 	for _, fn := range []struct {
 		name    string
 		cursors int
-	}{{"main", 1}, {"append_later", 1}, {"empty", 0}} {
+	}{{"main", 1}, {"append_later", 1}, {"fixed", 0}} {
 		body := generatedFunction(t, code, fn.name)
 		if got := strings.Count(body, "chd_bytes "); got != fn.cursors {
 			t.Errorf("%s declares %d byte cursors, want %d", fn.name, got, fn.cursors)
@@ -84,12 +88,17 @@ fn main() {
     }
 }
 `, tc.typ, tc.typ))
-			helper := generatedSymbol(t, code, "chd_bytes_0")
-			if copies := strings.Count(helper, "__builtin_memcpy("); tc.blockCopy && copies != 2 || !tc.blockCopy && copies != 0 {
-				t.Errorf("block copy = %d memcpy calls, want enabled = %t:\n%s", copies, tc.blockCopy, helper)
+			helper := "chd_bytes_0"
+			if tc.size >= 0 && tc.typ != "soa [4]Row" {
+				helper += "_write"
+			}
+			writer := generatedSymbol(t, code, helper)
+			if got := strings.Contains(writer, fmt.Sprintf("__builtin_memcpy(o + 0, &(*s), %d);", tc.size)); got != tc.blockCopy {
+				t.Errorf("block copy = %t, want %t:\n%s", got, tc.blockCopy, writer)
 			}
 			body := generatedFunction(t, code, "main")
-			if calls := strings.Count(body, "chd_bytes_0("); tc.size < 0 && calls != 3 || tc.size >= 0 && calls != 2 {
+			calls := strings.Count(body, "chd_bytes_0(") + strings.Count(body, "chd_bytes_0_write(") + strings.Count(body, "chd_bytes_0_read(")
+			if tc.size < 0 && calls != 3 || tc.size >= 0 && calls != 2 {
 				t.Errorf("got %d calls, fixed size = %d:\n%s", calls, tc.size, body)
 			}
 			if tc.size >= 0 {
@@ -178,10 +187,115 @@ func TestHelperFrameRegistration(t *testing.T) {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0"} {
+	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0_write", "chd_bytes_0_read"} {
 		generatedSymbol(t, out.String(), sym)
 		if !frames.HelperFrames[sym] || frames.Runtime[sym] {
 			t.Errorf("%s must be registered as a fixed-limit helper", sym)
+		}
+	}
+}
+
+// Rule 33.6. Fixed form depends on parts and on the types at every depth.
+func TestByteFixedForm(t *testing.T) {
+	const source = `type Count = distinct u16
+
+struct Pair {
+    x: bool
+    y: f32
+}
+
+struct Nested {
+    rows: [7]Pair
+    count: Count
+    empty: [0]bool
+}
+
+struct Mixed {
+    prefix: Nested
+    suffix: Option[Pair]
+}
+
+union Tagged {
+    No
+    Yes(Pair)
+}
+
+fn main() {
+    arena mem(256) {
+        var dst: List[u8] = alloc_list(mut mem, 256)
+        let value: %s = zeroed()
+        append_bytes(mut dst, value)
+        var at = 0
+        let result: Option[%s] = read_bytes(dst, mut at)
+    }
+}
+`
+	for _, tc := range []struct {
+		typ   string
+		fixed bool
+	}{
+		{"[15]bool", true}, {"[16]bool", true}, {"[17]bool", false},
+		{"[2]f32x8", true}, {"[3]f32x8", false},
+		{"[4]boolx4", true}, {"[3]boolx8", false},
+		{"Nested", true}, {"[8]Pair", true}, {"[9]Pair", false},
+		{"Count", true}, {"[128]Count", true},
+		{"[16][2]Count", true}, {"[17][2]Count", false},
+		{"[0][17]bool", true}, {"[0]Tagged", false},
+		{"soa [0]Pair", false}, {"soa [2]Pair", false}, {"[0]soa [2]Pair", false},
+		{"Tagged", false}, {"Option[Pair]", false}, {"Result[Pair, bool]", false}, {"Mixed", false},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			code := translateConstantData(t, fmt.Sprintf(source, tc.typ, tc.typ))
+			main := generatedFunction(t, code, "main")
+			if cursor := strings.Contains(main, "chd_bytes chd_byte_cursor;"); cursor == tc.fixed {
+				t.Fatalf("cursor = %t with fixed form = %t", cursor, tc.fixed)
+			}
+			if !tc.fixed {
+				generatedSymbol(t, code, "chd_bytes_0")
+				return
+			}
+			for _, name := range []string{"chd_bytes_0_read", "chd_bytes_0_write"} {
+				helper := generatedSymbol(t, code, name)
+				if strings.Contains(helper, "chd_bytes_") || strings.Contains(helper, "chd_take_bytes") || strings.Contains(helper, "chd_put_bytes") {
+					t.Errorf("%s calls another bytes function:\n%s", name, helper)
+				}
+				if got := strings.Count(helper, "len - at"); (got == 1) != strings.HasSuffix(name, "_read") {
+					t.Errorf("%s has %d room checks", name, got)
+				}
+			}
+		})
+	}
+	t.Run("empty struct", func(t *testing.T) {
+		var out strings.Builder
+		_, diagnostic, err := (Recording{}).Translate(parse(t, "struct Empty {}\n\nfn main() {}\n"), "empty.chi", false, nil, &out)
+		if diagnostic == nil || !strings.Contains(fmt.Sprint(diagnostic), "E4013 struct has no fields") || err != nil {
+			t.Fatalf("empty struct: want E4013, got %v, %v", diagnostic, err)
+		}
+	})
+}
+
+// Rule 33.6. Fields and elements without bytes add nothing to the C.
+func TestByteFixedFormEmptyParts(t *testing.T) {
+	code := translateConstantData(t, `struct Row {
+    none: [1000000][0]u8
+    count: i32
+    rest: [2][0]bool
+}
+
+fn main() {
+    arena mem(64) {
+        var dst: List[u8] = alloc_list(mut mem, 16)
+        let row: Row = zeroed()
+        append_bytes(mut dst, row)
+        var at = 0
+        let back: Option[Row] = read_bytes(dst, mut at)
+    }
+}
+`)
+	for _, name := range []string{"chd_bytes_0_read", "chd_bytes_0_write"} {
+		helper := generatedSymbol(t, code, name)
+		if got := strings.Count(helper, "chdu_"); got != 1 || !strings.Contains(helper, "chdu_count") {
+			t.Errorf("%s names %d fields, want count only:\n%s", name, got, helper)
 		}
 	}
 }

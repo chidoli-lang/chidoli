@@ -50,6 +50,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
 		helperFrames:   frames.HelperFrames,
+		inlineBytes:    frames.Inline,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -258,6 +259,8 @@ type generator struct {
 	pendingColumns                                    []columnHelper
 	byteHelpers                                       map[check.Type]string
 	byteEncodings                                     map[check.Type]byteEncoding
+	inlineBytes                                       map[string]bool
+	byteRuntime                                       bool
 	pendingBytes                                      strings.Builder
 	helperFrames                                      map[string]bool
 	traceResources                                    bool

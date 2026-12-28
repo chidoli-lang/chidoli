@@ -423,6 +423,68 @@ func buildInline(t *testing.T, inline string, link bool, flags ...string) (code 
 
 var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(used\)\) __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
 
+// Rules 11.8 and 33.6. Fixed byte helpers alone trigger the marked attempt.
+// Force oversized frame reports to deterministically exercise all later passes.
+func TestInlineFixedBytes(t *testing.T) {
+	const source = `fn main() {
+    arena mem(1) {
+        var data: List[u8] = alloc_list(mut mem, 1)
+        append_bytes(mut data, true)
+        var at = 0
+        let decoded: Option[bool] = read_bytes(data, mut at)
+        assert(at == 1)
+    }
+}
+`
+	for _, tc := range []struct {
+		fault string
+		calls []string
+	}{
+		{"good", []string{"inline"}},
+		{"large", []string{"inline", "plain"}},
+		{"third", []string{"inline", "plain", "retry", "retry2"}},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			t.Setenv("REAL_CC", compilerName())
+			t.Chdir(t.TempDir())
+			keep := t.TempDir()
+			t.Setenv("KEEP", keep)
+			t.Setenv("INLINE", tc.fault)
+			t.Setenv("TMPDIR", t.TempDir())
+			t.Setenv("CC", testFile(t, "./cc", strings.ReplaceAll(inlineCC, "chdu_mid", "chdu_main"), 0700))
+			testFile(t, "p.chi", source, 0600)
+			var output bytes.Buffer
+			if status := run([]string{"build", "p.chi", "-o", "out", "--emit-c", "out.c", "--no-cache"}, &output); status != 0 || output.Len() != 0 {
+				t.Fatalf("build = %d, %s", status, &output)
+			}
+			requireFileContents(t, filepath.Join(keep, "calls"), strings.Join(tc.calls, "\n")+"\n")
+			for _, name := range append(slices.Clone(tc.calls), "out") {
+				path := name + ".c"
+				if name != "out" {
+					path = filepath.Join(keep, path)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, symbol := range []string{"chd_bytes_0_read", "chd_bytes_0_write"} {
+					mark := "__attribute__((noinline))"
+					if name == "inline" {
+						mark = "__attribute__((always_inline)) inline"
+					}
+					definition := regexp.MustCompile(regexp.QuoteMeta(mark) + ` \w+ ` + symbol + `\(`)
+					if !definition.Match(data) {
+						t.Errorf("%s lacks %s on %s", path, mark, symbol)
+					}
+				}
+			}
+			if out, err := testCommand(t, "./out").CombinedOutput(); err != nil || len(out) != 0 {
+				t.Fatalf("run = %v, %s", err, out)
+			}
+		})
+	}
+}
+
 // Rule 11.8. A good marked compilation is the only one and its result is used.
 // After any failure or diagnostic of it the build is that of the C without the marks, and
 // nothing of the failure is reported.

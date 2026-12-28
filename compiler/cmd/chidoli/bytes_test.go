@@ -285,6 +285,123 @@ func TestBytesInvalid(t *testing.T) {
 	runProgram(t, src.String(), "", "", "--sanitize")
 }
 
+// Rules 33.1–33.6. Validate each constrained part and every short prefix
+// of a fixed record, both directly and as the payload of an option.
+func TestBytesFixedRecord(t *testing.T) {
+	var src strings.Builder
+	src.WriteString(`struct Record {
+    count: u16
+    active: bool
+    speed: f32
+    mask: boolx4
+    lanes: f32x4
+    weight: f64
+    tag: [2]u16
+    empty: [2][0]bool
+}
+
+fn main() {
+    let nan32: f32 = 0.0 / 0.0
+    let nan64: f64 = 0.0 / 0.0
+    let rec = Record{
+        count: 258,
+        active: true,
+        speed: nan32,
+        mask: filled(true),
+        lanes: filled(nan32),
+        weight: nan64,
+        tag: [772, 1286],
+        empty: zeroed(),
+    }
+    let tagged: Option[Record] = Some(copy(rec))
+`)
+	raw, err := hex.DecodeString("0201010000c07f01010101" + strings.Repeat("0000c07f", 4) + "000000000000f87f04030605")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		typ, value string
+		tag        []byte
+	}{
+		{"Record", "rec", nil},
+		{"Option[Record]", "tagged", []byte{1, 0, 0, 0}},
+	} {
+		wire := append(tc.tag, raw...)
+		fmt.Fprintf(&src, `    arena mem(256) {
+        var encoded: List[u8] = alloc_list(mut mem, 64)
+        append_bytes(mut encoded, %s)
+        assert(encoded.len == %d)
+`, tc.value, len(wire))
+		for i, value := range wire {
+			fmt.Fprintf(&src, "        assert(encoded[%d] == %d)\n", i, value)
+		}
+		fmt.Fprintf(&src, `        var data: List[u8] = alloc_list(mut mem, 64)
+        append(mut data, 'x')
+        var at = 1
+        for i in 0..encoded.len {
+            let short: Option[%[1]s] = read_bytes(data, mut at)
+            match copy(short) {
+                None {}
+                Some(unexpected) {
+                    assert(false)
+                }
+            }
+            assert(at == 1)
+            append(mut data, encoded[i])
+        }
+        let exact: Option[%[1]s] = read_bytes(data, mut at)
+        assert(at == data.len)
+        match copy(exact) {
+            None {
+                assert(false)
+            }
+            Some(value) {}
+        }
+        at = 1
+        append(mut data, 'y')
+        let result: Option[%[1]s] = read_bytes(data, mut at)
+        assert(at == data.len - 1)
+        match copy(result) {
+            None {
+                assert(false)
+            }
+            Some(value) {
+                var round_trip: List[u8] = alloc_list(mut mem, 64)
+                append_bytes(mut round_trip, value)
+                assert(round_trip.len == encoded.len)
+                for i in 0..encoded.len {
+                    assert(round_trip[i] == encoded[i])
+                }
+            }
+        }
+`, tc.typ)
+		invalid := []int{2, 3, 7, 8, 9, 10, 11, 15, 19, 23, 27}
+		if len(tc.tag) != 0 {
+			invalid = append(invalid, -len(tc.tag))
+		}
+		for _, offset := range invalid {
+			byteIndex := offset + len(tc.tag)
+			fmt.Fprintf(&src, `        if true {
+            at = 1
+            data[%[1]d] = 2
+            let bad: Option[%[2]s] = read_bytes(data, mut at)
+            match copy(bad) {
+                None {}
+                Some(unexpected) {
+                    assert(false)
+                }
+            }
+            assert(at == 1)
+            data[%[1]d] = %[3]d
+        }
+`, byteIndex+1, tc.typ, wire[byteIndex])
+		}
+		src.WriteString("    }\n")
+	}
+	src.WriteString("}\n")
+	runProgram(t, src.String(), "", "", "--sanitize")
+}
+
 // Rules 5.6, 11.8 and 33.6. One frame for each of 1,000 levels.
 func TestBytesDeep(t *testing.T) {
 	var src strings.Builder
