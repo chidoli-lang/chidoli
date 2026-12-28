@@ -249,6 +249,12 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 			t.Fatalf("%s (%s): replay arguments %v: --sanitize is %v, want %v (14.11)", relPath, cfg.name, rp.args, got, want)
 		}
 		fullRuns = append(fullRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, recordName)})
+		if i > 0 {
+			// A build that is wrong in its record and its replay alike agrees
+			// with itself only.
+			writeCLIFile(t, filepath.Join(workDir, recordName), string(recRaws[0]))
+			fullRuns = append(fullRuns, stopRun{config: cfg.name + ", record of " + configs[0].name, res: runner.replay(rp, workDir, baseName, recordName)})
+		}
 		cutRuns = append(cutRuns, stopRun{config: cfg.name, res: runner.replay(rp, workDir, baseName, cutRecordName)})
 	}
 	if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, fullRuns); err != nil {
@@ -462,14 +468,14 @@ for arg in "$@"; do
         has_san=1
     fi
 done
-if [ "$CC" = "fake-clang-san" ] || [ "$CC" = "fake-clang-san-bad" ]; then
-    [ "$has_san" = "1" ] || { echo "missing --sanitize" >&2; exit 2; }
-else
-    [ "$has_san" = "0" ] || { echo "unexpected --sanitize" >&2; exit 2; }
-fi
+case "$CC" in fake-clang-san*)
+    [ "$has_san" = "1" ] || { echo "missing --sanitize" >&2; exit 2; } ;;
+*)
+    [ "$has_san" = "0" ] || { echo "unexpected --sanitize" >&2; exit 2; } ;;
+esac
 case " $* " in
     *" --record run.rec "*)
-        if [ "$CC" = "fake-clang-san-bad" ]; then
+        if [ "$CC" = "fake-clang-san-bad" ] || [ "$CC" = "fake-clang-san-same-fault" ]; then
             printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
         elif [ "$CC" = "fake-clang-san" ]; then
             printf 'chidoli-record v0.2.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
@@ -480,7 +486,9 @@ case " $* " in
         exit 0
         ;;
     *" --replay run.rec "*)
-        if grep -q '^call abs -3 = 3$' run.rec; then
+        want='^call abs -3 = 3$'
+        [ "$CC" != "fake-clang-san-same-fault" ] || want='^call abs -999 = 999$'
+        if grep -q "$want" run.rec; then
             printf '0\n3\n'
             exit 0
         fi
@@ -491,7 +499,9 @@ case " $* " in
     *" --replay cut.rec "*)
         if grep -q '^clock 0$' cut.rec && ! grep -q '^call ' cut.rec; then
             printf '0\n'
-            printf 'stop[R0601] sample.chi:13:11: no line left\n' >&2
+            message='no line left'
+            [ "$CC" != "fake-clang-san-cut" ] || message='another message'
+            printf 'stop[R0601] sample.chi:13:11: %s\n' "$message" >&2
             exit 101
         fi
         printf 'unexpected cut.rec\n' >&2
@@ -532,13 +542,19 @@ func TestStopAgreementCutReplay(t *testing.T) {
 		}
 	})
 
-	t.Run("wrong_second_record_fails", func(t *testing.T) {
-		t.Parallel()
-		configs := []compilerConfig{
-			{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
-			{name: "clang --sanitize", cc: "fake-clang-san-bad", sanitize: sanitizeUBSan, timeout: processTimeout},
-		}
-		err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs)
-		checkErrSubstr(t, err, "(replay)")
-	})
+	for _, tc := range []struct{ name, cc, want string }{
+		{"wrong_second_record_fails", "fake-clang-san-bad", "(replay)"},
+		{"same_fault_in_record_and_replay_fails", "fake-clang-san-same-fault", "record of clang"},
+		{"other_message_after_cut_fails", "fake-clang-san-cut", "another message"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			configs := []compilerConfig{
+				{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout},
+				{name: "clang --sanitize", cc: tc.cc, sanitize: sanitizeUBSan, timeout: processTimeout},
+			}
+			err := runCutReplayAgreement(t, bin, relPath, raw, hdr, wantCut, configs)
+			checkErrSubstr(t, err, tc.want)
+		})
+	}
 }
