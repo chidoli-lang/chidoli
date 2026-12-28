@@ -19,9 +19,9 @@ import (
 // StackFrames describes the symbols in the generated C. A zero cost denotes
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
-	Costs   map[string]int64
-	Columns map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
-	Runtime map[string]bool
+	Costs        map[string]int64
+	HelperFrames map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
+	Runtime      map[string]bool
 	// Inline has the functions that the first compilation of rule 11.8 always inlines.
 	Inline map[string]bool
 }
@@ -41,15 +41,15 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
 	frames := StackFrames{
-		Costs:   make(map[string]int64),
-		Columns: make(map[string]bool),
-		Runtime: make(map[string]bool),
-		Inline:  make(map[string]bool),
+		Costs:        make(map[string]int64),
+		HelperFrames: make(map[string]bool),
+		Runtime:      make(map[string]bool),
+		Inline:       make(map[string]bool),
 	}
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
-		byteFrames:     frames.Columns,
+		helperFrames:   frames.HelperFrames,
 		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
@@ -170,7 +170,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		if pass.loopNumber != g.lastLoopNumber {
 			g.sourceLine = 0
 		}
-		g.emitColumnHelpers(frames.Columns)
+		g.emitColumnHelpers()
 		g.emitByteHelpers()
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
@@ -193,6 +193,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		}
 		for _, name := range laneBitNames[:pass.laneBits] {
 			g.emit(fn.Position(), "int32_t %s __attribute__((vector_size(16)));", name)
+		}
+		if pass.byteCursor {
+			g.emit(fn.Position(), "chd_bytes %s;", byteCursorName)
 		}
 		for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
 			for _, slot := range pass.callSlots[callee].names {
@@ -254,8 +257,9 @@ type generator struct {
 	columnPrefixes                                    map[check.Type][]check.ColumnPrefix
 	pendingColumns                                    []columnHelper
 	byteHelpers                                       map[check.Type]string
+	byteEncodings                                     map[check.Type]byteEncoding
 	pendingBytes                                      strings.Builder
-	byteFrames                                        map[string]bool
+	helperFrames                                      map[string]bool
 	traceResources                                    bool
 	traceLayouts                                      map[check.Type]string
 	traceTypes                                        strings.Builder
@@ -278,6 +282,7 @@ type bodyState struct {
 	live, peak               placeSlots
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
+	byteCursor               bool
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock
