@@ -3,8 +3,10 @@ package interp
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -285,5 +287,171 @@ fn main() {}
 		if !seen[name] {
 			t.Errorf("function %s not found in program", name)
 		}
+	}
+}
+
+func TestCheckByteTypeReusesTable(t *testing.T) {
+	// Point 1: checker reuses one byte-type table across all append_bytes and
+	// read_bytes calls in a program check, so repeated checks on a wide struct
+	// do not reallocate or re-walk its fields.
+	const fields = 2000
+	const calls = 400
+	var sb strings.Builder
+	sb.WriteString("struct Wide {\n")
+	for i := range fields {
+		fmt.Fprintf(&sb, "    f%d: [1]u8\n", i)
+	}
+	sb.WriteString("}\n\nfn main() {\n    arena a(16) {\n        var out: List[u8] = alloc_list(mut a, 16)\n        let w: Wide = zeroed()\n        var at: i64 = 0\n")
+	for range calls {
+		sb.WriteString("        append_bytes(mut out, w)\n")
+	}
+	sb.WriteString("        let r: Option[Wide] = read_bytes(out, mut at)\n    }\n}\n")
+	toks, err := Lex([]byte(sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := Check(prog); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	// Without a per-program cache, 400 calls on 2,000 distinct array types
+	// allocate >60 MB for maps alone; with the cache, the whole Check stays
+	// well under 20 MB.
+	const maxBytes = 20 << 20
+	if got := after.TotalAlloc - before.TotalAlloc; got > maxBytes {
+		t.Fatalf("Check allocated %d bytes for %d calls on %d fields, want <= %d", got, calls, fields, maxBytes)
+	}
+
+	// Direct check: repeated checker.isByteType calls on the same wide type
+	// allocate nothing after the first lookup (both byte and non-byte types).
+	sFields := make([]StructField, fields)
+	for i := range fields {
+		sFields[i] = StructField{Name: fmt.Sprintf("f%d", i), Type: NewArrayType(TypeU8, 1)}
+	}
+	wide := ComputeStructLayout("Wide", sFields)
+	nonByte := ComputeStructLayout("WideBad", append(append([]StructField(nil), sFields...), StructField{
+		Name: "h",
+		Type: NewHandleType(TypeI64),
+	}))
+	c := &checker{}
+	if !c.isByteType(wide) {
+		t.Fatal("wide should be a byte type")
+	}
+	if c.isByteType(nonByte) {
+		t.Fatal("nonByte should not be a byte type")
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if !c.isByteType(wide) || c.isByteType(nonByte) {
+			t.Fatal("cached isByteType returned wrong result")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("cached checker.isByteType allocated %.1f allocs/run, want 0", allocs)
+	}
+}
+
+func TestAppendBytesRoomAndSingleWalk(t *testing.T) {
+	// Point 4: when vTyp.Size <= room, appendBytes writes directly with 0 allocs;
+	// when vTyp.Size > room, it still fits if the value's bytes fit, and leaves
+	// the list untouched on R0504 even when earlier fields fit in room.
+	pairTyp := ComputeStructLayout("Pair", []StructField{
+		{Name: "a", Type: TypeI32},
+		{Name: "b", Type: TypeI32},
+	})
+	vMem := &memObj{buf: []byte{1, 2, 3, 4, 5, 6, 7, 8}}
+	pos := Pos{Line: 1, Col: 1}
+
+	// Direct path: vTyp.Size (8) <= room (8) allocates nothing.
+	lh := &listHeader{mem: &memObj{buf: make([]byte, 8)}, elemType: TypeU8, capacity: 8}
+	allocs := testing.AllocsPerRun(100, func() {
+		lh.length = 0
+		appendBytes(lh, pairTyp, vMem, 0, pos)
+	})
+	if allocs != 0 {
+		t.Fatalf("appendBytes direct path allocated %.1f allocs/run, want 0", allocs)
+	}
+	if lh.length != 8 || !bytes.Equal(lh.mem.buf, vMem.buf) {
+		t.Fatalf("direct path wrote len=%d buf=%x, want len=8 buf=%x", lh.length, lh.mem.buf, vMem.buf)
+	}
+
+	// Tight-room fit path: Option[i64] has Size 16, but None writes only 4 bytes.
+	optI64 := NewOptionType(TypeI64)
+	noneMem := &memObj{buf: make([]byte, optI64.Size)}
+	tight := &listHeader{mem: &memObj{buf: []byte{0xaa, 0xbb, 0xcc, 0xdd}}, elemType: TypeU8, capacity: 4}
+	appendBytes(tight, optI64, noneMem, 0, pos)
+	if tight.length != 4 || !bytes.Equal(tight.mem.buf, []byte{0, 0, 0, 0}) {
+		t.Fatalf("tight fit wrote len=%d buf=%x, want len=4 buf=00000000", tight.length, tight.mem.buf)
+	}
+
+	// Tight-room R0504 path: first field (4 bytes) fits in room (5 bytes), second
+	// field overflows; list length and buffer must stay untouched.
+	orig := []byte{0x11, 0xaa, 0xbb, 0xcc, 0xdd, 0xee}
+	failLH := &listHeader{mem: &memObj{buf: append([]byte(nil), orig...)}, elemType: TypeU8, length: 1, capacity: 6}
+	got := catchStop(func() { appendBytes(failLH, pairTyp, vMem, 0, pos) })
+	if got == nil || got.Code != "R0504" {
+		t.Fatalf("tight R0504 got stop %+v, want R0504", got)
+	}
+	if failLH.length != 1 || !bytes.Equal(failLH.mem.buf, orig) {
+		t.Fatalf("tight R0504 modified list: len=%d buf=%x, want len=1 buf=%x", failLH.length, failLH.mem.buf, orig)
+	}
+}
+
+func BenchmarkCheckByteTypeRepeated(b *testing.B) {
+	const fields = 8000
+	const calls = 8000
+	var sb strings.Builder
+	sb.WriteString("struct Wide {\n")
+	for i := range fields {
+		fmt.Fprintf(&sb, "    f%d: [1]u8\n", i)
+	}
+	sb.WriteString("}\n\nfn main() {\n    arena a(16) {\n        var out: List[u8] = alloc_list(mut a, 16)\n        let w: Wide = zeroed()\n")
+	for range calls {
+		sb.WriteString("        append_bytes(mut out, w)\n")
+	}
+	sb.WriteString("    }\n}\n")
+	src := sb.String()
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		prog, err := Parse(toks)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := Check(prog); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkAppendBytesDeepStruct(b *testing.B) {
+	const depth = 900
+	const elems = 65536
+	typ := ComputeStructLayout("S0", []StructField{{Name: "x", Type: TypeU8}})
+	for i := 1; i < depth; i++ {
+		typ = ComputeStructLayout(fmt.Sprintf("S%d", i), []StructField{{Name: "inner", Type: typ}})
+	}
+	arrTyp := NewArrayType(typ, elems)
+	vMem := &memObj{buf: make([]byte, arrTyp.Size)}
+	lh := &listHeader{
+		mem:      &memObj{buf: make([]byte, elems)},
+		elemType: TypeU8,
+		capacity: elems,
+	}
+	pos := Pos{Line: 1, Col: 1}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		lh.length = 0
+		appendBytes(lh, arrTyp, vMem, 0, pos)
 	}
 }
