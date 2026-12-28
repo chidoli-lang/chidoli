@@ -1943,7 +1943,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 					}
 				}
 				res := interpRunner.execCmd(dir, interpBin, "main.chi", "--virtual-clock")
-				code, err := validateRandomRunFiles("interp", res, "main.chi", p.modFile)
+				code, err := validateRandomRunFiles("interp", res, false, "main.chi", p.modFile)
 				if err != nil {
 					t.Fatalf("seed=1 index=%d: %v", idx, err)
 				}
@@ -1987,7 +1987,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 									t.Fatal(err)
 								}
 								resPlus := interpRunner.execCmd(dir, interpBin, "main.chi", "--virtual-clock")
-								codePlus, errPlus := validateRandomRunFiles("interp", resPlus, "main.chi", p.modFile)
+								codePlus, errPlus := validateRandomRunFiles("interp", resPlus, false, "main.chi", p.modFile)
 								if errPlus != nil || codePlus != "" {
 									t.Fatalf("seed=1 index=%d: exact_bad with +1 byte (%d) did not succeed cleanly: code=%q err=%v stderr=%q",
 										idx, capVal+1, codePlus, errPlus, firstLine(resPlus.stderr))

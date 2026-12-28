@@ -646,6 +646,18 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	if cfg.kind == implCompiler {
 		runner.interp = buildInterp(t)
 		runner.interpRecords = buildInterpRecords(t)
+		if sanitize != sanitizeAddress {
+			wrapper, err := writeCCWarningWrapper(t.TempDir())
+			if err != nil {
+				t.Fatalf("writing CC warning wrapper: %v", err)
+			}
+			runner.ccWrapper = wrapper
+			kind, err := runner.detectCCKind(t.TempDir(), runner.resolvedCC())
+			if err != nil {
+				t.Fatal(err)
+			}
+			runner.ccKind = kind
+		}
 	}
 
 	skipped := 0
@@ -1039,6 +1051,8 @@ type testRunner struct {
 	interp        string // the interpreter that replays the records of the compiler; may be empty
 	interpRecords string // interp-records, for replaying records of another version; may be empty
 	cc            string
+	ccWrapper     string
+	ccKind        ccKind
 	timeout       time.Duration
 	waitDelay     time.Duration // 0 means processWaitDelay
 	maxOutput     int64         // 0 means maxOutputBytes per stream
@@ -1046,6 +1060,8 @@ type testRunner struct {
 	env           []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
+	// knownWarnings stands for knownCCWarnings in the tests of the runner, if not nil.
+	knownWarnings map[string][]expectedCCWarning
 }
 
 type execResult struct {
@@ -1151,7 +1167,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		}
 		return nil
 	}
-	exePath, err := r.buildCompiledExe(workDir, baseName)
+	exePath, err := r.buildCompiledExeFor(workDir, baseName, relPath)
 	if err != nil {
 		return err
 	}
@@ -1262,25 +1278,41 @@ func (r testRunner) detectCCKind(workDir, cc string) (ccKind, error) {
 	return entry.kind, nil
 }
 
+func (r testRunner) resolvedCC() string {
+	if r.cc != "" {
+		return r.cc
+	}
+	if cc := os.Getenv("CC"); cc != "" {
+		return cc
+	}
+	return "clang"
+}
+
+func (r testRunner) effectiveKnownWarnings() map[string][]expectedCCWarning {
+	if r.knownWarnings != nil {
+		return r.knownWarnings
+	}
+	return knownCCWarnings
+}
+
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
+	return r.buildCompiledExeFor(workDir, baseName, "")
+}
+
+func (r testRunner) buildCompiledExeFor(workDir, baseName, relPath string) (string, error) {
 	stem := strings.TrimSuffix(baseName, ".chi")
 	exeName := stem
 	if runtime.GOOS == "windows" {
 		exeName += ".exe"
 	}
+	known := r.effectiveKnownWarnings()
 	if r.sanitize == sanitizeAddress {
 		cFile := stem + ".c"
 		buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock", "--emit-c", cFile)
 		if err := r.checkBuildOK(buildRes, "build", baseName); err != nil {
 			return "", err
 		}
-		cc := r.cc
-		if cc == "" {
-			cc = os.Getenv("CC")
-		}
-		if cc == "" {
-			cc = "clang"
-		}
+		cc := r.resolvedCC()
 		kind, err := r.detectCCKind(workDir, cc)
 		if err != nil {
 			return "", err
@@ -1295,8 +1327,14 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		}
 		ccArgs := append(ccFlags, cFile, "-o", asanExe, "-pthread", "-lm")
 		ccRes := r.execCmd(workDir, cc, ccArgs...)
-		if err := r.checkBuildOK(ccRes, "asan-compile", baseName); err != nil {
+		if err := r.checkExecOK(ccRes, 0, "asan-compile", nil); err != nil {
 			return "", err
+		}
+		if ccRes.stdout != "" {
+			return "", errors.New(formatFailure("expected empty stdout", ccRes, nil))
+		}
+		if err := checkCCWarnings(relPath, baseName, kind, ccRes.stderr, known); err != nil {
+			return "", errors.New(formatFailure(err.Error(), ccRes, nil))
 		}
 		return filepath.Join(workDir, asanExe), nil
 	}
@@ -1304,9 +1342,43 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 	if r.sanitize == sanitizeUBSan {
 		buildArgs = append(buildArgs, "--sanitize")
 	}
-	buildRes := r.execCmd(workDir, r.bin, buildArgs...)
+	var buildRes execResult
+	var ccLogPath string
+	var kind ccKind
+	if r.ccWrapper != "" {
+		realCC := r.resolvedCC()
+		kind = r.ccKind
+		if kind == ccUnknown {
+			var err error
+			kind, err = r.detectCCKind(workDir, realCC)
+			if err != nil {
+				return "", err
+			}
+		}
+		if len(expectedWarningsFor(known, relPath, kind)) > 0 {
+			buildArgs = append(buildArgs, "--no-cache")
+		}
+		ccLogPath = filepath.Join(workDir, "cc.stderr")
+		extraEnv := []string{
+			"CC=" + r.ccWrapper,
+			"CHIDOLI_REAL_CC=" + realCC,
+			"CHIDOLI_CC_STDERR_LOG=" + ccLogPath,
+		}
+		buildRes = r.execCmdEnv(workDir, extraEnv, r.bin, buildArgs...)
+	} else {
+		buildRes = r.execCmd(workDir, r.bin, buildArgs...)
+	}
 	if err := r.checkBuildOK(buildRes, "build", baseName); err != nil {
 		return "", err
+	}
+	if ccLogPath != "" {
+		raw, err := os.ReadFile(ccLogPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("reading CC stderr log %s: %w", ccLogPath, err)
+		}
+		if err := checkCCWarnings(relPath, baseName, kind, string(raw), known); err != nil {
+			return "", errors.New(formatFailure(err.Error(), buildRes, nil))
+		}
 	}
 	return filepath.Join(workDir, exeName), nil
 }
