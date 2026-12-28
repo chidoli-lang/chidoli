@@ -157,7 +157,8 @@ One copy of what is passed as `mut`, at each call, and one more if it is discard
 the rows in use have to be copied, of a pool also every slot that was ever used; a map has a table that is copied whole. A `memcpy` of the size of the game's world took 0.25 µs, and one of 100,000 elements of 32 bytes 53 µs
 ([v0.2.0](syntax-v0.2.0.md#what-it-costs)). `runtime.md` says that large arrays are not passed around by copy, and that stays the advice:
 a phase over a large state takes it as `ref`, puts its changes into a list, and a second, small phase
-applies them; or one attempt covers a whole batch. An implementation may keep only what changes. A new workload measures all this, and D19 holds for the others.
+applies them; or one attempt covers a whole batch. An implementation may keep only what changes. A new workload measures all this. D19 holds for it as for the others,
+against checked C that is prepared to go on after a failed check, as Chidoli is (#1151).
 
 ## Allocation that can fail
 
