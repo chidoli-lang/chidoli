@@ -14,12 +14,12 @@ const (
 	// Expected output when screen_open returns NULL (Appendices H and I).
 	gameNoScreen = "4\nno screen\n"
 
-	// Exact line in v0.2.0 screen.c (Appendix I) that triggers going back.
-	v020BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
+	// Exact line in v0.3.0 screen.c (Appendix I) that triggers going back.
+	v030BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
 
 	// Program checking Appendix J refused bytes, target handles and round-trip
 	// writing without needing draw.chi or screen.c.
-	v020RefusedBytesMain = `import game
+	v030RefusedBytesMain = `import game
 import saved
 
 // Byte offsets in saved.write output (5.5 sizes, 33.1 no padding; Vec2 holds two f32 = 8 bytes):
@@ -224,14 +224,14 @@ fn main() {
 }
 `
 
-	// Expected stdout of v020RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
+	// Expected stdout of v030RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
 	// 220 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
 	// the target None of shot 1 and the gone enemy of shot 2 are read as None, and the
 	// re-written bytes match. Then the version, the frame and the target of shot 0, each
 	// with accepted values beside the refused ones, and a byte too few and too many.
 	// Then the counts at both sides of their limits: 0 and 0 (76 bytes), -1 of each,
 	// 64 enemies (76 + 64 * 28 = 1868) and 65, 128 shots (76 + 28 + 128 * 32 = 4200) and 129.
-	v020RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
+	v030RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
 		"220\nnone\n220\nnone\n" +
 		"220\n220\n220\nnone\nnone\n" +
 		"none\nnone\n" +
@@ -255,11 +255,11 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specification from Appendices H, I and J of v0.2.0, the version
+// Game sample specification from Appendices H, I and J of v0.3.0, the version
 // that the compiler implements.
 var gameSamples = []gameSampleSpec{
 	{
-		version: "v0.2.0",
+		version: "v0.3.0",
 		files: []gameSampleFile{
 			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
@@ -268,7 +268,7 @@ var gameSamples = []gameSampleSpec{
 			{name: "saved.chi", appendix: "appendix-j-game-sample-saves.md"},
 			{name: "main.chi", appendix: "appendix-j-game-sample-saves.md"},
 		},
-		// Appendices H, I and J of v0.2.0: 1200 + 85 = 1285 screen_show calls,
+		// Appendices H, I and J of v0.3.0: 1200 + 85 = 1285 screen_show calls,
 		// every tenth saved -> (1285-1)/10 + 1 = 129 files. Going back 60 at frame
 		// 150 makes 0150.ppm..0200.ppm equal 0090.ppm..0140.ppm; going back 25 at
 		// frame 200 shifts by 25 (not a multiple of 10), so no other files match.
@@ -344,7 +344,7 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the v0.2.0 (Appendices H, I and J) game sample, per
+// TestGameSample tests the v0.3.0 (Appendices H, I and J) game sample, per
 // rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
@@ -572,7 +572,7 @@ func TestGameSample(t *testing.T) {
 			t.Run("back_past_kept", func(t *testing.T) {
 				t.Parallel()
 				const newLine = `    if ((frame == 30 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
-				mutC := replaceOnce(t, "v0.2.0 screen.c back line", files["screen.c"], v020BackLine, newLine)
+				mutC := replaceOnce(t, "v0.3.0 screen.c back line", files["screen.c"], v030BackLine, newLine)
 				gdir, _, _ := stage(t)
 				writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -616,7 +616,7 @@ func TestGameSample(t *testing.T) {
 					tc := tc
 					t.Run(tc.name, func(t *testing.T) {
 						t.Parallel()
-						mutC := replaceOnce(t, "v0.2.0 screen.c back line", files["screen.c"], v020BackLine, tc.newLine)
+						mutC := replaceOnce(t, "v0.3.0 screen.c back line", files["screen.c"], v030BackLine, tc.newLine)
 						gdir, _, _ := stage(t)
 						writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 						res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -633,13 +633,13 @@ func TestGameSample(t *testing.T) {
 				for _, name := range []string{"level.chi", "game.chi", "saved.chi"} {
 					writeCLIFile(t, filepath.Join(gdir, name), files[name])
 				}
-				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v020RefusedBytesMain)
+				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v030RefusedBytesMain)
 
 				fmtRes := r.execCmd(gdir, r.bin, "fmt", "--check", "main.chi")
 				checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
 
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--virtual-clock")
-				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v020RefusedBytesWant}))
+				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v030RefusedBytesWant}))
 			})
 		})
 	}
