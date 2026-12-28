@@ -60,11 +60,11 @@ A target system matches all four of these:
 | Domain | Properties that help | What is still missing |
 | --- | --- | --- |
 | Games, especially netcode and game servers | Reproducibility, state snapshots (`save` and `restore`, v0.2.0), frame time | Parallelism, hot code reload |
-| Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay | Recovery from a stop |
+| Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay, a wrong message discarded (`attempt`, v0.3.0) | Calls from an existing C program |
 | Real-time audio | No allocation while processing, stable timing | Integer and `f64` lanes (`@noalloc` and lanes of `f32` came in v0.0.7) |
-| Machine control loops | Fixed capacity, C output, periodic processing | Recovery from a stop, small runtime |
+| Machine control loops | Fixed capacity, C output, periodic processing, a failed step discarded (`attempt`, v0.3.0) | Calls from an existing C program, small runtime |
 | Simulation (logistics, traffic, factories, particles, flocks) | Reproducibility, save states, data layout | Parallelism |
-| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0) | Recovery from a stop |
+| Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior, bytes of values without handles (v0.2.0), a failed command discarded (`attempt`, v0.3.0) | Calls from an existing C program |
 
 ## Not targeted
 
@@ -82,8 +82,10 @@ small core component in Chidoli and embed it as C into an existing system.
 Games remain the subject for samples, although they are also the domain with
 the highest ecosystem barrier.
 
-The first thing needed to go beyond games is recovery from a stop. A game can
-drop a frame and continue; trading and control cannot stop half-way.
+Going beyond games needs two things. Trading and control cannot stop half-way,
+which attempts (v0.3.0) answer: a failed step is discarded and the program goes
+on. And the core must be callable from the system around it: today a Chidoli
+program can call C, but C cannot call its functions.
 
 ## Further reading
 

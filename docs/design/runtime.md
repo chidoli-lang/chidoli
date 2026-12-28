@@ -4,7 +4,8 @@
 
 Failures come in two kinds, and there are no exceptions. Recoverable failures
 are propagated with `Result` / `Option` and `?`. Rule violations (out of
-bounds, overflow, out of capacity, failed assertions) stop the program.
+bounds, overflow, out of capacity, failed assertions) are stops: they end the
+program or, since v0.3.0, the attempt around them (34.4).
 
 ### Typing of `?`
 
@@ -21,23 +22,25 @@ let enemy = ok_or(get(enemies, h), GameError.EnemyNotFound)?
 ### Writes survive a failure
 
 Returning early with `?` does not undo earlier writes. Recovery of the form
-"discard the failed phase and keep last frame's state" only works if the
-writes went somewhere that can be discarded. The approach is chosen per kind
-of processing:
+"discard the failed phase and keep last frame's state" needs an attempt, or
+writes that went somewhere they can be discarded from. The approach is chosen
+per kind of processing:
 
 | Processing | Approach |
 | --- | --- |
 | Bulk updates such as particles | Check up front that nothing can fail, then update in place |
 | Spawning and deleting | Queue in a command buffer, validate, apply at the phase boundary |
 | Processing that needs the previous state, such as physics | Write the next state to a separate buffer, swap on success |
+| A step that may fail at any point, by a stop as well | `attempt` (v0.3.0), for the price of a copy of what the step may change |
 | Loading assets and save data | Validate in a temporary arena, copy to the persistent side on success |
 
 The idea is to **stop failures at phase boundaries**, not to isolate
 processes and copy messages. Passing large arrays around by copy is not the
 design.
 
-[`syntax-v0.3.0.md`](syntax-v0.3.0.md) proposes `attempt`, which discards what
-a failed phase changed, after a stop as well.
+`attempt` ([section 34](../../spec/v0.3.0/34-attempts.md),
+[syntax](syntax-v0.3.0.md)) puts back what a failed step changed through its
+`mut` arguments. What `print` wrote and what external functions did stay.
 
 ### Rules from the start
 
@@ -50,7 +53,8 @@ a failed phase changed, after a stop as well.
   `continue`, the registered calls of exactly the blocks being left run.
 - When leaving a block, its registered calls run first; then, if it is the
   block of an `arena`, that arena ends. A stop runs no registered call
-  (v0.0.4, 7.12).
+  (v0.0.4, 7.12), also in an attempt, so a function that uses resources cannot
+  be attempted (34.7).
 - Memory the GPU is still reading is not reused until completion is
   confirmed.
 

@@ -2,9 +2,9 @@
 
 What Chidoli claims, what those claims rest on, and what they do not cover.
 It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.2.0 as of 2026-12-28.
+to them. It describes v0.3.0 as of 2026-12-29.
 
-Two subjects are apart, because their attackers and their harms differ:
+Two subjects, whose attackers and harms differ:
 
 - **The programs that Chidoli builds.** Can an accepted program do anything
   its source does not allow, such as undefined behavior, whatever input it
@@ -14,9 +14,8 @@ Two subjects are apart, because their attackers and their harms differ:
   repository) be harmed by what they are given: a source file, an option, a
   file of `--link`, a record, or the contents of the results directory?
 
-A fault in the compiler that accepts a program breaking a rule, or writes
-wrong C, counts under the first subject, as a broken guarantee of the built
-program.
+A compiler that accepts a program breaking a rule, or writes wrong C, breaks
+a guarantee of the first subject.
 
 ## 1. The programs that Chidoli builds
 
@@ -27,9 +26,9 @@ function (3.21, 10.9) and is built without `--link`, run on a platform of 1.3,
 assuming that everything in 1.2 is correct:
 
 - **No undefined behavior,** for any input. Every violation of the rules is
-  a compile error (section 13) or a defined stop at run time (11.1, exit
-  code 101); the C relies only on what 14.1 allows. This is the meaning of
-  "memory safe" in [safety.md](safety.md).
+  a compile error (section 13) or a defined stop at run time (11.1), which
+  ends the attempt around it (34.4) or the program, with exit code 101; the C
+  relies only on what 14.1 allows. This is the meaning of "memory safe" in [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
   passed as `mut` or given away with `move` is used nowhere else in the same
   statement, nor any place that overlaps it, its own indices included (8.7,
@@ -41,7 +40,11 @@ assuming that everything in 1.2 is correct:
   `None` for a stale one; within a run, pool ids are never used again, nor is a
   slot whose generations have run out (5.17, 10.10). After a `restore`,
   a stale handle finds its own element again if the state holds it (32.4, D35).
-- **The run-time checks of 11.2** stop the program where an integer
+- **A discarded attempt** puts back all that its function got as `mut`, and
+  closes the arenas opened in it. A handle made in it finds nothing (34.5).
+  What `print` wrote and external functions did stays. A function that uses
+  resources cannot be attempted (34.7); 34.6 says what is never caught.
+- **The run-time checks of 11.2** stop where an integer
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
@@ -57,8 +60,8 @@ assuming that everything in 1.2 is correct:
   budget is rejected (11.5). The arenas open at the same time may hold at most
   1 GiB together; an `arena` that would exceed it stops with R0502 (11.6).
 - **The compiler and the reference interpreter agree** on the exit code,
-  standard output and the first line of standard error up to its column (the
-  message text may differ), under the conditions of 12.5: with
+  standard output and the line of every stop, caught or not, up to its column
+  (not the message text), under the conditions of 12.5: with
   `--virtual-clock` and no external call, or with `--replay` of the same
   record; a run with `--virtual-clock` that calls an external function agrees
   on standard output up to that call. Exit codes 103 and 104 (an output or memory failure of the
@@ -90,18 +93,17 @@ Not claimed: anything about time, memory use beyond the budgets of section
 
 - **The checker,** which applies the rules of the specification, the proofs
   of section 30 included. A fault in it accepts a program that breaks a rule.
-- **C generation,** which writes C as section 14 says, and **the runtime C**
-  that every program contains (14.8, 14.13). A fault in them can turn a
-  correct program into undefined behavior.
+- **C generation** (section 14) and **the runtime C** in every program (14.8,
+  14.13). A fault in them can turn a correct program into undefined behavior.
 - **The C compiler, the linker, the C library and the operating system,**
   with the flags of 14.9 and behaving as 14.1 assumes.
 - **The Go toolchain** that builds the compiler, and the Go standard library,
   the only library it uses.
-- **The stored results** (12.9): apart from the time it takes, a build that
-  uses one cannot be told from one that does not.
+- **The stored results** (12.9): only its time tells a build that uses one from
+  one that does not.
 
-The reference interpreter is not part of a build. It is the independent
-second implementation that the tests compare the compiler with.
+The reference interpreter, which the tests compare the compiler with, is not
+part of a build.
 
 ### 1.3 Outside these guarantees
 
@@ -126,14 +128,13 @@ second implementation that the tests compare the compiler with.
 
 ### 2.1 What is meant to hold
 
-- **Any input,** valid or not, ends `build`, `check`, `fmt` and the build
+- **Any input** ends `build`, `check`, `fmt` and the build
   step of `run` with exit code 0, 1, 2 or 3 (12.3). The compiler never
   crashes or hangs, and within the limits of 12.6 its own work (not the C
   compiler's) stays below 1 GiB of memory and 60 seconds; checking a record
-  takes time linear in its size and memory that does not grow with it. Once
-  `run` has built the program, it exits as the program does, which may run
-  forever, or with code 2 if the file of `--record` cannot be created or
-  emptied after the build (18.1) or the program cannot be started.
+  takes time linear in its size and memory that does not grow with it. After
+  its build step, `run` exits as the program does, or with code 2 if it cannot
+  start the program or empty the file of `--record` (18.1).
 - **Files are written only where the user said:** the executable (`-o`, or
   the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`,
   never the modules it imports; the file of `--record`; a temporary directory of
@@ -170,8 +171,8 @@ second implementation that the tests compare the compiler with.
 - **Setting the clock back** so that a changed file gets its old times
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
-- **The benchmarks** (`bench/`) and the test scripts run only on the
-  maintainer's machine and in CI, on inputs of this repository.
+- **The benchmarks** (`bench/`) and the test scripts, which run only here
+  and in CI, on inputs of this repository.
 
 ## Known holes and bugs
 
