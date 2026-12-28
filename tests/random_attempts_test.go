@@ -1066,6 +1066,9 @@ fn dump_cols(val: i64, col_x: ref []i64, col_y: ref []u8) {
     for i in 0..4 {
         match bp[i] {
             Some(h) {
+                for k in 0..mp.keys.len {
+                    print(select(mp.keys[k] == h, 1, 0))
+                }
                 match get(mp, h) {
                     Some(v) {
                         print(v)
