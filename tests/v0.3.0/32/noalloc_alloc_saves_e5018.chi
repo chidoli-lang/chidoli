@@ -1,0 +1,12 @@
+// rule: 32.6, 29.2
+// expect: compile-error E5018 line 9 column 27
+struct World {
+    items: Pool[i64]
+}
+
+@noalloc
+fn bad(a: mut Arena, world: ref World) {
+    var s: Saves[World] = alloc_saves(mut a, world, 1)
+}
+
+fn main() {}

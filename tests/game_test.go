@@ -255,21 +255,9 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specifications from Appendices H, I and (for v0.2.0) J.
+// Game sample specification from Appendices H, I and J of v0.2.0, the version
+// that the compiler implements.
 var gameSamples = []gameSampleSpec{
-	{
-		version: "v0.1.0",
-		files: []gameSampleFile{
-			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
-			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
-			{name: "draw.chi", appendix: "appendix-i-game-sample-screen.md"},
-			{name: "main.chi", appendix: "appendix-i-game-sample-screen.md"},
-			{name: "screen.c", appendix: "appendix-i-game-sample-screen.md"},
-		},
-		// Appendix H of v0.1.0: 321 frames, every tenth saved -> (321-1)/10 + 1 = 33.
-		wantStdout:   "4\n321\n50\n0\n27\n3458353707\n",
-		wantPictures: 33,
-	},
 	{
 		version: "v0.2.0",
 		files: []gameSampleFile{
@@ -356,8 +344,8 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the v0.1.0 (Appendices H and I) and v0.2.0 (Appendices
-// H, I and J) game samples, per rules 15.5, 15.8, 27.6, 29, 32 and 33:
+// TestGameSample tests the v0.2.0 (Appendices H, I and J) game sample, per
+// rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
 //   - builds and runs with --link screen.c, with --sanitize, and records/replays
@@ -365,7 +353,7 @@ func checkPPMFrame(name string, data []byte) error {
 //   - checks @noalloc marks, and that an arena in a function that update calls is E5018
 //   - checks screen_open returning NULL prints 4 and no screen
 //   - checks CHIDOLI_FRAMES writes every tenth picture as a valid P6 PPM file
-//   - for v0.2.0, checks going-back limits and Appendix J refused bytes
+//   - checks going-back limits and Appendix J refused bytes
 func TestGameSample(t *testing.T) {
 	r, listed, recVer := setupCHeaderTest(t)
 
@@ -577,10 +565,6 @@ func TestGameSample(t *testing.T) {
 					seen[string(data)] = name
 				}
 			})
-
-			if sample.version != "v0.2.0" {
-				return
-			}
 
 			// Appendix J: going back further than the kept frames reach changes nothing.
 			// First go-back at frame 30 by 60 (only 30 kept) is ignored, leaving only

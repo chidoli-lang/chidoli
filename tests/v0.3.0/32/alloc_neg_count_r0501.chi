@@ -1,0 +1,18 @@
+// rule: 32.3, 32.8, 11.2
+// expect: stop R0501 line 15 column 35
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    frame: i64
+}
+
+fn main() {
+    arena storage(576) {
+        var world = World{enemies: alloc_pool(mut storage, 8), frame: 0}
+        var saves: Saves[World] = alloc_saves(mut storage, world, -1)
+        save(mut saves, 0, world)
+    }
+}

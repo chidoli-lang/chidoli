@@ -1,0 +1,7 @@
+// rule: 33.2, 33.7
+// expect: compile-error E4001 line 4 column 27
+fn write_slice(out: mut List[u8], xs: ref []u8) {
+    append_bytes(mut out, xs)
+}
+
+fn main() {}

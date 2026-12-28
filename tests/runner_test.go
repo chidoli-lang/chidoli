@@ -362,37 +362,37 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	}{
 		{
 			"trigger_missing_help",
-			"v0.1.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.2.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
 			"missing required help line",
 		},
 		{
 			"trigger_blank_help",
-			"v0.1.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.2.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
 			"empty help line",
 		},
 		{
 			"trigger_with_help",
-			"v0.1.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.2.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
 			"",
 		},
 		{
 			"other_e1003_without_help",
-			"v0.1.0/02/disallowed_hash.chi", symbolSrc, symbolHdr,
+			"v0.2.0/02/disallowed_hash.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_hash.chi:4:13: disallowed symbol\n",
 			"",
 		},
 		{
-			"at_without_help_from_v010",
-			"v0.1.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
+			"at_without_help_from_v020",
+			"v0.2.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
 		{
-			"at_without_help_from_v020",
-			"v0.2.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
+			"at_without_help_from_v030",
+			"v0.3.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
@@ -407,10 +407,10 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	t.Run("missing_listed_path_fails", func(t *testing.T) {
 		t.Parallel()
 		err := checkHelpDuePathsExist(map[string]bool{
-			"v0.1.0/02/disallowed_or_or.chi": true,
-			"v0.1.0/02/does_not_exist.chi":   true,
+			"v0.2.0/02/disallowed_or_or.chi": true,
+			"v0.2.0/02/does_not_exist.chi":   true,
 		})
-		checkErrSubstr(t, err, "v0.1.0/02/does_not_exist.chi")
+		checkErrSubstr(t, err, "v0.2.0/02/does_not_exist.chi")
 	})
 }
 
@@ -1682,7 +1682,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=clang")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("gcc_kind_passes", func(t *testing.T) {
@@ -1690,7 +1690,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=gcc")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("unknown_kind_fails", func(t *testing.T) {
@@ -1698,7 +1698,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=unknown")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr), "unknown C compiler")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr), "unknown C compiler")
 	})
 
 	t.Run("version_command_failure_fails", func(t *testing.T) {
@@ -1706,7 +1706,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=fail")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
 	})
 
 	t.Run("failure_is_not_kept", func(t *testing.T) {
@@ -1715,7 +1715,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		for _, step := range []struct{ kind, want string }{{"fail", "cc-version exited with 1"}, {"gcc", ""}} {
 			env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND="+step.kind)
 			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr), step.want)
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr), step.want)
 		}
 	})
 
@@ -1799,7 +1799,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
-				errs[idx] = r.runTest(t.TempDir(), "v0.1.0/07/sample.chi", runSrc, runHdr)
+				errs[idx] = r.runTest(t.TempDir(), "v0.2.0/07/sample.chi", runSrc, runHdr)
 			}(i)
 		}
 		wg.Wait()
@@ -1977,4 +1977,222 @@ func TestRunnerExecOutputLimit(t *testing.T) {
 			t.Fatalf("%s: message = %v", script, err)
 		}
 	}
+}
+
+// TestCaughtStops checks rule 15.2 and 15.3 for the caught: header line:
+// parsing, rejection in v0.2.0, and runtime checking of missing, extra and
+// wrong stop lines for both run and stop programs.
+func TestCaughtStops(t *testing.T) {
+	t.Parallel()
+
+	t.Run("header_parsing", func(t *testing.T) {
+		t.Parallel()
+		runSrc := "// rule: 34.6\n// expect: run\n// caught: stop R0102 line 4 column 11\n// caught: stop R0201 helper.chi line 7 column 9\n// stdout:\n// ok\n// end\nfn main() {}\n"
+		hdr, issues := parseTestHeader([]byte(runSrc))
+		if len(issues) != 0 {
+			t.Fatalf("unexpected issues: %v", issues)
+		}
+		if hdr.kind != expectRun || hdr.stdout != "ok\n" || len(hdr.caught) != 2 {
+			t.Fatalf("parsed header = %+v", hdr)
+		}
+		if hdr.caught[0] != (expectedError{code: "R0102", line: 4, column: 11}) ||
+			hdr.caught[1] != (expectedError{file: "helper.chi", code: "R0201", line: 7, column: 9}) {
+			t.Fatalf("parsed caught = %+v", hdr.caught)
+		}
+
+		stopSrc := "// rule: 34.6\n// expect: stop R0101 line 9 column 5\n// caught: stop R0102 line 4 column 11\nfn main() {}\n"
+		hdr, issues = parseTestHeader([]byte(stopSrc))
+		if len(issues) != 0 {
+			t.Fatalf("unexpected issues: %v", issues)
+		}
+		if hdr.kind != expectStop || hdr.code != "R0101" || len(hdr.caught) != 1 || hdr.caught[0] != (expectedError{code: "R0102", line: 4, column: 11}) {
+			t.Fatalf("parsed stop header = %+v", hdr)
+		}
+
+		badHeaders := []struct {
+			name string
+			src  string
+			want string
+		}{
+			{"invalid_syntax", "// rule: 34.6\n// expect: run\n// caught: R0102 line 4 column 11\nfn main() {}\n", "invalid caught header"},
+			{"compile_error_code", "// rule: 34.6\n// expect: run\n// caught: stop E3001 line 4 column 11\nfn main() {}\n", "invalid caught header"},
+			{"main_chi_named", "// rule: 34.6\n// expect: run\n// caught: stop R0102 main.chi line 4 column 11\nfn main() {}\n", "main.chi must be omitted"},
+			{"on_compile_error", "// rule: 34.6\n// expect: compile-error E3001 line 4 column 11\n// caught: stop R0102 line 5 column 5\nfn main() {}\n", "compile-error test must not have a caught line"},
+			{"after_stdout", "// rule: 34.6\n// expect: run\n// stdout:\n// ok\n// end\n// caught: stop R0102 line 4 column 11\nfn main() {}\n", "caught line must appear directly after expect"},
+			{"line_overflow", "// rule: 34.6\n// expect: run\n// caught: stop R0102 line 999999999999999999999999999999 column 1\nfn main() {}\n", "invalid line or column in caught header"},
+		}
+		for _, tc := range badHeaders {
+			_, issues := parseTestHeader([]byte(tc.src))
+			if len(issues) == 0 || !strings.Contains(issues[0].msg, tc.want) {
+				t.Errorf("%s: got issues %v, want %q", tc.name, issues, tc.want)
+			}
+		}
+	})
+
+	t.Run("rejected_in_v020", func(t *testing.T) {
+		t.Parallel()
+		src := []byte("// rule: 11.1\n// expect: run\n// caught: stop R0102 line 4 column 11\nfn main() {}\n")
+		hdr, issues := parseTestHeader(src)
+		if len(issues) != 0 {
+			t.Fatalf("parseTestHeader: %v", issues)
+		}
+		specV020, err := loadSpecRules("v0.2.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		v020Root := filepath.Join(dir, "v0.2.0")
+		if err := os.MkdirAll(filepath.Join(v020Root, "11"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(v020Root, "11", "caught_test.chi"), src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		errs := checkSuiteFormat(v020Root, specV020)
+		found := false
+		for _, e := range errs {
+			if strings.Contains(e, "caught header is not allowed in v0.2.0") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("checkSuiteFormat(v0.2.0) = %v, want caught header error", errs)
+		}
+
+		bin := makeFakeBin(t)
+		r := testRunner{kind: implInterp, bin: bin, env: fakeEnv("0", "", "0", "", "stop[R0102] caught_test.chi:4:11: div by zero\n")}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.2.0/11/caught_test.chi", src, hdr), "caught header is not allowed in v0.2.0")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.3.0/11/caught_test.chi", src, hdr), "")
+	})
+
+	t.Run("run_and_stop_checking", func(t *testing.T) {
+		t.Parallel()
+		bin := makeFakeBin(t)
+		runSrc := []byte("// rule: 34.6\n// expect: run\n// caught: stop R0102 line 4 column 11\n// caught: stop R0201 line 7 column 5\n// stdout:\n// ok\n// end\nfn main() {}\n")
+		runHdr, issues := parseTestHeader(runSrc)
+		if len(issues) != 0 {
+			t.Fatalf("parseTestHeader(run): %v", issues)
+		}
+		stopSrc := []byte("// rule: 34.6\n// expect: stop R0101 line 9 column 8\n// caught: stop R0102 line 4 column 11\n// stdout:\n// ok\n// end\nfn main() {}\n")
+		stopHdr, issues := parseTestHeader(stopSrc)
+		if len(issues) != 0 {
+			t.Fatalf("parseTestHeader(stop): %v", issues)
+		}
+
+		cases := []struct {
+			name     string
+			src      []byte
+			hdr      testHeader
+			exitCode string
+			stderr   string
+			wantErr  string
+		}{
+			{
+				name:     "run_exact_match",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\nstop[R0201] sample.chi:7:5: index out of bounds\n",
+			},
+			{
+				name:     "run_missing_all",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "",
+				wantErr:  "stderr is empty",
+			},
+			{
+				name:     "run_missing_second",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\n",
+				wantErr:  "missing stop 2",
+			},
+			{
+				name:     "run_extra_line",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\nstop[R0201] sample.chi:7:5: index out of bounds\nstop[R0101] sample.chi:8:1: extra\n",
+				wantErr:  "stop wrote 3 lines (expected 2 stop line(s))",
+			},
+			{
+				name:     "run_wrong_code",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0101] sample.chi:4:11: overflow\nstop[R0201] sample.chi:7:5: index out of bounds\n",
+				wantErr:  `does not start with "stop[R0102] sample.chi:4:11:"`,
+			},
+			{
+				name:     "run_wrong_order",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0201] sample.chi:7:5: index out of bounds\nstop[R0102] sample.chi:4:11: div by zero\n",
+				wantErr:  `does not start with "stop[R0102] sample.chi:4:11:"`,
+			},
+			{
+				name:     "run_wrong_column",
+				src:      runSrc,
+				hdr:      runHdr,
+				exitCode: "0",
+				stderr:   "stop[R0102] sample.chi:4:12: div by zero\nstop[R0201] sample.chi:7:5: index out of bounds\n",
+				wantErr:  `does not start with "stop[R0102] sample.chi:4:11:"`,
+			},
+			{
+				name:     "stop_exact_match",
+				src:      stopSrc,
+				hdr:      stopHdr,
+				exitCode: "101",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\nstop[R0101] sample.chi:9:8: overflow\n",
+			},
+			{
+				name:     "stop_missing_caught",
+				src:      stopSrc,
+				hdr:      stopHdr,
+				exitCode: "101",
+				stderr:   "stop[R0101] sample.chi:9:8: overflow\n",
+				wantErr:  `does not start with "stop[R0102] sample.chi:4:11:"`,
+			},
+			{
+				name:     "stop_missing_final",
+				src:      stopSrc,
+				hdr:      stopHdr,
+				exitCode: "101",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\n",
+				wantErr:  "missing stop 2",
+			},
+			{
+				name:     "stop_extra_line",
+				src:      stopSrc,
+				hdr:      stopHdr,
+				exitCode: "101",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\nstop[R0101] sample.chi:9:8: overflow\nstop[R0101] sample.chi:10:1: extra\n",
+				wantErr:  "stop wrote 3 lines (expected 2 stop line(s))",
+			},
+			{
+				name:     "stop_wrong_final",
+				src:      stopSrc,
+				hdr:      stopHdr,
+				exitCode: "101",
+				stderr:   "stop[R0102] sample.chi:4:11: div by zero\nstop[R0201] sample.chi:9:8: bounds\n",
+				wantErr:  `does not start with "stop[R0101] sample.chi:9:8:"`,
+			},
+		}
+
+		for _, tc := range cases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				for _, kind := range []implKind{implCompiler, implInterp} {
+					r := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", tc.exitCode, "ok\n", tc.stderr)}
+					checkErrSubstr(t, r.runTest(t.TempDir(), "v0.3.0/34/sample.chi", tc.src, tc.hdr), tc.wantErr)
+				}
+			})
+		}
+	})
 }

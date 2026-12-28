@@ -1,0 +1,80 @@
+// rule: 32.4
+// expect: run
+// stdout:
+// true
+// true
+// true
+// true
+// end
+struct World {
+    items: Pool[i64]
+    sum: i64
+}
+
+fn run_steps(w: mut World, out_rows: mut List[i64], out_handles: mut List[Handle[i64]]) {
+    let h1 = insert(mut w.items, 10)
+    let h2 = insert(mut w.items, 20)
+    let h3 = insert(mut w.items, 30)
+    let old = set(mut w.items, h2, 25)
+    let rem = remove(mut w.items, h1)
+    let h4 = insert(mut w.items, 40)
+    w.sum += w.items.rows.len
+    append(mut out_handles, h1)
+    append(mut out_handles, h2)
+    append(mut out_handles, h3)
+    append(mut out_handles, h4)
+    for i in 0..w.items.rows.len {
+        append(mut out_rows, w.items.rows[i])
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var w = World{items: alloc_pool(mut a, 6), sum: 0}
+        var saves: Saves[World] = alloc_saves(mut a, w, 1)
+        let seed = insert(mut w.items, 5)
+        save(mut saves, 0, w)
+
+        var rows1: List[i64] = alloc_list(mut a, 8)
+        var handles1: List[Handle[i64]] = alloc_list(mut a, 8)
+        run_steps(mut w, mut rows1, mut handles1)
+        let sum1 = w.sum
+
+        restore(mut w, saves, 0)
+        var rows2: List[i64] = alloc_list(mut a, 8)
+        var handles2: List[Handle[i64]] = alloc_list(mut a, 8)
+        run_steps(mut w, mut rows2, mut handles2)
+        let sum2 = w.sum
+
+        // Same rows in the same order and same sum
+        var rows_same = rows1.len == rows2.len
+        for i in 0..rows1.len {
+            if rows1[i] != rows2[i] {
+                rows_same = false
+            }
+        }
+        print(rows_same)
+        print(sum1 == sum2)
+
+        // Every newly inserted handle differs from the first run
+        var all_diff = true
+        for i in 0..handles1.len {
+            if handles1[i] == handles2[i] {
+                all_diff = false
+            }
+        }
+        print(all_diff)
+
+        // First run handles find nothing after the second run
+        var first_stale = true
+        for i in 0..handles1.len {
+            match get(w.items, handles1[i]) {
+                Some(v) {
+                    first_stale = false
+                }
+                None {}
+            }
+        }
+        print(first_stale)
+    }
+}

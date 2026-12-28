@@ -1,0 +1,272 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 60
+// 128
+// 127
+// 0
+// 128
+// 255
+// 127
+// 0
+// 0
+// 0
+// 128
+// 255
+// 255
+// 255
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 128
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 127
+// 0
+// 255
+// 0
+// 0
+// 255
+// 255
+// 0
+// 0
+// 0
+// 0
+// 255
+// 255
+// 255
+// 255
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// -128
+// 127
+// -32768
+// 32767
+// -2147483648
+// 2147483647
+// -9223372036854775808
+// 9223372036854775807
+// 0
+// 255
+// 0
+// 65535
+// 0
+// 4294967295
+// 0
+// 18446744073709551615
+// 60
+// end
+fn main() {
+    arena a(64) {
+        var out: List[u8] = alloc_list(mut a, 64)
+        let a_min: i8 = -128
+        let a_max: i8 = 127
+        let b_min: i16 = -32768
+        let b_max: i16 = 32767
+        let c_min: i32 = -2147483648
+        let c_max: i32 = 2147483647
+        let d_min: i64 = -9223372036854775808
+        let d_max: i64 = 9223372036854775807
+        let e_min: u8 = 0
+        let e_max: u8 = 255
+        let f_min: u16 = 0
+        let f_max: u16 = 65535
+        let g_min: u32 = 0
+        let g_max: u32 = 4294967295
+        let h_min: u64 = 0
+        let h_max: u64 = 18446744073709551615
+
+        append_bytes(mut out, a_min)
+        append_bytes(mut out, a_max)
+        append_bytes(mut out, b_min)
+        append_bytes(mut out, b_max)
+        append_bytes(mut out, c_min)
+        append_bytes(mut out, c_max)
+        append_bytes(mut out, d_min)
+        append_bytes(mut out, d_max)
+        append_bytes(mut out, e_min)
+        append_bytes(mut out, e_max)
+        append_bytes(mut out, f_min)
+        append_bytes(mut out, f_max)
+        append_bytes(mut out, g_min)
+        append_bytes(mut out, g_max)
+        append_bytes(mut out, h_min)
+        append_bytes(mut out, h_max)
+
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let r1: Option[i8] = read_bytes(out, mut at)
+        match r1 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r2: Option[i8] = read_bytes(out, mut at)
+        match r2 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r3: Option[i16] = read_bytes(out, mut at)
+        match r3 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r4: Option[i16] = read_bytes(out, mut at)
+        match r4 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r5: Option[i32] = read_bytes(out, mut at)
+        match r5 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r6: Option[i32] = read_bytes(out, mut at)
+        match r6 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r7: Option[i64] = read_bytes(out, mut at)
+        match r7 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r8: Option[i64] = read_bytes(out, mut at)
+        match r8 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r9: Option[u8] = read_bytes(out, mut at)
+        match r9 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r10: Option[u8] = read_bytes(out, mut at)
+        match r10 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r11: Option[u16] = read_bytes(out, mut at)
+        match r11 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r12: Option[u16] = read_bytes(out, mut at)
+        match r12 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r13: Option[u32] = read_bytes(out, mut at)
+        match r13 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r14: Option[u32] = read_bytes(out, mut at)
+        match r14 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r15: Option[u64] = read_bytes(out, mut at)
+        match r15 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let r16: Option[u64] = read_bytes(out, mut at)
+        match r16 {
+            Some(v) {
+                print(v)
+            }
+            None {
+                assert(false)
+            }
+        }
+        print(at)
+    }
+}

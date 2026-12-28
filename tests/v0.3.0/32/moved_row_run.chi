@@ -1,0 +1,49 @@
+// rule: 32.4, 10.10
+// expect: run
+// stdout:
+// 2
+// 30
+// 20
+// true
+// true
+// 30
+// 20
+// gone
+// end
+
+fn show(p: ref Pool[i64], h: Handle[i64]) {
+    match get(p, h) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("gone")
+        }
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[i64] = alloc_pool(mut a, 3)
+        var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 1)
+        let h0 = insert(mut p, 10)
+        let h1 = insert(mut p, 20)
+        let h2 = insert(mut p, 30)
+
+        // The last row moves to row 0, so rows and slots are in another order.
+        let r0 = remove(mut p, h0)
+        save(mut s, 0, p)
+        let r2 = remove(mut p, h2)
+        let other = insert(mut p, 99)
+        restore(mut p, s, 0)
+
+        print(p.rows.len)
+        print(p.rows[0])
+        print(p.rows[1])
+        print(handle_at(p, 0) == h2)
+        print(handle_at(p, 1) == h1)
+        show(p, h2)
+        show(p, h1)
+        show(p, h0)
+    }
+}

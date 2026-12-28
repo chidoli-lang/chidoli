@@ -17,6 +17,7 @@ var (
 	specRuleHeadRe  = regexp.MustCompile(`^\*\*([1-9][0-9]*\.[1-9][0-9]*)\*\*`)
 	expectCompileRe = regexp.MustCompile(`^// expect: compile-error (E[0-9]{4})(?: ([^ ]+))? line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	expectStopRe    = regexp.MustCompile(`^// expect: stop (R[0-9]{4})(?: ([^ ]+))? line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
+	caughtStopRe    = regexp.MustCompile(`^// caught: stop (R[0-9]{4})(?: ([^ ]+))? line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	moreErrorsRe    = regexp.MustCompile(`^// more-errors: ([1-9][0-9]*)$`)
 )
 
@@ -46,6 +47,7 @@ type testHeader struct {
 	line        int
 	column      int
 	errors      []expectedError
+	caught      []expectedError
 	moreErrors  int
 	stdout      string
 }
@@ -70,6 +72,7 @@ func validateExpectFile(file string) string {
 
 func isStrayHeaderDirective(line string) bool {
 	return strings.HasPrefix(line, "// expect:") ||
+		strings.HasPrefix(line, "// caught:") ||
 		strings.HasPrefix(line, "// more-errors:") ||
 		strings.HasPrefix(line, "// stdout:")
 }
@@ -254,6 +257,8 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			switch {
 			case strings.HasPrefix(trimmed, "// stdout:"):
 				issues = append(issues, headerIssue{i + 1, "compile-error test must not have a stdout block"})
+			case strings.HasPrefix(trimmed, "// caught:"):
+				issues = append(issues, headerIssue{i + 1, "compile-error test must not have a caught line"})
 			case strings.HasPrefix(trimmed, "// expect:"):
 				issues = append(issues, headerIssue{i + 1, "expect line must not appear here"})
 			case strings.HasPrefix(trimmed, "// more-errors:"):
@@ -262,6 +267,32 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			i++
 		}
 		return hdr, issues
+	}
+
+	for i < len(lines) {
+		line := strings.TrimSuffix(lines[i], "\r")
+		if !strings.HasPrefix(line, "// caught:") {
+			break
+		}
+		m := caughtStopRe.FindStringSubmatch(line)
+		if m == nil {
+			issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid caught header %q", line)})
+			i++
+			continue
+		}
+		caughtFile := m[2]
+		if msg := validateExpectFile(caughtFile); msg != "" {
+			issues = append(issues, headerIssue{i + 1, msg})
+		}
+		caughtLine, err1 := strconv.Atoi(m[3])
+		caughtCol, err2 := strconv.Atoi(m[4])
+		if err1 != nil || err2 != nil {
+			issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid line or column in caught header %q", line)})
+			i++
+			continue
+		}
+		hdr.caught = append(hdr.caught, expectedError{file: caughtFile, code: m[1], line: caughtLine, column: caughtCol})
+		i++
 	}
 
 	hasStdout := false
@@ -315,6 +346,8 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 				issues = append(issues, headerIssue{i + 1, "more-errors is only allowed with compile-error"})
 			case strings.HasPrefix(trimmed, "// expect:"):
 				issues = append(issues, headerIssue{i + 1, "run or stop test must not have additional expect lines"})
+			case strings.HasPrefix(trimmed, "// caught:"):
+				issues = append(issues, headerIssue{i + 1, "caught line must appear directly after expect (15.2)"})
 			case strings.HasPrefix(trimmed, "// stdout:"):
 				if hasStdout {
 					issues = append(issues, headerIssue{i + 1, "duplicate stdout block"})
@@ -450,6 +483,9 @@ func checkHeaderAgainstSpec(disp, ver, sectionDir string, hdr testHeader, specRu
 			errs = append(errs, fmt.Sprintf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir))
 		}
 	}
+	if ver == "v0.2.0" && len(hdr.caught) > 0 {
+		errs = append(errs, fmt.Sprintf("%s:3: caught header is not allowed in %s (15.2)", disp, ver))
+	}
 	return errs
 }
 
@@ -474,6 +510,11 @@ func checkSingleTestFile(ver, sectionDir, path string, specRules map[string]bool
 			if er.file != "" {
 				errs = append(errs, fmt.Sprintf("%s:%d: single-file test must not name another module %q in expect header (15.2)", disp, idx+2, er.file))
 			}
+		}
+	}
+	for idx, c := range hdr.caught {
+		if c.file != "" {
+			errs = append(errs, fmt.Sprintf("%s:%d: single-file test must not name another module %q in caught header (15.2)", disp, idx+3, c.file))
 		}
 	}
 	errs = append(errs, checkHeaderAgainstSpec(disp, ver, sectionDir, hdr, specRules)...)
@@ -511,6 +552,11 @@ func checkMultiModuleTestDir(ver, sectionDir, dir string, specRules map[string]b
 			errs = append(errs, fmt.Sprintf("%s:%d: expected module file %q does not exist in %s (15.2, 23.2)", mainDisp, idx+2, er.file, displayPath(dir)))
 		}
 	}
+	for idx, c := range hdr.caught {
+		if c.file != "" && !existing[c.file] {
+			errs = append(errs, fmt.Sprintf("%s:%d: caught module file %q does not exist in %s (15.2, 23.2)", mainDisp, idx+3, c.file, displayPath(dir)))
+		}
+	}
 
 	for _, e := range entries {
 		name := e.Name()
@@ -538,8 +584,8 @@ func TestSpecRulesLookup(t *testing.T) {
 		wants []string
 		bad   string
 	}{
-		{"v0.1.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1"}, "31.999"},
 		{"v0.2.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1", "32.1", "33.1"}, "33.999"},
+		{"v0.3.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1", "32.1", "33.1", "34.1"}, "34.999"},
 	} {
 		rules, err := loadSpecRules(tc.ver)
 		if err != nil {

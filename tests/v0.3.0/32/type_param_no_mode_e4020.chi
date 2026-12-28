@@ -1,0 +1,9 @@
+// rule: 32.1, 5.10
+// expect: compile-error E4020 line 7 column 13
+struct World {
+    items: Pool[i64]
+}
+
+fn f(saves: Saves[World]) {}
+
+fn main() {}

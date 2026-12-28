@@ -1,0 +1,34 @@
+// rule: 33.2, 6.20
+// expect: run
+// stdout:
+// 29
+// end
+struct Dot {
+    x: u8
+    y: u8
+}
+
+struct Holder {
+    nums: [2]i32
+}
+
+fn main() {
+    arena a(64) {
+        var out: List[u8] = alloc_list(mut a, 64)
+        let arr: [2]i32 = [1, 2]
+        var cols: soa [2]Dot = zeroed()
+        cols[0].x = 3
+        cols[1].y = 4
+        let h = Holder{nums: [5, 6]}
+        let opt: Option[[1]u8] = Some([7])
+
+        // All four are explicit-copy places; append_bytes borrows v as ref, so never E6001.
+        append_bytes(mut out, arr)
+        append_bytes(mut out, cols)
+        append_bytes(mut out, h)
+        append_bytes(mut out, opt)
+        let nest: [2][2]u8 = [[1, 2], [3, 4]]
+        append_bytes(mut out, nest)
+        print(out.len)
+    }
+}

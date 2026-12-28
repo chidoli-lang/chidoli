@@ -1,0 +1,6 @@
+// rule: 33.2
+// expect: compile-error E4001 line 5 column 22
+fn main() {
+    var x: i64 = 0
+    append_bytes(mut x, 1)
+}

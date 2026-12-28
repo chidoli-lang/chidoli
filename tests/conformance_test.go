@@ -20,8 +20,8 @@ import (
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []string{
-	"v0.1.0",
 	"v0.2.0",
+	"v0.3.0",
 }
 
 // currentVersion is the newest version in suiteVersions. The compiler may still
@@ -1117,6 +1117,9 @@ func declaresExtern(src []byte) bool {
 }
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
+	if len(hdr.caught) > 0 && versionOf(relPath) == "v0.2.0" {
+		return fmt.Errorf("%s: caught header is not allowed in v0.2.0 (15.2)", relPath)
+	}
 	baseName, err := stageTestProgram(workDir, relPath, raw)
 	if err != nil {
 		return err
@@ -1580,17 +1583,24 @@ func (r testRunner) checkRuntime(res execResult, baseName string, hdr testHeader
 		if err := r.checkExecOK(res, 101, "run", &hdr.stdout); err != nil {
 			return err
 		}
-		wantPath := expectedDiagPath(baseName, hdr.file)
-		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", hdr.code, wantPath, hdr.line, hdr.column)
-		if err := checkStopDiagnostic(res.stderr, wantPrefix); err != nil {
+		wantStops := make([]expectedError, 0, len(hdr.caught)+1)
+		wantStops = append(wantStops, hdr.caught...)
+		wantStops = append(wantStops, expectedError{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column})
+		if err := checkStopDiagnostics(res.stderr, baseName, wantStops); err != nil {
 			return errors.New(formatFailure(err.Error(), res, &hdr.stdout))
 		}
 	case expectRun:
 		if err := r.checkExecOK(res, 0, "run", &hdr.stdout); err != nil {
 			return err
 		}
-		if res.stderr != "" {
-			return errors.New(formatFailure("expected empty stderr", res, &hdr.stdout))
+		if len(hdr.caught) == 0 {
+			if res.stderr != "" {
+				return errors.New(formatFailure("expected empty stderr", res, &hdr.stdout))
+			}
+		} else {
+			if err := checkStopDiagnostics(res.stderr, baseName, hdr.caught); err != nil {
+				return errors.New(formatFailure(err.Error(), res, &hdr.stdout))
+			}
 		}
 	default:
 		return fmt.Errorf("unexpected expectation kind %q", hdr.kind)
@@ -1770,6 +1780,34 @@ func checkStopDiagnostic(stderr, wantPrefix string) error {
 	}
 	if len(lines) != 1 {
 		return fmt.Errorf("stop wrote %d lines (expected 1 stop line): %q", len(lines), stderr)
+	}
+	return nil
+}
+
+// checkStopDiagnostics verifies rules 13.2 and 15.3: standard error has exactly
+// one stop line for each expected stop in order (caught stops first, then any
+// uncaught stop), each starting with "stop[<code>] <path>:<line>:<column>: "
+// and a non-empty message.
+func checkStopDiagnostics(stderr, baseName string, wantStops []expectedError) error {
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return err
+	}
+	for i, want := range wantStops {
+		wantPath := expectedDiagPath(baseName, want.file)
+		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", want.code, wantPath, want.line, want.column)
+		if i >= len(lines) {
+			return fmt.Errorf("stderr ended after %d stop(s), missing stop %d starting with %q: %q", i, i+1, wantPrefix, stderr)
+		}
+		if !strings.HasPrefix(lines[i], wantPrefix) {
+			return fmt.Errorf("stderr line %d (stop %d) does not start with %q: got %q", i+1, i+1, wantPrefix, lines[i])
+		}
+		if err := checkMessage(lines[i], wantPrefix); err != nil {
+			return err
+		}
+	}
+	if len(lines) != len(wantStops) {
+		return fmt.Errorf("stop wrote %d lines (expected %d stop line(s)): %q", len(lines), len(wantStops), stderr)
 	}
 	return nil
 }

@@ -1,0 +1,27 @@
+// rule: 33.1, 33.3
+// expect: run
+// stdout:
+// 0
+// 0
+// end
+fn main() {
+    var at: i64 = 0
+    let o: Option[Option[u8]] = read_bytes([2, 0, 0, 0, 0], mut at)
+    match o {
+        Some(v) {
+            assert(false)
+        }
+        None {
+            print(at)
+        }
+    }
+    let r: Option[Result[i16, u8]] = read_bytes([2, 0, 0, 0, 0, 0], mut at)
+    match r {
+        Some(v) {
+            assert(false)
+        }
+        None {
+            print(at)
+        }
+    }
+}

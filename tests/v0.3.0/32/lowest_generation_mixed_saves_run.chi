@@ -1,0 +1,60 @@
+// rule: 32.4, 32.5
+// expect: run
+// stdout:
+// 50
+// gone
+// gone
+// gone
+// 10
+// false
+// false
+// false
+// end
+
+struct Enemy {
+    hp: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+}
+
+fn show(p: ref Pool[Enemy], h: Handle[Enemy]) {
+    match get(p, h) {
+        Some(e) {
+            print(e.hp)
+        }
+        None {
+            print("gone")
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var world = World{enemies: alloc_pool(mut a, 4)}
+        var whole: Saves[World] = alloc_saves(mut a, world, 1)
+        var alone: Saves[Pool[Enemy]] = alloc_saves(mut a, world.enemies, 1)
+        let first = insert(mut world.enemies, Enemy{hp: 10})
+        save(mut whole, 0, world)
+        save(mut alone, 0, world.enemies)
+
+        // Each insert takes the second slot again, after a restore of the other kind.
+        let one = insert(mut world.enemies, Enemy{hp: 20})
+        restore(mut world.enemies, alone, 0)
+        let two = insert(mut world.enemies, Enemy{hp: 30})
+        restore(mut world, whole, 0)
+        let three = insert(mut world.enemies, Enemy{hp: 40})
+        restore(mut world.enemies, alone, 0)
+        let four = insert(mut world.enemies, Enemy{hp: 50})
+
+        show(world.enemies, four)
+        show(world.enemies, one)
+        show(world.enemies, two)
+        show(world.enemies, three)
+        show(world.enemies, first)
+        print(four == one)
+        print(four == two)
+        print(four == three)
+    }
+}

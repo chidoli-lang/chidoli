@@ -24,8 +24,8 @@ var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
 	"E3003": true, "E3004": true, "E3008": true, "E3010": true, "E3011": true,
-	"E4021": true, "E4026": true, "E4028": true,
-	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true, "E5018": true,
+	"E4021": true, "E4026": true, "E4028": true, "E4036": true,
+	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true, "E5018": true, "E5019": true,
 	"E6001": true, "E6003": true, "E6004": true, "E6005": true, "E6006": true,
 }
 
@@ -35,7 +35,7 @@ var helpPartialCodes = map[string]bool{
 	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true,
-	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4020": true, "E4022": true, "E4024": true,
+	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
 	"E5008": true, "E5011": true,
 }
 
@@ -1214,6 +1214,10 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !containsWord(src, "read_bytes") {
 			return helpNotDue
 		}
+	case "E4017":
+		if !containsWord(src, "attempt") {
+			return helpNotDue
+		}
 	case "E4005":
 		if !hasGenericFn(src) && !containsWord(src, "Map") && !containsWord(src, "soa") {
 			return helpNotDue
@@ -1379,6 +1383,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"31-byte-literals.md", "**31.4**"},
 		{"32-saves.md", "**32.8**"},
 		{"33-bytes.md", "**33.7**"},
+		{"34-attempts.md", "**34.10**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1609,7 +1614,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.1.0/17/fake_multi.chi"
+		const p = "v0.2.0/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1631,7 +1636,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.1.0/23/fake_mod/main.chi"
+		const p = "v0.2.0/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}

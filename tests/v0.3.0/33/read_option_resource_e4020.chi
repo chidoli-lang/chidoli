@@ -1,0 +1,9 @@
+// rule: 33.3
+// expect: compile-error E4020 line 6 column 27
+resource File
+
+fn probe(data: ref []u8, at: mut i64) {
+    let f: Option[File] = read_bytes(data, mut at)
+}
+
+fn main() {}

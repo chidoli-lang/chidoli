@@ -301,6 +301,31 @@ func prevQualModule(prefix []byte) string {
 	return ""
 }
 
+// checkStopAtCallWithCaught checks that stderr has zero or more caught stop
+// lines matching a prefix of caught, followed by one stop line with R0601 at a
+// call of cName (15.3, 18.4).
+func checkStopAtCallWithCaught(stderr, baseName string, modules []programModule, cName string, caught []expectedError) (string, int, error) {
+	if len(caught) == 0 {
+		place, err := checkStopAtCallInModules(stderr, modules, cName)
+		return place, 0, err
+	}
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return "", 0, err
+	}
+	nCaught := len(lines) - 1
+	if nCaught > len(caught) {
+		return "", 0, fmt.Errorf("stop wrote %d lines (at most %d caught stop(s) before R0601): %q", len(lines), len(caught), stderr)
+	}
+	if nCaught > 0 {
+		if err := checkStopDiagnostics(strings.Join(lines[:nCaught], "\n")+"\n", baseName, caught[:nCaught]); err != nil {
+			return "", 0, err
+		}
+	}
+	place, err := checkStopAtCallInModules(lines[nCaught]+"\n", modules, cName)
+	return place, nCaught, err
+}
+
 // checkStopAtCallInModules checks that stderr is one stop line with R0601 (18.4)
 // at a call (in any module of modules, local or module-qualified) of the external
 // function that has the given name in C, and returns its place ("line:col" for the
@@ -380,11 +405,23 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 // call of an external function (12.5): exit code 2, a single error line naming the
 // external function by its C name, and as standard output what
 // the program prints before the call. The rules ask only for a message; the one line
-// and the name are a convention of this repository (see checkUsageStderr).
-func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName string) error {
+// and the name are a convention of this repository (see checkUsageStderr). Before
+// that line stand those of the stops caught so far (15.3): wantCaught of them, or
+// any number if it is negative.
+func (r testRunner) checkReachedCall(res execResult, baseName string, hdr testHeader, cName string, wantCaught int) error {
 	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
 		return err
 	}
+	nCaught, rest := cutStopLines(res.stderr)
+	if nCaught > len(hdr.caught) || (wantCaught >= 0 && nCaught != wantCaught) {
+		return errors.New(formatFailure(fmt.Sprintf("%d stop line(s) before the external call, expected %d of the test's %d caught ones (15.3)", nCaught, wantCaught, len(hdr.caught)), res, nil))
+	}
+	if nCaught > 0 {
+		if err := checkStopDiagnostics(strings.TrimSuffix(res.stderr, rest), baseName, hdr.caught[:nCaught]); err != nil {
+			return errors.New(formatFailure(err.Error(), res, nil))
+		}
+	}
+	res.stderr = rest
 	if err := checkUsageStderr(res); err != nil {
 		return err
 	}
@@ -393,6 +430,19 @@ func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName strin
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not report the external call %q (12.5)", cName), res, nil))
 	}
 	return checkOutputStart(res, hdr)
+}
+
+// cutStopLines counts the whole stop lines (13.2) that stderr begins with, and
+// returns what follows them.
+func cutStopLines(stderr string) (n int, rest string) {
+	for strings.HasPrefix(stderr, "stop[") {
+		_, after, found := strings.Cut(stderr, "\n")
+		if !found {
+			break
+		}
+		n, stderr = n+1, after
+	}
+	return n, stderr
 }
 
 // externCNameAt returns the C name of the external function called at place.
@@ -504,7 +554,7 @@ func (r testRunner) runExternInterp(workDir, relPath string, modules []programMo
 	if err != nil {
 		return fmt.Errorf("firstExternCalls[%q] (%s): %w", relPath, want.place, err)
 	}
-	if err := r.checkReachedCall(res, hdr, cName); err != nil {
+	if err := r.checkReachedCall(res, baseName, hdr, cName, -1); err != nil {
 		return err
 	}
 	if res.stdout != want.stdout {
@@ -561,6 +611,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		return err
 	}
 	var firstPlace, firstOut string
+	var firstCaught int
 	for i, p := range replayers {
 		res := r.replay(p, workDir, baseName, cutRecordName)
 		fail := func(err error) error {
@@ -569,7 +620,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		if err := r.checkExecOK(res, 101, "run", nil); err != nil {
 			return fail(err)
 		}
-		place, err := checkStopAtCallInModules(res.stderr, modules, cName)
+		place, nCaught, err := checkStopAtCallWithCaught(res.stderr, baseName, modules, cName, hdr.caught)
 		if err != nil {
 			return fail(errors.New(formatFailure(err.Error(), res, nil)))
 		}
@@ -582,16 +633,18 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 		if err := r.checkExecOK(misfit, 101, "run with a first call line that does not fit", nil); err != nil {
 			return fail(err)
 		}
-		if first, _ := checkStopAtCallInModules(misfit.stderr, modules, cName); first != place {
+		if first, misfitCaught, _ := checkStopAtCallWithCaught(misfit.stderr, baseName, modules, cName, hdr.caught); first != place || misfitCaught != nCaught {
 			return fail(errors.New(formatFailure(fmt.Sprintf("it stops at %s, not at the first call, where a line that does not fit stops it", place), misfit, nil)))
 		}
 		if misfit.stdout != res.stdout {
 			return fail(errors.New(formatFailure("stdout differs from that of the replay where the first call line does not fit", misfit, &res.stdout)))
 		}
 		if i == 0 {
-			firstPlace, firstOut = place, res.stdout
+			firstPlace, firstOut, firstCaught = place, res.stdout, nCaught
 		} else if place != firstPlace {
 			return fail(fmt.Errorf("it stops at %s, the compiler at %s", place, firstPlace))
+		} else if nCaught != firstCaught {
+			return fail(fmt.Errorf("it caught %d stop(s) before the call, the compiler %d", nCaught, firstCaught))
 		} else if res.stdout != firstOut {
 			return fail(errors.New(formatFailure("stdout differs from the compiler's", res, &firstOut)))
 		}
@@ -607,7 +660,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 	if r.interp == "" {
 		return nil
 	}
-	if err := r.checkReachedCall(plain, hdr, cName); err != nil {
+	if err := r.checkReachedCall(plain, baseName, hdr, cName, firstCaught); err != nil {
 		return fmt.Errorf("interpreter without --replay: %w", err)
 	}
 	if plain.stdout != firstOut {
@@ -1226,9 +1279,74 @@ func TestRecordHelpers(t *testing.T) {
 	crash := "panic: runtime error: abs\n\ngoroutine 1 [running]:\nmain.main()\n"
 	good := "interp: a.chi:4:11: call of the external function absolute (abs): the interpreter calls no C function\n"
 	localMatch := "interp: a.chi:4:11: call of the external function abs (labs): the interpreter calls no C function\n"
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "abs"), "")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, hdr, "abs"), "crash trace")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "labs"), "does not report the external call")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "abs"), "does not report the external call")
-	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "labs"), "")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, "sample.chi", hdr, "abs", 0), "")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, "sample.chi", hdr, "abs", 0), "crash trace")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, "sample.chi", hdr, "labs", 0), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, "sample.chi", hdr, "abs", 0), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, "sample.chi", hdr, "labs", 0), "")
+}
+
+// TestCaughtBeforeExternalCall checks what 15.3 asks of the stops that a program
+// catches before its first call of an external function: in the replay of the record
+// cut off there, and in the run of the interpreter without --replay.
+func TestCaughtBeforeExternalCall(t *testing.T) {
+	t.Parallel()
+	const (
+		first  = "stop[R0102] sample.chi:4:11: division by zero\n"
+		second = "stop[R0201] sample.chi:5:9: index out of range\n"
+		moved  = "stop[R0102] sample.chi:4:12: division by zero\n"
+		end    = "stop[R0601] sample.chi:4:11: no line left\n"
+		call   = "call of the external function absolute (abs)\n"
+	)
+	hdr := testHeader{kind: expectRun, stdout: "0\n", caught: []expectedError{
+		{code: "R0102", line: 4, column: 11},
+		{code: "R0201", line: 5, column: 9},
+	}}
+	mods := []programModule{{file: "sample.chi", src: []byte("extern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")}}
+	for _, tc := range []struct {
+		stderr string
+		want   int // the caught stops, or -1 if the replay fails
+	}{
+		{end, 0},
+		{first + end, 1},
+		{first + second + end, 2},
+		{second + end, -1},
+		{second + first + end, -1},
+		{moved + end, -1},
+		{first + second + second + end, -1},
+		{first + second, -1},
+		{first, -1},
+		{"", -1},
+	} {
+		place, n, err := checkStopAtCallWithCaught(tc.stderr, "sample.chi", mods, "abs", hdr.caught)
+		if tc.want < 0 {
+			if err == nil {
+				t.Errorf("replay accepted %q", tc.stderr)
+			}
+		} else if err != nil || n != tc.want || place != "4:11" {
+			t.Errorf("replay with %q = (%q, %d, %v), want 4:11 after %d", tc.stderr, place, n, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		stderr string
+		caught int
+		want   string
+	}{
+		{call, 0, ""},
+		{first + call, 1, ""},
+		{first + call, -1, ""},
+		{first + second + call, 2, ""},
+		{call, 1, "0 stop line(s) before the external call"},
+		{first + call, 0, "1 stop line(s) before the external call"},
+		{first + call, 2, "1 stop line(s) before the external call"},
+		{moved + call, 1, "does not start with"},
+		{second + call, -1, "does not start with"},
+		{first + second + second + call, -1, "3 stop line(s) before the external call"},
+		{first, 1, "stderr"},
+		{call + first, 0, "stderr"},
+	} {
+		r := testRunner{kind: implInterp}
+		err := r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: tc.stderr}, "sample.chi", hdr, "abs", tc.caught)
+		checkErrSubstr(t, err, tc.want)
+	}
 }

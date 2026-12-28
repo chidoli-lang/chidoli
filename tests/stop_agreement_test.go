@@ -480,11 +480,11 @@ esac
 case " $* " in
     *" --record run.rec "*)
         if [ "$CC" = "fake-clang-san-bad" ] || [ "$CC" = "fake-clang-san-same-fault" ]; then
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
         elif [ "$CC" = "fake-clang-san" ]; then
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
         else
-            printf 'chidoli-record v0.2.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
         fi
         printf '0\n3\n'
         exit 0

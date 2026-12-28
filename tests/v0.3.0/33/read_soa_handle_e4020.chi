@@ -1,0 +1,16 @@
+// rule: 33.1, 33.3, 33.7
+// expect: compile-error E4020 line 15 column 33
+struct Enemy {
+    hp: i64
+}
+
+struct Aim {
+    tag: u8
+    unit: Handle[Enemy]
+}
+
+fn main() {
+    let data: [26]u8 = zeroed()
+    var at: i64 = 0
+    let r: Option[soa [2]Aim] = read_bytes(data, mut at)
+}

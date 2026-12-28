@@ -1,0 +1,83 @@
+// rule: 33.1, 33.2, 33.3, 33.4
+// expect: run
+// stdout:
+// 11
+// 10
+// 2
+// 1
+// 1
+// 20
+// 4
+// 3
+// 0
+// 10
+// 2
+// 1
+// 10
+// 258
+// true
+// 20
+// 772
+// false
+// 0
+// end
+struct Dot {
+    tag: u8
+    val: u16
+    ok: bool
+}
+
+fn main() {
+    arena a(32) {
+        var out: List[u8] = alloc_list(mut a, 32)
+        var ps: soa [2]Dot = zeroed()
+        ps[0].tag = 10
+        ps[0].val = 258
+        ps[0].ok = true
+        ps[1].tag = 20
+        ps[1].val = 772
+        ps[1].ok = false
+
+        // Written element by element (4 + 4 = 8 bytes), then ps[0].tag and ps[0].val (1 + 2 = 3 bytes).
+        append_bytes(mut out, ps)
+        append_bytes(mut out, ps[0].tag)
+        append_bytes(mut out, ps[0].val)
+
+        // Empty soa [0]Dot writes 0 bytes.
+        let empty: soa [0]Dot = zeroed()
+        append_bytes(mut out, empty)
+
+        print(out.len)
+        for i in 0..out.len {
+            print(out[i])
+        }
+
+        var at: i64 = 0
+        let loaded: Option[soa [2]Dot] = read_bytes(out, mut at)
+        match copy(loaded) {
+            Some(v) {
+                print(v[0].tag)
+                print(v[0].val)
+                print(v[0].ok)
+                print(v[1].tag)
+                print(v[1].val)
+                print(v[1].ok)
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == 8)
+
+        // Wrong bool in second element of soa array fails and leaves at unchanged.
+        var bad_at: i64 = 0
+        let bad: Option[soa [2]Dot] = read_bytes([10, 2, 1, 1, 20, 4, 3, 2], mut bad_at)
+        match copy(bad) {
+            Some(v) {
+                assert(false)
+            }
+            None {}
+        }
+        print(bad_at)
+    }
+}

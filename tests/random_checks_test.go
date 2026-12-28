@@ -1610,6 +1610,7 @@ var (
 		any_of all_of count_of
 		Saves alloc_saves save restore
 		append_bytes read_bytes
+		Stop attempt
 	`)
 )
 
