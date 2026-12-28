@@ -79,7 +79,7 @@ fn unwrap_err_handle(r: Result[Result[i64, Handle[i64]], Stop]) -> Handle[i64] {
         }
     }
     assert(false)
-    // Unreachable, satisfies return check via a dummy pool would be verbose; assert above is not terminal.
+    // Reachable because assert does not end a path (8); never runs.
     return unwrap_err_handle(r)
 }
 

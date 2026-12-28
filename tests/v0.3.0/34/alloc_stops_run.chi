@@ -1,24 +1,33 @@
-// rule: 34.4, 34.5, 34.11
+// rule: 34.4, 34.5, 34.11, 21.6
 // expect: run
-// caught: stop R0501 line 24 column 5
-// caught: stop R0502 line 24 column 5
-// caught: stop R0501 line 30 column 20
-// caught: stop R0503 line 30 column 20
-// caught: stop R0501 line 35 column 20
-// caught: stop R0503 line 35 column 20
-// caught: stop R0501 line 40 column 24
-// caught: stop R0503 line 40 column 24
-// caught: stop R0501 line 45 column 24
-// caught: stop R0503 line 45 column 24
-// caught: stop R0501 line 50 column 28
-// caught: stop R0503 line 50 column 28
-// caught: stop R0501 line 55 column 31
-// caught: stop R0503 line 55 column 31
-// caught: stop R0503 line 60 column 18
-// caught: stop R0301 line 68 column 17
+// caught: stop R0501 line 33 column 5
+// caught: stop R0502 line 33 column 5
+// caught: stop R0501 line 39 column 20
+// caught: stop R0503 line 39 column 20
+// caught: stop R0501 line 44 column 20
+// caught: stop R0503 line 44 column 20
+// caught: stop R0501 line 49 column 25
+// caught: stop R0503 line 49 column 25
+// caught: stop R0501 line 54 column 25
+// caught: stop R0503 line 54 column 25
+// caught: stop R0501 line 59 column 24
+// caught: stop R0503 line 59 column 24
+// caught: stop R0501 line 64 column 24
+// caught: stop R0503 line 64 column 24
+// caught: stop R0501 line 69 column 28
+// caught: stop R0503 line 69 column 28
+// caught: stop R0501 line 74 column 31
+// caught: stop R0503 line 74 column 31
+// caught: stop R0503 line 79 column 18
+// caught: stop R0301 line 87 column 17
 // stdout:
 // ok
 // end
+
+struct Cell {
+    a: i32
+    b: u8
+}
 
 fn bad_arena(cap: i64) -> i64 {
     arena x(cap) {
@@ -33,6 +42,16 @@ fn bad_zeroed(a: mut Arena, n: i64) -> i64 {
 
 fn bad_filled(a: mut Arena, n: i64) -> i64 {
     let s: []i64 = alloc_filled(mut a, n, 1)
+    return s.len
+}
+
+fn bad_soa_zeroed(a: mut Arena, n: i64) -> i64 {
+    let s: soa []Cell = alloc_zeroed(mut a, n)
+    return s.len
+}
+
+fn bad_soa_filled(a: mut Arena, n: i64) -> i64 {
+    let s: soa []Cell = alloc_filled(mut a, n, Cell{a: 1, b: 2})
     return s.len
 }
 
@@ -98,6 +117,12 @@ fn main() {
 
                 expect_stop(attempt(mut att, bad_filled(mut tiny, -1)), 501)
                 expect_stop(attempt(mut att, bad_filled(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_soa_zeroed(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_soa_zeroed(mut tiny, 1)), 503)
+
+                expect_stop(attempt(mut att, bad_soa_filled(mut tiny, -1)), 501)
+                expect_stop(attempt(mut att, bad_soa_filled(mut tiny, 1)), 503)
 
                 expect_stop(attempt(mut att, bad_list(mut tiny, -1)), 501)
                 expect_stop(attempt(mut att, bad_list(mut tiny, 1)), 503)

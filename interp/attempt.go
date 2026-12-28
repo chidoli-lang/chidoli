@@ -156,6 +156,28 @@ func (s *attemptSnapshot) restore() {
 	}
 }
 
+func newArenaAttemptSnap(a *arenaObj) attemptSnapshot {
+	return attemptSnapshot{
+		kind:       snapArena,
+		arena:      a,
+		arenaUsed:  a.used,
+		arenaMem:   a.mem,
+		memsLen:    len(a.mems),
+		allocCount: a.allocCount,
+	}
+}
+
+func (s *attemptSnapshot) activateArena() {
+	if s.kind != snapArena {
+		return
+	}
+	ar := s.arena
+	ar.attemptDepth++
+	newMem := &memObj{arena: ar, buf: ar.mem.buf}
+	ar.mems = append(ar.mems, newMem)
+	ar.mem = newMem
+}
+
 func (s *attemptSnapshot) finishKept() {
 	if s.kind != snapArena {
 		return
@@ -352,14 +374,7 @@ func (ev *evaluator) execAttempt(ins instr) {
 			if !addPart(8) {
 				stopf("R0503", ins.extra.pos, "arena out of space")
 			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:       snapArena,
-				arena:      targetAr,
-				arenaUsed:  targetAr.used,
-				arenaMem:   targetAr.mem,
-				memsLen:    len(targetAr.mems),
-				allocCount: targetAr.allocCount,
-			})
+			snaps = append(snaps, newArenaAttemptSnap(targetAr))
 		case TyStruct:
 			if pt.IsPoolStruct {
 				ps, pools := ev.extractWorldPools(pt, slot.ref)
@@ -404,13 +419,7 @@ func (ev *evaluator) execAttempt(ins instr) {
 	// Activate arena snapshots (creating fresh memObjs for invalid-memory watch)
 	// only after all R0503 checks have succeeded.
 	for i := range snaps {
-		if snaps[i].kind == snapArena {
-			targetAr := snaps[i].arena
-			targetAr.attemptDepth++
-			newMem := &memObj{arena: targetAr, buf: targetAr.mem.buf}
-			targetAr.mems = append(targetAr.mems, newMem)
-			targetAr.mem = newMem
-		}
+		snaps[i].activateArena()
 	}
 
 	// Remove the attempt's arena slot from ev.callArgs while keeping f's slot args on top.

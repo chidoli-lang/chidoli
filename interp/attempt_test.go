@@ -73,20 +73,11 @@ func TestAttemptInvalidMemoryWatch(t *testing.T) {
 		ar := &arenaObj{capacity: 1024}
 		ar.mem = &memObj{arena: ar, buf: make([]byte, 1024)}
 
-		// Snapshot ar for an outer attempt, then snapshot again for an inner attempt.
+		// Snapshot ar for an outer attempt, then snapshot again for an inner attempt,
+		// using the same helpers that execAttempt uses.
 		beginArenaAttempt := func(a *arenaObj) attemptSnapshot {
-			snap := attemptSnapshot{
-				kind:       snapArena,
-				arena:      a,
-				arenaUsed:  a.used,
-				arenaMem:   a.mem,
-				memsLen:    len(a.mems),
-				allocCount: a.allocCount,
-			}
-			a.attemptDepth++
-			m := &memObj{arena: a, buf: a.mem.buf}
-			a.mems = append(a.mems, m)
-			a.mem = m
+			snap := newArenaAttemptSnap(a)
+			snap.activateArena()
 			return snap
 		}
 
@@ -348,8 +339,8 @@ fn main() {
 	if out != "507\n" {
 		t.Fatalf("stdout = %q, want %q", out, "507\n")
 	}
-	if len(caught) != 1 || caught[0].Code != "R0507" {
-		t.Fatalf("caught = %+v, want 1 R0507", caught)
+	if len(caught) != 1 || caught[0].Code != "R0507" || caught[0].Pos.Line != 7 || caught[0].Pos.Col != 24 {
+		t.Fatalf("caught = %+v, want 1 R0507 at line 7 col 24", caught)
 	}
 }
 
@@ -512,7 +503,6 @@ fn main() {
     arena inner(64) {
         return 1
     }
-    return 0
 }
 
 fn main() {

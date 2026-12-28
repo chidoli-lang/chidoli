@@ -3437,8 +3437,11 @@ v0.3.0/34/defer_not_run_on_stop_run.chi
 v0.3.0/34/extern_after_caught_stop_run.chi
 v0.3.0/34/extern_in_attempt_after_caught_stop_run.chi
 v0.3.0/34/extern_record_replay_run.chi
+v0.3.0/34/frame_cost_512_fit_run.chi
+v0.3.0/34/frame_cost_512_over_stop.chi
 v0.3.0/34/handles_all_cases_run.chi
 v0.3.0/34/module_call_run/main.chi
+v0.3.0/34/nested_arenas_budget_run.chi
 v0.3.0/34/nested_example_run.chi
 v0.3.0/34/nested_matrix_run.chi
 v0.3.0/34/nested_positions_run.chi
@@ -3457,7 +3460,9 @@ v0.3.0/34/put_back_values_slices_run.chi
 v0.3.0/34/r0401_self_and_reuse_run.chi
 v0.3.0/34/resource_ref_run.chi
 v0.3.0/34/result_shapes_run.chi
+v0.3.0/34/room_before_stack_stop.chi
 v0.3.0/34/room_exact_run.chi
+v0.3.0/34/slice_param_room_put_back_run.chi
 v0.3.0/34/stop_in_arg_caught_outer_run.chi
 v0.3.0/34/stop_in_arg_stop.chi
 v0.3.0/34/stop_struct_run.chi

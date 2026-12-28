@@ -1,0 +1,66 @@
+// rule: 34.5, 34.11, 11.6
+// expect: run
+// caught: stop R0301 line 14 column 13
+// caught: stop R0502 line 21 column 5
+// caught: stop R0301 line 49 column 13
+// caught: stop R0502 line 21 column 5
+// stdout:
+// ok
+// end
+
+fn inner_stop() -> i64 {
+    arena in1(134217728) {
+        arena in2(134217728) {
+            assert(false)
+        }
+    }
+    return 0
+}
+
+fn open_arena(cap: i64) -> i64 {
+    arena tmp(cap) {
+        return 1
+    }
+}
+
+fn expect_stop(r: Result[i64, Stop], code: i64) {
+    match r {
+        Ok(v) {
+            assert(false)
+        }
+        Err(stop) {
+            assert(stop.code == code)
+        }
+    }
+}
+
+fn outer_fn(att_inner: mut Arena) -> i64 {
+    // Open 256 MiB inside the outer attempt. Total open: 64 + 64 + 268435456 = 268435584.
+    arena outer_open(268435456) {
+        // Inner attempt opens two nested arenas (256 MiB total) and stops.
+        expect_stop(attempt(mut att_inner, inner_stop()), 301)
+
+        // outer_open is still open, so remaining budget is 1073741824 - 268435584 = 805306240.
+        arena exact_mid(805306240) {}
+        expect_stop(attempt(mut att_inner, open_arena(805306241)), 502)
+
+        // Leave arenas at two depths open when the outer attempt stops.
+        arena outer_open2(1024) {
+            assert(false)
+        }
+    }
+    return 0
+}
+
+fn main() {
+    arena att_outer(64) {
+        arena att_inner(64) {
+            expect_stop(attempt(mut att_outer, outer_fn(mut att_inner)), 301)
+
+            // All arenas opened in outer_fn are closed; remaining budget is 1073741824 - 128 = 1073741696.
+            arena exact_top(1073741696) {}
+            expect_stop(attempt(mut att_inner, open_arena(1073741697)), 502)
+        }
+    }
+    print("ok")
+}

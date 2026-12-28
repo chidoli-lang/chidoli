@@ -1,7 +1,8 @@
 // rule: 34.5, 34.11
 // expect: run
-// caught: stop R0301 line 45 column 5
-// caught: stop R0509 line 50 column 5
+// caught: stop R0301 line 46 column 5
+// caught: stop R0509 line 51 column 5
+// caught: stop R0503 line 56 column 19
 // stdout:
 // ok
 // end
@@ -39,8 +40,8 @@ fn mutate_containers(
     save(mut sv, 0, w)
     save(mut sv, 1, w)
 
-    // Arena: allocate all of it.
-    let buf: []u8 = alloc_zeroed(mut ar, 64)
+    // Arena: allocate all 48 remaining bytes (16 bytes were already live before the attempt).
+    let buf: []u8 = alloc_filled(mut ar, 48, 99)
 
     assert(false)
     return 0
@@ -49,6 +50,11 @@ fn mutate_containers(
 fn try_restore(w: mut World, sv: ref Saves[World], idx: i64) -> i64 {
     restore(mut w, sv, idx)
     return 1
+}
+
+fn try_alloc(a: mut Arena, n: i64) -> i64 {
+    let b: []u8 = alloc_zeroed(mut a, n)
+    return b.len
 }
 
 fn unwrap(o: Option[i64]) -> i64 {
@@ -78,6 +84,11 @@ fn main() {
     arena storage(4096) {
         arena att(4096) {
             arena scratch(64) {
+                // Live allocation in scratch before the attempt: 16 of 64 bytes used, 48 left.
+                var live: []u8 = alloc_filled(mut scratch, 16, 42)
+                live[0] = 11
+                live[15] = 22
+
                 var w = World{
                     a: alloc_pool(mut storage, 4),
                     b: alloc_pool(mut storage, 4),
@@ -92,7 +103,9 @@ fn main() {
                 var sv: Saves[World] = alloc_saves(mut storage, w, 2)
                 save(mut sv, 0, w)
 
-                // Change w.tick after save(0) so we can tell save(0) wasn't overwritten.
+                // Change both pools and tick after save(0) so save(0) differs in every part.
+                let s0 = set(mut w.a, ha0, 15)
+                let hb1 = insert(mut w.b, 40)
                 w.tick = 9
 
                 match attempt(mut att, mutate_containers(mut w, mut m, mut sv, mut scratch, ha0, hb0)) {
@@ -104,12 +117,12 @@ fn main() {
                     }
                 }
 
-                // Check World restored.
+                // Check World restored to pre-attempt state.
                 assert(w.tick == 9)
-                assert(w.a.rows.len == 2 and w.a.rows[0] == 10 and w.a.rows[1] == 20)
-                assert(unwrap(get(w.a, ha0)) == 10 and unwrap(get(w.a, ha1)) == 20)
-                assert(w.b.rows.len == 1 and w.b.rows[0] == 30)
-                assert(unwrap(get(w.b, hb0)) == 30)
+                assert(w.a.rows.len == 2 and w.a.rows[0] == 15 and w.a.rows[1] == 20)
+                assert(unwrap(get(w.a, ha0)) == 15 and unwrap(get(w.a, ha1)) == 20)
+                assert(w.b.rows.len == 2 and w.b.rows[0] == 30 and w.b.rows[1] == 40)
+                assert(unwrap(get(w.b, hb0)) == 30 and unwrap(get(w.b, hb1)) == 40)
 
                 // Check Map restored (exact entries and order, and later calls).
                 assert(m.keys.len == 2)
@@ -119,7 +132,7 @@ fn main() {
                 assert(is_none(put(mut m, 3, 33)))
                 assert(m.keys.len == 3 and m.keys[2] == 3 and m.values[2] == 33)
 
-                // Check Saves restored: place 1 still empty (R0509), place 0 still has tick==5.
+                // Check Saves restored: place 1 still empty (R0509), place 0 still has pre-mutation pools and tick.
                 match attempt(mut att, try_restore(mut w, sv, 1)) {
                     Ok(v) {
                         assert(false)
@@ -130,10 +143,24 @@ fn main() {
                 }
                 restore(mut w, sv, 0)
                 assert(w.tick == 5)
+                assert(w.a.rows.len == 2 and w.a.rows[0] == 10 and w.a.rows[1] == 20)
+                assert(unwrap(get(w.a, ha0)) == 10 and unwrap(get(w.a, ha1)) == 20)
+                assert(w.b.rows.len == 1 and w.b.rows[0] == 30)
+                assert(unwrap(get(w.b, hb0)) == 30 and is_none(get(w.b, hb1)))
 
-                // Check Arena used restored: all 64 bytes of scratch fit now.
-                let buf: []u8 = alloc_zeroed(mut scratch, 64)
-                assert(buf.len == 64)
+                // Check live allocation in scratch is intact and exactly 48 bytes remain.
+                assert(live.len == 16 and live[0] == 11 and live[7] == 42 and live[15] == 22)
+                match attempt(mut att, try_alloc(mut scratch, 49)) {
+                    Ok(v) {
+                        assert(false)
+                    }
+                    Err(stop) {
+                        assert(stop.code == 503)
+                    }
+                }
+                let buf: []u8 = alloc_filled(mut scratch, 48, 77)
+                assert(buf.len == 48 and buf[0] == 77 and buf[47] == 77)
+                assert(live[0] == 11 and live[7] == 42 and live[15] == 22)
             }
         }
     }

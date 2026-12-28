@@ -1,10 +1,11 @@
 // rule: 34.5, 34.11
 // expect: run
-// caught: stop R0301 line 15 column 5
+// caught: stop R0301 line 16 column 5
 // stdout:
 // before_stop
+// 2000
 // true
-// true
+// 2000
 // end
 
 fn work(a: mut Arena, out_h: mut Option[Handle[i64]]) -> Result[i64, Handle[i64]] {
@@ -48,8 +49,9 @@ fn main() {
                 }
             }
             let t1 = clock_ns()
-            // clock_ns was called in work(), so t1 > t0 + 1 (or at least t1 > t0; with virtual clock t0=0, inner=1, t1=2).
-            print(t1 > t0 + 1)
+            // Virtual clock steps by 1000 per call (15.3): t0=0, work()=1000, t1=2000.
+            assert(t1 - t0 == 2000)
+            print(t1 - t0)
 
             // Allocate a pool in discarded attempt (returning Err with its handle), then allocate a new pool after.
             // Pool id is NOT put back, so old handle must not match the new pool!
@@ -70,6 +72,10 @@ fn main() {
                     assert(false)
                 }
             }
+            let t2 = clock_ns()
+            // Virtual clock after Err discard: t1=2000, make_pool_err()=3000, t2=4000.
+            assert(t2 - t1 == 2000)
+            print(t2 - t1)
         }
     }
 }

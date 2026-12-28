@@ -11,8 +11,12 @@ fn drop_file(file: move File) {
     for {}
 }
 
+fn inspect(file: ref File) -> i64 {
+    return 20
+}
+
 fn measure(file: ref File) -> i64 {
-    return 42
+    return inspect(file) + inspect((file)) + 2
 }
 
 fn use_it(opt: move Option[File]) -> i64 {

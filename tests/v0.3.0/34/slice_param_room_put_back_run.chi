@@ -1,0 +1,160 @@
+// rule: 34.3, 34.5, 34.11
+// expect: run
+// caught: stop R0503 line 30 column 11
+// caught: stop R0301 line 25 column 5
+// caught: stop R0503 line 30 column 11
+// caught: stop R0301 line 25 column 5
+// caught: stop R0503 line 30 column 11
+// caught: stop R0301 line 25 column 5
+// caught: stop R0503 line 30 column 11
+// caught: stop R0301 line 25 column 5
+// caught: stop R0503 line 30 column 11
+// caught: stop R0301 line 25 column 5
+// stdout:
+// ok
+// end
+
+struct Pair {
+    x: i32
+    y: i64
+}
+
+fn mutate_and_stop(xs: mut []i32) -> i64 {
+    xs[0] = -1
+    xs[xs.len - 1] = -9
+    assert(false)
+    return xs.len
+}
+
+fn try_mutate(a: mut Arena, xs: mut []i32) -> i64 {
+    match attempt(mut a, mutate_and_stop(mut xs)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn touch_len(xs: mut []i32) -> i64 {
+    return xs.len
+}
+
+fn expect_stop(r: Result[i64, Stop], code: i64) {
+    match r {
+        Ok(v) {
+            assert(false)
+        }
+        Err(stop) {
+            assert(stop.code == code)
+        }
+    }
+}
+
+fn expect_ok(r: Result[i64, Stop], want: i64) {
+    match r {
+        Ok(v) {
+            assert(v == want)
+        }
+        Err(stop) {
+            assert(false)
+        }
+    }
+}
+
+fn unwrap(o: Option[i32]) -> i32 {
+    match o {
+        Some(v) {
+            return v
+        }
+        None {
+            assert(false)
+            return -1
+        }
+    }
+}
+
+fn main() {
+    arena outer(512) {
+        arena store(4096) {
+            // 1. List with capacity 64 (much more than length): len 0 -> room 0; len 3 -> 3*4=12 -> 16.
+            var lst: List[i32] = alloc_list(mut store, 64)
+            arena a0(0) {
+                expect_ok(attempt(mut a0, touch_len(mut lst)), 0)
+            }
+            append(mut lst, 10)
+            append(mut lst, 20)
+            append(mut lst, 30)
+            arena a15_lst(15) {
+                expect_stop(attempt(mut outer, try_mutate(mut a15_lst, mut lst)), 503)
+            }
+            arena a16_lst(16) {
+                expect_stop(attempt(mut a16_lst, mutate_and_stop(mut lst)), 301)
+            }
+            assert(lst.len == 3 and lst[0] == 10 and lst[1] == 20 and lst[2] == 30)
+
+            // 2. Array [3]i32: 3*4=12 -> 16; [0]i32 -> 0.
+            var arr0: [0]i32 = zeroed()
+            arena a0_arr(0) {
+                expect_ok(attempt(mut a0_arr, touch_len(mut arr0)), 0)
+            }
+            var arr: [3]i32 = [11, 22, 33]
+            arena a15_arr(15) {
+                expect_stop(attempt(mut outer, try_mutate(mut a15_arr, mut arr)), 503)
+            }
+            arena a16_arr(16) {
+                expect_stop(attempt(mut a16_arr, mutate_and_stop(mut arr)), 301)
+            }
+            assert(arr[0] == 11 and arr[1] == 22 and arr[2] == 33)
+
+            // 3. Column of soa []Pair: x column has 3 i32 -> 12 -> 16 (whole soa []Pair would be 40).
+            var cols: soa []Pair = alloc_zeroed(mut store, 3)
+            cols[0].x = 101
+            cols[1].x = 102
+            cols[2].x = 103
+            cols[0].y = 901
+            cols[1].y = 902
+            cols[2].y = 903
+            arena a15_col(15) {
+                expect_stop(attempt(mut outer, try_mutate(mut a15_col, mut cols.x)), 503)
+            }
+            arena a16_col(16) {
+                expect_stop(attempt(mut a16_col, mutate_and_stop(mut cols.x)), 301)
+            }
+            assert(cols[0].x == 101 and cols[1].x == 102 and cols[2].x == 103)
+            assert(cols[0].y == 901 and cols[1].y == 902 and cols[2].y == 903)
+
+            // 4. Pool rows p.rows (capacity 32, 3 rows): 3*4=12 -> 16.
+            var pool: Pool[i32] = alloc_pool(mut store, 32)
+            let h0 = insert(mut pool, 201)
+            let h1 = insert(mut pool, 202)
+            let h2 = insert(mut pool, 203)
+            arena a15_pool(15) {
+                expect_stop(attempt(mut outer, try_mutate(mut a15_pool, mut pool.rows)), 503)
+            }
+            arena a16_pool(16) {
+                expect_stop(attempt(mut a16_pool, mutate_and_stop(mut pool.rows)), 301)
+            }
+            assert(pool.rows.len == 3)
+            assert(pool.rows[0] == 201 and pool.rows[1] == 202 and pool.rows[2] == 203)
+            assert(unwrap(get(pool, h0)) == 201 and unwrap(get(pool, h1)) == 202 and unwrap(get(pool, h2)) == 203)
+
+            // 5. Map values m.values (capacity 32, 3 entries): 3*4=12 -> 16.
+            var mp: Map[i64, i32] = alloc_map(mut store, 32)
+            let o1 = put(mut mp, 1, 301)
+            let o2 = put(mut mp, 2, 302)
+            let o3 = put(mut mp, 3, 303)
+            arena a15_map(15) {
+                expect_stop(attempt(mut outer, try_mutate(mut a15_map, mut mp.values)), 503)
+            }
+            arena a16_map(16) {
+                expect_stop(attempt(mut a16_map, mutate_and_stop(mut mp.values)), 301)
+            }
+            assert(mp.values.len == 3)
+            assert(mp.values[0] == 301 and mp.values[1] == 302 and mp.values[2] == 303)
+            assert(unwrap(get(mp, 1)) == 301 and unwrap(get(mp, 2)) == 302 and unwrap(get(mp, 3)) == 303)
+        }
+    }
+    print("ok")
+}
