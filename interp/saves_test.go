@@ -517,10 +517,13 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 	s3 := ev.allocSaves(ar3, NewPoolType(TypeI64), p3, 2, pos)
 	otherPool := ev.allocPool(ar3, 4, TypeI64, pos)
 	otherSaves := ev.allocSaves(ar3, NewPoolType(TypeI64), otherPool, 2, pos)
+	// Each saves has a full place, so that a stop that clears one shows.
+	otherPool.insert(Value{u: 55}, pos)
 	ev.saveWorld(otherSaves, Value{u: 0}, true, otherPool, pos)
 
 	hDrop := p3.insert(Value{u: 11}, pos)
 	hKeep := p3.insert(Value{u: 77}, pos)
+	ev.saveWorld(s3, Value{u: 0}, true, p3, pos)
 	p3.remove(hDrop, optI64)
 	snap := snapshotPool(p3)
 	s3Snap := snapshotSaves(s3)
@@ -551,26 +554,32 @@ func TestSavesWatchAndStopInvariants(t *testing.T) {
 		assertSavesUnchanged(t, tc.name+" s3", s3, s3Snap)
 		assertSavesUnchanged(t, tc.name+" otherSaves", otherSaves, otherSavesSnap)
 	}
+	// The place still holds the pool of the save: the later element goes.
+	hLater := otherPool.insert(Value{u: 66}, pos)
 	if got := catchStop(func() { ev.restoreWorld(otherPool, otherSaves, Value{u: 0}, true, pos) }); got != nil {
 		t.Fatalf("restore otherSaves[0] into otherPool: unexpected stop %+v", got)
 	}
-	if otherPool.length != 0 {
-		t.Fatalf("otherPool.length after restore = %d, want 0", otherPool.length)
+	if otherPool.length != 1 {
+		t.Fatalf("otherPool.length after restore = %d, want 1", otherPool.length)
+	}
+	if _, _, ok := otherPool.lookupHandle(hLater); ok {
+		t.Fatal("restore otherSaves[0] into otherPool: the later handle is still valid")
 	}
 }
 
 func TestSavesUntypedConstantIndexIsI64(t *testing.T) {
 	t.Parallel()
 
-	// 32.2: untyped constant index of save and restore defaults to i64.
+	// 32.2: untyped constant index of save and restore defaults to i64. The steps of
+	// the sum fit no other integer type.
 	src := `fn main() {
     arena a(256) {
         var p: Pool[i64] = alloc_pool(mut a, 2)
         var s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
         let h = insert(mut p, 42)
-        save(mut s, 2147483647 + 1 - 2147483647, p)
+        save(mut s, 1 - 4294967296 + 4294967296, p)
         let dead = remove(mut p, h)
-        restore(mut p, s, 2147483647 + 1 - 2147483647)
+        restore(mut p, s, 1 - 4294967296 + 4294967296)
         print(p.rows[0])
         assert(handle_at(p, 0) == h)
     }

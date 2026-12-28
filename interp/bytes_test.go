@@ -127,6 +127,7 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 
 	// Interpreter bound: reads with huge tags must not allocate more bytes than
 	// a read with a small invalid tag plus a small margin.
+	const rounds = 5
 	const reads = 1000
 	const byteMargin = 64
 	atMem := &memObj{buf: make([]byte, 8)}
@@ -139,20 +140,28 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 		if gotTag := caseTag(optU, readBytes(optU, caseSV, atMem, 0).bytes()); gotTag != 0 {
 			t.Fatalf("%s: warmup got Some, want None", name)
 		}
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		for range reads {
-			res := readBytes(optU, caseSV, atMem, 0)
-			if gotTag := caseTag(optU, res.bytes()); gotTag != 0 {
-				t.Fatalf("%s: got Some, want None", name)
+		// TotalAlloc counts the whole process, so the smallest of several rounds
+		// counts: something else would have to allocate in each of them.
+		perRead := uint64(math.MaxUint64)
+		for range rounds {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			for range reads {
+				res := readBytes(optU, caseSV, atMem, 0)
+				if gotTag := caseTag(optU, res.bytes()); gotTag != 0 {
+					t.Fatalf("%s: got Some, want None", name)
+				}
 			}
+			runtime.ReadMemStats(&after)
+			perRead = min(perRead, (after.TotalAlloc-before.TotalAlloc)/reads)
 		}
-		runtime.ReadMemStats(&after)
-		perRead := (after.TotalAlloc - before.TotalAlloc) / reads
 		t.Logf("%s: %d bytes/read", name, perRead)
 		return perRead
 	}
 	baseBytes := measureBytesPerRead("small_invalid_tag", 2)
+	if baseBytes > 256 {
+		t.Fatalf("small_invalid_tag: allocated %d bytes/read, want <= 256", baseBytes)
+	}
 	for _, tc := range []struct {
 		name string
 		tag  uint32
@@ -178,6 +187,9 @@ func TestReadBytesNeverStopsOrOverAllocates(t *testing.T) {
 		res := readBytes(optMany, manySV, atMem, 0)
 		if caseTag(optMany, res.bytes()) != 1 {
 			t.Fatalf("many tags: got None, want Some")
+		}
+		if at := binary.LittleEndian.Uint64(atMem.buf); at != tagCount*4 {
+			t.Fatalf("many tags: at = %d after the read, want %d", at, tagCount*4)
 		}
 	})
 	t.Logf("many_tags (%d tags): %.1f allocs/run", tagCount, allocs)
