@@ -147,6 +147,7 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"proved reduction", "sum += ps[i].pos", 1, false},
 		{"some proved checks", "ps[i].pos = other[i].pos", 2, false},
 		{"another proved element", "sum += ps[i].pos\n    }\n    for k in 0..ps.len {\n        for i in 0..ps.len {\n            ps[i].pos = ps[k].pos + 1.0\n        }", 2, false},
+		{"another proved element of a local", "sum += ps[i].pos\n    }\n    arena mem(64) {\n        var local: soa []Row = alloc_zeroed(mut mem, 2)\n        for k in 0..local.len {\n            for i in 0..local.len {\n                local[i].pos = local[k].pos + 1.0\n            }\n        }", 2, false},
 		{"floating sum", "sum += ps[i].pos", 2, false},
 		{"predecessor", "ps[i].pos = ps[i - 1].pos", 2, false},
 		{"mut parameter read", "ps[i].pos += scalar", 2, false},
@@ -199,7 +200,7 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		t.Run(tc.name, func(t *testing.T) {
 			source, end := header, "n"
 			switch tc.name {
-			case "only proved checks", "proved reduction", "some proved checks", "another proved element":
+			case "only proved checks", "proved reduction", "some proved checks", "another proved element", "another proved element of a local":
 				end = "ps.len"
 			case "too many updates with a narrow index":
 				source += "    let narrow: u8 = 0\n"
