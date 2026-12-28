@@ -732,10 +732,11 @@ func TestReplayUsesCopy(t *testing.T) {
 	}
 }
 
-// TestReplayUnreadableCopy checks the stop if the copy cannot be read (19.5).
+// TestReplayUnreadableCopy checks the stop if the copy cannot be read (19.5, 34.6).
 func TestReplayUnreadableCopy(t *testing.T) {
 	t.Parallel()
-	for _, src := range []string{exampleSrc, "fn main() {}\n"} {
+	const attemptClockSrc = "fn tick() -> i64 {\n    return clock_ns()\n}\nfn main() {\n    arena a(64) {\n        let r = attempt(mut a, tick())\n    }\n}\n"
+	for _, src := range []string{exampleSrc, "fn main() {}\n", attemptClockSrc} {
 		rec, err := openRecord(t, src, recordOf(src, ""))
 		if err != nil {
 			t.Fatal(err)
