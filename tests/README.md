@@ -80,7 +80,8 @@ build say `--no-cache` themselves.
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
   test (and the random differential tests) with `--sanitize` (rule 14.10), using
-  a longer per-process timeout.
+  a longer per-process timeout. It skips `TestCompilerStopAgreement` (rule 14.11),
+  which chooses its builds itself, `--sanitize` included, in the runs without it.
 - `CHIDOLI_SANITIZE=address go test ./tests/...` emits C with
   `chidoli build --emit-c` and compiles it with `$CC` (default `clang`), the
   rule 14.9 flags, and `-fsanitize=address` (rules
@@ -203,10 +204,11 @@ byte-type values (all integer types, floats with NaN, infinities and `-0.0`,
 `read_bytes`, and tested with shortened, out-of-range and changed bytes (plus
 `R0504`). Each program runs through `chidoli fmt --check`, `chidoli check --checks`,
 the compiler and the interpreter; every fifth program also runs under `--sanitize`
-and `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset. `TestRandomSavesBytesGenerator`
+and `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset or `0`. `TestRandomSavesBytesGenerator`
 checks determinism and verifies that every construct and stop appears in a sample
-of 64 programs. `TestRandomSavesBytes` follows the same three variables below and
-is skipped with `-short`.
+of 64 programs. `TestRandomSavesBytes` follows the same three variables below,
+is skipped with `-short`, and runs at most 20 programs for counts up to 400 and a
+twentieth of the count above that (`CHIDOLI_RANDOM_ONLY` is not affected).
 
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
