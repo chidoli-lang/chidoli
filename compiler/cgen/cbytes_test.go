@@ -488,7 +488,8 @@ func cases(n int, typ string) string {
 func TestWideByteChunks(t *testing.T) {
 	source := "struct Row {\n" + fields(129, "bool") + "}\n\nstruct Mixed {\n" + fields(128, "bool") + "    last: u8\n}\n\n" +
 		"struct Boundary {\n" + fields(127, "bool") + "    last: Option[u8]\n}\n\n" +
-		"struct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
+		"struct Pair {\n    row: Row\n    last: u8\n}\n\nunion Holder {\n    One(Row)\n}\n\n" +
+		"union Exact {\n" + cases(128, "bool") + "}\n\nunion Value {\n" + cases(129, "bool") + `    Empty
 }
 
 fn main() {
@@ -617,6 +618,10 @@ fn main() {
         assert(at == 258)
 
         clear(mut out)
+        append_bytes(mut out, Exact.X127(true))
+        assert(out.len == 5 and out[0] == 127 and out[4] == 1)
+
+        clear(mut out)
         append_bytes(mut out, Value.X127(true))
         append_bytes(mut out, Value.X128(false))
         append_bytes(mut out, Value.Empty)
@@ -668,12 +673,14 @@ fn main() {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
 	code := out.String()
-	boundary := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\w+)\(chd_bytes \*b, const chdu_Boundary \*s,`).FindAllStringSubmatch(code, -1)
-	if len(boundary) != 1 || strings.Contains(boundary[0][1], "_chunk_") {
-		t.Errorf("want one unsplit byte function for Boundary, got definitions %v", boundary)
-	}
-	if regexp.MustCompile(`(?m)^static bool \(\*const chd_bytes_\w+\[\]\)\(chd_bytes \*, const chdu_Boundary \*,`).MatchString(code) {
-		t.Error("Boundary has a table of parts")
+	for _, name := range []string{"Boundary", "Exact"} {
+		definitions := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\w+)\(chd_bytes \*b, const chdu_`+name+` \*s,`).FindAllStringSubmatch(code, -1)
+		if len(definitions) != 1 || strings.Contains(definitions[0][1], "_chunk_") {
+			t.Errorf("want one unsplit byte function for %s, got definitions %v", name, definitions)
+		}
+		if regexp.MustCompile(`(?m)^static bool \(\*const chd_bytes_\w+\[\]\)\(chd_bytes \*, const chdu_` + name + ` \*,`).MatchString(code) {
+			t.Errorf("%s has a table of parts", name)
+		}
 	}
 	chunks := regexp.MustCompile(`(?m)^static .*noinline\)\) bool (chd_bytes_\d+_(?:row_)?(?:chunk_\d+|tag))\(`).FindAllStringSubmatch(code, -1)
 	if len(chunks) != 9 {

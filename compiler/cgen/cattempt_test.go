@@ -25,15 +25,29 @@ fn main() {
     }
 }
 `
-	var out, retry strings.Builder
-	frames, d, err := (Recording{}).Translate(parse(t, src), "a.chi", false, nil, &out)
+	var out, unoptimized, retry strings.Builder
+	tree := parse(t, src)
+	frames, d, err := (Recording{}).Translate(tree, "a.chi", false, nil, &out)
 	if d != nil || err != nil {
 		t.Fatalf("%v %v", d, err)
+	}
+	marked := map[string]bool{"chdu_run": true}
+	_, d, err = (Recording{}).Translate(tree, "a.chi", false, marked, &unoptimized)
+	if d != nil || err != nil {
+		t.Fatalf("%v %v", d, err)
+	}
+	for _, signature := range []string{"uint8_t *chd_room(chd_snapshot *s,", "void chd_snapshot_part(chd_snapshot *s,"} {
+		if !strings.Contains(out.String(), "\nstatic inline __attribute__((always_inline)) "+signature) {
+			t.Errorf("missing always_inline definition for %s", signature)
+		}
+		if !strings.Contains(unoptimized.String(), "\nstatic __attribute__((noinline)) "+signature) {
+			t.Errorf("missing noinline definition for %s", signature)
+		}
 	}
 	if frames.Costs["chdu_run"] != 256+16+16+16+16+8+512 || len(frames.Inline) != 0 || len(frames.Attempts) != 1 {
 		t.Fatalf("%v %v %v", frames.Costs, frames.Inline, frames.Attempts)
 	}
-	missing, err := WriteStackRetry(strings.NewReader(out.String()), &retry, frames, map[string]bool{"chdu_run": true})
+	missing, err := WriteStackRetry(strings.NewReader(unoptimized.String()), &retry, frames, marked)
 	if missing || err != nil {
 		t.Fatalf("%v %v", missing, err)
 	}
