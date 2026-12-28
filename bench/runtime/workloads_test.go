@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1287,7 +1288,7 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 }
 
 // TestSavesAndBytesBudgetBoundaries checks rule 11.3 stack-budget boundaries
-// for each timed helper in saves_checked.c and bytes_checked.c.
+// for each call of a timed helper in saves_checked.c and bytes_checked.c.
 func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
@@ -1297,6 +1298,7 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 		file   string
 		name   string
 		cost   int
+		calls  int
 		before string
 		reset  string
 	}{
@@ -1304,6 +1306,7 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 			file:   "saves_checked.c",
 			name:   "run_steps",
 			cost:   4326,
+			calls:  1,
 			before: "        if (chd_used + COST_RUN_STEPS > CHD_BUDGET) stop_now();\n",
 			reset:  "        chd_used -= COST_RUN_STEPS;\n",
 		},
@@ -1311,6 +1314,7 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 			file:   "bytes_checked.c",
 			name:   "encode_pass",
 			cost:   368,
+			calls:  2,
 			before: "            if (chd_used + COST_ENCODE_PASS > CHD_BUDGET) stop_now();\n",
 			reset:  "            chd_used -= COST_ENCODE_PASS;\n",
 		},
@@ -1318,29 +1322,39 @@ func TestSavesAndBytesBudgetBoundaries(t *testing.T) {
 			file:   "bytes_checked.c",
 			name:   "decode_pass",
 			cost:   805,
+			calls:  2,
 			before: "            if (chd_used + COST_DECODE_PASS > CHD_BUDGET) stop_now();\n",
 			reset:  "            chd_used -= COST_DECODE_PASS;\n",
 		},
 	} {
-		base := readPatchedWorkloadC(t, tc.file, 16, 0, 1)
-		if !bytes.Contains(base, []byte(tc.before)) {
-			t.Fatalf("%s: missing %q", tc.file, tc.before)
-		}
-		if !bytes.Contains(base, []byte(tc.reset)) {
-			t.Fatalf("%s: missing %q", tc.file, tc.reset)
-		}
+		// Each frame has one of the calls, in turn.
+		base := readPatchedWorkloadC(t, tc.file, 16, 0, tc.calls)
 		constName := "COST_" + strings.ToUpper(tc.name)
 		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
 			constName, tc.cost, constName)
 		checkReturned := fmt.Sprintf("            if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
-		base = bytes.Replace(base, []byte(tc.reset), []byte(tc.reset+checkReturned+"            chd_used = COST_MAIN;\n"), 1)
-		for short, wantExit := range []int{0, 101} {
-			set := fmt.Sprintf("            chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
-			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
-			bin := compileC(t, dir, fmt.Sprintf("%s_%s_%d", strings.TrimSuffix(tc.file, ".c"), tc.name, short), src)
-			if got := runCExitCode(t, bin); got != wantExit {
-				t.Errorf("%s/%s, %d bytes short: exit code = %d, want %d", tc.file, tc.name, short, got, wantExit)
+		for call := range tc.calls {
+			checked := insertAtCall(t, base, tc.reset, call, tc.calls, len(tc.reset), checkReturned+"            chd_used = COST_MAIN;\n")
+			for short, wantExit := range []int{0, 101} {
+				set := fmt.Sprintf("            chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+				src := insertAtCall(t, checked, tc.before, call, tc.calls, 0, set)
+				bin := compileC(t, dir, fmt.Sprintf("%s_%s_%d_%d", strings.TrimSuffix(tc.file, ".c"), tc.name, call, short), src)
+				if got := runCExitCode(t, bin); got != wantExit {
+					t.Errorf("%s/%s, call %d, %d bytes short: exit code = %d, want %d", tc.file, tc.name, call, short, got, wantExit)
+				}
 			}
 		}
 	}
+}
+
+// insertAtCall puts text at an offset from one of the places where line stands
+// in src, which must be want places.
+func insertAtCall(t *testing.T, src []byte, line string, call, want, offset int, text string) []byte {
+	t.Helper()
+	parts := bytes.SplitAfter(src, []byte(line))
+	if len(parts) != want+1 {
+		t.Fatalf("%d places with %q, want %d", len(parts)-1, line, want)
+	}
+	at := len(bytes.Join(parts[:call+1], nil)) - len(line) + offset
+	return slices.Concat(src[:at], []byte(text), src[at:])
 }
