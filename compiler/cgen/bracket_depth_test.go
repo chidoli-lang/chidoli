@@ -14,7 +14,12 @@ import (
 
 // 12.6 and 14.5. Leave exactly enough source bracket depth for each case.
 func TestCStatementBracketDepth(t *testing.T) {
-	const prefix = `struct World {
+	const prefix = `union Choice {
+    A(u8)
+    B
+}
+
+struct World {
     things: Pool[u8]
 }
 
@@ -54,7 +59,7 @@ fn main() {
 		"defer":                 "defer print(n)\nreturn",
 		"defer bytes":           "defer append_bytes(mut out, n)\nreturn",
 		"append_bytes cursor":   "append_bytes(mut out, o)",
-		"read_bytes cursor":     "let value: Option[Option[u8]] = read_bytes(out, mut at)",
+		"read_bytes cursor":     "let value: Option[Choice] = read_bytes(out, mut at)",
 		"return":                "return",
 		"continue":              "for yes {\ncontinue\n}",
 		"none":                  "let value: Option[i64] = None",
