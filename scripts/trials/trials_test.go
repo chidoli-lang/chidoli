@@ -811,10 +811,7 @@ func TestOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { // Only if run leaves it.
-		_ = syscall.Kill(orphan, syscall.SIGKILL)
-		_ = childLeft()
-	}()
+	defer func() { _ = cleanUp("no mark") }() // If run leaves it.
 	above, err := parent(orphan)
 	if ours, unread := descends(orphan); above != os.Getpid() || err != nil || !ours || unread != nil {
 		t.Errorf("the parent of the orphan is %d, errors %v, %v", above, err, unread)
@@ -903,6 +900,14 @@ func TestMemoryOf(t *testing.T) {
 	write(two, "task/7/statm", "100 6 7 6 0 5 0\n")
 	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
 		t.Errorf("without the first thread: %d, error %v; want %d", got, err, 26*page)
+	}
+	write(two, "task/7/statm", "x\n")
+	if got, err := memoryOf("M=1"); got != 20*page || err == nil {
+		t.Errorf("with a thread that cannot be read: %d, error %v; want %d and an error", got, err, 20*page)
+	}
+	write(two, "task/8/statm", "100 6 7 6 0 5 0\n")
+	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
+		t.Errorf("with one of two that can be read: %d, error %v; want %d", got, err, 26*page)
 	}
 	write(two, "statm", "x\n")
 	if got, err := memoryOf("M=1"); got != 20*page || err == nil {

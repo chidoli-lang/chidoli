@@ -390,11 +390,7 @@ func memoryOf(mark string) (int64, error) {
 		resident, err := statm(filepath.Join(proc, strconv.Itoa(pid)))
 		if err == nil && i > 0 && resident == 0 {
 			// If the first thread has ended, only the others show the memory.
-			threads, _ := filepath.Glob(filepath.Join(proc, strconv.Itoa(pid), "task", "*"))
-			for _, thread := range threads {
-				pages, _ := statm(thread)
-				resident = max(resident, pages)
-			}
+			resident, err = memoryOfThreads(filepath.Join(proc, strconv.Itoa(pid), "task"))
 		}
 		if i > 0 && gone(err) {
 			continue // It has ended.
@@ -424,10 +420,13 @@ func killMarked(mark string) (found int, err error) {
 			err = gotten
 			continue
 		}
-		if ours, _ := belongs(pid, mark); ours {
-			if failed := p.Kill(); failed != nil && !errors.Is(failed, os.ErrProcessDone) {
-				err = failed
-			}
+		// Without a handle, as when no file can be opened, Kill would take the number.
+		failed := p.WithHandle(func(uintptr) {})
+		if ours, _ := belongs(pid, mark); ours && failed == nil {
+			failed = p.Kill()
+		}
+		if failed != nil && !errors.Is(failed, os.ErrProcessDone) {
+			err = failed
 		}
 		_ = p.Release()
 	}
@@ -456,6 +455,26 @@ func cleanUp(mark string) error {
 
 // killWait is how long cleanUp waits. Only a test changes it.
 var killWait = 10 * time.Second
+
+// memoryOfThreads reads how many pages the threads of a process share, and
+// returns an error if none shows any and one cannot be read.
+func memoryOfThreads(dir string) (resident int64, err error) {
+	threads, err := os.ReadDir(dir)
+	if gone(err) {
+		err = nil
+	}
+	for _, thread := range threads {
+		pages, unread := statm(filepath.Join(dir, thread.Name()))
+		if unread != nil && !gone(unread) {
+			err = unread
+		}
+		resident = max(resident, pages)
+	}
+	if resident > 0 {
+		return resident, nil
+	}
+	return 0, err
+}
 
 // statm reads how many pages of a process or a thread are in memory.
 func statm(dir string) (resident int64, err error) {
