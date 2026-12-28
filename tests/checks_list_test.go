@@ -51,6 +51,30 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:6:21: bounds check\n",
 		},
 		{
+			// Rule 30.2 item 7, 34.4: mut list passed inside attempt keeps its bounds check.
+			name: "rule_30_2/list_mut_in_attempt",
+			src: "fn shrink(xs: mut List[i32]) -> Result[i32, i32] {\n" +
+				"    clear(mut xs)\n" +
+				"    return Ok(1)\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    arena frame(256) {\n" +
+				"        var xs: List[i32] = alloc_list(mut frame, 4)\n" +
+				"        append(mut xs, 10)\n" +
+				"        append(mut xs, 20)\n" +
+				"        for i in 0..xs.len {\n" +
+				"            let r = attempt(mut frame, shrink(mut xs))\n" +
+				"            match r {\n" +
+				"                Ok(v) {}\n" +
+				"                Err(stop) {}\n" +
+				"            }\n" +
+				"            print(xs[i])\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:17:21: bounds check\n",
+		},
+		{
 			// Rule 11.2, 12.10: handle_at(p, 0) in main reports bounds check at handle_at.
 			name: "rule_11_2/handle_at_in_main",
 			src: "fn main() {\n" +

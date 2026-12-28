@@ -1182,6 +1182,25 @@ func (c *checker) isImmutableAssignTarget(target Expr, tTyp *Type) bool {
 	return ok && id.IsGlobal
 }
 
+func exprFirstPos(e Expr) Pos {
+	for {
+		switch x := e.(type) {
+		case *ParenExpr:
+			return x.Pos
+		case *BinaryExpr:
+			e = x.Left
+		case *FieldExpr:
+			e = x.Base
+		case *IndexExpr:
+			e = x.Base
+		case *QuestionExpr:
+			e = x.Operand
+		default:
+			return exprPos(e)
+		}
+	}
+}
+
 func exprPos(e Expr) Pos {
 	for {
 		switch x := e.(type) {
@@ -2253,7 +2272,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		}
 		inner, ok := args[1].(*CallExpr)
 		if !ok {
-			pos := exprPos(args[1])
+			pos := exprFirstPos(args[1])
 			failf("E4036: attempt() second argument must be a call at %d:%d", pos.Line, pos.Col)
 		}
 		resTyp := c.checkCall(inner, nil)

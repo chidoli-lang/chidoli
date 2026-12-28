@@ -1,0 +1,10 @@
+// rule: 34.1
+// expect: run
+// stdout:
+// 1
+// end
+
+fn main() {
+    let s = Stop{code: 1}
+    print(s.code)
+}
