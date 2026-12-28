@@ -2,6 +2,7 @@ package interp
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -323,15 +324,15 @@ func TestSavesPlaceLayoutAndTypeSize(t *testing.T) {
 	pos := Pos{Line: 1, Col: 1}
 	pU8 := ev.allocPool(ar, 3, TypeU8, pos)
 	layoutU8 := computeSavesPlaceLayout(NewPoolType(TypeU8), []*poolObj{pU8})
-	if layoutU8.valueSize != 40 || layoutU8.placeSize != 88 {
-		t.Fatalf("Saves[Pool[u8](3)] layout = (val=%d, place=%d), want (40, 88)", layoutU8.valueSize, layoutU8.placeSize)
+	if layoutU8.placeSize != 88 || len(layoutU8.rowsOff) != 1 || layoutU8.rowsOff[0] != 80 {
+		t.Fatalf("Saves[Pool[u8](3)] layout = (place=%d, rowsOff=%v), want (88, [80])", layoutU8.placeSize, layoutU8.rowsOff)
 	}
 
 	// 32.3: Pool[i64] cap 0 -> place size 40 + 0 + 0 = 40.
 	pZero := ev.allocPool(ar, 0, TypeI64, pos)
 	layoutZero := computeSavesPlaceLayout(NewPoolType(TypeI64), []*poolObj{pZero})
-	if layoutZero.valueSize != 40 || layoutZero.placeSize != 40 {
-		t.Fatalf("Saves[Pool[i64](0)] layout = (val=%d, place=%d), want (40, 40)", layoutZero.valueSize, layoutZero.placeSize)
+	if layoutZero.placeSize != 40 || len(layoutZero.rowsOff) != 1 || layoutZero.rowsOff[0] != 40 {
+		t.Fatalf("Saves[Pool[i64](0)] layout = (place=%d, rowsOff=%v), want (40, [40])", layoutZero.placeSize, layoutZero.rowsOff)
 	}
 }
 
@@ -896,5 +897,319 @@ fn main() {
 				t.Fatalf("stop = %+v, want %s", stop, tc.wantStop)
 			}
 		})
+	}
+}
+
+func TestAllocSavesZeroPlacesNoWorldMemory(t *testing.T) {
+	// A Saves with 0 places keeps no host memory proportional to the
+	// world (layout.rowsOff and poolIDs are nil), and still stops with R0201
+	// on save/restore (32.3).
+	const numPools = 4096
+	st, ps := makeWidePoolStruct(numPools)
+	ar := &arenaObj{capacity: 64}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 64)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+
+	s := ev.allocSaves(ar, st, ps, 0, pos)
+	if s.count != 0 || s.layout.rowsOff != nil || s.poolIDs != nil || s.places != nil {
+		t.Fatalf("zero-place saves retained host memory: count=%d rowsOff=%d poolIDs=%d places=%d",
+			s.count, len(s.layout.rowsOff), len(s.poolIDs), len(s.places))
+	}
+	if got := catchStop(func() { ev.saveWorld(s, Value{u: 0}, true, ps, pos) }); got == nil || got.Code != "R0201" {
+		t.Fatalf("save on 0-place saves = %+v, want R0201", got)
+	}
+	if got := catchStop(func() { ev.restoreWorld(ps, s, Value{u: 0}, true, pos) }); got == nil || got.Code != "R0201" {
+		t.Fatalf("restore on 0-place saves = %+v, want R0201", got)
+	}
+
+	// The world is checked with 0 places too.
+	expectInternal(t, "0 places of a world that is not there", "pool", func() {
+		ev.allocSaves(ar, st, (*poolStructObj)(nil), 0, pos)
+	})
+
+	allocs := testing.AllocsPerRun(50, func() {
+		ar.used = 0
+		_ = ev.allocSaves(ar, st, ps, 0, pos)
+	})
+	if allocs > 2 {
+		t.Fatalf("allocSaves(..., 0) for %d pools allocated %.1f allocs/run, want <= 2", numPools, allocs)
+	}
+}
+
+func TestSavesReuseTablesOnSaveAndRestore(t *testing.T) {
+	// Repeated save and restore into an already-sized place reuse
+	// pool tables instead of reallocating them each time.
+	const elems = 4096
+	ar := &arenaObj{capacity: 1 << 20}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, ar.capacity)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+
+	p := ev.allocPool(ar, elems, TypeI64, pos)
+	for i := range elems {
+		p.insert(Value{u: uint64(i)}, pos)
+	}
+	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+	ev.saveWorld(s, Value{u: 0}, true, p, pos)
+
+	allocs := testing.AllocsPerRun(50, func() {
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+	})
+	if allocs > 2 {
+		t.Fatalf("steady-state save+restore (%d elems) allocated %.1f allocs/run, want <= 2", elems, allocs)
+	}
+
+	// Same for a multi-pool struct.
+	st, ps := makeWidePoolStruct(8)
+	for i := range 8 {
+		ps.poolAt(i).insert(Value{u: uint64(i)}, pos)
+	}
+	ss := ev.allocSaves(ar, st, ps, 1, pos)
+	ev.saveWorld(ss, Value{u: 0}, true, ps, pos)
+	structAllocs := testing.AllocsPerRun(50, func() {
+		ev.saveWorld(ss, Value{u: 0}, true, ps, pos)
+		ev.restoreWorld(ps, ss, Value{u: 0}, true, pos)
+	})
+	if structAllocs > 2 {
+		t.Fatalf("steady-state pool-struct save+restore allocated %.1f allocs/run, want <= 2", structAllocs)
+	}
+}
+
+func TestSavesIsolationAfterReuse(t *testing.T) {
+	t.Parallel()
+
+	// Reusing slice storage on save and restore must never alias
+	// backing arrays between the world and a place, or between two places,
+	// including after restore, after a discarded attempt (34.5), and across
+	// pools that shrank and grew.
+	t.Run("shrink_grow_and_cross_place", func(t *testing.T) {
+		t.Parallel()
+		ar := &arenaObj{capacity: 1 << 16}
+		ar.mem = &memObj{arena: ar, buf: make([]byte, ar.capacity)}
+		ev := &evaluator{}
+		pos := Pos{Line: 1, Col: 1}
+		optI64 := NewOptionType(TypeI64)
+
+		p := ev.allocPool(ar, 32, TypeI64, pos)
+		s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 2, pos)
+
+		// Grow to 16 elements, remove even ones -> non-empty freeStack.
+		hs := make([]Value, 16)
+		for i := range 16 {
+			hs[i] = p.insert(Value{u: uint64(100 + i)}, pos)
+		}
+		for i := 0; i < 16; i += 2 {
+			p.remove(hs[i], optI64)
+		}
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+		snap0 := snapshotPool(p)
+
+		// Shrink down to 2 elements and save in place 1.
+		for i := 1; i < 12; i += 2 {
+			p.remove(hs[i], optI64)
+		}
+		ev.saveWorld(s, Value{u: 1}, true, p, pos)
+		snap1 := snapshotPool(p)
+
+		// Place 0 still holds the first state.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if p.length != snap0.length || !slices.Equal(p.slots, snap0.slots) ||
+			!slices.Equal(p.rowToSlot, snap0.rowToSlot) || !slices.Equal(p.freeStack, snap0.freeStack) {
+			t.Fatalf("place 0 corrupted by world mutation or save(1)")
+		}
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+
+		// Grow past 16 (to 24 live elements) and mutate further.
+		for i := range 22 {
+			p.insert(Value{u: uint64(500 + i)}, pos)
+		}
+		// Overwrite place 0 with the larger state, then verify place 1 is intact.
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+		snap0Big := snapshotPool(p)
+
+		// Restore place 1 (shrinks p's tables in place), mutate p, and verify
+		// place 1 still holds snap1 and place 0 still holds snap0Big.
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+		if p.length != snap1.length || !slices.Equal(p.slots, snap1.slots) ||
+			!slices.Equal(p.rowToSlot, snap1.rowToSlot) || !slices.Equal(p.freeStack, snap1.freeStack) {
+			t.Fatalf("after restore(1): len=%d slots=%d rowToSlot=%d free=%d, want %d/%d/%d/%d",
+				p.length, len(p.slots), len(p.rowToSlot), len(p.freeStack),
+				snap1.length, len(snap1.slots), len(snap1.rowToSlot), len(snap1.freeStack))
+		}
+		// Mutate world after restore(1) — must not show in place 1 or place 0.
+		hNew := p.insert(Value{u: 999}, pos)
+		p.remove(hs[15], optI64)
+		p.remove(hNew, optI64)
+
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+		if p.length != snap1.length || !slices.Equal(p.slots, snap1.slots) ||
+			!slices.Equal(p.rowToSlot, snap1.rowToSlot) || !slices.Equal(p.freeStack, snap1.freeStack) {
+			t.Fatalf("place 1 corrupted by world mutation after restore")
+		}
+		if row, _, ok := p.lookupHandle(hs[15]); !ok || p.readRow(row).u != 115 {
+			t.Fatalf("hs[15] missing or wrong after second restore(1)")
+		}
+
+		// Restore place 0 (grows p back to 24 elements) and verify intact.
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if p.length != snap0Big.length || !slices.Equal(p.slots, snap0Big.slots) ||
+			!slices.Equal(p.rowToSlot, snap0Big.rowToSlot) || !slices.Equal(p.freeStack, snap0Big.freeStack) {
+			t.Fatalf("place 0 corrupted by place 1 restore/mutation")
+		}
+
+		// Overwrite place 0 again with a smaller state (shrinks place 0's reused
+		// slices), mutate world, then restore place 0 and check it did not alias.
+		ev.restoreWorld(p, s, Value{u: 1}, true, pos)
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+		p.insert(Value{u: 777}, pos)
+		p.remove(hs[13], optI64)
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
+		if p.length != snap1.length || !slices.Equal(p.slots, snap1.slots) ||
+			!slices.Equal(p.rowToSlot, snap1.rowToSlot) || !slices.Equal(p.freeStack, snap1.freeStack) {
+			t.Fatalf("shrunk place 0 corrupted by subsequent world mutation")
+		}
+	})
+
+	t.Run("after_discarded_attempt", func(t *testing.T) {
+		t.Parallel()
+		src := `struct World {
+    items: Pool[i64]
+    step: i64
+}
+
+fn fail_mutate(w: mut World, s: mut Saves[World], h0: Handle[i64]) -> Result[i64, i64] {
+    // Mutate both places and the world, then discard via Err.
+    restore(mut w, s, 0)
+    let dead = remove(mut w.items, h0)
+    let extra = insert(mut w.items, 999)
+    w.step = 99
+    save(mut s, 0, w)
+    save(mut s, 1, w)
+    return Err(1)
+}
+
+fn main() {
+    arena a(4096) {
+        var w = World{items: alloc_pool(mut a, 8), step: 1}
+        var s: Saves[World] = alloc_saves(mut a, w, 2)
+        let h0 = insert(mut w.items, 10)
+        let h1 = insert(mut w.items, 20)
+        save(mut s, 0, w)
+
+        // Shrink and save in place 1.
+        let r0 = remove(mut w.items, h0)
+        w.step = 2
+        save(mut s, 1, w)
+
+        // Grow again before the attempt.
+        let h2 = insert(mut w.items, 30)
+        let h3 = insert(mut w.items, 40)
+        w.step = 3
+
+        let res = attempt(mut a, fail_mutate(mut w, mut s, h0))
+
+        // World must still be at step 3 with h1, h2, h3.
+        print(w.step)
+        print(w.items.rows.len)
+
+        // Mutate world now; must not affect places 0 or 1 restored from attempt.
+        let r2 = remove(mut w.items, h2)
+        let h4 = insert(mut w.items, 50)
+        w.step = 4
+
+        // Place 0 must still have step 1 with h0=10, h1=20.
+        restore(mut w, s, 0)
+        print(w.step)
+        print(w.items.rows.len)
+        match get(w.items, h0) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        // Mutate after restore(0) and save into place 0; place 1 must stay step 2 with only h1=20.
+        let h5 = insert(mut w.items, 60)
+        w.step = 5
+        save(mut s, 0, w)
+
+        restore(mut w, s, 1)
+        print(w.step)
+        print(w.items.rows.len)
+        match get(w.items, h1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}
+`
+		out, stop := runPoolProg(t, src, 0, 1)
+		want := "3\n3\n1\n2\n10\n2\n1\n20\n"
+		if stop != nil || out != want {
+			t.Fatalf("after discarded attempt: out=%q stop=%+v, want %q and nil", out, stop, want)
+		}
+	})
+}
+
+func makeWidePoolStruct(numPools int) (*Type, *poolStructObj) {
+	ar := &arenaObj{capacity: int64(numPools)*64 + 4096}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, ar.capacity)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	poolTyp := NewPoolType(TypeU8)
+	fields := make([]StructField, numPools)
+	pools := make([]*poolObj, numPools)
+	for i := range numPools {
+		fields[i] = StructField{Name: fmt.Sprintf("p%d", i), Type: poolTyp}
+		pools[i] = ev.allocPool(ar, 1, TypeU8, pos)
+	}
+	st := ComputeStructLayout("WideWorld", fields)
+	ps := &poolStructObj{
+		typ:   st,
+		mem:   &memObj{buf: make([]byte, st.Size)},
+		pools: pools,
+	}
+	return st, ps
+}
+
+func BenchmarkAllocSavesZeroPlaces(b *testing.B) {
+	const numPools = 4096
+	st, ps := makeWidePoolStruct(numPools)
+	ar := &arenaObj{capacity: 64}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 64)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		ar.used = 0
+		_ = ev.allocSaves(ar, st, ps, 0, pos)
+	}
+}
+
+func BenchmarkSaveRestorePool16K(b *testing.B) {
+	const elems = 16384
+	ar := &arenaObj{capacity: 1 << 20}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, ar.capacity)}
+	ev := &evaluator{}
+	pos := Pos{Line: 1, Col: 1}
+	p := ev.allocPool(ar, elems, TypeI64, pos)
+	for i := range elems {
+		p.insert(Value{u: uint64(i)}, pos)
+	}
+	s := ev.allocSaves(ar, NewPoolType(TypeI64), p, 1, pos)
+	ev.saveWorld(s, Value{u: 0}, true, p, pos)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		ev.saveWorld(s, Value{u: 0}, true, p, pos)
+		ev.restoreWorld(p, s, Value{u: 0}, true, pos)
 	}
 }

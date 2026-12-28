@@ -18,139 +18,143 @@ func isNaN64Bits(b uint64) bool {
 	return (b&0x7ff0000000000000) == 0x7ff0000000000000 && (b&0x000fffffffffffff) != 0
 }
 
-// writeTypeBytes walks a byte type to count (when dst == nil) or write (when
-// dst != nil) the canonical byte representation of the value at src[off:] (33.1).
-func writeTypeBytes(typ *Type, src []byte, off int64, dst []byte) int64 {
+type byteWriter struct {
+	dst   []byte
+	limit int64
+}
+
+func (w *byteWriter) canFit(n int64) bool {
+	return n <= w.limit-int64(len(w.dst))
+}
+
+// writeType walks a byte type once, appending the canonical byte representation
+// of the value at src[off:] to w.dst without exceeding w.limit (33.1).
+func (w *byteWriter) writeType(typ *Type, src []byte, off int64) bool {
 	switch typ.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64:
-		if dst != nil {
-			copy(dst[:typ.Size], src[off:off+typ.Size])
+		if !w.canFit(typ.Size) {
+			return false
 		}
-		return typ.Size
+		w.dst = append(w.dst, src[off:off+typ.Size]...)
+		return true
 
 	case TyF32:
-		if dst != nil {
-			bits := binary.LittleEndian.Uint32(src[off : off+4])
-			if isNaN32Bits(bits) {
-				bits = canonNaN32
-			}
-			binary.LittleEndian.PutUint32(dst[:4], bits)
+		if !w.canFit(4) {
+			return false
 		}
-		return 4
+		bits := binary.LittleEndian.Uint32(src[off : off+4])
+		if isNaN32Bits(bits) {
+			bits = canonNaN32
+		}
+		w.dst = binary.LittleEndian.AppendUint32(w.dst, bits)
+		return true
 
 	case TyF64:
-		if dst != nil {
-			bits := binary.LittleEndian.Uint64(src[off : off+8])
-			if isNaN64Bits(bits) {
-				bits = canonNaN64
-			}
-			binary.LittleEndian.PutUint64(dst[:8], bits)
+		if !w.canFit(8) {
+			return false
 		}
-		return 8
+		bits := binary.LittleEndian.Uint64(src[off : off+8])
+		if isNaN64Bits(bits) {
+			bits = canonNaN64
+		}
+		w.dst = binary.LittleEndian.AppendUint64(w.dst, bits)
+		return true
 
 	case TyBool:
-		if dst != nil {
-			if src[off] != 0 {
-				dst[0] = 1
-			} else {
-				dst[0] = 0
-			}
+		if !w.canFit(1) {
+			return false
 		}
-		return 1
+		if src[off] != 0 {
+			w.dst = append(w.dst, 1)
+		} else {
+			w.dst = append(w.dst, 0)
+		}
+		return true
 
 	case TyDistinct:
-		return writeTypeBytes(typ.Base, src, off, dst)
+		return w.writeType(typ.Base, src, off)
 
 	case TyStruct:
-		var total int64
 		for _, f := range typ.Fields {
-			var sub []byte
-			if dst != nil {
-				sub = dst[total:]
+			if !w.writeType(f.Type, src, off+f.Offset) {
+				return false
 			}
-			total += writeTypeBytes(f.Type, src, off+f.Offset, sub)
 		}
-		return total
+		return true
 
 	case TyArray:
 		if typ.Len == 0 {
-			return 0
+			return true
 		}
 		if p := typ.Elem.Prim(); p.Kind == TyU8 || p.Kind == TyI8 {
-			if dst != nil {
-				copy(dst[:typ.Len], src[off:off+typ.Len])
+			if !w.canFit(typ.Len) {
+				return false
 			}
-			return typ.Len
+			w.dst = append(w.dst, src[off:off+typ.Len]...)
+			return true
 		}
-		var total int64
 		elemSize := typ.Elem.Size
 		for i := int64(0); i < typ.Len; i++ {
-			var sub []byte
-			if dst != nil {
-				sub = dst[total:]
+			if !w.writeType(typ.Elem, src, off+i*elemSize) {
+				return false
 			}
-			total += writeTypeBytes(typ.Elem, src, off+i*elemSize, sub)
 		}
-		return total
+		return true
 
 	case TySoaArray:
 		if typ.Len == 0 {
-			return 0
+			return true
 		}
 		elem := typ.Elem
 		l := elem.getSoaLayout()
 		pad := elem.soaPadFor(l, alignRem(typ.Len))
-		var total int64
 		for i := int64(0); i < typ.Len; i++ {
 			for fi, f := range elem.Fields {
 				fOff := off + l.colOffset(pad, typ.Len, fi) + i*f.Type.Size
-				var sub []byte
-				if dst != nil {
-					sub = dst[total:]
+				if !w.writeType(f.Type, src, fOff) {
+					return false
 				}
-				total += writeTypeBytes(f.Type, src, fOff, sub)
 			}
 		}
-		return total
+		return true
 
 	case TyUnion, TyOption, TyResult:
+		if !w.canFit(4) {
+			return false
+		}
 		tag := caseTag(typ, src[off:off+4])
-		if dst != nil {
-			binary.LittleEndian.PutUint32(dst[:4], uint32(tag))
-		}
-		total := int64(4)
+		w.dst = binary.LittleEndian.AppendUint32(w.dst, uint32(tag))
 		if pt := typ.Cases[tag].Payload; pt != nil {
-			var sub []byte
-			if dst != nil {
-				sub = dst[4:]
-			}
-			total += writeTypeBytes(pt, src, off+typ.PayloadOff, sub)
+			return w.writeType(pt, src, off+typ.PayloadOff)
 		}
-		return total
+		return true
 
 	case TyF32x4, TyF32x8:
-		if dst != nil {
-			for i := int64(0); i < typ.Len; i++ {
-				bits := binary.LittleEndian.Uint32(src[off+i*4 : off+i*4+4])
-				if isNaN32Bits(bits) {
-					bits = canonNaN32
-				}
-				binary.LittleEndian.PutUint32(dst[i*4:i*4+4], bits)
-			}
+		need := typ.Len * 4
+		if !w.canFit(need) {
+			return false
 		}
-		return typ.Len * 4
+		for i := int64(0); i < typ.Len; i++ {
+			bits := binary.LittleEndian.Uint32(src[off+i*4 : off+i*4+4])
+			if isNaN32Bits(bits) {
+				bits = canonNaN32
+			}
+			w.dst = binary.LittleEndian.AppendUint32(w.dst, bits)
+		}
+		return true
 
 	case TyBoolx4, TyBoolx8:
-		if dst != nil {
-			for i := int64(0); i < typ.Len; i++ {
-				if binary.LittleEndian.Uint32(src[off+i*4:off+i*4+4]) != 0 {
-					dst[i] = 1
-				} else {
-					dst[i] = 0
-				}
+		if !w.canFit(typ.Len) {
+			return false
+		}
+		for i := int64(0); i < typ.Len; i++ {
+			if binary.LittleEndian.Uint32(src[off+i*4:off+i*4+4]) != 0 {
+				w.dst = append(w.dst, 1)
+			} else {
+				w.dst = append(w.dst, 0)
 			}
 		}
-		return typ.Len
+		return true
 
 	default:
 		panic(fmt.Sprintf("unexpected byte type kind %d", typ.Kind))
@@ -312,13 +316,29 @@ func readTypeBytes(typ *Type, src []byte, pos int64, dst []byte, dstOff int64) (
 func appendBytes(lh *listHeader, vTyp *Type, vMem *memObj, vOff int64, pos Pos) {
 	checkArena(lh.mem)
 	checkArena(vMem)
-	n := writeTypeBytes(vTyp, vMem.buf, vOff, nil)
-	if n > lh.capacity-lh.length {
+	room := lh.capacity - lh.length
+	if vTyp.Size <= room {
+		// 33.1: a value never has more bytes than its type's size, so it is
+		// guaranteed to fit; write directly in a single walk.
+		start := lh.off + lh.length
+		w := byteWriter{
+			dst:   lh.mem.buf[start : start : start+room],
+			limit: room,
+		}
+		if !w.writeType(vTyp, vMem.buf, vOff) {
+			internalf("a value has more bytes than the size of its type")
+		}
+		lh.length += int64(len(w.dst))
+		return
+	}
+	w := byteWriter{limit: room}
+	if !w.writeType(vTyp, vMem.buf, vOff) {
 		stopf("R0504", pos, "append_bytes to list without enough room")
 	}
-	if n > 0 {
-		writeTypeBytes(vTyp, vMem.buf, vOff, lh.mem.buf[lh.off+lh.length:lh.off+lh.length+n])
-		lh.length += n
+	if len(w.dst) > 0 {
+		start := lh.off + lh.length
+		copy(lh.mem.buf[start:start+int64(len(w.dst))], w.dst)
+		lh.length += int64(len(w.dst))
 	}
 }
 

@@ -294,8 +294,7 @@ func (ev *evaluator) execAttempt(ins instr) {
 		case TyPool:
 			po := slot.ref.(*poolObj)
 			checkPool(po)
-			layout := computeSavesPlaceLayout(pt, []*poolObj{po})
-			if !addPart(uint64(layout.placeSize)) {
+			if !addPart(uint64(savesPlaceSize(pt, []*poolObj{po}))) {
 				stopf("R0503", ins.extra.pos, "arena out of space")
 			}
 			snaps = append(snaps, attemptSnapshot{
@@ -378,8 +377,7 @@ func (ev *evaluator) execAttempt(ins instr) {
 		case TyStruct:
 			if pt.IsPoolStruct {
 				ps, pools := ev.extractWorldPools(pt, slot.ref)
-				layout := computeSavesPlaceLayout(pt, pools)
-				if !addPart(uint64(layout.placeSize)) {
+				if !addPart(uint64(savesPlaceSize(pt, pools))) {
 					stopf("R0503", ins.extra.pos, "arena out of space")
 				}
 				poolSnaps := make([]attemptPoolSnap, len(pools))
