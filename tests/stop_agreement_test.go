@@ -257,6 +257,8 @@ func runCutReplayAgreement(t *testing.T, bin, relPath string, raw []byte, hdr te
 			t.Fatalf("%s: wantCut.caught (%d) exceeds header caught count (%d)", relPath, wantCut.caught, len(hdr.caught))
 		}
 		cutHdr.caught = hdr.caught[:wantCut.caught]
+	} else if _, cName := cutBeforeFirstCall(string(recRaws[0])); cName != "" {
+		return fmt.Errorf("%s: the record has a call of %s, but the program is not in firstExternCalls (15.3)", relPath, cName)
 	}
 	fullRuns := make([]stopRun, 0, len(configs))
 	cutRuns := make([]stopRun, 0, len(configs))
@@ -727,6 +729,21 @@ exit 2
 		if err := runCutReplayAgreement(t, bin, relPath, raw, hdr, firstExternCall{}, false, configs); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+	})
+
+	t.Run("unlisted_call_fails", func(t *testing.T) {
+		t.Parallel()
+		calling := filepath.Join(t.TempDir(), "fake-stop-call")
+		withCall := strings.Replace(script, `program 00\n`, `program 00\ncall abs 1\n`, 1)
+		syscall.ForkLock.RLock()
+		err := os.WriteFile(calling, []byte(withCall), 0o755)
+		syscall.ForkLock.RUnlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs := []compilerConfig{{name: "clang", cc: "fake-clang", sanitize: sanitizeNone, timeout: processTimeout}}
+		err = runCutReplayAgreement(t, calling, relPath, raw, hdr, firstExternCall{}, false, configs)
+		checkErrSubstr(t, err, "not in firstExternCalls")
 	})
 
 	t.Run("replay_stderr_mismatch_fails", func(t *testing.T) {

@@ -1,13 +1,14 @@
-// rule: 34.5, 10.4
+// rule: 34.5, 10.4, 10.10
 // expect: run
-// caught: stop R0301 line 17 column 5
-// caught: stop R0301 line 25 column 5
+// caught: stop R0301 line 18 column 5
+// caught: stop R0301 line 26 column 5
 // stdout:
 // 1000
 // 301
 // 2000
 // 301
 // 2000
+// false
 // false
 // end
 
@@ -24,6 +25,11 @@ fn stopping2(a: mut Arena, n: i64) -> i64 {
     let h = insert(mut p, n)
     assert(false)
     return t
+}
+
+fn discarded(a: mut Arena) -> Result[i64, Handle[i64]] {
+    var p: Pool[i64] = alloc_pool(mut a, 2)
+    return Err(insert(mut p, 1))
 }
 
 fn main() {
@@ -55,6 +61,25 @@ fn main() {
             var p2: Pool[i64] = alloc_pool(mut w, 2)
             let h2 = insert(mut p2, 1)
             print(h1 == h2)
+            // The first handles of two new pools differ only in the pool id. The
+            // id given in the discarded attempt must not be given again.
+            match attempt(mut att, discarded(mut w)) {
+                Ok(res) {
+                    match res {
+                        Ok(v) {
+                            print(v)
+                        }
+                        Err(h3) {
+                            var p4: Pool[i64] = alloc_pool(mut w, 2)
+                            let h4 = insert(mut p4, 1)
+                            print(h3 == h4)
+                        }
+                    }
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
         }
     }
 }

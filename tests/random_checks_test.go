@@ -1649,7 +1649,8 @@ func TestPredeclaredNamesMatchSpec(t *testing.T) {
 
 // predeclaredDecls returns the names that src declares and that are predeclared.
 // Field names in struct declarations and labels in struct literals are allowed
-// to be predeclared names (rules 2.6, 4.5, 15.5) and are not reported.
+// to be predeclared names (rules 2.6, 4.1, 15.5) and are not reported. Names in
+// the arms of a match (2.6) are not looked at.
 func predeclaredDecls(src string) []string {
 	raw := []byte(src)
 	var toks []string
@@ -1750,6 +1751,16 @@ func TestPredeclaredDecls(t *testing.T) {
 			name: "fn_params_and_locals_caught",
 			src:  "fn f(put: i64, get: mut i64) {\n    let attempt = 1\n}\n",
 			want: []string{"put", "get", "attempt"},
+		},
+		{
+			name: "type_and_extern_params_caught",
+			src:  "extern \"abs\" fn absolute(get: i32) -> i32\n\nfn f[Stop](x: [2]i64) {\n}\n",
+			want: []string{"get", "Stop"},
+		},
+		{
+			name: "comments_and_strings_ignored",
+			src:  "fn main() {\n    // let put = 1\n    print(\"let get\")\n}\n",
+			want: nil,
 		},
 	}
 	for _, tc := range cases {
