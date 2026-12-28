@@ -1925,10 +1925,8 @@ func TestRandomSavesBytes(t *testing.T) {
 			if err := checkSavesBytesRun("interp", iRes, fn, p); err != nil {
 				t.Fatalf("interp vs model\nreproduce: %s\n%v\nprogram:\n%s", repro, err, p.src)
 			}
-			if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
-				normalizeStderrFirstLine(cRes.stderr) != normalizeStderrFirstLine(iRes.stderr) {
-				t.Fatalf("compiler vs interp mismatch\nreproduce: %s\ncompiler: exit=%d stderr[1]=%q\ninterp:   exit=%d stderr[1]=%q",
-					repro, cRes.exitCode, firstLine(cRes.stderr), iRes.exitCode, firstLine(iRes.stderr))
+			if err := compareRandomRuns(cRes, iRes, fn); err != nil {
+				t.Fatalf("compiler vs interp\nreproduce: %s\n%v", repro, err)
 			}
 
 			// Run a deterministic subset under both UBSan (--sanitize) and ASan
@@ -1953,9 +1951,9 @@ func TestRandomSavesBytes(t *testing.T) {
 					if err := checkSavesBytesRun("compiler/"+sr.name, sRes, fn, p); err != nil {
 						t.Fatalf("%s vs model\nreproduce: %s\n%v\nprogram:\n%s", sr.name, repro, err, p.src)
 					}
-					if firstLine(sRes.stderr) != firstLine(cRes.stderr) {
-						t.Fatalf("%s vs compiler stderr[1] mismatch (14.11)\nreproduce: %s\ncompiler: %q\n%s: %q",
-							sr.name, repro, firstLine(cRes.stderr), sr.name, firstLine(sRes.stderr))
+					if sRes.stderr != cRes.stderr {
+						t.Fatalf("%s vs compiler stderr mismatch (14.11)\nreproduce: %s\ncompiler: %q\n%s: %q",
+							sr.name, repro, cRes.stderr, sr.name, sRes.stderr)
 					}
 				}
 			}
