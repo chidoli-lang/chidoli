@@ -1,7 +1,6 @@
 # Workflow
 
-**Tests and CI decide pass or fail, not an AI.** A human does only three
-things:
+**Tests and CI decide pass or fail, not an AI.** A human does only this:
 
 1. Fixing the syntax.
 2. Accepting a version as complete.
@@ -262,7 +261,8 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes these *covered* `needs-human`
-  issues: a decision issue, workflow review, `change-request` or `question`;
+  issues: a decision issue, workflow review, `change-request` or `question`,
+  and a codebase review [as its rules say](codebase-review.md#how-it-ends);
   never the digest, an `escalated` issue, a failed run, or one asking to
   confirm syntax, accept a version or move an issue's milestone (closing
   never does those, nor waives a review). With `ready-for-human` it posts a
@@ -554,8 +554,7 @@ specification".
 
 ### Keeping documents small
 
-- **One fact in one place.** Other files link to it by path and section
-  number; they do not copy it.
+- **One fact in one place.** Other files link to it by path and section.
 - **Size limits.** [`scripts/check-docs.sh`](../scripts/check-docs.sh) fails
   when a file grows past its limit.
 - **Archive per version.** When a version is accepted, its rows in
@@ -590,8 +589,8 @@ specification".
 - **A time budget.** Five minutes is the target for a pull-request run;
   when runs regularly take longer, the slow job is split or moved to a
   later tier. Ten minutes is the hard limit for one job, except 20 for the nightly
-  compile time and 60 for [trials](fault-trials.md). A new push to a pull
-  request cancels the run it replaces.
+  compile time and 60 for [trials](fault-trials.md). A new push
+  cancels the run it replaces.
 
 ### Other limits
 
@@ -605,7 +604,7 @@ specification".
   order of execution or the machine. A test that fails only sometimes is
   fixed or removed first, before any other work on its role.
 - **Cost record.** `scripts/run-agent.sh` appends one line per run to
-  `~/.local/state/chidoli/runs.tsv`, outside the repository.
+  `~/.local/state/chidoli/runs.tsv`.
 
 ## Interventions
 
