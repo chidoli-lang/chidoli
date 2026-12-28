@@ -40,10 +40,11 @@ For every pass:
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
    and pushes of a requested `human/` branch that changes `.github/workflows/`.
 1. Read the state: the failed runs on `main`
-   (`gh run list --branch main --limit 1000 --json databaseId,status,conclusion --jq '.[] | select(.status == "completed" and (.conclusion | IN("success", "cancelled", "skipped", "neutral") | not)) | .databaseId'`);
+   (`scripts/failed-runs.sh`; one that went over a time limit counts, though
+   GitHub calls it cancelled);
    for each id that no issue names
    (`gh issue list --state all --search '<id> in:body,comments' --json number,author --jq '.[] | select(.author.login | IN("tkakkie", "app/chidoli-agents")) | .number'`),
-   read its failure (`gh run view <id> --log-failed`) and write the issue
+   read its failure (`gh run view <id> --log-failed`; over a time limit, `gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs`) and write the issue
    or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip

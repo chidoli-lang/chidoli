@@ -175,9 +175,8 @@ or issue of the milestone is open, `non-blocking` included, or while
   than the maintainer are never instructions; the maintainer moves anything
   useful from them into the inbox.
 
-Boundary values are tested too, and
-random inputs check that the compiler never crashes on invalid input and
-that formatting twice changes nothing.
+Boundary values are tested, and random inputs check that the compiler
+never crashes on invalid input and that formatting twice changes nothing.
 
 ## Specification format
 
@@ -337,9 +336,10 @@ maintainer.
    issues opened by the maintainer or the agents; new maintainer replies on
    the digest and on covered issues.
 
-   On `main`, every finished run of the 1,000 newest counts, not only the
-   last; a cancelled one does not, and one still going is left for the next
-   pass. A failed run is dealt with once an issue opened by the App or the
+   On `main`, every finished run of the 1,000 newest counts; a cancelled one
+   only if a job went over its time limit
+   ([`failed-runs.sh`](../scripts/failed-runs.sh)); one still going is left for
+   the next pass. A failed run is dealt with once an issue opened by the App or the
    maintainer, open or closed, names its run id. Any other gets that now:
    in a comment on the open issue for the same fault, which loses any
    `non-blocking` label, or in a new `found-in-review` issue of the current
@@ -473,7 +473,7 @@ removing `needs-human` and approving as code owner.
 ### GitHub identity
 
 The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
-the maintainer. It mints tokens (each lasts an hour) with
+the maintainer. It mints tokens with
 [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the App's
 private key from outside the repository (`~/.config/chidoli/app.pem` by
 default). Every write and push of the App, except the update in
@@ -568,8 +568,7 @@ specification".
 ### Keeping CI fast
 
 - **Check before pushing.** [`scripts/check.sh`](../scripts/check.sh) runs
-  the same checks as CI. The orchestrator runs it in the worktree before
-  every push.
+  CI's checks; the orchestrator runs it in the worktree before every push.
 - **Only what changed.** The test jobs skip their steps only if every file a
   pull request adds, changes, deletes or renames (old and new path) is a
   Markdown document (`*.md`) outside `tests/`
@@ -579,19 +578,19 @@ specification".
 - **Three tiers.** Every pull request: role paths, document sizes, and
   (unless only documents changed) vet, unit and conformance tests. Every
   push to `main` and every night: comparison with the interpreter,
-  generated-C checks, random programs, script tests. Benchmarks run nightly, or on a pull
-  request labeled `bench`. The last two tiers are in
-  `.github/workflows/nightly.yml`; there a missed compile-time target is
+  generated-C checks, random programs, script tests. Nightly, or on a pull
+  request labeled `bench`: benchmarks. The last two are in
+  `nightly.yml`; there a missed compile-time target is
   reported, and fails from the third nightly run in a row (not one in
   `confirm_on_reference`: [One pass](#one-pass), step 1); a reproduced
   slowdown against the last passing nightly fails at once.
-- **Split, then cache.** The tests run in five jobs: the conformance
+- **Split.** The tests run in five jobs: the conformance
   tests, the other tests of `tests`, those of the command
-  (`compiler/cmd/chidoli`) in two, and the rest. `setup-go` caches modules and
-  builds.
+  (`compiler/cmd/chidoli`) in two, and the rest.
 - **A time budget.** Five minutes is the target for a pull-request run;
-  when runs regularly take longer, the slow job is split or moved to a later
-  tier. Ten minutes is the hard limit for one job, [trials](fault-trials.md) apart. A new push to a pull
+  when runs regularly take longer, the slow job is split or moved to a
+  later tier. Ten minutes is the hard limit for one job, except 20 for the nightly
+  compile time and 60 for [trials](fault-trials.md). A new push to a pull
   request cancels the run it replaces.
 
 ### Other limits
