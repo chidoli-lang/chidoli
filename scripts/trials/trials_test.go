@@ -3,14 +3,18 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -236,7 +240,7 @@ func TestRun(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if r.NoProgram != 2 || r.Places != 7 || len(r.Stale) != 0 || r.CPUSeconds <= 0 || r.Seconds <= 0 || saved != 8 {
+	if r.NoProgram != 2 || r.Places != 7 || len(r.Stale) != 0 || r.CPUSeconds <= 0 || r.Seconds <= 0 || saved != 8 || (r.Memory > 0) != (runtime.GOOS == "linux") {
 		t.Errorf("%d saved, report %+v", saved, r)
 	}
 	text := r.markdown()
@@ -473,6 +477,121 @@ func TestLeftOver(t *testing.T) {
 	}
 }
 
+// A program can leave the process group, and clear its environment or make it
+// unreadable. It is ended all the same (#1078).
+func TestLeftOverWithoutMark(t *testing.T) {
+	linuxOnly(t)
+	const child = `package interp
+
+import (
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const file, clear = FILE, CLEAR
+
+func TestStart(t *testing.T) {
+	if os.Getenv("CHILD") != "" {
+		if !clear {
+			const setDumpable = 4 // PR_SET_DUMPABLE of linux/prctl.h
+			if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, setDumpable, 0, 0); errno != 0 {
+				t.Fatal(errno)
+			}
+		}
+		_ = os.WriteFile(file+".new", []byte(strconv.Itoa(os.Getpid())), 0o600)
+		_ = os.Rename(file+".new", file)
+		time.Sleep(5 * time.Minute)
+		return
+	}
+	c := exec.Command(os.Args[0], "-test.run=TestStart")
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Env = []string{"CHILD=1"}
+	if !clear {
+		c.Env = append(os.Environ(), c.Env...)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3000 {
+		if _, err := os.Stat(file); err == nil {
+			text, err := os.ReadFile("/proc/" + strconv.Itoa(c.Process.Pid) + "/environ")
+			if os.Getuid() != 0 && (err == nil) != clear || strings.Contains(string(text), "MARKER=") && clear {
+				t.Fatalf("environment %q, error %v", text, err)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the child did not start")
+}
+`
+	for name, clear := range map[string]bool{"unreadable": false, "cleared": true} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "pid")
+			text := strings.NewReplacer("FILE", strconv.Quote(file), "CLEAR", strconv.FormatBool(clear), "MARKER", marker).Replace(child)
+			g := &goCommand{ctx: context.Background(), root: module(t, map[string]string{"interp/i_test.go": text})}
+			defer func() { _ = cleanUp(noMark) }() // If run leaves it.
+			if outcome, by, err := g.test([]string{"./interp/..."}); outcome != passed || err != nil {
+				t.Errorf("outcome %v, %s, error %v", outcome, by, err)
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// run has waited for its end and taken its result.
+			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+				t.Errorf("the child is still there: %v", err)
+			}
+		})
+	}
+}
+
+// noMark leaves only what comes from this process: no entry of an environment
+// can contain a zero byte.
+const noMark = "\x00"
+
+// A process that does not end is an error, not left without a word, also if
+// /proc does not show it.
+func TestKillRefused(t *testing.T) {
+	proc, killWait = t.TempDir(), 50*time.Millisecond
+	defer func() { proc, killWait = "/proc", 10*time.Second }()
+	if err := cleanUp("M=1"); err != nil {
+		t.Errorf("without a process: %v", err)
+	}
+	if runtime.GOOS == "linux" {
+		hidden := exec.Command("sleep", "300")
+		if err := hidden.Start(); err != nil {
+			t.Fatal(err)
+		}
+		err := cleanUp("M=1")
+		_ = hidden.Process.Kill()
+		_ = hidden.Wait()
+		if err == nil || !strings.Contains(err.Error(), "does not end, 0 found") {
+			t.Errorf("with a child that is not listed: error %v", err)
+		}
+	}
+	// No process has this number, so ending it changes nothing in the list.
+	dir := filepath.Join(proc, strconv.Itoa(1<<30))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "environ"), []byte("M=1\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanUp("M=1"); err == nil || !strings.Contains(err.Error(), "does not end") {
+		t.Errorf("error %v", err)
+	}
+}
+
 // Only a failed test or a crash of the test program notices a fault.
 func TestOutcomes(t *testing.T) {
 	const head = "package interp\n\nimport (\n\t\"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar _, _ = os.Exit, syscall.Kill\n\n"
@@ -518,5 +637,359 @@ func TestSaveFails(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"seed": 1`) {
 		t.Errorf("error %v, the report before is now %q", err, data)
+	}
+}
+
+// linuxOnly skips a test of what is read from /proc.
+func linuxOnly(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has /proc")
+	}
+}
+
+// A fault that takes memory without end is noticed at the limit, also in a
+// program that a test starts in a process group of its own, and nothing of it
+// is left. The run goes on after it.
+func TestMemoryWithoutEnd(t *testing.T) {
+	linuxOnly(t)
+	// Without the limit it stays at 3 GiB for 20 seconds and then fails with
+	// another message, so a broken limit does not take the whole machine.
+	const grow = "package compiler\n\nimport \"example/held\"\n\nfunc Seen() (n int) {\n\tfor i := 0; i < 1; i += 1 {\n\t\theld.More()\n\t\tn++\n\t}\n\treturn n\n}\n"
+	const held = "package held\n\nimport \"time\"\n\nvar all [][]byte\n\nfunc More() {\n\tif len(all) == 768 {\n\t\ttime.Sleep(20 * time.Second)\n\t\tpanic(\"no limit\")\n\t}\n" +
+		"\tblock := make([]byte, 4<<20)\n\tfor k := range block {\n\t\tblock[k] = 1\n\t}\n\tall = append(all, block)\n}\n"
+	root := module(t, map[string]string{
+		"compiler/c.go":            grow,
+		"compiler/c_test.go":       strings.Replace(passing, "tests", "compiler", 1),
+		"compiler/cmd/main.go":     "package main\n\nimport \"example/compiler\"\n\nfunc main() { print(compiler.Seen()) }\n",
+		"held/h.go":                held,
+		"compiler/sib/s_test.go":   "package sib\n",
+		"scripts/trials/equal.txt": "",
+		"tests/t_test.go": "package tests\n\nimport (\n\t\"os/exec\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nfunc TestBuilt(t *testing.T) {\n" +
+			"\tcmd := exec.Command(\"go\", \"run\", \"../compiler/cmd\")\n\tcmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}\n" +
+			"\tif out, err := cmd.CombinedOutput(); err != nil || string(out) != \"1\" {\n\t\tt.Fatal(string(out), err)\n\t}\n}\n",
+	})
+	const limit = 2 << 30
+	r, _ := trial(root, options{seed: 1, memory: limit})
+	if r.Error != "" || r.Memory <= 0 || r.Memory > limit {
+		t.Fatalf("report %+v", r)
+	}
+	by := make(map[string]string)
+	for _, res := range r.Results {
+		by[res.Fault.Change+": "+res.Fault.Text] = res.By
+	}
+	if got := by["statement left out: for i := 0; i < 1; i += 1 {"]; got != "the limit on memory" {
+		t.Errorf("noticed by %q; all: %q", got, by)
+	}
+	if len(by) < 4 {
+		t.Errorf("only %q tried", by)
+	}
+	if left, _ := marked(fmt.Sprintf("%s=%d", marker, os.Getpid())); len(left) != 0 {
+		t.Errorf("processes %v are left", left)
+	}
+}
+
+// Only tests with a fault may reach the limit; elsewhere it ends the run, and
+// so does a system that cannot be watched. The end of the time goes first.
+func TestMemoryLimitElsewhere(t *testing.T) {
+	linuxOnly(t)
+	root := module(t, nil)
+	if r, _ := trial(root, options{seed: 1, memory: 1}); !strings.Contains(r.Error, "the limit on memory") || len(r.Results) != 0 {
+		t.Errorf("without a fault: report %+v", r)
+	}
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := &goCommand{ctx: context.Background(), root: root, overlay: overlay, memory: 1}
+	if _, _, err := g.build(); !errors.Is(err, errMemory) {
+		t.Errorf("a build with a fault: error %v", err)
+	}
+	if got, by, err := g.test(packages); got != failed || by != "the limit on memory" || err != nil {
+		t.Errorf("tests with a fault: %v, %q, error %v", got, by, err)
+	}
+	g.overlay = ""
+	if _, _, err := g.test(packages); !errors.Is(err, errMemory) {
+		t.Errorf("tests without a fault: error %v", err)
+	}
+	over, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+	g.ctx, g.overlay = over, overlay
+	if _, _, err := g.test(packages); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("after the end of the time: error %v", err)
+	}
+	proc = t.TempDir()
+	defer func() { proc = "/proc" }()
+	g = &goCommand{ctx: context.Background(), root: root, overlay: overlay}
+	if _, _, err := g.test(packages); err == nil || !strings.Contains(err.Error(), "the memory of a process") {
+		t.Errorf("without /proc: error %v", err)
+	}
+}
+
+// A command that has started and does not end is ended with the time, and at
+// once if /proc cannot be read any more, which is then the error.
+func TestWatchOfEndlessTest(t *testing.T) {
+	linuxOnly(t)
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mark := fmt.Sprintf("%s=%d", marker, os.Getpid())
+	defer func() { _ = cleanUp(mark) }()
+	defer func() { proc = "/proc" }()
+	for name, want := range map[string]string{
+		"the time ends":        context.Canceled.Error(),
+		"no process is listed": "the memory of a process",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			started, link := filepath.Join(dir, "started"), filepath.Join(dir, "proc")
+			root := module(t, map[string]string{"interp/i_test.go": "package interp\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestA(t *testing.T) {\n" +
+				"\t_ = os.WriteFile(" + strconv.Quote(started) + ", nil, 0o600)\n\ttime.Sleep(5 * time.Minute)\n}\n"})
+			if err := os.Symlink("/proc", link); err != nil {
+				t.Fatal(err)
+			}
+			proc = link
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			defer cancel()
+			ready := make(chan time.Time, 1)
+			go func() {
+				for ctx.Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						ready <- time.Now()
+						if name == "the time ends" {
+							cancel()
+						} else {
+							_ = os.Remove(link)
+						}
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				ready <- time.Time{}
+			}()
+			g := &goCommand{ctx: ctx, root: root, overlay: overlay, memory: 8 << 30}
+			_, _, err := g.test([]string{"./interp/..."})
+			ended := time.Now()
+			began := <-ready
+			if began.IsZero() {
+				t.Fatalf("the test did not start: error %v", err)
+			}
+			if err == nil || !strings.Contains(err.Error(), want) || ended.Sub(began) > 30*time.Second {
+				t.Errorf("error %v after %v", err, ended.Sub(began))
+			}
+			proc = "/proc"
+			// A process that was ended is listed for a moment.
+			for i := 0; ; i++ {
+				left, err := marked(mark)
+				if err == nil && len(left) == 0 {
+					return
+				}
+				if i == 200 {
+					t.Fatalf("processes %v are left, error %v", left, err)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
+
+// A process whose parent ends stays below this one, so it is ended after a
+// command, also without the mark, and leaves nothing behind.
+func TestOrphans(t *testing.T) {
+	linuxOnly(t)
+	g := &goCommand{ctx: context.Background(), root: module(t, nil)}
+	run := func() {
+		t.Helper()
+		if stderr, err := g.run(io.Discard, "env", "GOOS"); err != nil {
+			t.Fatalf("%v: %s", err, stderr)
+		}
+	}
+	run()
+	// The sleep has other outputs than the shell, which would wait for them.
+	out, err := exec.Command("sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $!").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cleanUp(noMark) }() // If run leaves it.
+	above, err := parent(orphan)
+	if ours, unread := descends(orphan); above != os.Getpid() || err != nil || !ours || unread != nil {
+		t.Errorf("the parent of the orphan is %d, errors %v, %v", above, err, unread)
+	}
+	run()
+	if err := syscall.Kill(orphan, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the orphan is still listed: %v", err)
+	}
+}
+
+// A watch that failed is told also when the time is over; the limit is not.
+func TestFirst(t *testing.T) {
+	ended, over, unread := errors.New("ended"), context.DeadlineExceeded, errors.New("unread")
+	for _, tc := range []struct{ ended, stopped, over, want error }{
+		{nil, nil, nil, nil},
+		{ended, nil, nil, ended},
+		{ended, errMemory, nil, errMemory},
+		{nil, errMemory, nil, errMemory},
+		{ended, nil, over, over},
+		{ended, errMemory, over, over},
+		{ended, unread, over, unread},
+		{nil, unread, nil, unread},
+	} {
+		if got := first(tc.ended, tc.stopped, tc.over); got != tc.want {
+			t.Errorf("first(%v, %v, %v) = %v, want %v", tc.ended, tc.stopped, tc.over, got, tc.want)
+		}
+	}
+}
+
+// At the limit a package that does not compile is no fault that was noticed; one
+// whose build was ended with the rest is.
+func TestAtLimit(t *testing.T) {
+	const broken = `{"Action":"build-output","ImportPath":"a","Output":"%s\n"}` + "\n" + `{"Action":"build-fail","ImportPath":"a"}` + "\n"
+	for name, tc := range map[string]struct {
+		text string
+		want outcome
+	}{
+		"nothing else":     {"", failed},
+		"does not compile": {fmt.Sprintf(broken, "a/x.go:3:5: undefined: b"), notBuilt},
+		"build was ended":  {fmt.Sprintf(broken, "compile: signal: killed"), failed},
+		"ended before the build was said to fail": {`{"Action":"build-output","ImportPath":"a","Output":"a/x.go:3:5: undefined: b\n"}` + "\n", notBuilt},
+	} {
+		e := newEvents()
+		if _, err := e.Write([]byte(tc.text)); err != nil {
+			t.Fatal(err)
+		}
+		if got, by := e.atLimit(); got != tc.want {
+			t.Errorf("%s: %v, %q", name, got, by)
+		}
+	}
+}
+
+// The numbers of pages are those of the system; a process that has ended or has
+// no mark counts nothing, and what cannot be read is an error.
+func TestMemoryOf(t *testing.T) {
+	proc = t.TempDir()
+	defer func() { proc = "/proc" }()
+	write := func(pid int, name, text string) {
+		file := filepath.Join(proc, strconv.Itoa(pid), name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := memoryOf("M=1"); err == nil {
+		t.Error("no error without this process")
+	}
+	const one, two, ended, other = 1 << 30, 1<<30 + 1, 1<<30 + 2, 1<<30 + 3
+	write(os.Getpid(), "statm", "900 800 7 6 0 5 0\n")
+	write(os.Getpid(), "stat", "9 (a) S 1 9 77 0\n")
+	for pid, environment := range map[int]string{os.Getpid(): "M=1\x00", one: "A=2\x00M=1\x00", two: "M=1\x00", ended: "M=1\x00", other: "M=12\x00"} {
+		write(pid, "environ", environment)
+	}
+	write(one, "statm", "100 20 7 6 0 5 0\n")
+	write(two, "statm", "100 3 7 6 0 5 0\n")
+	write(other, "statm", "100 50 7 6 0 5 0\n")
+	page := int64(os.Getpagesize())
+	if got, err := memoryOf("M=1"); got != 23*page || err != nil {
+		t.Errorf("%d, error %v; want %d", got, err, 23*page)
+	}
+	// The first thread of a process has ended; another one shows the memory.
+	write(two, "statm", "0 0 0 0 0 0 0\n")
+	write(two, "task/"+strconv.Itoa(two)+"/statm", "0 0 0 0 0 0 0\n")
+	write(two, "task/7/statm", "100 6 7 6 0 5 0\n")
+	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
+		t.Errorf("without the first thread: %d, error %v; want %d", got, err, 26*page)
+	}
+	write(two, "task/7/statm", "x\n")
+	if got, err := memoryOf("M=1"); got != 20*page || err == nil {
+		t.Errorf("with a thread that cannot be read: %d, error %v; want %d and an error", got, err, 20*page)
+	}
+	write(two, "task/8/statm", "100 6 7 6 0 5 0\n")
+	if got, err := memoryOf("M=1"); got != 26*page || err != nil {
+		t.Errorf("with one of two that can be read: %d, error %v; want %d", got, err, 26*page)
+	}
+	// A thread that has ended meanwhile is no error, a list that cannot be read is.
+	if err := os.Remove(filepath.Join(proc, strconv.Itoa(two), "task/7/statm")); err != nil {
+		t.Fatal(err)
+	}
+	write(two, "task/8/statm", "0 0 0 0 0 0 0\n")
+	if got, err := memoryOf("M=1"); got != 20*page || err != nil {
+		t.Errorf("with a thread that has ended: %d, error %v; want %d", got, err, 20*page)
+	}
+	write(one, "statm", "0 0 0 0 0 0 0\n")
+	write(one, "task", "")
+	if got, err := memoryOf("M=1"); got != 0 || err == nil {
+		t.Errorf("with a list of threads that cannot be read: %d, error %v; want 0 and an error", got, err)
+	}
+	write(one, "statm", "100 20 7 6 0 5 0\n")
+	write(two, "statm", "x\n")
+	if got, err := memoryOf("M=1"); got != 20*page || err == nil {
+		t.Errorf("with a text that is no number: %d, error %v; want %d and an error", got, err, 20*page)
+	}
+	// What can be read counts for the limit, whatever the rest takes.
+	for limit, want := range map[int64]bool{20*page - 1: true, 20 * page: false, 0: false} {
+		g := &goCommand{memory: limit}
+		if err := g.look("M=1"); err == nil || (err == errMemory) != want || g.peak != 20*page {
+			t.Errorf("limit %d with a process that cannot be read: error %v, peak %d", limit, err, g.peak)
+		}
+	}
+	write(two, "statm", "100 3 7 6 0 5 0\n")
+	// The environment cannot be read: a directory in its place fails for every
+	// user. The process counts if this one started it or an ancestor of it.
+	// The session, the fourth entry, says nothing: GitHub's runner has another
+	// process in the session of a job that cannot be read.
+	const unread, middle, lost = 1<<30 + 4, 1<<30 + 5, 1<<30 + 6
+	self := os.Getpid()
+	write(1, "stat", "1 (init) S 0 1 1 0\n")
+	write(middle, "stat", fmt.Sprintf("%d (a) S %d 9 77 0\n", middle, self))
+	write(unread, "statm", "100 4 7 6 0 5 0\n")
+	environ := filepath.Join(proc, strconv.Itoa(unread), "environ")
+	if err := os.MkdirAll(environ, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	type origin int
+	const (
+		foreign origin = iota
+		ours
+		unknown
+	)
+	for _, cleared := range []bool{false, true} {
+		if cleared {
+			if err := os.Remove(environ); err != nil {
+				t.Fatal(err)
+			}
+			write(unread, "environ", "")
+		}
+		for stat, want := range map[string]origin{
+			"9 (a) S 1 9 77 0\n":                                                  foreign, // of the system, in this session
+			"9 (a) b) S 1 9 77 0\n":                                               foreign,
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", self):                              ours,
+			fmt.Sprintf("9 (a) b) S %d 9 78 0\n", self):                           ours,    // in a session of its own
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", middle):                            ours,    // started by what this one started
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", lost):                              foreign, // its parent stays hidden
+			fmt.Sprintf("9 (a) Z %d 9 77 0\n", self):                              foreign, // ended, so without memory
+			fmt.Sprintf("9 (a) Z %d 9 77 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0\n", self): foreign,
+			fmt.Sprintf("9 (a) Z %d 9 77 0 0 0 0 0 0 0 0 0 0 0 20 0 2 0\n", self): ours,    // only its first thread has ended
+			fmt.Sprintf("9 (a) S %d 9 77 0\n", int(unread)):                       unknown, // a circle
+			"9 (a) S\n": unknown,
+		} {
+			write(unread, "stat", stat)
+			sum := 23 * page
+			if want == ours {
+				sum += 4 * page
+			}
+			if got, err := memoryOf("M=1"); (err != nil) != (want == unknown) || got != sum {
+				t.Errorf("cleared %t, %q: %d, error %v; want %d", cleared, stat, got, err, sum)
+			}
+			pids, _ := marked("M=1")
+			if slices.Contains(pids, unread) != (want == ours) {
+				t.Errorf("cleared %t, %q: processes %v", cleared, stat, pids)
+			}
+		}
 	}
 }

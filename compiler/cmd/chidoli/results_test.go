@@ -547,10 +547,50 @@ func TestStoredResultsDirectorySelection(t *testing.T) {
 		checkAbsent(t, cache)
 	})
 	t.Run("no cache base", func(t *testing.T) {
-		t.Setenv("HOME", "")
-		t.Setenv("XDG_CACHE_HOME", "relative")
-		checkStoredResultsAllowed(t, source, "chidoli")
-		checkStoredResultsAllowed(t, source, "relative/chidoli")
+		for _, tc := range []struct {
+			name, xdg string
+			unsetHome bool
+		}{
+			{"unset HOME and unset XDG", "", true},
+			{"unset HOME and relative XDG", "relative", true},
+			{"empty HOME and unset XDG", "", false},
+			{"empty HOME and relative XDG", "relative", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				t.Chdir(dir)
+				t.Setenv("TMPDIR", dir)
+				t.Setenv("HOME", "")
+				if tc.unsetHome {
+					if err := os.Unsetenv("HOME"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Setenv("XDG_CACHE_HOME", tc.xdg)
+				if tc.xdg == "" {
+					if err := os.Unsetenv("XDG_CACHE_HOME"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if results := findResultsDirectory(); results.path != "" {
+					t.Fatalf("findResultsDirectory chose %q, want no directory", results.path)
+				}
+
+				makeResultsTestDir(t, "relative")
+				valid := testFile(t, "valid.chi", "fn main() {}\n", 0600)
+				var stderr bytes.Buffer
+				if code := run([]string{"build", valid, "-o", "out"}, &stderr); code != 0 {
+					t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
+				}
+				if info, err := os.Stat("out"); err != nil || !info.Mode().IsRegular() || info.Mode()&0100 == 0 {
+					t.Fatalf("output = %v, %v, want a regular executable", info, err)
+				}
+				checkAbsent(t, "chidoli")
+				checkAbsent(t, "relative/chidoli")
+				checkStoredResultsAllowed(t, source, "chidoli")
+				checkStoredResultsAllowed(t, source, "relative/chidoli")
+			})
+		}
 	})
 	t.Run("resolve the configured path before comparing", func(t *testing.T) {
 		makeResultsTestDir(t, "real/base/nested")
