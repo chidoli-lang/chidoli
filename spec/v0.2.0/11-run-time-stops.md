@@ -143,6 +143,7 @@ The Chidoli functions to inline of item 3 are chosen one after the other, whatev
   declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
 - Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
 - `f` fits into each function `g` whose C calls it. `need(g)` is `cost(g)` and the `need` of each different function to inline chosen so far that the C of `g` calls. With `need(f)` added, `need(g)` is at most 2 × `cost(g)`.
+- The parts for bytes of `f` fit too. `parts(g)` is the parts of `g` itself (33.6) and, for each place in the C of `g` that calls a function to inline chosen so far, the `parts` of that function. With `parts(f)` added for each place that calls `f`, `parts(g)` is at most 128 for each such `g`. If `parts(f)` is 0, this always holds.
 
 The functions wait in a queue, and the first one in it is looked at next. At the start it holds those whose C calls no Chidoli function, in the order of the bytes of their names in C. When a function is chosen, each function whose C calls it and for which
 the second condition now holds goes to the end, several of these in the order of their definitions in the C. That order, and the numbers in the names of 24.9, are left to the compiler; they are the same each time it translates the same program.
