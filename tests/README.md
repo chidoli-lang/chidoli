@@ -222,7 +222,7 @@ byte-type values (all integer types, floats with NaN, infinities and `-0.0`,
 `Result`, vectors, lanes and masks) written with `append_bytes`, read back with
 `read_bytes`, and tested with shortened, out-of-range and changed bytes (plus
 `R0504`). Each program runs through `chidoli fmt --check`, `chidoli check --checks`,
-the compiler and the interpreter; every fifth program also runs under `--sanitize`
+the compiler and the interpreter; every third program also runs under `--sanitize`
 and `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset or `0`. `TestRandomSavesBytesGenerator`
 checks determinism and verifies that every construct and stop appears in a sample
 of 64 programs. `TestRandomSavesBytes` follows the same three variables below,
