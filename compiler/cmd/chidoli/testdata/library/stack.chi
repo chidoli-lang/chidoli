@@ -1,0 +1,8 @@
+export "demo_start"
+
+export "demo_down" fn down(n: i64) -> i64 {
+    if n == 0 {
+        return 0
+    }
+    return down(n - 1) + 1
+}

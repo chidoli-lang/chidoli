@@ -185,7 +185,11 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 	if err := generated.Close(); err != nil {
 		return usage(stderr, err)
 	}
-	exe := filepath.Join(dir, "program")
+	name := "program"
+	if options.library {
+		name = "library.o"
+	}
+	exe := filepath.Join(dir, name)
 	cc, lookupErr := exec.LookPath(compilerName())
 	var interrupted int
 	var family cCompilerFamily
@@ -194,6 +198,9 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 	}
 	linkFlags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
 	generatedFlags := generatedCFlags(linkFlags, family)
+	if options.library {
+		generatedFlags = append(generatedFlags, "-fPIC", "-c")
+	}
 	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, generatedFlags}
 	var key resultKey
 	var eligible bool
@@ -312,6 +319,9 @@ func translateSource(options options, program programSource, singleLoops map[str
 	if options.record != "" || options.replay != "" {
 		trace = cgen.Recording{Hash: program.recordHash, Replay: options.replay != ""}
 	}
+	if options.library {
+		return cgen.TranslateLibrary(program.tree, options.source, options.virtualClock, singleLoops, &cOutput{open: openC})
+	}
 	return trace.Translate(program.tree, options.source, options.virtualClock, singleLoops, &cOutput{open: openC})
 }
 
@@ -382,7 +392,7 @@ type options struct {
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
 	formatCheck, checks, layout, noCache bool
-	cHeader                              bool
+	cHeader, library                     bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -398,7 +408,7 @@ func parseOptions(args []string) (options, error) {
 		args = args[1:]
 		switch {
 		case opts.command == "build" && arg == "--library":
-			return opts, errors.New("build --library is not yet implemented")
+			opts.library = true
 		case opts.command == "run" && (arg == "--record" || arg == "--replay"):
 			if len(args) == 0 || args[0] == "" {
 				return opts, fmt.Errorf("missing path for %s", arg)
@@ -468,6 +478,9 @@ func parseOptions(args []string) (options, error) {
 	if opts.replay != "" && (opts.record != "" || opts.virtualClock) {
 		return opts, errors.New("--replay conflicts with --record and --virtual-clock")
 	}
+	if opts.library && (opts.sanitize || len(opts.links) != 0) {
+		return opts, errors.New("--library conflicts with --link and --sanitize")
+	}
 	for _, path := range opts.links {
 		if err := validateLink(path); err != nil {
 			return opts, err
@@ -479,6 +492,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	if !opts.hasExe {
 		opts.exe = strings.TrimSuffix(filepath.Base(opts.source), ".chi")
+		if opts.library {
+			opts.exe += ".o"
+		}
 	}
 	return opts, nil
 }

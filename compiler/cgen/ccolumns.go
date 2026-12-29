@@ -342,6 +342,9 @@ func (g *generator) emitColumnHelpers() {
 			// Like pools, column helpers use the runtime stack reserve and
 			// pass large values by address. Check their fixed frames too.
 			g.helperFrames[symbol] = true
+			if g.library {
+				g.columnFrames[symbol] = true
+			}
 		}
 		g.emitColumnHelper(helper, symbol, table)
 	}

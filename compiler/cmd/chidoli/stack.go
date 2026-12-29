@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +39,11 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	// only an object, which finish links; otherwise it makes image.
 	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
 		reportBase := image
-		if len(inputs) == 0 {
+		if frames.Library {
+			reportBase = strings.TrimSuffix(image, ".o")
+			args := append(generatedFlags, source, "-o", image)
+			interrupted, err = signals.invokeCC(cc, filepath.Dir(source), stderr, args)
+		} else if len(inputs) == 0 {
 			interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, nil)
 		} else {
 			// LTO can write a report at the executable's report path.
@@ -261,6 +266,13 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		symbol := location[strings.LastIndexByte(location, ':')+1:]
 		// Copies and pieces have a nonempty suffix after the first dot.
 		name, suffix, copy := strings.Cut(symbol, ".")
+		label := strings.TrimPrefix(name, "\x01")
+		if runtime.GOOS == "darwin" {
+			label = strings.TrimPrefix(label, "_")
+		}
+		if export := frames.ExportLabels[label]; export != "" {
+			name = export
+		}
 		owner := frames.Attempts[name]
 		if owner != "" {
 			if !copy {
@@ -290,13 +302,16 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		switch {
 		case helper:
 			limit = 4 << 10
+			if frames.Library && frames.ColumnFrames[name] {
+				limit = 16 << 10
+			}
 		case cost == 0:
 			limit = 16 << 10 // External wrapper (19.2).
 		}
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if cost > 0 || helper {
+			if cost > 0 || helper || frames.ExportFrames[name] {
 				// Compare before adding so oversized reports cannot overflow.
 				if size > limit-u.total-16 {
 					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)

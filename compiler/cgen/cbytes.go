@@ -26,6 +26,7 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 	switch op {
 	case builtin.AppendBytes:
 		typ := g.body.Expression(n.Args[1].Value).Type
+		g.byteDepth = max(g.byteDepth, typ.Depth())
 		fn := g.byteHelper(typ)
 		encoding := g.encodingOf(typ)
 		count := fmt.Sprint(encoding.size)
@@ -51,6 +52,7 @@ func (g *generator) bytesCall(n *ast.Call, op builtin.Operation, t check.Type, a
 		g.emit(at, "%s.output = %s->p; %s.pos = %s->len; %s%s; %s->len = %s.pos;", b, a, b, a, loop, call, a, b)
 		return ""
 	case builtin.ReadBytes:
+		g.byteDepth = max(g.byteDepth, t.Elem().Depth())
 		fn := g.byteHelper(t.Elem())
 		r := g.storage(at, t, "")
 		dst := g.elementAddress(t.Elem(), cLvalue(r).member(g.taggedPayload(t, 1).access()), false)

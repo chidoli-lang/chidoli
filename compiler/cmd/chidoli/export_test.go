@@ -47,8 +47,8 @@ fn main() {
 		{exports, "check --c-header", 0, "#ifndef CHIDOLI_HEADER_game_start\n"},
 		{exports, "build", 1, "error[E3006]"},
 		{exports, "run", 1, "error[E3006]"},
-		{exports, "build --library", 2, "usage error: build --library is not yet implemented\n"},
-		{"fn main() {}\n", "build --library", 2, "usage error: build --library is not yet implemented\n"},
+		{exports, "build --library", 0, ""},
+		{"fn main() {}\n", "build --library", 1, "error[E3013]"},
 		{program, "build", 0, ""},
 		{program, "run", 0, "18\n"},
 	} {

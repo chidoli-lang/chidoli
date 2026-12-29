@@ -5,15 +5,15 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
+Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 
 | Package | Rules |
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
 | `check` | Static semantics and diagnostics (§§4–14, 17, 19–34) |
-| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–34) |
-| `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27) |
+| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–35) |
+| `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27, 35) |
 | `format` | Canonical layout (§16) |
 | `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29, 32–34) |
 | `internal/fuzzseed` | Seed inputs for compiler fuzz tests |
@@ -86,6 +86,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |
 | `cgen/header.go` | External C header output (§27.6) |
 | `cgen/inline.go` | Inlining choices and C rewrites for the first compilation and stack retries (§11.8) |
+| `cgen/library.go` | Library translation and C boundary wrappers (§§35.4, 35.6–35.10) |
 
 ## Command
 
