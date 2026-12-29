@@ -10,9 +10,8 @@ error[<code>] <path>:<line>:<column>: <message>
 It may be followed by one line `help: <text>`. `<path>` is the path given on
 the command line; a `<file.chi>` path with a byte below 0x20 is a usage error (12.3) for every
 command, before the file is read. For another module, `<path>` is that of 23.1. Lines and columns start at 1; columns count bytes.
-For the same file, command line and options, the compiler writes the same
-diagnostics in the same order every time, including where this specification leaves the
-choice open.
+The same file, command line and options always give the same diagnostics in the
+same order, also where this document leaves the choice open.
 
 **13.2** A run-time stop writes one line to standard error:
 
@@ -20,7 +19,7 @@ choice open.
 stop[<code>] <path>:<line>:<column>: <message>
 ```
 
-The location is the one given in 11.2.
+The location is that of 11.2.
 
 **13.3** Errors belong to these phases. Section 17 says how many are reported, and from which declarations;
 within a declaration one is chosen by phase and then as below:
@@ -278,8 +277,7 @@ are not such cases.
 
 **13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 35. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
-specific one is used (`a.len()` gets its own row, not the method-syntax
-row).
+specific one wins, as for `a.len()`.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
@@ -297,6 +295,7 @@ row).
 | A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
 | `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |
+| A number where an arm is expected (`match n { 0 {`) | E2001 | The arms are cases of a union, `Option` or `Result`. Compare numbers with `if`. |
 | `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
 | A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take what fits `ref []u8`. |
@@ -306,7 +305,7 @@ row).
 | `while`, `loop`, `do` | E1004 | Write `for cond {` or `for {`. |
 | `let mut` | E2010 | Write `var x = ...` or `var x: T` for a variable that changes. |
 | `ref` before an argument (`f(ref x)`) | E2010 | An argument for a `ref` parameter has no mark. Write `f(x)`. |
-| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
+| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode written.) |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
 | `List`, `Option`, `Result`, `Pool` or `Handle` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets, such as `List[T]` or `Result[T, E]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
@@ -323,13 +322,13 @@ row).
 | `x` or `a + b` as a statement | E2008 | A value cannot stand alone. To return it, write `return x`. |
 | `if` where an expression is expected (`let x = if c {`, `return if c {`) | E2009 | `if` is a statement. Use `select(c, a, b)`, or assign or return in both branches. |
 | `match` where an expression is expected (`let x = match s {`) | E2009 | `match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm. |
-| Bad snake_case name | E3003 | Names other than those of types and cases are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, 4.1.) |
-| Bad type or case name | E3004 | Names of types and cases are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, 4.1.) |
+| Bad snake_case name | E3003 | Names other than those of types and cases are snake_case. Write `update_particles`. (The suggestion is the name in snake_case, 4.1.) |
+| Bad type or case name | E3004 | Names of types and cases are PascalCase. Write `ParticleSet`. (The suggestion is the name in PascalCase, 4.1.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
 | A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, if its `Option` is too large or too deep, read `pool.rows[i]`, with `copy` if needed. |
-| `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
+| `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices to a function that takes them: `f(a, 1, 3)`. |
 | A parameter of a view or managed type without a mode (for external functions first 27.7) | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A `str` as the result of a function | E4020 | A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill. |
 | A view or managed type as the result of a function | E4020 | Let the caller make it, and pass it as `mut`. |
@@ -338,4 +337,4 @@ row).
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
 | A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct. |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
-| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
+| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), as in `1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal of the same value: `16.0` for `0x10`.) |
