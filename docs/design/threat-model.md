@@ -1,18 +1,15 @@
 # Threat model
 
-What Chidoli claims, what those claims rest on, and what they do not cover.
-It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.3.0 as of 2026-12-29.
+What Chidoli claims, what that rests on, and what it does not cover. The rules
+are in the specification, and this page points to them. It describes v0.4.0 as of 2026-12-30.
 
 Two subjects, whose attackers and harms differ:
 
 - **The programs that Chidoli builds.** Can an accepted program do anything
-  its source does not allow, such as undefined behavior, whatever input it
-  gets at run time?
-- **The compiler and its tools.** Can the person or the machine that runs
-  `chidoli` (or the interpreter, the benchmarks, the scripts and CI of this
-  repository) be harmed by what they are given: a source file, an option, a
-  file of `--link`, a record, or the contents of the results directory?
+  its source does not allow, such as undefined behavior, on any input?
+- **The compiler and its tools.** Can whoever runs `chidoli` (or the interpreter,
+  benchmarks, scripts and CI here), or their machine, be harmed by
+  a source file, an option, a file of `--link`, a record, or the results directory?
 
 A compiler that accepts a program breaking a rule, or writes wrong C, breaks
 a guarantee of the first subject.
@@ -28,14 +25,14 @@ assuming that everything in 1.2 is correct:
 - **No undefined behavior,** for any input. Every violation of the rules is
   a compile error (section 13) or a defined stop at run time (11.1). A stop
   that can be caught ends the innermost active attempt, if there is one (34.3–34.6);
-  every other one ends the program with exit code 101. The C relies only on
-  what 14.1 allows. This is the meaning of "memory safe" in
-  [safety.md](safety.md).
+  every other one ends the program with exit code 101 (in a library, the call:
+  1.4). The C relies only on
+  what 14.1 allows. [safety.md](safety.md) calls this "memory safe".
 - **Views cannot escape** their arena or outlive what they view, and a place
   passed as `mut` or given away with `move` is used nowhere else in the same
   statement, nor any place that overlaps it, its own indices included (8.7,
   26.4; [safety.md](safety.md)). The one exception: the `alloc_pool` calls of a
-  declaration that makes a struct of pools may name the same arena.
+  declaration, or a `return` of 35.3, that makes a struct of pools may name the same arena.
 - **No value is read before it has one** (section 8).
 - **A handle finds its own element or none.** `get`, `set` and `remove` check its
   pool and slot, that the slot holds an element, and its generation, and give
@@ -51,12 +48,10 @@ assuming that everything in 1.2 is correct:
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
-  is out of bounds. Some of these checks do not exist because of the types
-  alone, and the compiler leaves out others only where 30.2 proves they can
-  never fail. The results of wrapping, checked and saturating built-ins
-  (section 10) and of floating-point division (14.1) are defined; of these
-  built-ins only `wrapping_shl` stops, for a shift not less than the bit width
-  (R0103).
+  is out of bounds. Types alone make some of these checks needless, and the compiler
+  leaves out others only where 30.2 proves they never fail. The results of wrapping, checked and saturating built-ins
+  (section 10) and of floating-point division (14.1) are defined; of these only
+  `wrapping_shl` stops, for a shift not less than the bit width (R0103).
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
   of 64 MiB stops with R0401, at the same call in the compiler's program and
   in the interpreter (11.3, 11.4), and a function whose own frame exceeds the
@@ -89,8 +84,8 @@ is a promise that nothing checks (29.4), and its callers have the guarantee only
 if it is kept. Not counted are the stack, what `print`, `clock_ns`, a stop,
 `--record` and `--replay` need, and what C does on its own on another thread.
 
-Not claimed: anything about time, memory use beyond the budgets of section
-11, side channels, or what external functions write or do themselves.
+Not claimed: time, memory use beyond the budgets of section 11, side channels,
+or what external functions do.
 
 ### 1.2 What these guarantees rest on
 
@@ -122,10 +117,25 @@ second implementation that the tests compare the compiler with.
   build, 18.4 refuses a record whose two first lines are not complete and of
   their form, or with a later complete line not of its form. At a call, a line
   that is missing, incomplete or does not fit stops the program with R0601;
-  if `main` returns and lines are left, it stops with R0602.
+  if `main` returns with lines left, it stops with R0602.
 - **The meaning of bytes from outside.** `read_bytes` checks the form of
   one value (33.3), not what follows it, its version or its sense.
 - **A program that the compiler rejects** has no guarantee.
+
+### 1.4 Libraries that C calls
+
+While C keeps to 35.9 and no export has a name for which 35.1 promises nothing,
+1.1 holds in a call too, but the start sets the stack budget (35.6), the
+blocks of worlds are outside the 1 GiB of the arenas (35.3), linking the C program finds
+external functions (35.4), and C does not call the interpreter. A call checks
+what it can (35.7) and refuses before anything changes. An uncaught stop, or output
+that fails, also in an attempt, ends only the call and closes the worlds passed as
+`mut`. Other `mut` arguments keep what was written; signals can end the process (35.8).
+
+Nothing checks the rest of 35.9: valid memory of the right size and type; a block used
+by its world alone and never copied; nobody else, during a call, changing what is `ref`
+or using what is `mut`, a block or the result, except as a call to an external function
+lets it (27.3); the promised stack, with room for callbacks and handlers; callbacks that return; the floating-point environment.
 
 ## 2. The compiler and its tools
 
@@ -133,22 +143,22 @@ second implementation that the tests compare the compiler with.
 
 - **Any input** ends `build`, `check`, `fmt` and the build
   step of `run` with exit code 0, 1, 2 or 3 (12.3). The compiler never
-  crashes or hangs, and within the limits of 12.6 its own work (not the C
+  crashes or hangs, and within 12.6 its own work (not the C
   compiler's) stays below 1 GiB of memory and 60 seconds; checking a record
-  takes time linear in its size and memory that does not grow with it. Once
-  `run` has built the program, it exits as the program does, which may run
-  forever, or with code 2 if the file of `--record` cannot be created or
+  takes time linear in its size and memory that does not grow with it. After its build,
+  `run` exits as the program does, maybe
+  never, or with code 2 if the file of `--record` cannot be created or
   emptied after the build (18.1) or the program cannot be started.
-- **Files are written only where the user said:** the executable (`-o`, or
-  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`,
+- **Files are written only where the user said:** the executable or object file (`-o`, or
+  the default of 12.2 or 35.4) and the C of `--emit-c`; the source with `fmt`,
   never the modules it imports; the file of `--record`; a temporary directory of
   `run`, and the copy of a record that a replay reads (18.1); and the results
   directory of 12.9. Imported modules are read through symbolic links (23.2).
   None of the executable, the C file and the file of `--record` may be the source, an
   imported module or a file of `--link`; the first two may not be one file, and
   the record not where standard output or standard error goes (12.2, 18.1,
-  23.14). 12.2 says what overlapping builds may share; naming one build's output as an input of an
-  overlapping build is the caller's fault, and no build detects it. An output
+  23.14). 12.2 says what overlapping builds may share; naming one's output as an input of
+  another is the caller's fault, and no build detects it. An output
   is always a file of its own, never a link to a stored result, and a path of
   `--link` is never taken as an option of the C compiler (12.8, 19.4).
 - **The results directory** (12.9) is used only if it passes its checks: the
@@ -175,13 +185,12 @@ second implementation that the tests compare the compiler with.
 - **Setting the clock back** so that a changed file gets its old times
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
-- **The benchmarks** (`bench/`) and the test scripts: the project runs them on
-  the maintainer's machine and in CI, on inputs of this repository.
+- **The benchmarks** (`bench/`) and the test scripts: they run on inputs of
+  this repository.
 
 ## Known holes and bugs
 
-On 2026-12-29 no `safety-hole` issue is open. The report of the security
-audit (#397) names the risks left.
+On 2026-12-30 no `safety-hole` issue is open. The audit (#397) names the risks left.
 
 ## How it has been tested
 

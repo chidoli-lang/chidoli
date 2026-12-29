@@ -78,8 +78,8 @@ Because the compiler is written by agents, three extra checks are added:
   programs, and its results are compared with the compiler's.
 
 To match the interpreter, fused multiply-add contraction is disabled
-(`-ffp-contract=off`). An uncaught stop flushes output and exits with a fixed exit
-code. The sanitizer uses a different exit code, so it is distinguishable from
+(`-ffp-contract=off`). In a program, an uncaught stop flushes output and exits
+with a fixed code. The sanitizer uses a different exit code, so it is distinguishable from
 a stop.
 
 The generated C carries `#line` directives for the original source, so
