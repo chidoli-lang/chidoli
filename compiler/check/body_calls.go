@@ -98,10 +98,10 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	opening := userFunction && c.opening(fn)
-	unknownExportResult := userFunction && c.exported(fn) && c.bodies[fn].types[fn.Result] == unknown
+	unknownOpening := userFunction && c.unknownOpening(fn)
 	if opening {
 		c.error(n.Callee.Position, "E4038", "only C can open a world", "Write the literal in a `let` or `var` in the program: this function is for C.")
-	} else if statement && !noResult && !unknownExportResult {
+	} else if statement && !noResult && !unknownOpening {
 		arity := int(b.Arity)
 		if userFunction {
 			arity = len(fn.Params)

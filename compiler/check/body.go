@@ -192,7 +192,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 				result = unknown
 			}
 			if n.Value != nil {
-				if c.opening(c.function.body.fn) {
+				if fn := c.function.body.fn; c.opening(fn) || c.unknownOpening(fn) {
 					c.stmt.worldReturn = ungroup(n.Value)
 				}
 				c.useValue(n.Value, result)

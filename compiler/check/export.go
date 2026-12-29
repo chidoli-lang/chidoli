@@ -1,6 +1,7 @@
 package check
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -99,4 +100,15 @@ func (c *checker) opening(fn *ast.Function) bool {
 	}
 	result := c.bodies[fn].types[fn.Result]
 	return result != nil && result.poolStruct
+}
+
+// An export with a block and an unknown result may open a world (17.2).
+func (c *checker) unknownOpening(fn *ast.Function) bool {
+	if !c.exported(fn) {
+		return false
+	}
+	types := c.bodies[fn].types
+	return types[fn.Result] == unknown && slices.ContainsFunc(fn.Params, func(p ast.Member) bool {
+		return types[p.Type] == arenaType
+	})
 }

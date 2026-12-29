@@ -288,7 +288,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			if call, ok := ungroup(field.Value).(*ast.Call); ok && call.Callee.Unqualified() == "alloc_pool" {
 				arg := call.Args[0].Value
 				b := c.function.body
-				if b.expression(arg).token != b.blockParam {
+				if b.blockParam != nil && b.expression(arg).token != b.blockParam {
 					c.error(arg.Position(), "E4037", "allocate world pools in the block parameter", "")
 				}
 			}

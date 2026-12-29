@@ -55,6 +55,7 @@ func (c *checker) errorWithLazyHelp(at lexer.Position, code, message string, hel
 
 // Locals are removed on scope exit. Only the first error in a function
 // can need this snapshot, so the copies cost at most one pass over its locals.
+// They are kept until the report, and their total size follows the source.
 func (c *checker) diagnosticLocals() map[string]*local {
 	if _, reported := c.diagnostic.problems[c.current]; reported {
 		return nil
@@ -176,7 +177,6 @@ func analyzeMode(p *ast.Program, mode analysisMode) (_ *checker, diagnostic *Dia
 	doubtful := make(map[declarationKey]bool)
 	var neededStops []*ast.Binding
 	var fallback *Diagnostics
-	var fallbackHelp func() string
 	for {
 		c := newChecker(p, nil)
 		c.mode = mode
@@ -212,15 +212,14 @@ func analyzeMode(p *ast.Program, mode analysisMode) (_ *checker, diagnostic *Dia
 				doubtful[c.declared[decl]] = true
 			}
 			for decl, d := range c.orderedDiagnostics(p) {
+				resolveHelp(&d, c.diagnostic.help[decl])
 				fallback = &Diagnostics{Diagnostic: d}
-				fallbackHelp = c.diagnostic.help[decl]
 				break
 			}
 			continue
 		}
 		if len(c.diagnostic.problems) == 0 {
 			if fallback != nil {
-				resolveHelp(&fallback.Diagnostic, fallbackHelp)
 				return c, fallback
 			}
 			c.literals = nil
