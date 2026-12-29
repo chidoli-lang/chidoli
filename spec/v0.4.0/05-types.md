@@ -165,14 +165,14 @@ a call, in an array (6.20).
 `Pool[T]` is a pool: a fixed capacity, and from 0 to that many elements of
 type `T`, each reached by a handle (5.17). A struct with a field of a pool
 type is a **pool struct**. Pools and pool structs are **managed types**:
-they are never copied, assigned or returned. Each pool lives as long as the
+they are never copied, assigned or, but by 35.3, returned. Each pool lives as long as the
 arena it was taken from (10.10; or less, 34.5), so a pool struct, whose pools may come from
 several arenas, cannot outlive any of them.
 
 **Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above and never copied, and settle no type parameter (24.4).
 
 `Arena` is none of these kinds: a value of it exists only as the name of an `arena`
-statement (7.9) and is passed on as `mut`.
+statement (7.9) or as the block of 35.3, and is passed on as `mut`.
 
 **5.10** Where a type may stand. The table is about the types other than resource types; where those may stand, 26.1 says alone:
 
