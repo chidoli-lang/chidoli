@@ -98,10 +98,10 @@ fn main() {
             v = wrapping_add(wrapping_mul(v, 31), i64(r.kind))
             v = wrapping_add(wrapping_mul(v, 31), i64(r.flags))
             v = wrapping_add(wrapping_mul(v, 31), select(r.active, 1, 0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 67108864.0))
             for j in 0..8 {
                 v = wrapping_add(wrapping_mul(v, 31), i64(r.tag[j]))
             }
@@ -113,10 +113,10 @@ fn main() {
             v = wrapping_add(wrapping_mul(v, 31), i64(r.kind))
             v = wrapping_add(wrapping_mul(v, 31), i64(r.flags))
             v = wrapping_add(wrapping_mul(v, 31), select(r.active, 1, 0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 8.0))
-            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 8.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.x * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.y * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.pos.z * 67108864.0))
+            v = wrapping_add(wrapping_mul(v, 31), i64(r.speed * 67108864.0))
             for j in 0..8 {
                 v = wrapping_add(wrapping_mul(v, 31), i64(r.tag[j]))
             }

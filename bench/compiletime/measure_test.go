@@ -433,7 +433,8 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 
 // TestLateErrorRejectsEarlyLine checks 13.1, 13.3, and E3-10: the late-error
 // measurement requires the injected error's line and column, rejecting both an
-// early E4001 and a wrong column on the right line.
+// early E4001 and a wrong column on the right line. The error stands near the
+// end of the file (D26 (2)).
 func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	var late *workload
 	for _, w := range buildWorkloads() {

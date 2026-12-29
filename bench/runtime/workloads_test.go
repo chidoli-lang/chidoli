@@ -1288,6 +1288,36 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 	}
 }
 
+// One bit flipped only when a record is written comes back right after an even
+// number of round trips; only the values tell. Flipped on both ways, only the
+// bytes tell.
+func TestBytesChecksumNoticesFaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	const frames = 1
+	base := readPatchedWorkloadC(t, "bytes_checked.c", 64, 0, frames)
+	want := runCChecksum(t, dir, "bytes_orig", base, frames)
+	const write, read = "    put_u32_le(dst, bits);", "    uint32_t bits = get_u32_le(src);"
+	for _, name := range []string{"write", "write_and_read"} {
+		t.Run(name, func(t *testing.T) {
+			for _, line := range []string{write, read} {
+				if n := bytes.Count(base, []byte(line)); n != 1 {
+					t.Fatalf("bytes_checked.c: found %d copies of %q, want 1", n, line)
+				}
+			}
+			mut := bytes.Replace(base, []byte(write), []byte("    put_u32_le(dst, bits ^ 1u);"), 1)
+			if name == "write_and_read" {
+				mut = bytes.Replace(mut, []byte(read), []byte("    uint32_t bits = get_u32_le(src) ^ 1u;"), 1)
+			}
+			if sum := runCChecksum(t, dir, name, mut, frames); sum == want {
+				t.Fatalf("checksum stayed %s", sum)
+			}
+		})
+	}
+}
+
 // TestSavesChecksumNoticesFaults removes one part of the pool state handling
 // at a time. The run crosses restores and replays them (32.4).
 func TestSavesChecksumNoticesFaults(t *testing.T) {
