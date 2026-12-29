@@ -2252,7 +2252,7 @@ func TestLongChainsLinearVisits(t *testing.T) {
 	})
 }
 
-// 8.1, 34.1: runtime borrow watch for attempt() must catch mut/ref aliasing on
+// 8.7, 34.2: runtime borrow watch for attempt() must catch mut/ref aliasing on
 // both the attempt's call arguments and its room arena.
 func TestAttemptBorrowWatch(t *testing.T) {
 	t.Parallel()

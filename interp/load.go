@@ -42,8 +42,7 @@ func LoadProgram(mainPath string) (*Program, error) {
 	mainMod := &Module{Name: "", Path: mainPath, Src: mainSrc, Prog: mainProg}
 	mods := []*Module{mainMod}
 	byName := make(map[string]*Module)
-	var checkedEntries map[string]bool
-	dirCaseInsensitive := false
+	var listed *dirNames // set where the file system ignores case
 	dirCaseSensitive := false
 	readDir := dirPart
 	if readDir == "" {
@@ -63,13 +62,12 @@ func LoadProgram(mainPath string) (*Program, error) {
 				}
 				d.Close()
 			}
-			if dirCaseInsensitive {
-				if _, ok := checkedEntries[entryName]; !ok {
-					if err := checkDirEntries(readDir, checkedEntries, mods[i:]); err != nil {
-						return nil, err
-					}
+			if listed != nil {
+				found, err := listed.has(entryName)
+				if err != nil {
+					return nil, err
 				}
-				if !checkedEntries[entryName] {
+				if !found {
 					return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
 				}
 			} else {
@@ -81,7 +79,7 @@ func LoadProgram(mainPath string) (*Program, error) {
 					if errors.Is(err, syscall.ENAMETOOLONG) {
 						// 12.3, 12.5, 23.2: E3008 only when the entry is absent;
 						// an existing entry whose path is too long is a usage error.
-						found, dirErr := dirHasEntry(readDir, entryName)
+						found, dirErr := (&dirNames{dir: readDir}).has(entryName)
 						if dirErr != nil {
 							return nil, dirErr
 						}
@@ -98,12 +96,12 @@ func LoadProgram(mainPath string) (*Program, error) {
 					if errors.Is(altErr, os.ErrNotExist) {
 						dirCaseSensitive = true
 					} else {
-						dirCaseInsensitive = true
-						checkedEntries = make(map[string]bool)
-						if err := checkDirEntries(readDir, checkedEntries, mods[i:]); err != nil {
+						listed = &dirNames{dir: readDir}
+						found, err := listed.has(entryName)
+						if err != nil {
 							return nil, err
 						}
-						if !checkedEntries[entryName] {
+						if !found {
 							return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
 						}
 					}
@@ -170,50 +168,62 @@ func LoadProgram(mainPath string) (*Program, error) {
 	return mainProg, nil
 }
 
-func checkDirEntries(readDir string, checked map[string]bool, pending []*Module) error {
-	need := make(map[string]struct{})
-	for _, m := range pending {
-		name := m.Name + ".chi"
-		if _, ok := checked[name]; !ok {
-			checked[name] = false
-			need[name] = struct{}{}
-		}
-	}
-	if len(need) == 0 {
-		return nil
-	}
-	f, err := os.Open(readDir)
-	if err != nil {
-		return &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
-	}
-	defer f.Close()
-	for len(need) > 0 {
-		names, err := f.Readdirnames(256)
-		for _, name := range names {
-			if _, ok := need[name]; ok {
-				checked[name] = true
-				delete(need, name)
-				if len(need) == 0 {
-					return nil
-				}
-			}
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
-		}
-	}
-	return nil
+// maxListedNames bounds the names kept of one directory: four for each module.
+const maxListedNames = 4 * maxModules
+
+// dirNames answers which names a directory has, letter for letter. It keeps
+// the names ending in ".chi" of the first listing. If there are more than
+// maxListedNames, it keeps none and lists the directory for each question.
+type dirNames struct {
+	dir     string
+	names   map[string]struct{}
+	tooMany bool
+	lists   int // listings so far
 }
 
-func dirHasEntry(readDir, want string) (bool, error) {
-	checked := make(map[string]bool, 1)
-	if err := checkDirEntries(readDir, checked, []*Module{{Name: strings.TrimSuffix(want, ".chi")}}); err != nil {
-		return false, err
+func (d *dirNames) has(name string) (bool, error) {
+	if d.names == nil {
+		return d.list(name)
 	}
-	return checked[want], nil
+	_, ok := d.names[name]
+	return ok, nil
+}
+
+func (d *dirNames) list(name string) (bool, error) {
+	fail := func(err error) (bool, error) {
+		return false, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", d.dir, err)}
+	}
+	f, err := os.Open(d.dir)
+	if err != nil {
+		return fail(err)
+	}
+	defer f.Close()
+	d.lists++
+	kept := make(map[string]struct{})
+	found := false
+	for {
+		batch, err := f.Readdirnames(256)
+		for _, n := range batch {
+			found = found || n == name
+			if !d.tooMany && strings.HasSuffix(n, ".chi") {
+				kept[n] = struct{}{}
+				d.tooMany = len(kept) > maxListedNames
+			}
+		}
+		if found && d.tooMany {
+			return true, nil
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
+	if !d.tooMany {
+		d.names = kept
+	}
+	return found, nil
 }
 
 func readModuleFile(path string) ([]byte, error) {

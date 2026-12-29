@@ -1850,8 +1850,8 @@ func TestParamArgModeUsed(t *testing.T) {
 	expectPanic := func(name string, fn func()) {
 		t.Helper()
 		defer func() {
-			if r := recover(); r == nil {
-				t.Errorf("%s: expected panic on invalid ParamMode, got none", name)
+			if r := recover(); r != "unexpected ParamMode: 99" {
+				t.Errorf("%s: panic %v, want one for the invalid ParamMode", name, r)
 			}
 		}()
 		fn()
@@ -1866,7 +1866,7 @@ func TestParamArgModeUsed(t *testing.T) {
 	})
 
 	expectPanic("readMutWords", func() {
-		rec := &Record{}
+		rec := &Record{mem: []byte("\n")}
 		ext := &ExternDecl{
 			Params:     []Param{{Name: "x", Mode: badMode}},
 			ParamTypes: []*Type{TypeI64},

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -1031,7 +1030,7 @@ func TestModulesENAMETOOLONG(t *testing.T) {
 	dir := t.TempDir()
 	const (
 		presentMod = "existing_module_with_long_name"
-		missingMod = "missing_module_with_long_name"
+		missingMod = "lacking__module_with_long_name"
 	)
 	writeFiles(t, dir, map[string]string{
 		"a.chi":             "pub let v: i64 = 1\n",
@@ -1043,14 +1042,15 @@ func TestModulesENAMETOOLONG(t *testing.T) {
 	})
 	t.Chdir(dir)
 
-	// Find a "./" prefix long enough that presentMod.chi triggers ENAMETOOLONG
+	// Find a "./" prefix long enough that both modules trigger ENAMETOOLONG
 	// while the main file paths still open.
 	var prefix string
 	for n := 64; n <= 4096; n++ {
 		p := strings.Repeat("./", n)
 		_, mainErr := os.Stat(p + "after_present.chi")
-		_, modErr := os.Lstat(p + presentMod + ".chi")
-		if mainErr == nil && errors.Is(modErr, syscall.ENAMETOOLONG) {
+		_, presentErr := os.Lstat(p + presentMod + ".chi")
+		_, missingErr := os.Lstat(p + missingMod + ".chi")
+		if mainErr == nil && errors.Is(presentErr, syscall.ENAMETOOLONG) && errors.Is(missingErr, syscall.ENAMETOOLONG) {
 			prefix = p
 			break
 		}
@@ -1075,45 +1075,37 @@ func TestModulesENAMETOOLONG(t *testing.T) {
 	}
 }
 
-// 23.2: case-insensitive directory lookup must not keep unrelated .chi names.
+// 23.2: a directory is listed once if it has few module names. If it has more
+// than maxListedNames, none is kept and each question lists it.
 func TestModulesDirLookupBounded(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"main.chi":   "import helper\n\nfn main() {\n    print(helper.v)\n}\n",
-		"helper.chi": "pub let v: i64 = 1\n",
-	})
-	for i := 0; i < 4096; i++ {
-		name := fmt.Sprintf("unrelated_%04d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chi", i)
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Check directly that the directory lookup keeps only requested names.
-	checked := make(map[string]bool)
-	if err := checkDirEntries(dir, checked, []*Module{{Name: "helper"}}); err != nil {
-		t.Fatalf("checkDirEntries: %v", err)
-	}
-	if len(checked) != 1 || !checked["helper.chi"] {
-		t.Fatalf("checkDirEntries kept %d entries (%v), want only helper.chi", len(checked), checked)
-	}
-	// Also check LoadProgram does not allocate a map of all unrelated files.
-	mainPath := filepath.Join(dir, "main.chi")
-	if _, err := LoadProgram(mainPath); err != nil {
-		t.Fatalf("LoadProgram: %v", err)
-	}
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	if _, err := LoadProgram(mainPath); err != nil {
-		t.Fatalf("LoadProgram: %v", err)
-	}
-	runtime.ReadMemStats(&after)
-	allocDelta := after.TotalAlloc - before.TotalAlloc
-	t.Logf("LoadProgram TotalAlloc with 4096 unrelated .chi files: %d bytes", allocDelta)
-	// Without keeping unrelated names in a map, only Readdirnames batches and
-	// the two small modules are allocated.
-	if allocDelta > 650*1024 {
-		t.Fatalf("LoadProgram allocated %d bytes for 4096 unrelated .chi files, want <= %d", allocDelta, 650*1024)
+	for _, tc := range []struct {
+		name         string
+		chi          int // besides helper.chi
+		keep, listed int
+	}{
+		{"few", maxListedNames - 1, maxListedNames, 1},
+		{"many", maxListedNames, 0, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{"helper.chi": "", "notes.txt": ""}
+			for i := range tc.chi {
+				files[fmt.Sprintf("unrelated_%04d.chi", i)] = ""
+			}
+			writeFiles(t, dir, files)
+			d := &dirNames{dir: dir}
+			for _, q := range []struct {
+				name string
+				want bool
+			}{{"absent.chi", false}, {"helper.chi", true}, {"HELPER.chi", false}, {"unrelated_0000.chi", true}} {
+				got, err := d.has(q.name)
+				if err != nil || got != q.want {
+					t.Errorf("has(%q) = %v, %v, want %v", q.name, got, err, q.want)
+				}
+			}
+			if len(d.names) != tc.keep || d.lists != tc.listed {
+				t.Errorf("kept %d names in %d listings, want %d in %d", len(d.names), d.lists, tc.keep, tc.listed)
+			}
+		})
 	}
 }

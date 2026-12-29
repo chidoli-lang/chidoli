@@ -1480,7 +1480,12 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *BinaryExpr:
 		return c.checkBinaryExpr(x, expected)
 	case *CallExpr:
-		return c.checkCall(x, expected)
+		// Call statements do not come here (7.4).
+		t := c.checkCall(x, expected)
+		if t == nil {
+			failf("E4017: %s() returns no value at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
+		}
+		return t
 	case *StructLitExpr:
 		var st *Type
 		m := c.lookupMod(x.Module, x.Pos)
@@ -2055,10 +2060,6 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[1], TypeI64)
 		if expected == nil {
 			elem := c.checkExpr(args[2], nil)
-			if elem == nil {
-				pos := exprPos(args[2])
-				failf("E4017: %s() value has no type at %d:%d", call.Name, pos.Line, pos.Col)
-			}
 			if elem.IsNoCopy() {
 				failf("E4020: %s() element type must be a value type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 			}

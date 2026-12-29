@@ -1630,26 +1630,27 @@ func TestAllocArenaAndMapR0503LeavesUsedUnchanged(t *testing.T) {
 	}
 }
 
-// 10.5, 13.1: untyped alloc_filled whose fill value has no type must report
-// E4017 rather than panicking on a nil element type.
-func TestAllocFilledVoidValue(t *testing.T) {
+// 7.4, 13.3: a call without a result is no value, wherever one is needed.
+func TestCallWithoutResultAsValue(t *testing.T) {
 	t.Parallel()
-	src := `fn main() {
-    arena a(64) {
-        let xs = alloc_filled(mut a, 1, print(1))
-    }
-}
-`
-	tokens, err := Lex([]byte(src))
-	if err != nil {
-		t.Fatalf("Lex: %v", err)
-	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	_, err = Check(prog)
-	if err == nil || !strings.Contains(err.Error(), "E4017") {
-		t.Fatalf("Check: got err=%v, want E4017", err)
+	for _, body := range []string{
+		"let x = print(1)", "let x = [print(1)]", "let x = -print(1)", "let x = not print(1)", "let x = Some(print(1))",
+		"let x = print(1) == 1", "let x = 1 + print(1)", "let x = print(1).y", "let x = print(1)[0]", "let x = print(1)?",
+		"let x = select(true, print(1), 1)", "let x: [2]i64 = filled(print(1))", "let x = alloc_filled(mut a, 1, print(1))",
+		"let x = i64(print(1))", "print(print(1))", "f(print(1))", "v = print(1)", "if print(1) {}", "for i in 0..print(1) {}",
+		"match print(1) {\n        Some(y) {}\n        None {}\n    }",
+	} {
+		src := "fn f[T](x: ref T) {}\n\nfn main() {\n    arena a(64) {\n    var v = 1\n    " + body + "\n    }\n}\n"
+		tokens, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("%s: Lex: %v", body, err)
+		}
+		prog, err := Parse(tokens)
+		if err != nil {
+			t.Fatalf("%s: Parse: %v", body, err)
+		}
+		if _, err = Check(prog); err == nil || !strings.Contains(err.Error(), "E4017") {
+			t.Errorf("%s: got err=%v, want E4017", body, err)
+		}
 	}
 }
