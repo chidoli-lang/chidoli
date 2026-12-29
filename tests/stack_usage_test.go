@@ -85,6 +85,9 @@ for su in "$su_dir"/*.su; do
                             ;;
                         missing_report)
                             ;;
+                        attempt_at_limit|attempt_over_limit|attempt_copy_over_limit)
+                            printf '%%s\t1000\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
                         *)
                             printf '%%s\n' "$line" >> "$tmp"
                             ;;
@@ -92,7 +95,37 @@ for su in "$su_dir"/*.su; do
                     ;;
                 *:chdu_main.*"$tab"*)
                     case "$MODE" in
-                        at_limit|over_limit|copy_over_limit|copy_without_exact|dynamic_bounded|missing_report)
+                        at_limit|over_limit|copy_over_limit|copy_without_exact|dynamic_bounded|missing_report|attempt_at_limit|attempt_over_limit|attempt_copy_over_limit)
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
+                *:chd_attempt_*.*"$tab"*)
+                    case "$MODE" in
+                        attempt_at_limit|attempt_over_limit|attempt_copy_over_limit|attempt_dynamic_unbounded)
+                            ;;
+                        *)
+                            printf '%%s\n' "$line" >> "$tmp"
+                            ;;
+                    esac
+                    ;;
+                *:chd_attempt_*"$tab"*)
+                    prefix="${line%%%%"$tab"*}"
+                    case "$MODE" in
+                        attempt_at_limit)
+                            printf '%%s\t2456\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        attempt_over_limit)
+                            printf '%%s\t2457\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        attempt_copy_over_limit)
+                            printf '%%s\t1200\tstatic\n' "$prefix" >> "$tmp"
+                            printf '%%s.part.0\t1241\tstatic\n' "$prefix" >> "$tmp"
+                            ;;
+                        attempt_dynamic_unbounded)
+                            printf '%%s\t64\tdynamic\n' "$prefix" >> "$tmp"
                             ;;
                         *)
                             printf '%%s\n' "$line" >> "$tmp"
@@ -150,7 +183,7 @@ done
 
 // checkSeenStackReports checks that the stand-in CC wrote the expected
 // "<function>\t<size>\t<kind>" entries (or "<function>\t" prefix when size and
-// qualifier are not fixed) and omitted any forbidden function names (rule 11.8).
+// qualifier are not fixed; one "*" stands for any text) and omitted any forbidden function names (rule 11.8).
 func checkSeenStackReports(t *testing.T, seenFile string, wantLines, wantAbsentFns []string) {
 	t.Helper()
 	raw, err := os.ReadFile(seenFile)
@@ -163,8 +196,14 @@ func checkSeenStackReports(t *testing.T, seenFile string, wantLines, wantAbsentF
 	}
 	for _, want := range wantLines {
 		found := false
+		prefix, suffix, hasStar := strings.Cut(want, "*")
 		for _, line := range lines {
-			if strings.HasSuffix(want, "\t") {
+			if hasStar {
+				if strings.HasPrefix(line, prefix) && strings.HasSuffix(line, suffix) {
+					found = true
+					break
+				}
+			} else if strings.HasSuffix(want, "\t") {
 				if strings.HasPrefix(line, want) && len(line) > len(want) {
 					found = true
 					break
@@ -228,6 +267,11 @@ func TestCompilerStackUsageReports(t *testing.T) {
 	// inlined and stays chd_bytes_0 in the stack-usage report.
 	const bytesStackProgram = "fn main() {\n    arena a(32) {\n        var out: List[u8] = alloc_list(mut a, 32)\n        let v: Option[i64] = Some(1)\n        append_bytes(mut out, v)\n        print(out.len)\n    }\n}\n"
 
+	// By 11.3 and 34.9, cost(main) = 256 + 24 (arena) + 8 (0) + 512 (attempt)
+	// + 16 (Result[i64, Stop]) + 16 (mut a) + 8 (one()) + 8 (v) + 8 (v)
+	// + 8 (stop) + 8 (stop.code) = 872, so 4 * cost(main) = 3,488 bytes.
+	const attemptStackProgram = "fn one() -> i64 {\n    return 1\n}\n\nfn main() {\n    arena a(0) {\n        match attempt(mut a, one()) {\n            Ok(v) {\n                print(v)\n            }\n            Err(stop) {\n                print(stop.code)\n            }\n        }\n    }\n}\n"
+
 	// Rule 11.8: valid -fstack-usage reports build and run.
 	for _, tc := range []struct {
 		name      string
@@ -240,6 +284,7 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		{"rule_11_8/at_limit_builds_and_runs", "at_limit", cliValidProgram, "42\n", []string{"chdu_main\t1040\tstatic"}},
 		{"rule_11_8/dynamic_bounded_builds_and_runs", "dynamic_bounded", cliValidProgram, "42\n", []string{"chdu_main\t64\tdynamic,bounded"}},
 		{"rule_11_8/bytes_at_limit_builds_and_runs", "bytes_at_limit", bytesStackProgram, "12\n", []string{"chd_bytes_0\t4080\tstatic"}},
+		{"rule_11_8/attempt_at_limit_builds_and_runs", "attempt_at_limit", attemptStackProgram, "1\n", []string{"chdu_main\t1000\tstatic", "chd_attempt_*\t2456\tstatic"}},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -284,6 +329,9 @@ func TestCompilerStackUsageReports(t *testing.T) {
 		{"rule_11_8/missing_report", "missing_report", cliValidProgram, nil, []string{"chdu_main"}},
 		{"rule_11_8/unknown_name", "unknown_name", cliValidProgram, []string{"bogus_stack_fn\t16\tstatic"}, nil},
 		{"rule_11_8/bytes_over_limit", "bytes_over_limit", bytesStackProgram, []string{"chd_bytes_0\t4081\tstatic"}, nil},
+		{"rule_11_8/attempt_over_limit", "attempt_over_limit", attemptStackProgram, []string{"chdu_main\t1000\tstatic", "chd_attempt_*\t2457\tstatic"}, nil},
+		{"rule_11_8/attempt_copy_over_limit", "attempt_copy_over_limit", attemptStackProgram, []string{"chdu_main\t1000\tstatic", "chd_attempt_*\t1200\tstatic", "chd_attempt_*.part.0\t1241\tstatic"}, nil},
+		{"rule_11_8/attempt_dynamic_unbounded", "attempt_dynamic_unbounded", attemptStackProgram, []string{"chd_attempt_*\t64\tdynamic"}, nil},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {

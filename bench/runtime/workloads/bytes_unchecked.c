@@ -233,10 +233,10 @@ static void *bench_main(void *arg) {
         v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.kind);
         v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.flags);
         v = wrap_add_i64(wrap_mul_i64(v, 31), r.active ? 1 : 0);
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 67108864.0f));
         for (int64_t j = 0; j < 8; j++) {
             v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.tag[j]);
         }
@@ -248,14 +248,17 @@ static void *bench_main(void *arg) {
         v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.kind);
         v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.flags);
         v = wrap_add_i64(wrap_mul_i64(v, 31), r.active ? 1 : 0);
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 8.0f));
-        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 8.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.x * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.y * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.pos.z * 67108864.0f));
+        v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)(r.speed * 67108864.0f));
         for (int64_t j = 0; j < 8; j++) {
             v = wrap_add_i64(wrap_mul_i64(v, 31), (int64_t)r.tag[j]);
         }
         total = wrap_add_i64(wrap_mul_i64(total, 131), v);
+    }
+    for (int64_t i = 0; i < buf.len; i++) {
+        total = wrap_add_i64(wrap_mul_i64(total, 131), (int64_t)buf.p[i]);
     }
 
     free(buf_mem);
