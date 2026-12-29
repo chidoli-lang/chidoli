@@ -1,8 +1,7 @@
 # Threat model
 
-What Chidoli claims, what those claims rest on, and what they do not cover.
-It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.4.0 as of 2026-12-30.
+What Chidoli claims, what that rests on, and what it does not cover. The rules
+are in the specification, and this page points to them. It describes v0.4.0 as of 2026-12-30.
 
 Two subjects, whose attackers and harms differ:
 
@@ -90,8 +89,8 @@ is a promise that nothing checks (29.4), and its callers have the guarantee only
 if it is kept. Not counted are the stack, what `print`, `clock_ns`, a stop,
 `--record` and `--replay` need, and what C does on its own on another thread.
 
-Not claimed: anything about time, memory use beyond the budgets of section
-11, side channels, or what external functions write or do themselves.
+Not claimed: time, memory use beyond the budgets of section 11, side channels,
+or what external functions do.
 
 ### 1.2 What these guarantees rest on
 
@@ -134,14 +133,13 @@ While C keeps to 35.9, 1.1 holds in a call too, but as 35 says: the start sets t
 budget (35.6), the blocks of worlds are outside the 1 GiB of the arenas (35.3), and
 the interpreter is not called from C. A call checks what it can (35.7) and refuses
 before anything changes. An uncaught stop, or output that fails, also in an attempt,
-ends the call, not the process, and closes the worlds passed as `mut`. Other `mut`
-arguments keep what was written; signals can still end the process (35.8).
+ends only the call and closes the worlds passed as `mut`. Other `mut` arguments
+keep what was written; signals can still end the process (35.8).
 
-Nothing checks the rest of 35.9: that memory is valid, large enough and of its type;
-that a block is used by its world alone and never copied; that during a call nobody
-else changes what is `ref` or uses what is `mut`, a block or the result; that the stack is as large
-as C said, with room for callbacks and handlers; that callbacks return; and the
-floating-point environment.
+Nothing checks the rest of 35.9: valid memory of the right size and type; a block used
+by its world alone and never copied; nobody else, during a call, changing what is
+`ref` or using what is `mut`, a block or the result; the stack that C promised, with
+room for callbacks and handlers; callbacks that return; the floating-point environment.
 
 ## 2. The compiler and its tools
 
@@ -191,13 +189,12 @@ floating-point environment.
 - **Setting the clock back** so that a changed file gets its old times
   again, or changing system files without the system noticing (12.9 says who
   must delete the stored results then).
-- **The benchmarks** (`bench/`) and the test scripts: the project runs them on
-  the maintainer's machine and in CI, on inputs of this repository.
+- **The benchmarks** (`bench/`) and the test scripts: they run on inputs of
+  this repository.
 
 ## Known holes and bugs
 
-On 2026-12-29 no `safety-hole` issue is open. The report of the security
-audit (#397) names the risks left.
+On 2026-12-30 no `safety-hole` issue is open. The audit (#397) names the risks left.
 
 ## How it has been tested
 
