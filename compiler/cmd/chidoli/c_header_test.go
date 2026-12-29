@@ -356,6 +356,102 @@ void close_shared(struct shared_File *file);
 	}
 }
 
+// 35.5 and 27.6. Exports share the module ordering and names of the C header.
+func TestCHeaderExportModules(t *testing.T) {
+	const source = `import m
+import other
+
+struct Packet {
+    key: m.K
+}
+
+struct NULL {
+    rows: Pool[i64]
+}
+
+export "game_start"
+
+export "game_update" fn update(world: mut m.W, key: ref m.K, packet: ref Packet) {}
+
+export "game_inspect" fn inspect(world: ref m.W, local: ref NULL) {}
+`
+	const module = `pub struct W {
+    rows: Pool[i64]
+}
+
+pub struct K {
+    value: i32
+}
+
+extern "notify" fn notify(first: i32)
+`
+	const other = `extern "notify" fn notify(second: i32)
+`
+	const want = `#ifndef CHIDOLI_HEADER_game_start
+#define CHIDOLI_HEADER_game_start
+#include <stdbool.h>
+#include <stdint.h>
+struct m_W;
+struct m_K {
+    int32_t value;
+};
+struct Packet {
+    struct m_K key;
+};
+struct struct_NULL;
+void notify(int32_t first);
+int32_t game_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t game_update(struct m_W *world, const struct m_K *key, const struct Packet *packet);
+int32_t game_inspect(const struct m_W *world, const struct struct_NULL *local);
+#endif
+`
+	path := writeModules(t, map[string]string{"main": source, "m": module, "other": other})
+	if got := checkHeaderText(t, path, source); got != want {
+		t.Fatalf("header:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// 27.5. An export alone makes a C value use the header layout in build.
+func TestBuildExportStructABI(t *testing.T) {
+	const source = `struct NULL {
+    long: i32
+}
+
+%sfn read(value: ref NULL) -> i32 {
+    return value.long
+}
+
+fn main() {
+    print(read(NULL{long: 42}))
+}
+`
+	for _, tc := range []struct {
+		name, exports, layout string
+	}{
+		{"export", "export \"game_start\"\n\nexport \"game_read\" ", "struct struct_NULL {\n    int32_t long_;\n};\n"},
+		{"no_export", "", "typedef struct chdu__NULL {\nint32_t chdu_long;\n} chdu_NULL;\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			program := fmt.Sprintf(source, tc.exports)
+			if tc.exports != "" {
+				header := checkHeaderText(t, "main.chi", program)
+				if !strings.Contains(header, tc.layout) {
+					t.Fatalf("header lacks %q:\n%s", tc.layout, header)
+				}
+			}
+			path := filepath.Join(t.TempDir(), "program.c")
+			buildProgram(t, program, "--emit-c", path)
+			code, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(code, []byte(tc.layout)) {
+				t.Errorf("build C lacks %q", tc.layout)
+			}
+		})
+	}
+}
+
 // 27.6. Array dimensions stay in source order for both pointer modes.
 // A slice adds the length of the outer sequence and uses its original name.
 func TestCHeaderNestedArrayModes(t *testing.T) {

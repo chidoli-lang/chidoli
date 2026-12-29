@@ -238,7 +238,7 @@ func (a cABI) emitType(out io.Writer, t check.Type) {
 func (g *generator) emitABIType(t check.Type) {
 	out := &g.resources
 	g.abi.emitType(out, t)
-	if t.Kind() == check.ResourceKind {
+	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
 		return
 	}
 	tag := g.abi.tag(t)
@@ -267,6 +267,11 @@ func (g *generator) prepareABI() {
 	}
 	for _, e := range g.program.Externals() {
 		g.abi.collectExternal(e, g.emitABIType)
+	}
+	for _, d := range g.tree.Decls {
+		if fn, ok := d.(*ast.Function); ok && fn.Export != nil {
+			g.abi.collectExport(fn, g.emitABIType)
+		}
 	}
 }
 

@@ -166,10 +166,11 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 	case t.columns:
 		return "C cannot use it. Pass each column as a slice of its own, with `ref` to read it or `mut` to write it. Convert fields that C cannot take."
 	case export && t.kind == arenaKind && !result:
-		if !c.mayOpenWorld(fn) {
-			return "Use an `arena` statement: its memory comes from the work block."
+		if c.mayOpenWorld(fn) {
+			// 35.11 gives help only to functions that open no world, and 13.5 has no row for Arena.
+			return ""
 		}
-		return ""
+		return "Use an `arena` statement: its memory comes from the work block."
 	case export && badBits:
 		return "C could have left a byte that is no `bool`. Pass numbers and compare them."
 	case export && mode == "" && t.kind == structKind && c.externalShape(t) == (cValueShape{}):
