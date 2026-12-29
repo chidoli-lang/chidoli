@@ -32,6 +32,7 @@ type resourceCase struct {
 	name   string
 	rule   string
 	files  map[string]string
+	caught []expectedError
 	stdout string
 }
 
@@ -1507,6 +1508,63 @@ fn main() {
 			},
 			stdout: "17\n0\n2\n",
 		},
+		// 34.4, 34.7, 26.6: resource borrowed by ref inside attempt (kept and stopped),
+		// still open and usable afterwards, closed once by its defer.
+		{
+			name: "attempt_ref_resource",
+			rule: "34.4, 34.7, 26.6",
+			files: map[string]string{
+				"main.chi": resHeader + `fn inspect(h: ref Token, fail: bool) -> i64 {
+    let v = read_res(h)
+    if fail {
+        assert(false)
+    }
+    return v
+}
+
+fn work() {
+    match open_res(7) {
+        Some(h) {
+            var own = move h
+            defer close_res(move own)
+            arena mem(0) {
+                match attempt(mut mem, inspect(own, false)) {
+                    Ok(v) {
+                        print(v)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+                match attempt(mut mem, inspect(own, true)) {
+                    Ok(v) {
+                        print(v)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+            }
+            print(open_count())
+            add_res(mut own, 10)
+            print(read_res(own))
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    work()
+    print(open_count())
+    print(close_log())
+}
+`,
+			},
+			caught: []expectedError{{code: "R0301", line: 20, column: 9}},
+			stdout: "7\n301\n1\n17\n0\n7\n",
+		},
 	}
 }
 
@@ -1547,7 +1605,7 @@ func TestResources(t *testing.T) {
 			for name, src := range tc.files {
 				writeCLIFile(t, filepath.Join(dir, name), src)
 			}
-			hdr := testHeader{kind: expectRun, stdout: tc.stdout}
+			hdr := testHeader{kind: expectRun, caught: tc.caught, stdout: tc.stdout}
 
 			// 1. Each file passes chidoli fmt --check and stays unchanged (15.7, 16.4).
 			names := make([]string, 0, len(tc.files))

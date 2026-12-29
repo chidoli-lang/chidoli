@@ -3474,6 +3474,7 @@ v0.3.0/34/pool_free_places_put_back_run.chi
 v0.3.0/34/pool_rows_to_slots_put_back_run.chi
 v0.3.0/34/put_back_pool_map_saves_arena_run.chi
 v0.3.0/34/put_back_values_slices_run.chi
+v0.3.0/34/r0401_depth_reuse_run.chi
 v0.3.0/34/r0401_self_and_reuse_run.chi
 v0.3.0/34/read_bytes_cursor_put_back_run.chi
 v0.3.0/34/resource_ref_run.chi
