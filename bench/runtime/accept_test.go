@@ -1224,6 +1224,9 @@ func TestSelectWorkloads(t *testing.T) {
 	if one, err := selectWorkloads("attempts"); err != nil || len(one) != 1 || one[0].name != "attempts" {
 		t.Errorf("attempts: %v, %v", one, err)
 	}
+	if one, err := selectWorkloads("calls"); err != nil || len(one) != 1 || one[0].name != "calls" {
+		t.Errorf("calls: %v, %v", one, err)
+	}
 	if _, err := selectWorkloads("saves,unknown"); err == nil {
 		t.Error("accepted an unknown workload in a list")
 	}
@@ -1254,6 +1257,38 @@ func TestAcceptAttemptsTargets(t *testing.T) {
 		"| attempts | checked C | 1.040x | 1.050x | 1.060x | 1.070x | 1.080x | 1.060x | 1.05x | binding | missed |",
 		"| attempts | unchecked C | 1.400x | 1.450x | 1.510x | 1.550x | 1.600x | 1.510x | 1.50x | goal | missed |",
 		"- `attempts` vs unchecked C (median 1.510x, goal 1.50x)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("accept report missing %q\n%s", want, out)
+		}
+	}
+}
+
+func TestAcceptCallsTargets(t *testing.T) {
+	specs, err := selectWorkloads("calls")
+	if err != nil {
+		t.Fatalf("selectWorkloads(calls): %v", err)
+	}
+	runs := makeFiveRuns(specs,
+		[acceptRuns]float64{1.04, 1.05, 1.06, 1.07, 1.08},
+		[acceptRuns]float64{1.40, 1.45, 1.51, 1.55, 1.60},
+	)
+	res, err := evaluateAccept(specs, runs)
+	if err != nil {
+		t.Fatalf("evaluateAccept: %v", err)
+	}
+	if code := acceptExitCode(res.rows); code != 1 {
+		t.Fatalf("acceptExitCode = %d, want 1 when calls misses 1.05", code)
+	}
+	var buf bytes.Buffer
+	if err := writeAcceptReport(&buf, "cc", res); err != nil {
+		t.Fatalf("writeAcceptReport: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"| calls | checked C | 1.040x | 1.050x | 1.060x | 1.070x | 1.080x | 1.060x | 1.05x | binding | missed |",
+		"| calls | unchecked C | 1.400x | 1.450x | 1.510x | 1.550x | 1.600x | 1.510x | 1.50x | goal | missed |",
+		"- `calls` vs unchecked C (median 1.510x, goal 1.50x)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("accept report missing %q\n%s", want, out)

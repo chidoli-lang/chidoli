@@ -110,6 +110,9 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 
 func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w workloadSpec) string {
 	t.Helper()
+	if w.hostFile != "" {
+		return checkLibraryWorkloadChecksumOnce(t, compilerBin, cc, dir, w)
+	}
 	linkPath, linkObj, err := prepareLinkFile(cc, dir, w.linkFile)
 	if err != nil {
 		t.Fatalf("%s (count=%d): %v", w.name, w.count, err)
@@ -171,6 +174,99 @@ func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w work
 	return want
 }
 
+func checkLibraryWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w workloadSpec) string {
+	t.Helper()
+	chiName := w.name + ".chi"
+	chiRaw, err := workloadFS.ReadFile("workloads/" + chiName)
+	if err != nil {
+		t.Fatalf("%s: %v", chiName, err)
+	}
+	chiPath := filepath.Join(dir, chiName)
+	if err := os.WriteFile(chiPath, chiRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeLibraryHeader(compilerBin, dir, chiPath, w.name+".h"); err != nil {
+		t.Fatalf("%s: %v", w.name, err)
+	}
+	hostRaw, err := workloadFS.ReadFile("workloads/" + w.hostFile)
+	if err != nil {
+		t.Fatalf("%s: %v", w.hostFile, err)
+	}
+	hostPatched, err := patchSource(hostRaw, true, w.count, w.warmup, w.measured)
+	if err != nil {
+		t.Fatalf("%s: %v", w.hostFile, err)
+	}
+	hostPath := filepath.Join(dir, w.hostFile)
+	if err := os.WriteFile(hostPath, hostPatched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	compileFlags := cCompileFlags()
+	hostObj := filepath.Join(dir, w.name+"_host.o")
+	hostArgs := append([]string{"-I", dir}, compileFlags...)
+	hostArgs = append(hostArgs, "-c", hostPath, "-o", hostObj)
+	hostCmd := exec.Command(cc, hostArgs...)
+	hostCmd.Dir = dir
+	if out, err := hostCmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s (count=%d): compile %s: %v\n%s", w.name, w.count, w.hostFile, err, out)
+	}
+
+	files := [3]struct {
+		srcName string
+		outName string
+		isC     bool
+	}{
+		{chiName, w.name + "_chi", false},
+		{w.name + "_checked.c", w.name + "_checked", true},
+		{w.name + "_unchecked.c", w.name + "_unchecked", true},
+	}
+	var want string
+	for i, f := range files {
+		srcPath := chiPath
+		if f.isC {
+			raw, err := workloadFS.ReadFile("workloads/" + f.srcName)
+			if err != nil {
+				t.Fatalf("%s: %v", f.srcName, err)
+			}
+			srcPath = filepath.Join(dir, f.srcName)
+			if err := os.WriteFile(srcPath, raw, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		libObj := filepath.Join(dir, f.outName+"_lib.o")
+		var cmd *exec.Cmd
+		if f.isC {
+			args := append([]string{"-I", dir}, compileFlags...)
+			args = append(args, "-c", srcPath, "-o", libObj)
+			cmd = exec.Command(cc, args...)
+		} else {
+			cmd = exec.Command(compilerBin, chidoliLibraryArgs(srcPath, libObj)...)
+		}
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s (count=%d): build %s: %v\n%s", w.name, w.count, f.srcName, err, out)
+		}
+		outPath := filepath.Join(dir, f.outName)
+		linkArgs := append([]string{}, cFlags...)
+		linkArgs = append(linkArgs, "-o", outPath, hostObj, libObj)
+		linkCmd := exec.Command(cc, linkArgs...)
+		linkCmd.Dir = dir
+		if out, err := linkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s (count=%d): link %s: %v\n%s", w.name, w.count, f.outName, err, out)
+		}
+		_, sum, _, err := runBinary(outPath, w.measured)
+		if err != nil {
+			t.Fatalf("%s (count=%d): run %s: %v", w.name, w.count, versionNames[i], err)
+		}
+		if i == 0 {
+			want = sum
+		} else if sum != want {
+			t.Fatalf("%s (count=%d): checksum mismatch for %s: got %q, want %q",
+				w.name, w.count, versionNames[i], sum, want)
+		}
+	}
+	return want
+}
+
 func TestBuildWorkloadVerifiesShifts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping real-build shift verification test in -short mode")
@@ -208,7 +304,7 @@ func TestBuildWorkloadVerifiesShifts(t *testing.T) {
 			}
 			broken := bins
 			broken[v][1] = dupPath
-			err = verifyWorkloadShifts(broken, small.name)
+			err = verifyWorkloadShifts(broken, small)
 			if err == nil {
 				t.Fatalf("verifyWorkloadShifts succeeded with %s +16 replaced by +0", versionNames[v])
 			}
