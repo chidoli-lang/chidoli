@@ -115,10 +115,11 @@ const (
 
 // sbSanitizeIndex reports whether program index idx runs under UBSan and ASan
 // in a default suite run. The 7 chosen indices per defaultRandomCount cover
-// every vector width, distinct type, lane width, integer type, and stop outcome.
+// every vector width, distinct type, lane width and integer type, runs without
+// a stop, and every stop, with those of save and of restore apart.
 func sbSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 0, 4, 6, 9, 11, 15, 18:
+	case 0, 1, 2, 4, 8, 10, 15:
 		return true
 	}
 	return false
@@ -1690,9 +1691,8 @@ func generateSavesBytesProgram(seed uint64, index int) sbProgram {
 	twoPools := g.rng.intn(2) == 1
 	useMap := g.rng.intn(2) == 1
 	poolSaves := g.rng.intn(2) == 1
-	// Every third program runs under both sanitizers, stepping across the
-	// period-5 stop schedule so the sample includes exit-0 runs. Each group also
-	// tests save and restore with the wrong world at one of four places.
+	// Each group also tests save and restore with the wrong world at one of
+	// four places. sbSanitizeIndex picks the programs for the sanitizers.
 	stops := [...][sbStopPeriod]int{
 		{5, 6, 7, 1, 0},
 		{7, 6, 7, 2, 0},
@@ -1825,6 +1825,8 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 		sbCovF32x4, sbCovF32x8, sbCovBoolx4, sbCovBoolx8,
 		sbCovI8, sbCovI16, sbCovI32, sbCovI64,
 		sbCovU8, sbCovU16, sbCovU32, sbCovU64,
+		sbCovStopR0201Save, sbCovStopR0201Restore, sbCovStopR0509,
+		sbCovStopR0510Save, sbCovStopR0510Restore, sbCovStopR0504,
 	} {
 		if sanCov[k] == 0 {
 			t.Errorf("default sanitizer sample never covered %s", sbCovNames[k])

@@ -24,14 +24,12 @@ type printBlockStat struct {
 }
 
 // parseFnDeclHeader returns the function name if trimmed line t begins a
-// top-level function declaration (with optional @noalloc, pub, and
-// export "c_name" prefixes per rules 29 and 35.1).
+// top-level function declaration (with optional pub and export "c_name", 35.1).
+// @noalloc stands on the line before it (29.1).
 func parseFnDeclHeader(t string) (string, bool) {
 	decl := t
 	for {
 		switch {
-		case strings.HasPrefix(decl, "@noalloc "):
-			decl = strings.TrimSpace(strings.TrimPrefix(decl, "@noalloc "))
 		case strings.HasPrefix(decl, "pub "):
 			decl = strings.TrimSpace(strings.TrimPrefix(decl, "pub "))
 		case strings.HasPrefix(decl, "export "):
@@ -235,16 +233,6 @@ pub export "c_fast" fn fast(x: i64) {
 	st = scanPrintBlocks(noallocSrc)
 	if st.maxFuncPrints != 3 || st.maxFuncName != "fast" || st.maxFuncLn != 2 {
 		t.Fatalf("@noalloc pub export fn: got prints=%d name=%q line=%d, want 3, \"fast\", 2",
-			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
-	}
-
-	const inlineNoallocSrc = `@noalloc fn inline_fast() {
-    print(1)
-}
-`
-	st = scanPrintBlocks(inlineNoallocSrc)
-	if st.maxFuncPrints != 1 || st.maxFuncName != "inline_fast" || st.maxFuncLn != 1 {
-		t.Fatalf("@noalloc fn: got prints=%d name=%q line=%d, want 1, \"inline_fast\", 1",
 			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
 	}
 

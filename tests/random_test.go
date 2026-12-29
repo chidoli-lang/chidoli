@@ -501,7 +501,14 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		untypedAllocFilledVar += len(untypedAllocFilledVarRe.FindAllStringIndex(progs[i], -1))
 		typedAllocFilled += len(typedAllocFilledRe.FindAllStringIndex(progs[i], -1))
 		if exportStartRe.MatchString(progs[i]) {
-			if nExp := len(exportFnRe.FindAllStringSubmatch(progs[i], -1)); nExp > 0 {
+			nExp := 0
+			for _, m := range exportFnRe.FindAllStringSubmatch(progs[i], -1) {
+				// lanes_step is exported in every structured program with exports.
+				if m[1] != "lanes_step" {
+					nExp++
+				}
+			}
+			if nExp > 0 {
 				if i%2 == 0 {
 					exportStructProgs++
 					exportStructFns += nExp
@@ -747,12 +754,13 @@ func measureProgramVariety(src string) (stmts, funcs, structs, globals, maxNest 
 		if trim == "" {
 			continue
 		}
+		_, isFn := parseFnDeclHeader(line)
 		switch {
 		case strings.HasPrefix(line, "struct "):
 			structs++
 		case strings.HasPrefix(line, "let "):
 			globals++
-		case func() bool { _, ok := parseFnDeclHeader(line); return ok }():
+		case isFn:
 			funcs++
 			inFn = true
 		case line == "}":
@@ -2379,7 +2387,7 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1703 of 1922 (88.61%), older 1412 of 1616 (87.38%).
+	// Measured: 1702 of 1920 (88.65%), older 1411 of 1618 (87.21%).
 	const programs, minPercent = 60, 80
 	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0, 0, 0
 	unseen := map[string]int{}

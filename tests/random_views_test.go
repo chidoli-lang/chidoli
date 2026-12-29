@@ -453,27 +453,15 @@ func isExportableViewFn(fn vFunc, structs []genStruct) bool {
 			if p.typ.kind != gkPrim {
 				return false
 			}
-		case pmRef:
-			if p.typ.kind == gkStr {
+		case pmRef, pmMut:
+			if p.mode == pmRef && p.typ.kind == gkStr {
 				continue
 			}
-			if p.typ.kind == gkSlice {
-				if !isExportableCValue(*p.typ.elem, structs) {
-					return false
-				}
-				continue
+			typ := p.typ
+			if typ.kind == gkSlice {
+				typ = *typ.elem
 			}
-			if !isExportableCValue(p.typ, structs) {
-				return false
-			}
-		case pmMut:
-			if p.typ.kind == gkSlice {
-				if !isExportableCValue(*p.typ.elem, structs) {
-					return false
-				}
-				continue
-			}
-			if !isExportableCValue(p.typ, structs) {
+			if !isExportableCValue(typ, structs) {
 				return false
 			}
 		default:
