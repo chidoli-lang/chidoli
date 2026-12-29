@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// needsLibraryHeader skips header tests until `check --c-header` emits exports
-// (35.5). It checks whether the header of a small file with `export` contains
-// the name of the start line.
+// needsLibraryHeader skips header tests while the compiler is still one of
+// v0.3.0 and `check --c-header` runs without an error but its header lacks the
+// start line's name (35.5). Any failure, time limit, or missing name from
+// v0.4.0 on fails the test.
 func needsLibraryHeader(t *testing.T, r testRunner) {
 	t.Helper()
 	dir := t.TempDir()
@@ -19,8 +20,17 @@ export "probe_f" fn f() {}
 `
 	writeCLIFile(t, filepath.Join(dir, "probe.chi"), probe)
 	res := r.execCmd(dir, r.bin, "check", "--c-header", "probe.chi")
-	if res.startErr != nil || res.timedOut || res.exitCode != 0 || !strings.Contains(res.stdout, "probe_start") {
-		t.Skip("compiler `check --c-header` does not emit exports yet")
+	if err := r.checkExecOK(res, 0, "check --c-header", nil); err != nil {
+		t.Fatalf("library header probe failed: %v", err)
+	}
+	if res.stderr != "" {
+		t.Fatalf("library header probe wrote stderr: %q", res.stderr)
+	}
+	if !strings.Contains(res.stdout, "probe_start") {
+		if v := compilerVersion(t); v == "v0.3.0" {
+			t.Skipf("compiler (%s) `check --c-header` does not emit exports yet", v)
+		}
+		t.Fatalf("library header probe stdout missing probe_start:\n%s", res.stdout)
 	}
 }
 

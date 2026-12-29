@@ -135,6 +135,10 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 			failListed(t, listed, fmt.Errorf("check --c-header %s wrote stderr: %q", lib.fileName, hdrRes.stderr))
 			return
 		}
+		if hdrRes.stdout != lib.handHeader {
+			failListed(t, listed, fmt.Errorf("check --c-header %s mismatch:\n%s", lib.fileName, diffOutput(lib.handHeader, hdrRes.stdout)))
+			return
+		}
 		writeCLIFile(t, filepath.Join(dir, lib.headerName), hdrRes.stdout)
 		objPaths = append(objPaths, objName)
 	}
@@ -179,8 +183,9 @@ var libraryCallCases = []libraryCallCase{
 		name: "table_35_7_and_blocks_35_3",
 		libs: []librarySource{
 			{
-				fileName:   "game.chi",
-				headerName: "game.h",
+				fileName:    "game.chi",
+				headerName:  "game.h",
+				wantDefined: []string{"game_start", "game_open", "game_step"},
 				chiSrc: `struct Shot {
     at: Vec2
     speed: Vec2
@@ -237,27 +242,42 @@ int main(void) {
     int64_t n = -99;
 
     // 35.7 table, row by row.
-    printf("%d\n", (int)game_open(block, 65536, 1, &w));
-    printf("%d\n", (int)game_start(work, 1024, 1048576));
-    printf("%d %d\n", (int)game_open(block, 65536, 1, &w), (int)game_open(other, 65536, 1, &v));
-    int32_t rc = game_step(w, true, &n);
-    printf("%d %" PRId64 "\n", (int)rc, n);
-    printf("%d %d\n", (int)game_step(NULL, true, &n), (int)game_step(w, true, (int64_t *)w));
+    int32_t rc = game_open(block, 65536, 1, &w);
+    printf("%d\n", (int)rc);
+    rc = game_start(work, 1024, 1048576);
+    printf("%d\n", (int)rc);
+    int32_t rc1 = game_open(block, 65536, 1, &w);
+    int32_t rc2 = game_open(other, 65536, 1, &v);
+    printf("%d %d %d\n", (int)rc1, (int)rc2, (void *)w == block);
     rc = game_step(w, true, &n);
     printf("%d %" PRId64 "\n", (int)rc, n);
-    int32_t rc1 = game_step(w, false, &n);
-    int32_t rc2 = game_step(v, false, &n);
+    rc1 = game_step(NULL, true, &n);
+    rc2 = game_step(w, true, (int64_t *)w);
+    printf("%d %d\n", (int)rc1, (int)rc2);
+    rc = game_step(w, true, &n);
+    printf("%d %" PRId64 "\n", (int)rc, n);
+    rc1 = game_step(w, false, &n);
+    rc2 = game_step(v, false, &n);
     printf("%d %d %" PRId64 "\n", (int)rc1, (int)rc2, n);
-    printf("%d\n", (int)game_open(block, 65536, -1, &w));
+    rc = game_open(block, 65536, -1, &w);
+    printf("%d\n", (int)rc);
     rc1 = game_open(block, 65536, 1, &w);
     rc2 = game_step(w, false, &n);
     printf("%d %d %" PRId64 "\n", (int)rc1, (int)rc2, n);
 
-    // 35.3 block sizes: 1872 (exact), 1871 (R0503), 79 (-4), 80 with 0 shots (0).
-    printf("%d\n", (int)game_open(block, 1872, 64, &w));
-    printf("%d\n", (int)game_open(block, 1871, 64, &w));
-    printf("%d\n", (int)game_open(block, 79, 64, &w));
-    printf("%d\n", (int)game_open(block, 80, 0, &w));
+    // 35.3 block sizes: 1872 (exact), 1871 (R0503, closes old world, leaves result unchanged),
+    // 79 (-4), 80 with 0 shots (0).
+    rc = game_open(block, 1872, 64, &w);
+    printf("%d\n", (int)rc);
+    struct World *old_w = w;
+    struct World *keep = v;
+    rc1 = game_open(block, 1871, 64, &keep);
+    rc2 = game_step(old_w, false, &n);
+    printf("%d %d %d\n", (int)rc1, keep == v, (int)rc2);
+    rc = game_open(block, 79, 64, &w);
+    printf("%d\n", (int)rc);
+    rc = game_open(block, 80, 0, &w);
+    printf("%d\n", (int)rc);
 
     free(other);
     free(block);
@@ -268,7 +288,7 @@ int main(void) {
 		wantStdout: "" +
 			"-2\n" +
 			"0\n" +
-			"0 0\n" +
+			"0 0 1\n" +
 			"0 1\n" +
 			"-3 -6\n" +
 			"506 1\n" +
@@ -276,7 +296,7 @@ int main(void) {
 			"501\n" +
 			"0 0 0\n" +
 			"0\n" +
-			"503\n" +
+			"503 1 -7\n" +
 			"-4\n" +
 			"0\n",
 		wantStops: []expectedError{
@@ -296,6 +316,14 @@ int main(void) {
 			{
 				fileName:   "types.chi",
 				headerName: "types.h",
+				wantDefined: []string{
+					"ty_start", "ty_noop", "ty_const", "ty_inc_mut", "ty_open",
+					"ty_i8", "ty_i16", "ty_i32", "ty_i64",
+					"ty_u8", "ty_u16", "ty_u32", "ty_u64",
+					"ty_f32", "ty_f64", "ty_bool",
+					"ty_compound", "ty_div", "ty_sum127",
+					"ty_print_f64", "ty_clock",
+				},
 				chiSrc: `type Meters = distinct f32
 
 struct Pair {
@@ -528,14 +556,22 @@ export "ty_sum127" fn sum127(
     p126: i64,
     p127: i64,
 ) -> i64 {
-    let a = p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9 + p10 + p11 + p12 + p13 + p14 + p15 + p16 + p17 + p18 + p19 + p20
-    let b = p21 + p22 + p23 + p24 + p25 + p26 + p27 + p28 + p29 + p30 + p31 + p32 + p33 + p34 + p35 + p36 + p37 + p38 + p39 + p40
-    let c = p41 + p42 + p43 + p44 + p45 + p46 + p47 + p48 + p49 + p50 + p51 + p52 + p53 + p54 + p55 + p56 + p57 + p58 + p59 + p60
-    let d = p61 + p62 + p63 + p64 + p65 + p66 + p67 + p68 + p69 + p70 + p71 + p72 + p73 + p74 + p75 + p76 + p77 + p78 + p79 + p80
-    let e = p81 + p82 + p83 + p84 + p85 + p86 + p87 + p88 + p89 + p90 + p91 + p92 + p93 + p94 + p95 + p96 + p97 + p98 + p99 + p100
-    let f = p101 + p102 + p103 + p104 + p105 + p106 + p107 + p108 + p109 + p110 + p111 + p112 + p113 + p114 + p115 + p116 + p117 + p118 + p119 + p120
-    let g = p121 + p122 + p123 + p124 + p125 + p126 + p127
+    let a = 1 * p1 + 2 * p2 + 3 * p3 + 4 * p4 + 5 * p5 + 6 * p6 + 7 * p7 + 8 * p8 + 9 * p9 + 10 * p10 + 11 * p11 + 12 * p12 + 13 * p13 + 14 * p14 + 15 * p15 + 16 * p16 + 17 * p17 + 18 * p18 + 19 * p19 + 20 * p20
+    let b = 21 * p21 + 22 * p22 + 23 * p23 + 24 * p24 + 25 * p25 + 26 * p26 + 27 * p27 + 28 * p28 + 29 * p29 + 30 * p30 + 31 * p31 + 32 * p32 + 33 * p33 + 34 * p34 + 35 * p35 + 36 * p36 + 37 * p37 + 38 * p38 + 39 * p39 + 40 * p40
+    let c = 41 * p41 + 42 * p42 + 43 * p43 + 44 * p44 + 45 * p45 + 46 * p46 + 47 * p47 + 48 * p48 + 49 * p49 + 50 * p50 + 51 * p51 + 52 * p52 + 53 * p53 + 54 * p54 + 55 * p55 + 56 * p56 + 57 * p57 + 58 * p58 + 59 * p59 + 60 * p60
+    let d = 61 * p61 + 62 * p62 + 63 * p63 + 64 * p64 + 65 * p65 + 66 * p66 + 67 * p67 + 68 * p68 + 69 * p69 + 70 * p70 + 71 * p71 + 72 * p72 + 73 * p73 + 74 * p74 + 75 * p75 + 76 * p76 + 77 * p77 + 78 * p78 + 79 * p79 + 80 * p80
+    let e = 81 * p81 + 82 * p82 + 83 * p83 + 84 * p84 + 85 * p85 + 86 * p86 + 87 * p87 + 88 * p88 + 89 * p89 + 90 * p90 + 91 * p91 + 92 * p92 + 93 * p93 + 94 * p94 + 95 * p95 + 96 * p96 + 97 * p97 + 98 * p98 + 99 * p99 + 100 * p100
+    let f = 101 * p101 + 102 * p102 + 103 * p103 + 104 * p104 + 105 * p105 + 106 * p106 + 107 * p107 + 108 * p108 + 109 * p109 + 110 * p110 + 111 * p111 + 112 * p112 + 113 * p113 + 114 * p114 + 115 * p115 + 116 * p116 + 117 * p117 + 118 * p118 + 119 * p119 + 120 * p120
+    let g = 121 * p121 + 122 * p122 + 123 * p123 + 124 * p124 + 125 * p125 + 126 * p126 + 127 * p127
     return a + b + c + d + e + f + g
+}
+
+export "ty_print_f64" fn print_f64(v: f64) {
+    print(v)
+}
+
+export "ty_clock" fn real_clock() -> i64 {
+    return clock_ns()
 }
 `,
 				handHeader: `#ifndef CHIDOLI_HEADER_ty_start
@@ -581,6 +617,8 @@ int32_t ty_bool(bool v, bool *result_);
 int32_t ty_compound(const struct Vec2 *v2, struct Vec3 *v3, const struct Vec4 *v4, float *m, const uint32_t (*arr)[4], struct Pair *p, const int32_t *rs, int64_t rs_len_, int32_t *ms, int64_t ms_len_, const uint8_t *s, int64_t s_len_, const struct Bag *b_ref, struct Bag *b_mut, int64_t *result_);
 int32_t ty_div(int64_t a, int64_t b, int64_t *result_);
 int32_t ty_sum127(int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t p8, int64_t p9, int64_t p10, int64_t p11, int64_t p12, int64_t p13, int64_t p14, int64_t p15, int64_t p16, int64_t p17, int64_t p18, int64_t p19, int64_t p20, int64_t p21, int64_t p22, int64_t p23, int64_t p24, int64_t p25, int64_t p26, int64_t p27, int64_t p28, int64_t p29, int64_t p30, int64_t p31, int64_t p32, int64_t p33, int64_t p34, int64_t p35, int64_t p36, int64_t p37, int64_t p38, int64_t p39, int64_t p40, int64_t p41, int64_t p42, int64_t p43, int64_t p44, int64_t p45, int64_t p46, int64_t p47, int64_t p48, int64_t p49, int64_t p50, int64_t p51, int64_t p52, int64_t p53, int64_t p54, int64_t p55, int64_t p56, int64_t p57, int64_t p58, int64_t p59, int64_t p60, int64_t p61, int64_t p62, int64_t p63, int64_t p64, int64_t p65, int64_t p66, int64_t p67, int64_t p68, int64_t p69, int64_t p70, int64_t p71, int64_t p72, int64_t p73, int64_t p74, int64_t p75, int64_t p76, int64_t p77, int64_t p78, int64_t p79, int64_t p80, int64_t p81, int64_t p82, int64_t p83, int64_t p84, int64_t p85, int64_t p86, int64_t p87, int64_t p88, int64_t p89, int64_t p90, int64_t p91, int64_t p92, int64_t p93, int64_t p94, int64_t p95, int64_t p96, int64_t p97, int64_t p98, int64_t p99, int64_t p100, int64_t p101, int64_t p102, int64_t p103, int64_t p104, int64_t p105, int64_t p106, int64_t p107, int64_t p108, int64_t p109, int64_t p110, int64_t p111, int64_t p112, int64_t p113, int64_t p114, int64_t p115, int64_t p116, int64_t p117, int64_t p118, int64_t p119, int64_t p120, int64_t p121, int64_t p122, int64_t p123, int64_t p124, int64_t p125, int64_t p126, int64_t p127, int64_t *result_);
+int32_t ty_print_f64(double v);
+int32_t ty_clock(int64_t *result_);
 #endif
 `,
 			},
@@ -597,13 +635,17 @@ int main(void) {
     if (!b1 || !b2) {
         return 2;
     }
-    printf("%d\n", (int)ty_start(NULL, 0, 1048576));
+    int32_t rc = ty_start(NULL, 0, 1048576);
+    printf("%d\n", (int)rc);
 
     // No params / no result / mut without result.
     int64_t c = 0;
     int64_t mv = 10;
+    int32_t rc1 = ty_noop();
+    int32_t rc2 = ty_const(&c);
+    int32_t rc3 = ty_inc_mut(&mv);
     printf("%d %d %" PRId64 " %d %" PRId64 "\n",
-           (int)ty_noop(), (int)ty_const(&c), c, (int)ty_inc_mut(&mv), mv);
+           (int)rc1, (int)rc2, c, (int)rc3, mv);
 
     // Every primitive type at min/max limits (35.2).
     int8_t i8lo = 0, i8hi = 0;
@@ -619,17 +661,28 @@ int main(void) {
     bool bf = true, bt = false;
 
     int32_t ok = 0;
-    ok |= ty_i8(INT8_MIN, &i8lo) | ty_i8(INT8_MAX, &i8hi);
-    ok |= ty_i16(INT16_MIN, &i16lo) | ty_i16(INT16_MAX, &i16hi);
-    ok |= ty_i32(INT32_MIN, &i32lo) | ty_i32(INT32_MAX, &i32hi);
-    ok |= ty_i64(INT64_MIN, &i64lo) | ty_i64(INT64_MAX, &i64hi);
-    ok |= ty_u8(0, &u8lo) | ty_u8(UINT8_MAX, &u8hi);
-    ok |= ty_u16(0, &u16lo) | ty_u16(UINT16_MAX, &u16hi);
-    ok |= ty_u32(0, &u32lo) | ty_u32(UINT32_MAX, &u32hi);
-    ok |= ty_u64(0, &u64lo) | ty_u64(UINT64_MAX, &u64hi);
-    ok |= ty_f32(-0.0f, &f32v) | ty_f32(NAN, &f32nan);
-    ok |= ty_f64(-2.25, &f64v) | ty_f64(-INFINITY, &f64inf);
-    ok |= ty_bool(false, &bf) | ty_bool(true, &bt);
+    rc = ty_i8(INT8_MIN, &i8lo); ok |= rc;
+    rc = ty_i8(INT8_MAX, &i8hi); ok |= rc;
+    rc = ty_i16(INT16_MIN, &i16lo); ok |= rc;
+    rc = ty_i16(INT16_MAX, &i16hi); ok |= rc;
+    rc = ty_i32(INT32_MIN, &i32lo); ok |= rc;
+    rc = ty_i32(INT32_MAX, &i32hi); ok |= rc;
+    rc = ty_i64(INT64_MIN, &i64lo); ok |= rc;
+    rc = ty_i64(INT64_MAX, &i64hi); ok |= rc;
+    rc = ty_u8(0, &u8lo); ok |= rc;
+    rc = ty_u8(UINT8_MAX, &u8hi); ok |= rc;
+    rc = ty_u16(0, &u16lo); ok |= rc;
+    rc = ty_u16(UINT16_MAX, &u16hi); ok |= rc;
+    rc = ty_u32(0, &u32lo); ok |= rc;
+    rc = ty_u32(UINT32_MAX, &u32hi); ok |= rc;
+    rc = ty_u64(0, &u64lo); ok |= rc;
+    rc = ty_u64(UINT64_MAX, &u64hi); ok |= rc;
+    rc = ty_f32(-0.0f, &f32v); ok |= rc;
+    rc = ty_f32(NAN, &f32nan); ok |= rc;
+    rc = ty_f64(-2.25, &f64v); ok |= rc;
+    rc = ty_f64(-INFINITY, &f64inf); ok |= rc;
+    rc = ty_bool(false, &bf); ok |= rc;
+    rc = ty_bool(true, &bt); ok |= rc;
 
     printf("%d %d %d %d %d %" PRId32 " %" PRId32 " %" PRId64 " %" PRId64 "\n",
            (int)ok, (int)i8lo, (int)i8hi, (int)i16lo, (int)i16hi,
@@ -638,12 +691,14 @@ int main(void) {
            (unsigned)u8lo, (unsigned)u8hi, (unsigned)u16lo, (unsigned)u16hi,
            u32lo, u32hi, u64lo, u64hi);
     printf("%d %d %.2f %d %d %d\n",
-           signbit(f32v) != 0, isnan(f32nan) != 0, f64v,
+           f32v == 0.0f && signbit(f32v) != 0, isnan(f32nan) != 0, f64v,
            isinf(f64inf) && f64inf < 0, (int)bf, (int)bt);
 
     // Compound types: Vec2/3/4, distinct, array, struct, slices (incl. empty), str with NUL, worlds.
     struct Bag *bag1 = NULL, *bag2 = NULL;
-    printf("%d %d\n", (int)ty_open(b1, 512, 4, &bag1), (int)ty_open(b2, 512, 4, &bag2));
+    rc1 = ty_open(b1, 512, 4, &bag1);
+    rc2 = ty_open(b2, 512, 4, &bag2);
+    printf("%d %d\n", (int)rc1, (int)rc2);
     struct Vec2 v2 = {1.0f, 2.0f};
     struct Vec3 v3 = {3.0f, 4.0f, 5.0f};
     struct Vec4 v4 = {6.0f, 7.0f, 8.0f, 9.0f};
@@ -654,7 +709,7 @@ int main(void) {
     int32_t ms[2] = {1, 2};
     uint8_t sbytes[3] = {'a', 0, 'b'};
     int64_t cres = 0;
-    int32_t rc = ty_compound(&v2, &v3, &v4, &meters, &arr, &pair, rs, 2, ms, 2, sbytes, 3, bag1, bag2, &cres);
+    rc = ty_compound(&v2, &v3, &v4, &meters, &arr, &pair, rs, 2, ms, 2, sbytes, 3, bag1, bag2, &cres);
     printf("%d %.1f %.1f %d %" PRIu32 " %" PRId32 " %" PRId32 " %" PRId64 "\n",
            (int)rc, (double)v3.x, (double)meters, (int)pair.a, pair.b, ms[0], ms[1], cres);
 
@@ -687,6 +742,13 @@ int main(void) {
     int32_t d2 = ty_div(10, 2, &q);
     printf("%d %" PRId64 " %d %" PRId64 "\n", (int)d1, q_after_stop, (int)d2, q);
 
+    // Print f64 and real clock_ns without --virtual-clock (35.4, 35.8).
+    fflush(stdout);
+    rc1 = ty_print_f64(1.5);
+    int64_t now = -1;
+    rc2 = ty_clock(&now);
+    printf("%d %d %d\n", (int)rc1, (int)rc2, now >= 0);
+
     free(b2);
     free(b1);
     return 0;
@@ -701,8 +763,10 @@ int main(void) {
 			"0 0\n" +
 			"0 13.0 4.0 8 140 11 12 11\n" +
 			"0 2\n" +
-			"0 8128\n" +
-			"102 777 0 5\n",
+			"0 690880\n" +
+			"102 777 0 5\n" +
+			"1.5\n" +
+			"0 0 1\n",
 		wantStops: []expectedError{
 			{code: "R0102", line: 101, column: 14},
 		},
@@ -719,8 +783,14 @@ int main(void) {
 		name: "refusals_limits_order_overlaps_and_reentry",
 		libs: []librarySource{
 			{
-				fileName:       "refuse.chi",
-				headerName:     "refuse.h",
+				fileName:   "refuse.chi",
+				headerName: "refuse.h",
+				wantDefined: []string{
+					"ref_start", "ref_open", "ref_push", "ref_count",
+					"ref_reenter", "ref_i64_pair", "ref_u8_slices",
+					"ref_i32_slices", "ref_two_refs", "ref_str_and_mut",
+					"ref_order_str_i64",
+				},
 				allowedExterns: []string{"ext_reenter"},
 				chiSrc: `struct W {
     p: Pool[i64]
@@ -810,11 +880,15 @@ int32_t ref_order_str_i64(const uint8_t *s, int64_t s_len_, const int64_t *x, in
 
 int32_t ext_reenter(int32_t mode) {
     if (mode == 0) {
-        // 35.6: -1 before -4 and -3 and -8.
-        return ref_start(NULL, -1, 0);
+        // 35.6, 35.10: -1 before -4/-3/-8, and -1 does not clear the running flag.
+        int32_t r1 = ref_start(NULL, -1, 0);
+        int32_t r2 = ref_start(NULL, -1, 0);
+        return (r1 == -1 && r2 == -1) ? -1 : -99;
     }
-    // 35.7: -1 before -4 and -3.
-    return ref_str_and_mut(NULL, -1, NULL, -1, NULL);
+    // 35.7, 35.10: -1 before -4/-3, and -1 does not clear the running flag.
+    int32_t r1 = ref_str_and_mut(NULL, -1, NULL, -1, NULL);
+    int32_t r2 = ref_str_and_mut(NULL, -1, NULL, -1, NULL);
+    return (r1 == -1 && r2 == -1) ? -1 : -99;
 }
 
 int main(void) {
@@ -828,33 +902,36 @@ int main(void) {
     uint8_t *work = (uint8_t *)work_buf;
     int64_t r = 222;
     uint8_t ok_str[1] = {'a'};
+    int32_t a[12];
 
     // Call before start: -2, and -2 before -4/-3 (35.7).
-    printf("pre: %d %d\n",
-           (int)ref_str_and_mut(ok_str, 1, NULL, 0, &r),
-           (int)ref_str_and_mut(NULL, -1, NULL, -1, NULL));
+    a[0] = ref_str_and_mut(ok_str, 1, NULL, 0, &r);
+    a[1] = ref_str_and_mut(NULL, -1, NULL, -1, NULL);
+    printf("pre: %d %d\n", (int)a[0], (int)a[1]);
 
     // Start refusals (35.6): -4, -3, -8, just inside/outside, and order.
     void *high16 = (void *)(uintptr_t)(~(uintptr_t)0 - 15);
+    a[0] = ref_start(work, -1, 1048576);
+    a[1] = ref_start(work, 1073741825, 1048576);
+    a[2] = ref_start(high16, 16, 1048576);
+    a[3] = ref_start(high16, 15, 0);
+    a[4] = ref_start(work, 1073741824, 0);
+    a[5] = ref_start(NULL, 1, 1048576);
+    a[6] = ref_start(work + 8, 16, 1048576);
+    a[7] = ref_start(work + 1, 0, 1048576);
+    a[8] = ref_start(work, 64, 100);
+    a[9] = ref_start(work + 1, -1, 0);
+    a[10] = ref_start(work + 1, 16, 0);
     printf("start_ref: %d %d %d %d %d %d %d %d %d %d %d\n",
-           (int)ref_start(work, -1, 1048576),
-           (int)ref_start(work, 1073741825, 1048576),
-           (int)ref_start(high16, 16, 1048576),
-           (int)ref_start(high16, 15, 0),
-           (int)ref_start(work, 1073741824, 0),
-           (int)ref_start(NULL, 1, 1048576),
-           (int)ref_start(work + 8, 16, 1048576),
-           (int)ref_start(work + 1, 0, 1048576),
-           (int)ref_start(work, 64, 100),
-           (int)ref_start(work + 1, -1, 0),
-           (int)ref_start(work + 1, 16, 0));
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5],
+           (int)a[6], (int)a[7], (int)a[8], (int)a[9], (int)a[10]);
 
     // Still no start has succeeded -> -2, then valid start with 64-byte work block.
-    printf("still_pre: %d %d\n",
-           (int)ref_str_and_mut(ok_str, 1, NULL, 0, &r),
-           (int)ref_start(work, 64, 1048576));
+    a[0] = ref_str_and_mut(ok_str, 1, NULL, 0, &r);
+    a[1] = ref_start(work, 64, 1048576);
+    printf("still_pre: %d %d\n", (int)a[0], (int)a[1]);
 
-    // Re-entry from extern function of same library -> -1 (35.6, 35.7).
+    // Re-entry from extern function of same library -> -1 (35.6, 35.7, 35.10).
     int32_t cb0 = 0, cb1 = 0;
     int32_t rc0 = ref_reenter(0, &cb0);
     int32_t rc1 = ref_reenter(1, &cb1);
@@ -866,30 +943,35 @@ int main(void) {
     uint8_t u8s[8] = {1, 2, 3, 4, 5, 6, 7, 8};
 
     // ref/mut i64 and result i64*.
-    int64_t *bad_i64_align = (int64_t *)((char *)&vals[0] + 4);
+    int64_t *bad_i64_align = (int64_t *)((uintptr_t)&vals[0] + 4);
     int64_t *high_i64 = (int64_t *)(uintptr_t)(~(uintptr_t)0 - 7);
+    a[0] = ref_i64_pair(NULL, &vals[1], &r);
+    a[1] = ref_i64_pair(bad_i64_align, &vals[1], &r);
+    a[2] = ref_i64_pair(high_i64, &vals[1], &r);
+    a[3] = ref_i64_pair(&vals[0], &vals[1], NULL);
+    a[4] = ref_i64_pair(&vals[0], &vals[1], bad_i64_align);
+    a[5] = ref_i64_pair(&vals[0], &vals[1], high_i64);
     printf("i64_ref: %d %d %d %d %d %d\n",
-           (int)ref_i64_pair(NULL, &vals[1], &r),
-           (int)ref_i64_pair(bad_i64_align, &vals[1], &r),
-           (int)ref_i64_pair(high_i64, &vals[1], &r),
-           (int)ref_i64_pair(&vals[0], &vals[1], NULL),
-           (int)ref_i64_pair(&vals[0], &vals[1], bad_i64_align),
-           (int)ref_i64_pair(&vals[0], &vals[1], high_i64));
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
     // Nothing changed on refusal.
     printf("sentinels: %" PRId64 " %" PRId64 "\n", vals[1], r);
 
     // Slices []i32 (elem size 4, align 4).
-    int32_t *bad_i32_align = (int32_t *)((char *)&i32s[0] + 2);
+    int32_t *bad_i32_align = (int32_t *)((uintptr_t)&i32s[0] + 2);
     int32_t *high_i32 = (int32_t *)(uintptr_t)(~(uintptr_t)0 - 3);
-    printf("slice_ref: %d %d %d %d %d %d %d %d\n",
-           (int)ref_i32_slices(i32s, -1, NULL, 0, &r),
-           (int)ref_i32_slices(i32s, 268435457, NULL, 0, &r),
-           (int)ref_i32_slices(i32s, 268435456, NULL, 0, NULL),
-           (int)ref_i32_slices(NULL, 1, NULL, 0, &r),
-           (int)ref_i32_slices(NULL, 0, NULL, 0, &r),
-           (int)ref_i32_slices(bad_i32_align, 1, NULL, 0, &r),
-           (int)ref_i32_slices(bad_i32_align, 0, NULL, 0, &r),
-           (int)ref_i32_slices(high_i32, 1, NULL, 0, &r));
+    int32_t *just_in_i32 = (int32_t *)(uintptr_t)(~(uintptr_t)0 - 7);
+    a[0] = ref_i32_slices(i32s, -1, NULL, 0, &r);
+    a[1] = ref_i32_slices(i32s, 268435457, NULL, 0, &r);
+    a[2] = ref_i32_slices(i32s, 268435456, NULL, 0, NULL);
+    a[3] = ref_i32_slices(NULL, 1, NULL, 0, &r);
+    a[4] = ref_i32_slices(NULL, 0, NULL, 0, &r);
+    a[5] = ref_i32_slices(bad_i32_align, 1, NULL, 0, &r);
+    a[6] = ref_i32_slices(bad_i32_align, 0, NULL, 0, &r);
+    a[7] = ref_i32_slices(high_i32, 1, NULL, 0, &r);
+    a[8] = ref_i32_slices(just_in_i32, 1, NULL, 0, NULL);
+    printf("slice_ref: %d %d %d %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8]);
 
     // str (-4, -3, -5, valid boundaries).
     uint8_t bad_u1[1] = {0x80};
@@ -899,75 +981,90 @@ int main(void) {
     uint8_t ok_u2[4] = {0xF4, 0x8F, 0xBF, 0xBF};
     uint8_t ok_nul[1] = {0x00};
     const uint8_t *high_u8 = (const uint8_t *)(uintptr_t)(~(uintptr_t)0);
+    a[0] = ref_str_and_mut(ok_str, -1, NULL, 0, &r);
+    a[1] = ref_str_and_mut(ok_str, 1073741825, NULL, 0, &r);
+    a[2] = ref_str_and_mut(NULL, 1, NULL, 0, &r);
+    a[3] = ref_str_and_mut(NULL, 0, NULL, 0, &r);
+    a[4] = ref_str_and_mut(high_u8, 1, NULL, 0, &r);
+    a[5] = ref_str_and_mut(bad_u1, 1, NULL, 0, &r);
+    a[6] = ref_str_and_mut(bad_u2, 3, NULL, 0, &r);
+    a[7] = ref_str_and_mut(bad_u3, 4, NULL, 0, &r);
+    a[8] = ref_str_and_mut(ok_u1, 3, NULL, 0, &r);
+    a[9] = ref_str_and_mut(ok_u2, 4, NULL, 0, &r);
+    a[10] = ref_str_and_mut(ok_nul, 1, NULL, 0, &r);
     printf("str_ref: %d %d %d %d %d %d %d %d %d %d %d\n",
-           (int)ref_str_and_mut(ok_str, -1, NULL, 0, &r),
-           (int)ref_str_and_mut(ok_str, 1073741825, NULL, 0, &r),
-           (int)ref_str_and_mut(NULL, 1, NULL, 0, &r),
-           (int)ref_str_and_mut(NULL, 0, NULL, 0, &r),
-           (int)ref_str_and_mut(high_u8, 1, NULL, 0, &r),
-           (int)ref_str_and_mut(bad_u1, 1, NULL, 0, &r),
-           (int)ref_str_and_mut(bad_u2, 3, NULL, 0, &r),
-           (int)ref_str_and_mut(bad_u3, 4, NULL, 0, &r),
-           (int)ref_str_and_mut(ok_u1, 3, NULL, 0, &r),
-           (int)ref_str_and_mut(ok_u2, 4, NULL, 0, &r),
-           (int)ref_str_and_mut(ok_nul, 1, NULL, 0, &r));
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5],
+           (int)a[6], (int)a[7], (int)a[8], (int)a[9], (int)a[10]);
 
     // Block and World (W has size 40, so 32 + s = 72).
     struct W *w = NULL;
-    struct W **bad_w_res = (struct W **)((char *)&w + 4);
-    printf("blk_ref: %d %d %d %d %d %d %d %d\n",
-           (int)ref_open(blk, -1, 0, &w),
-           (int)ref_open(blk, 71, 0, &w),
-           (int)ref_open(blk, 1073741825, 0, &w),
-           (int)ref_open(NULL, 72, 0, &w),
-           (int)ref_open((char *)blk + 8, 72, 0, &w),
-           (int)ref_open(blk, 72, 0, NULL),
-           (int)ref_open(blk, 72, 0, bad_w_res),
-           (int)ref_open(blk, 72, 0, &w));
+    struct W **bad_w_res = (struct W **)((uintptr_t)&w + 4);
+    const struct W *bad_w_align = (const struct W *)((uintptr_t)zero_blk + 8);
+    a[0] = ref_open(blk, -1, 0, &w);
+    a[1] = ref_open(blk, 71, 0, &w);
+    a[2] = ref_open(blk, 1073741825, 0, &w);
+    a[3] = ref_open(blk, 1073741824, 0, NULL);
+    a[4] = ref_open(NULL, 72, 0, &w);
+    a[5] = ref_open((char *)blk + 8, 72, 0, &w);
+    a[6] = ref_open(blk, 72, 0, NULL);
+    a[7] = ref_open(blk, 72, 0, bad_w_res);
+    a[8] = ref_open(blk, 72, 0, &w);
+    printf("blk_ref: %d %d %d %d %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8], (void *)w == blk);
 
-    printf("w_ref: %d %d %d %d\n",
-           (int)ref_count(NULL, &r),
-           (int)ref_count((const struct W *)((char *)zero_blk + 8), &r),
-           (int)ref_count((const struct W *)high16, &r),
-           (int)ref_count((const struct W *)zero_blk, &r));
+    a[0] = ref_count(NULL, &r);
+    a[1] = ref_count(bad_w_align, &r);
+    a[2] = ref_count((const struct W *)high16, &r);
+    a[3] = ref_count((const struct W *)zero_blk, &r);
+    printf("w_ref: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
 
     // Two reasons in one call (35.7 order).
+    a[0] = ref_i32_slices(NULL, 1, i32s, -1, &r);
+    a[1] = ref_order_str_i64(bad_u1, 1, NULL, &r);
+    a[2] = ref_count((const struct W *)zero_blk, NULL);
+    a[3] = ref_i32_slices(NULL, -1, NULL, 0, &r);
+    a[4] = ref_str_and_mut(NULL, 1, NULL, 0, &r);
+    a[5] = ref_count(bad_w_align, &r);
+    a[6] = ref_str_and_mut(bad_u1, 1, bad_u1, 1, &r);
+    a[7] = ref_count((const struct W *)zero_blk, (int64_t *)zero_blk);
     printf("order: %d %d %d %d %d %d %d %d\n",
-           (int)ref_i32_slices(NULL, 1, i32s, -1, &r),
-           (int)ref_order_str_i64(bad_u1, 1, NULL, &r),
-           (int)ref_count((const struct W *)zero_blk, NULL),
-           (int)ref_i32_slices(NULL, -1, NULL, 0, &r),
-           (int)ref_str_and_mut(NULL, 1, NULL, 0, &r),
-           (int)ref_count((const struct W *)((char *)zero_blk + 8), &r),
-           (int)ref_str_and_mut(bad_u1, 1, bad_u1, 1, &r),
-           (int)ref_count((const struct W *)zero_blk, (int64_t *)zero_blk));
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3],
+           (int)a[4], (int)a[5], (int)a[6], (int)a[7]);
 
     // Overlaps by 1 unit of alignment and by 0 (35.7).
-    printf("ov_u8: %d %d\n",
-           (int)ref_u8_slices(&u8s[0], 3, &u8s[2], 3, &r),
-           (int)ref_u8_slices(&u8s[0], 3, &u8s[3], 3, &r));
-    printf("ov_i32: %d %d %d\n",
-           (int)ref_i32_slices(&i32s[0], 2, &i32s[1], 2, &r),
-           (int)ref_i32_slices(&i32s[0], 2, &i32s[2], 2, &r),
-           (int)ref_two_refs(&i32s[0], 2, &i32s[0], 2, &r));
-    printf("ov_i64: %d %d %d %d\n",
-           (int)ref_i64_pair(&vals[0], &vals[0], &r),
-           (int)ref_i64_pair(&vals[0], &vals[1], &vals[0]),
-           (int)ref_i64_pair(&vals[0], &vals[1], &vals[1]),
-           (int)ref_i64_pair(&vals[0], &vals[1], &vals[2]));
-    // Work block overlap by 1 byte, adjacent (0 bytes), and 0-length slice at work block.
-    printf("ov_work: %d %d %d\n",
-           (int)ref_u8_slices(&u8s[0], 1, &work[63], 2, &r),
-           (int)ref_u8_slices(&u8s[0], 1, &work[64], 2, &r),
-           (int)ref_u8_slices(&u8s[0], 1, &work[0], 0, &r));
+    a[0] = ref_u8_slices(&u8s[0], 3, &u8s[2], 3, &r);
+    a[1] = ref_u8_slices(&u8s[0], 3, &u8s[3], 3, &r);
+    printf("ov_u8: %d %d\n", (int)a[0], (int)a[1]);
+
+    a[0] = ref_i32_slices(&i32s[0], 2, &i32s[1], 2, &r);
+    a[1] = ref_i32_slices(&i32s[0], 2, &i32s[2], 2, &r);
+    a[2] = ref_two_refs(&i32s[0], 2, &i32s[0], 2, &r);
+    printf("ov_i32: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
+
+    a[0] = ref_i64_pair(&vals[0], &vals[0], &r);
+    a[1] = ref_i64_pair(&vals[0], &vals[1], &vals[0]);
+    a[2] = ref_i64_pair(&vals[0], &vals[1], &vals[1]);
+    a[3] = ref_i64_pair(&vals[0], &vals[1], &vals[2]);
+    printf("ov_i64: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
+
+    // Work block overlap by 1 byte, adjacent (0 bytes), and 0-length slice overlapping nothing.
+    a[0] = ref_u8_slices(&u8s[0], 1, &work[63], 2, &r);
+    a[1] = ref_u8_slices(&u8s[0], 1, &work[64], 2, &r);
+    a[2] = ref_u8_slices(&u8s[0], 3, &u8s[1], 0, &r);
+    printf("ov_work: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
 
     // World block overlaps (start and end of block) and refused opening preserves open world.
-    printf("open2: %d %d\n", (int)ref_open(blk, 256, 2, &w), (int)ref_push(w, 55, &r));
-    printf("ov_w: %d %d %d %d\n",
-           (int)ref_count(w, (int64_t *)w),
-           (int)ref_count(w, (int64_t *)((char *)w + 248)),
-           (int)ref_open(blk, 256, 2, (struct W **)blk),
-           (int)ref_open(work, 128, 1, &w));
+    a[0] = ref_open(blk, 256, 2, &w);
+    a[1] = ref_push(w, 55, &r);
+    printf("open2: %d %d\n", (int)a[0], (int)a[1]);
+
+    a[0] = ref_count(w, (int64_t *)w);
+    a[1] = ref_count(w, (int64_t *)((uintptr_t)w + 248));
+    a[2] = ref_open(blk, 256, 2, (struct W **)blk);
+    a[3] = ref_open(work, 128, 1, &w);
+    printf("ov_w: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
+
     // Refused openings (-3, -4, -6) must not close or change the open world w.
     int32_t ro1 = ref_open(blk, 256, 1, NULL);
     int32_t ro2 = ref_open(blk, 71, 1, &w);
@@ -989,9 +1086,9 @@ int main(void) {
 			"reenter: 0 -1 0 -1\n" +
 			"i64_ref: -3 -3 -4 -3 -3 -4\n" +
 			"sentinels: 111 222\n" +
-			"slice_ref: -4 -4 -3 -3 0 -3 -3 -4\n" +
+			"slice_ref: -4 -4 -3 -3 0 -3 -3 -4 -3\n" +
 			"str_ref: -4 -4 -3 0 -4 -5 -5 -5 0 0 0\n" +
-			"blk_ref: -4 -4 -4 -3 -3 -3 -3 0\n" +
+			"blk_ref: -4 -4 -4 -3 -3 -3 -3 -3 0 1\n" +
 			"w_ref: -3 -3 -4 -7\n" +
 			"order: -3 -5 -7 -4 -3 -3 -5 -7\n" +
 			"ov_u8: -6 0\n" +
@@ -1010,8 +1107,9 @@ int main(void) {
 		name: "start_stack_example_35_6",
 		libs: []librarySource{
 			{
-				fileName:   "demo.chi",
-				headerName: "demo.h",
+				fileName:    "demo.chi",
+				headerName:  "demo.h",
+				wantDefined: []string{"demo_start", "demo_down"},
 				chiSrc: `export "demo_start"
 
 export "demo_down" fn down(n: i64) -> i64 {
@@ -1038,17 +1136,22 @@ int32_t demo_down(int64_t n, int64_t *result_);
 int main(void) {
     int64_t r = -1;
     // 35.6: cost(down) = 345, R = 65536, R + 4*345 = 66916.
-    printf("%d\n", (int)demo_start(NULL, 0, 66915));
-    printf("%d\n", (int)demo_start(NULL, 0, 66916));
+    int32_t rc = demo_start(NULL, 0, 66915);
+    printf("%d\n", (int)rc);
+    rc = demo_start(NULL, 0, 66916);
+    printf("%d\n", (int)rc);
     int32_t rc0 = demo_down(0, &r);
     printf("%d %" PRId64 "\n", (int)rc0, r);
-    printf("%d\n", (int)demo_down(1, &r));
+    rc = demo_down(1, &r);
+    printf("%d\n", (int)rc);
 
     // 35.6: stack = 1048576 -> budget = 245760 -> 711 fits, 712 stops with 401.
-    printf("%d\n", (int)demo_start(NULL, 0, 1048576));
+    rc = demo_start(NULL, 0, 1048576);
+    printf("%d\n", (int)rc);
     int32_t rc711 = demo_down(711, &r);
     printf("%d %" PRId64 "\n", (int)rc711, r);
-    printf("%d\n", (int)demo_down(712, &r));
+    rc = demo_down(712, &r);
+    printf("%d\n", (int)rc);
     return 0;
 }
 `,
@@ -1078,6 +1181,11 @@ int main(void) {
 				fileName:   "arenas.chi",
 				headerName: "arenas.h",
 				buildArgs:  []string{"--virtual-clock"},
+				wantDefined: []string{
+					"ar_start", "ar_zero_pool", "ar_single", "ar_nested",
+					"ar_seq", "ar_tick", "ar_open", "ar_insert",
+					"ar_has_other_handle",
+				},
 				chiSrc: `struct Box {
     items: Pool[i64]
     saved: Handle[i64]
@@ -1169,60 +1277,71 @@ int main(void) {
         return 2;
     }
     int64_t r = 0;
+    int32_t a[8];
 
     // Null work block: 0-byte arena with 0-cap pool succeeds, 1-byte arena -> 502 (35.6, 35.12).
-    printf("null: %d %d %d\n",
-           (int)ar_start(NULL, 0, 1048576),
-           (int)ar_zero_pool(&r),
-           (int)ar_single(1, &r));
+    a[0] = ar_start(NULL, 0, 1048576);
+    a[1] = ar_zero_pool(&r);
+    a[2] = ar_single(1, &r);
+    printf("null: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
 
     // 9-byte work block: nested 1+1 fits (0), single 9 fits (0), single 10 -> 502 (35.6).
-    printf("blk9: %d %d %d %d\n",
-           (int)ar_start(work1, 9, 1048576),
-           (int)ar_nested(1, 1, &r),
-           (int)ar_single(9, &r),
-           (int)ar_single(10, &r));
+    a[0] = ar_start(work1, 9, 1048576);
+    a[1] = ar_nested(1, 1, &r);
+    a[2] = ar_single(9, &r);
+    a[3] = ar_single(10, &r);
+    printf("blk9: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
 
     // 8-byte work block: nested 1+1 -> 502, single 8 -> 0, single 9 -> 502, -1 -> 501, seq 8+8 -> 0.
+    a[0] = ar_start(work1, 8, 1048576);
+    a[1] = ar_nested(1, 1, &r);
+    a[2] = ar_single(8, &r);
+    a[3] = ar_single(9, &r);
+    a[4] = ar_single(-1, &r);
+    a[5] = ar_seq(8, 8, &r);
     printf("blk8: %d %d %d %d %d %d\n",
-           (int)ar_start(work1, 8, 1048576),
-           (int)ar_nested(1, 1, &r),
-           (int)ar_single(8, &r),
-           (int)ar_single(9, &r),
-           (int)ar_single(-1, &r),
-           (int)ar_seq(8, 8, &r));
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
 
     // Virtual clock and pool id before second start.
     int64_t t0 = -1, t1 = -1, t2 = -1;
     struct Box *box1 = NULL, *box2 = NULL, *box3 = NULL;
-    printf("open1: %d %d %d %" PRId64 "\n",
-           (int)ar_open(b1, 256, 2, &box1),
-           (int)ar_insert(box1, 42, &r),
-           (int)ar_tick(&t0), t0);
+    a[0] = ar_open(b1, 256, 2, &box1);
+    a[1] = ar_insert(box1, 42, &r);
+    a[2] = ar_tick(&t0);
+    printf("open1: %d %d %d %d %" PRId64 "\n",
+           (int)a[0], (void *)box1 == b1, (int)a[1], (int)a[2], t0);
 
     // Refused start changes nothing (work block stays 8 bytes, box1 stays open).
-    printf("refused_start: %d %d %d\n",
-           (int)ar_start(work2, 64, 100),
-           (int)ar_single(9, &r),
-           (int)ar_has_other_handle(box1, box1, &r));
+    a[0] = ar_start(work2, 64, 100);
+    a[1] = ar_single(9, &r);
+    a[2] = ar_has_other_handle(box1, box1, &r);
+    printf("refused_start: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
     printf("box1_val: %" PRId64 "\n", r);
 
     // Second start replaces work block; box1 stays open; clock and pool ids go on.
-    printf("start2: %d %d %d %" PRId64 "\n",
-           (int)ar_start(work2, 64, 1048576),
-           (int)ar_single(64, &r),
-           (int)ar_tick(&t1), t1);
-    int64_t match12 = -1, match13 = -1;
-    printf("pool_ids: %d %d %" PRId64 "\n",
-           (int)ar_open(b2, 256, 2, &box2),
-           (int)ar_has_other_handle(box2, box1, &match12), match12);
+    a[0] = ar_start(work2, 64, 1048576);
+    a[1] = ar_single(64, &r);
+    a[2] = ar_tick(&t1);
+    printf("start2: %d %d %d %" PRId64 "\n", (int)a[0], (int)a[1], (int)a[2], t1);
+
+    int64_t match12 = -1, own2 = -1, match13 = -1, own3 = -1;
+    a[0] = ar_open(b2, 256, 2, &box2);
+    a[1] = ar_insert(box2, 84, &r);
+    a[2] = ar_has_other_handle(box2, box1, &match12);
+    a[3] = ar_has_other_handle(box2, box2, &own2);
+    printf("pool_ids: %d %d %d %" PRId64 " %d %" PRId64 "\n",
+           (int)a[0], (int)a[1], (int)a[2], match12, (int)a[3], own2);
 
     // After a stop, clock and pool ids still go on.
-    printf("after_stop: %d %d %" PRId64 " %d %d %" PRId64 "\n",
-           (int)ar_single(65, &r),
-           (int)ar_tick(&t2), t2,
-           (int)ar_open(b3, 256, 2, &box3),
-           (int)ar_has_other_handle(box3, box1, &match13), match13);
+    a[0] = ar_single(65, &r);
+    a[1] = ar_tick(&t2);
+    a[2] = ar_open(b3, 256, 2, &box3);
+    a[3] = ar_insert(box3, 96, &r);
+    a[4] = ar_has_other_handle(box3, box1, &match13);
+    a[5] = ar_has_other_handle(box3, box3, &own3);
+    printf("after_stop: %d %d %" PRId64 " %d %d %d %" PRId64 " %d %" PRId64 "\n",
+           (int)a[0], (int)a[1], t2, (int)a[2], (int)a[3],
+           (int)a[4], match13, (int)a[5], own3);
 
     free(b3);
     free(b2);
@@ -1236,12 +1355,12 @@ int main(void) {
 			"null: 0 0 502\n" +
 			"blk9: 0 0 0 502\n" +
 			"blk8: 0 502 0 502 501 0\n" +
-			"open1: 0 0 0 0\n" +
+			"open1: 0 1 0 0 0\n" +
 			"refused_start: -8 502 0\n" +
 			"box1_val: 42\n" +
 			"start2: 0 0 0 1000\n" +
-			"pool_ids: 0 0 0\n" +
-			"after_stop: 502 0 2000 0 0 0\n",
+			"pool_ids: 0 0 0 0 0 84\n" +
+			"after_stop: 502 0 2000 0 0 0 0 0 96\n",
 		wantStops: []expectedError{
 			{code: "R0502", line: 16, column: 5},
 			{code: "R0502", line: 16, column: 5},
@@ -1264,6 +1383,10 @@ int main(void) {
 			{
 				fileName:   "worlds.chi",
 				headerName: "worlds.h",
+				wantDefined: []string{
+					"w_start", "w_open_a", "w_open_b", "w_get_a", "w_get_b",
+					"w_stop_one", "w_stop_two", "w_ref_mut_stop",
+				},
 				chiSrc: `struct WorldA {
     p: Pool[i64]
     tag: i64
@@ -1344,42 +1467,48 @@ int main(void) {
     struct WorldB *wb = NULL;
     int64_t v64 = 0;
     int32_t v32 = 0;
+    int32_t r[4];
 
-    printf("init: %d %d %d %d\n",
-           (int)w_start(NULL, 0, 1048576),
-           (int)w_open_a(b1, 512, 2, 10, &a1),
-           (int)w_open_a(b2, 512, 2, 20, &a2),
-           (int)w_open_a(b3, 512, 2, 30, &a3));
+    r[0] = w_start(NULL, 0, 1048576);
+    r[1] = w_open_a(b1, 512, 2, 10, &a1);
+    r[2] = w_open_a(b2, 512, 2, 20, &a2);
+    r[3] = w_open_a(b3, 512, 2, 30, &a3);
+    printf("init: %d %d %d %d %d\n",
+           (int)r[0], (int)r[1], (void *)a1 == b1, (int)r[2], (int)r[3]);
 
     // Closed by a stop -> -7, then opened again -> 0.
+    r[0] = w_stop_one(a1, &v64);
+    r[1] = w_get_a(a1, &v64);
+    r[2] = w_open_a(b1, 512, 2, 11, &a1);
+    r[3] = w_get_a(a1, &v64);
     printf("stop1: %d %d %d %d %" PRId64 "\n",
-           (int)w_stop_one(a1, &v64),
-           (int)w_get_a(a1, &v64),
-           (int)w_open_a(b1, 512, 2, 11, &a1),
-           (int)w_get_a(a1, &v64), v64);
+           (int)r[0], (int)r[1], (int)r[2], (int)r[3], v64);
 
     // Two worlds closed by one stop -> both -7.
-    printf("stop2: %d %d %d\n",
-           (int)w_stop_two(a1, a2, &v64),
-           (int)w_get_a(a1, &v64),
-           (int)w_get_a(a2, &v64));
+    r[0] = w_stop_two(a1, a2, &v64);
+    r[1] = w_get_a(a1, &v64);
+    r[2] = w_get_a(a2, &v64);
+    printf("stop2: %d %d %d\n", (int)r[0], (int)r[1], (int)r[2]);
 
     // World passed as ref stays open when mut world is closed by stop.
+    r[0] = w_open_a(b1, 512, 2, 12, &a1);
+    r[1] = w_ref_mut_stop(a3, a1, &v64);
+    r[2] = w_get_a(a1, &v64);
+    r[3] = w_get_a(a3, &v64);
     printf("ref_stays: %d %d %d %d %" PRId64 "\n",
-           (int)w_open_a(b1, 512, 2, 12, &a1),
-           (int)w_ref_mut_stop(a3, a1, &v64),
-           (int)w_get_a(a1, &v64),
-           (int)w_get_a(a3, &v64), v64);
+           (int)r[0], (int)r[1], (int)r[2], (int)r[3], v64);
+
+    // Reopen b1 as another type WorldB, then pass WorldB as WorldA -> -7.
+    r[0] = w_open_b(b1, 512, 2, 77, &wb);
+    r[1] = w_get_b(wb, &v32);
+    r[2] = w_get_a((const struct WorldA *)wb, &v64);
+    printf("other_type: %d %d %" PRId32 " %d\n",
+           (int)r[0], (int)r[1], v32, (int)r[2]);
 
     // Moved world (32-byte head copied to another aligned address) -> -7.
     memcpy(moved, b3, 32);
-    printf("moved: %d\n", (int)w_get_a((const struct WorldA *)moved, &v64));
-
-    // Reopen b1 as another type WorldB, then pass WorldB as WorldA -> -7.
-    printf("other_type: %d %d %" PRId32 " %d\n",
-           (int)w_open_b(b1, 512, 2, 77, &wb),
-           (int)w_get_b(wb, &v32), v32,
-           (int)w_get_a((const struct WorldA *)wb, &v64));
+    r[0] = w_get_a((const struct WorldA *)moved, &v64);
+    printf("moved: %d\n", (int)r[0]);
 
     free(moved);
     free(b3);
@@ -1389,12 +1518,12 @@ int main(void) {
 }
 `,
 		wantStdout: "" +
-			"init: 0 0 0 0\n" +
+			"init: 0 0 1 0 0\n" +
 			"stop1: 301 -7 0 0 11\n" +
 			"stop2: 301 -7 -7\n" +
 			"ref_stays: 0 301 -7 0 30\n" +
-			"moved: -7\n" +
-			"other_type: 0 0 77 -7\n",
+			"other_type: 0 0 77 -7\n" +
+			"moved: -7\n",
 		wantStops: []expectedError{
 			{code: "R0301", line: 31, column: 5},
 			{code: "R0301", line: 36, column: 5},
@@ -1413,6 +1542,11 @@ int main(void) {
 			{
 				fileName:   "stops.chi",
 				headerName: "stops.h",
+				wantDefined: []string{
+					"st_start", "st_open", "st_ping", "st_trigger", "st_caught",
+					"st_arena_stop", "st_arena_ok", "st_print_world",
+					"st_print_attempt", "st_after",
+				},
 				chiSrc: `struct State {
     p: Pool[i64]
 }
@@ -1619,7 +1753,8 @@ int main(void) {
     if (!work || !blk) {
         return 2;
     }
-    printf("start: %d\n", (int)st_start(work, 256, 1048576));
+    int32_t rc_start = st_start(work, 256, 1048576);
+    printf("start: %d\n", (int)rc_start);
 
     // All 16 triggerable stop codes of 11.2.
     int64_t x = 10;
@@ -1627,7 +1762,8 @@ int main(void) {
     int64_t res = 999;
     printf("codes:");
     for (int32_t k = 1; k <= 16; k++) {
-        printf(" %d", (int)st_trigger(k, &x, arr, 1, &res));
+        int32_t rc_k = st_trigger(k, &x, arr, 1, &res);
+        printf(" %d", (int)rc_k);
     }
     printf("\n");
     // What mut wrote before kind==6 stop stays; result_ is untouched (35.7, 35.8).
@@ -1636,12 +1772,14 @@ int main(void) {
     // Attempt catches stop -> call returns 0, x restored to 5 (35.8, 34.4).
     int64_t cx = 5;
     int64_t cres = 0;
-    printf("caught: %d %" PRId64 " %" PRId64 "\n", (int)st_caught(&cx, &cres), cx, cres);
+    int32_t rc_caught = st_caught(&cx, &cres);
+    printf("caught: %d %" PRId64 " %" PRId64 "\n", (int)rc_caught, cx, cres);
 
     // Arenas free again after a stop (35.8).
     int64_t ar1 = 0, ar2 = 0;
-    printf("arena_free: %d %d %" PRId64 "\n",
-           (int)st_arena_stop(&ar1), (int)st_arena_ok(&ar2), ar2);
+    int32_t rc_ar1 = st_arena_stop(&ar1);
+    int32_t rc_ar2 = st_arena_ok(&ar2);
+    printf("arena_free: %d %d %" PRId64 "\n", (int)rc_ar1, (int)rc_ar2, ar2);
 
     // Output failure (-103) directly and inside an attempt (35.8, 12.4).
     struct State *st = NULL;
@@ -1672,11 +1810,16 @@ int main(void) {
     }
     close(saved_out);
 
-    int64_t after = 0;
+    // After -103 in an attempt: work block is free again, attempt pointer is
+    // cleared (so st_arena_stop gives 301 and its line), then st_after works (35.8, 35.10).
+    int64_t ar_ok = 0, ar_st = 0, after = 0;
+    int32_t rc_ar_ok = st_arena_ok(&ar_ok);
+    int32_t rc_ar_st = st_arena_stop(&ar_st);
     int32_t rc_after = st_after(&after);
-    printf("out_fail: %d %d %" PRId64 " %" PRId64 " %d %d %" PRId64 " %d %" PRId64 "\n",
+    printf("out_fail: %d %d %" PRId64 " %" PRId64 " %d %d %" PRId64 " %d %" PRId64 " %d %d %" PRId64 "\n",
            (int)rc_open, (int)rc_p1, px, pres, (int)rc_ping,
-           (int)rc_p2, ares, (int)rc_after, after);
+           (int)rc_p2, ares, (int)rc_ar_ok, ar_ok, (int)rc_ar_st,
+           (int)rc_after, after);
 
     free(blk);
     free(work);
@@ -1689,7 +1832,7 @@ int main(void) {
 			"mut_kept: 77 88 999\n" +
 			"caught: 0 5 102\n" +
 			"arena_free: 301 0 1\n" +
-			"out_fail: 0 -103 55 888 -7 -103 777 0 42\n",
+			"out_fail: 0 -103 55 888 -7 -103 777 0 1 301 0 42\n",
 		wantStops: []expectedError{
 			{code: "R0101", line: 36, column: 19},
 			{code: "R0102", line: 40, column: 18},
@@ -1708,6 +1851,7 @@ int main(void) {
 			{code: "R0509", line: 111, column: 13},
 			{code: "R0510", line: 119, column: 13},
 			{code: "R0102", line: 15, column: 14},
+			{code: "R0301", line: 140, column: 9},
 			{code: "R0301", line: 140, column: 9},
 		},
 		wantExit: 0,
@@ -1824,12 +1968,13 @@ int32_t libb_stop(struct WorldB *w, int64_t *result_);
 static int64_t cb_b_clock = -1;
 
 int32_t bridge_cb(void) {
-    // Calling liba from inside liba's extern -> -1 (35.7);
+    // Calling liba twice from inside liba's extern -> -1 both times (35.7, 35.10);
     // calling libb from inside liba's extern -> 0 (35.9).
     int64_t dummy = 0;
-    int32_t ra = liba_tick(&dummy);
+    int32_t ra1 = liba_tick(&dummy);
+    int32_t ra2 = liba_tick(&dummy);
     int32_t rb = libb_tick(&cb_b_clock);
-    if (ra != -1 || rb != 0) {
+    if (ra1 != -1 || ra2 != -1 || rb != 0) {
         return -99;
     }
     return 1;
@@ -1842,44 +1987,47 @@ int main(void) {
         return 2;
     }
     int64_t t = 0;
+    int32_t r[4];
 
     // Starting liba does not start libb.
-    printf("starts: %d %d %d\n",
-           (int)liba_start(NULL, 0, 1048576),
-           (int)libb_tick(&t),
-           (int)libb_start(NULL, 0, 1048576));
+    r[0] = liba_start(NULL, 0, 1048576);
+    r[1] = libb_tick(&t);
+    r[2] = libb_start(NULL, 0, 1048576);
+    printf("starts: %d %d %d\n", (int)r[0], (int)r[1], (int)r[2]);
 
     struct WorldA *wa = NULL;
     struct WorldB *wb = NULL;
     int64_t va = 0, vb = 0;
+    r[0] = liba_open(ba, 256, 1, 10, &wa);
+    r[1] = libb_open(bb, 256, 1, 20, &wb);
+    r[2] = liba_read(wa, &va);
+    r[3] = libb_read(wb, &vb);
     printf("open: %d %d %d %" PRId64 " %d %" PRId64 "\n",
-           (int)liba_open(ba, 256, 1, 10, &wa),
-           (int)libb_open(bb, 256, 1, 20, &wb),
-           (int)liba_read(wa, &va), va,
-           (int)libb_read(wb, &vb), vb);
+           (int)r[0], (int)r[1], (int)r[2], va, (int)r[3], vb);
 
     // World of another library -> -7 (35.7).
-    printf("cross_world: %d %d\n",
-           (int)liba_read((const struct WorldA *)wb, &va),
-           (int)libb_read((const struct WorldB *)wa, &vb));
+    r[0] = liba_read((const struct WorldA *)wb, &va);
+    r[1] = libb_read((const struct WorldB *)wa, &vb);
+    printf("cross_world: %d %d\n", (int)r[0], (int)r[1]);
 
     // Independent virtual clocks (35.6).
     int64_t ta0 = -1, tb0 = -1, ta1 = -1;
+    r[0] = liba_tick(&ta0);
+    r[1] = libb_tick(&tb0);
+    r[2] = liba_tick(&ta1);
     printf("clocks: %d %" PRId64 " %d %" PRId64 " %d %" PRId64 "\n",
-           (int)liba_tick(&ta0), ta0,
-           (int)libb_tick(&tb0), tb0,
-           (int)liba_tick(&ta1), ta1);
+           (int)r[0], ta0, (int)r[1], tb0, (int)r[2], ta1);
 
-    // Extern function called by liba may call libb, but not liba (35.7, 35.9).
+    // Extern function called by liba may call libb, but not liba (35.7, 35.9, 35.10).
     int32_t ext_res = 0;
-    printf("cb: %d %d %" PRId64 "\n",
-           (int)liba_call_ext(&ext_res), (int)ext_res, cb_b_clock);
+    r[0] = liba_call_ext(&ext_res);
+    printf("cb: %d %d %" PRId64 "\n", (int)r[0], (int)ext_res, cb_b_clock);
 
     // Stop in libb closes wb, leaves wa open (35.8).
-    printf("stop_b: %d %d %d %" PRId64 "\n",
-           (int)libb_stop(wb, &vb),
-           (int)libb_read(wb, &vb),
-           (int)liba_read(wa, &va), va);
+    r[0] = libb_stop(wb, &vb);
+    r[1] = libb_read(wb, &vb);
+    r[2] = liba_read(wa, &va);
+    printf("stop_b: %d %d %d %" PRId64 "\n", (int)r[0], (int)r[1], (int)r[2], va);
 
     free(bb);
     free(ba);
