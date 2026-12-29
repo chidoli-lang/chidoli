@@ -305,6 +305,7 @@ The examples of 34.1 to 34.7 apply to this translation.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
+| The first argument of `attempt` is a place of another type than `Arena` | E4001 | The first argument is the arena that keeps the copy: `attempt(mut mem, f(...))`. |
 | The argument is a call in one or more pairs of parentheses, with nothing else in any of them | E4036 | Leave out the parentheses. |
 | Any other argument with E4036 | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
 | `f` has no result | E4017 | Give the function a result, such as the number of rows that it changed. |
