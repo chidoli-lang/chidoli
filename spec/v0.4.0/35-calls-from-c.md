@@ -77,7 +77,7 @@ Here `s` is 48, and 64 shots take 64 × 12 + 64 × 16 = 1,792 bytes (10.10). So 
 Rejected there: `fn copy_of() -> World {` without `export` (E4020), `let w = open(mut a, 4)` in an `arena a(4096)` (E4038 at `open`), `export "game_new" fn make(shots: i64) -> World {` (E4037 at `World`), and in `open`, with `arena other(4096)` around the `return`, `alloc_pool(mut other, shots)` (E4037 at `other`).
 
 **35.4** Building. `chidoli build --library <file.chi>` writes an object file, by default the file name without `.chi` and with `.o`, in the current directory. All that 12.2 says of the executable holds for it. A main module without `export` is error E3013 there, at line 1, column 1. It belongs to no declaration and is reported besides the others, first, as a missing `main` is (17.1).
-External functions are looked for when the C program is linked, not here.
+The object file names external functions; linking the C program finds them.
 Seen from outside, the object file defines the names of its exports and nothing else, so one C program can link several libraries. It needs only the external functions, the names of the list in 35.1 and names that begin with `_`.
 
 4.7 asks for a `main` only when a file is built as a program. `check` asks for one only if the main module has no `export`. A missing one that nothing asks for is a name as in 4.5 (17.2). A `main` that is there always follows 4.7; C cannot call it in a library. In a program, an exported function is one like any other, with no name in C.
@@ -110,12 +110,12 @@ Of two headers that declare the same struct, such as `struct Vec2`, a C file inc
 | -3 | `memory` is a multiple of 16, and not null unless the length is 0 |
 | -8 | `stack` is at least `R` + 4 × the largest cost (11.3) of an exported function |
 
-Otherwise it gives 0. A start that is refused changes nothing. A later one that is not refused replaces the block and the stack; worlds stay open.
+Otherwise it gives 0. A refused start changes nothing. A later one that is not refused replaces the block and the stack; worlds stay open.
 
 - **The stack.** `R` is 65,536, and if the program calls `append_bytes` or `read_bytes`, 4,096 × (`d` + 2) more, where `d` is the largest depth (5.6) of a type `T` that such a call writes or reads (33.1), also in functions that are never called, and in each use of a generic function (24.6), but not in one without uses. The stack budget of 11.3 is (`stack` - `R`) / 4, rounded down, and at most 64 MiB. In each call, `used` begins with the cost of the exported function. So R0401 comes before the stack of C ends,
   as in 11.8, and never at the exported function itself.
 - **The arenas.** An `arena` statement in a library takes its memory from the work block, from its start in each call. The start of the arena is the end of the innermost open one, or 0, rounded up to a multiple of 8. If start + capacity is greater than the length of the block, that is R0502 (after R0501): an arena of 1 byte in another of 1 byte fits in a block of 9 bytes, not of 8. No exit has the code 104.
-- **What goes on.** Each library has its own number of pools made (10.10) and virtual clock (10.4). Both go on through all its calls and starts, also after a stop.
+- **What goes on.** Each library has its own number of pools made (10.10) and virtual clock (10.4). Both go on through all calls and starts, also after a stop.
 
 Accepted: with
 
@@ -176,9 +176,9 @@ Accepted, in C with the example of 35.3, where `block` and `other` come from `ma
 
 Output that cannot be written ends the call too, also in an attempt, with -103 and all that is said here of a stop, but without a line. Only an internal error ends the process (12.3).
 
-A library leaves the signals alone. If C ignores neither `SIGPIPE` nor `SIGXFSZ`, a closed pipe or a file that gets too long can end the process. `print` writes past the buffers of C, so C calls `fflush` first where the order matters. What it writes does not depend on the locale that C has set.
+A library leaves the signals alone. If C ignores neither `SIGPIPE` nor `SIGXFSZ`, a closed pipe or a file that gets too long can end the process. `print` writes past the buffers of C, so C calls `fflush` first where the order matters. What it writes does not depend on the locale of C.
 
-**35.9** What C promises. The guarantees hold in a library only as long as:
+**35.9** What C promises. The guarantees hold in a library only while:
 
 - the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The work block, a block and a result need hold no value before. C11 (6.5.6) permits pointer arithmetic and access throughout each slice, `str` and block, with the slice's own element type or in bytes for the others. What the call reads has a defined value. Each of its writes preserves every value in disjoint memory that is passed, in the place of the result, or read or written by the call, also within one argument and by C11 (6.2.6.1) for padding and unions;
 - the work block and the blocks come from `malloc`, or are as well aligned and have no declared type (C11 6.5). A block belongs to one world of one library at a time, the work block to one library, and none of these overlaps another that is in use. C frees the work block only after the last call, or after a start with another one;
@@ -197,10 +197,10 @@ Calls may come from different threads, one after the other: a call sees all that
 
 - **Names.** The start function and, for each exported function, one more C function are the only ones not `static`. Each gets its symbol by a label, as in 19.1, and is declared with the types of the header (27.5). The struct of a world in the header is not defined, as one of a resource (27.5); the program has that of 14.3. The function of the program is called as in 14.7, is always `noinline`, and is none to inline (11.8).
 - **The call.** That one call runs is an atomic flag that is lock-free. An exchange with `memory_order_acquire` sets it before anything else is read. A call that finds it set gives -1 and does not clear it; the one that set it clears it with `memory_order_release` on every way out. All checks of 35.6 and 35.7 compare addresses as `uintptr_t` and compute without overflow.
-- **The stop.** The C function of an export keeps the place to come back to with `_setjmp`, as in 34.9. `chd_stop` goes there, and not to `_Exit`, if there is no attempt, and output that fails goes there past all attempts. No local variable of that C function that is set between the two is read after coming back, unless it is `volatile`. The pointer to the innermost attempt is then none, and the counters of 14.7 and 14.13 begin anew in each call.
+- **The stop.** The C function of an export keeps the place to come back to with `_setjmp`, as in 34.9. `chd_stop` goes there, and not to `_Exit`, if there is no attempt, and output that fails goes there past all attempts. No local variable of it that is set between the two is read after coming back, unless it is `volatile`. The pointer to the innermost attempt is then none, and the counters of 14.7 and 14.13 begin anew in each call.
 - **The world.** The head is one C struct for all types of worlds and the same in every library, tag and members included, since each may read that of another (C11 6.2.7). It says that the world is open, its type and library, such as by the address of a `static` object, its address and the block's length. Only when these are right is the struct of the program read, which begins at byte 32 and is built there from temporaries.
 - **Null pointers.** For a null work block, a `static` object aligned to 16 takes its place, with the length 0. No C adds to a null pointer, not even 0, or gives one to `memcpy` or `memset`, also for a slice with no elements.
-- **The frames.** The check of 11.8 is made. The start function, and each C function of an export with all that the compiler makes only for it, is one more kind of item 2 there, with at most 16 KiB. The start function has 48 KiB with those that fill constants, which run only in a first start, beside none of those below. The functions of 19.2 have 16 KiB, and a function for columns, never beside one of them, uses the same 16 KiB. The runtime and the functions of the C library that it calls take at most 32 KiB together. These three make the 65,536 of 35.6.
+- **The frames.** 11.8 is checked. The start function, and each C function of an export with all that the compiler makes only for it, is one more kind of item 2 there, with at most 16 KiB. With those that fill constants the start function has 48 KiB, and what they call of the C library the rest: they run only in a first start, beside none of those below. The functions of 19.2 have 16 KiB, and a function for columns, never beside one of them, uses the same 16 KiB. The runtime and the functions of the C library that it calls take at most 32 KiB together. These three make the 65,536 of 35.6.
 - **Numbers.** `print` replaces what `snprintf` wrote as the decimal point of the locale by `.`.
 - **Flags.** Those of 14.9 without `-lm` and `-Wl,-stack_size`, with `-c` and `-fPIC`. With them, the C of `--emit-c` compiles on its own to such an object file. There is no `--sanitize`: the development CI compiles this C with the sanitizers, and for AddressSanitizer calls it on a thread with the stack of 14.7.
 
