@@ -271,6 +271,9 @@ If all of this holds, the **first copy** runs, which leaves out the check of `i`
 it cannot fail. Otherwise the **second copy** runs, which has exactly the checks that 14.5 asks for: all but those that 30 proves needless. Only the functions that they call for
 bytes can differ too (33.6), with the same result and the same stops. The two differ in nothing else, so every stop comes at the same point with the same position. Making two copies does not change the list of 12.10.
 
+The C may read the length and the address of the elements of a `List` `xs` once, after `s` and `e` and before this test, and use what it read in both copies, if `xs` is a name declared outside the loop and the body
+nowhere passes `xs` itself as `mut`. Nothing in the body can then change either of the two (8.7), so every check of `xs[i]` and every stop stays the same. Passing `xs[i]` as `mut` does not matter here.
+
 Iterations are **independent** if all of these hold:
 
 1. The loop has one slice `ps`, and the type of its elements is a **plain type**: a number type, `bool`, a vector type, a distinct type of a
