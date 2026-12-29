@@ -197,7 +197,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (and at the ends of 23 to 29, 31, 34; not all rules named):
+**13.4** Compile error codes (and at the ends of 23 to 35; not all rules named):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 34. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 35. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

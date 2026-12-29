@@ -62,6 +62,7 @@ each must do and where they must agree.
 | [32. Saves](32-saves.md) |
 | [33. Bytes from values](33-bytes.md) |
 | [34. Attempts](34-attempts.md) |
+| [35. Calls from C](35-calls-from-c.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

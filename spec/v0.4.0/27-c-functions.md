@@ -103,7 +103,7 @@ a parameter with a mode everything of 14.14 holds, so a constant can be passed f
 
 For the example of 27.6, the C of the program has `struct Mark { struct Vec2 at; uint8_t long_[2]; };` and declares, with the label of 19.1, `extern void chdx_font_draw(const struct Font *, const struct Mark *, int64_t, float)`.
 
-**27.6** The header. `chidoli check --c-header <file.chi>` writes the C declarations of all external functions of the program to standard output, instead of the lists of 12; with `--checks` or
+**27.6** The header. `chidoli check --c-header <file.chi>` writes the C declarations of all external functions of the program (and of its exports, 35.5) to standard output, instead of the lists of 12; with `--checks` or
 `--layout`, that is a usage error. If the program has an error, only that is written. The text is, with each line ended by LF:
 
 1. the lines `#ifndef CHIDOLI_HEADER`, `#define CHIDOLI_HEADER`, `#include <stdbool.h>` and `#include <stdint.h>`;

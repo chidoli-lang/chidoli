@@ -27,7 +27,7 @@ Rejected: `bodies.len` (E4005); `let r = bodies.rows`, `print(bodies.rows)`,
 with `fn total(xs: ref []i64)` (E4001).
 
 **20.2** Literals of pool structs. A struct literal of a pool struct (5.9) stands only as the whole
-initializer of a `let` or `var` declaration in a function, possibly in parentheses;
+initializer of a `let` or `var` declaration in a function, or as the value of a `return` by 35.3, possibly in parentheses;
 anywhere else, as an argument, an operand, the initializer of a global constant or with a field or element
 selected from it, it is error **E4030**, at its name, and its fields are
 still checked as 6.15 says. Its pool fields are

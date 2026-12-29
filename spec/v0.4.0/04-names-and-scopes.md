@@ -134,7 +134,7 @@ a name that is not a struct (`Arena{}`), a `case_value` (3.6) whose first name i
 Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
 Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).
 
-**4.7** The main module (23.1) must declare `fn main()` with no parameters and no result
+**4.7** The main module (23.1) of a program (for libraries see 35.4) must declare `fn main()` with no parameters and no result
 type, and every top-level declaration named `main` in it must be such a
 `fn main()`. A
 missing or different `main` is error **E3006**, so `let main = 2` before
@@ -147,7 +147,7 @@ Rejected: `fn main(n: i64) {}` (E3006), and a file whose only declaration is
 **4.8** Names in C. The string of an external function (3.21) is the name of the
 function in C. Its value (2.14) has 1 to 255 characters and matches `[A-Za-z_][A-Za-z0-9_]*`; it is
 not `main`, does not begin with `__`, `chd_`, `chdu_`, `chdt_` or `chdg_` (14.2, 24.9), and is not the value of the string of
-an earlier external function in the file (for other files see 23.10). Otherwise error **E3007**, at the string. A function with
+an earlier external function in the file (for other files see 23.10). Otherwise error **E3007**, at the string. For the names of exports 35.1 adds more. A function with
 E3007 is otherwise declared and checked like any other.
 
 The name may also be one that the C library or the translation to C uses itself, such as `write`: the translation keeps

@@ -1,9 +1,9 @@
 # 29. Functions that take no memory
 
-**29.1** The mark. `@noalloc` stands on a line of its own before `fn`, `pub fn`, `extern` or `pub extern`, and begins that top-level declaration; in 3.23, `pub` stands after it. It is one token: the bytes `@noalloc`,
+**29.1** The mark. `@noalloc` stands on a line of its own before `fn`, `extern` or `export` with a function, or `pub` and one of these, and begins that top-level declaration; in 3.23, `pub` stands after it. It is one token: the bytes `@noalloc`,
 not followed by one of `A`-`Z`, `a`-`z`, `0`-`9` and `_`. Any other `@` outside a comment, a string literal and a byte literal is E1003 (2.10), so `@ noalloc` and `@noallocs` are too, and `print('@')` is accepted. `noalloc` alone is an ordinary name.
 
-The line ends after the mark (2.12), and only a comment may follow it there. Blank lines and lines with only a comment may stand between the mark and the `pub`, `fn` or `extern`; 16.2 removes blank lines directly after the mark.
+The line ends after the mark (2.12), and only a comment may follow it there. Blank lines and lines with only a comment may stand between the mark and the `pub`, `fn`, `extern` or `export`; 16.2 removes blank lines directly after the mark.
 A mark anywhere else, a second mark before the same declaration, and a mark with another token after it on its line do not match the grammar: E2001, or the more specific code of 3.10, 3.11, 3.14 or 26.2 where one applies,
 such as E2006 for a mark after the `}` of a function on the same line and E2010 for a `ref` after the mark. A mark at the end of the file is E2001 there (3.1), and an operator on the line after the mark is E2001, since it starts no declaration.
 

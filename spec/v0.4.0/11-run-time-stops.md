@@ -1,6 +1,6 @@
 # 11. Run-time stops
 
-**11.1** A stop ends the program immediately, unless an attempt catches it (34.4, 34.6). The implementation flushes
+**11.1** A stop ends the program immediately, unless an attempt catches it (34.4, 34.6). In a library it ends only the call from C (35.8). The implementation flushes
 everything already written to standard output and writes one line to standard
 error (13.2). If no attempt catches the stop, it then exits with code **101**, and no further code runs.
 
@@ -67,7 +67,7 @@ counted, so no expression can make a real frame much larger than its cost. Paren
 (67,108,864 bytes) and a counter `used`, starting at 0. Before `main` runs,
 `used` becomes `cost(main)`. At every call of a user function `g`, after the
 arguments are evaluated: if `used + cost(g)` exceeds the budget, the program
-stops with **R0401**; otherwise `used` grows by `cost(g)` for the duration of
+stops with **R0401** (in a library with a budget of its own, 35.6); otherwise `used` grows by `cost(g)` for the duration of
 the call and shrinks again when it returns or an attempt ends it (34.5). Built-in and external functions have no cost.
 
 Accepted:
@@ -128,7 +128,7 @@ depend on the machine and are outside the agreement of 12.5.
 1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
    if there is a report with its name, each of its reports, those of the functions for its attempts included (34.9), is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
    what a call uses outside the reported frame, such as the return address on x86-64, with 16-byte alignment.
-2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns, of the functions for bytes (33.6) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
+2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns, of the functions for bytes (33.6), of those for exports (35.10) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
    are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails. The same holds for each function for bytes.
 3. Every compilation of the C has the same flags. If there are Chidoli functions **to inline**, or functions for bytes for a type of a fixed form (33.6; not those for a part), it is first compiled with these marked
@@ -138,7 +138,7 @@ depend on the machine and are outside the agreement of 12.5.
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first of these three times, whether or not it was compiled. This check covers only what this build makes, not what someone else compiles from that file.
 
-The Chidoli functions to inline of item 3 are chosen one after the other, whatever functions for bytes there are, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main` is one if all of these hold:
+The Chidoli functions to inline of item 3 are chosen one after the other, whatever functions for bytes there are, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main`, and in a library other than an exported one, is one if all of these hold:
 
 - The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as the two copies of a loop do, and `f` is small: at most 100 tokens in its
   declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.

@@ -1,7 +1,7 @@
 # 17. Several errors
 
 **17.1** Which errors are reported (for modules, with 23.3 and 23.11). A **declaration** in this section is a top-level one: a function with its
-head and its body, an external function, a struct, a union, a distinct type, a resource or a global constant. An
+head and its body, an external function, a start line (35.1), a struct, a union, a distinct type, a resource or a global constant. An
 error belongs to the declaration in which its anchor (13.3) stands.
 
 1. If the program has an error of phases 1 to 3 (13.3), only one is reported.
@@ -45,7 +45,7 @@ With a second error in `main`, such as `print(unknown)`, either of the two may b
   of the name has none; this includes a predeclared name (2.6) that such a declaration tries to take; or
 - it is the name of a struct or union in a cycle of 5.4 or of a constant in a cycle of 6.10, wherever the cycle is reported (a struct or union
   through which the constants depend on each other, such as `Grid` in 6.10, is not in their cycle); or
-- it is `main`, and no declaration has this name.
+- it is `main`, no declaration has this name, and 4.7 asks for one (35.4).
 
 Which errors a declaration has is decided here as 13.3 says, before any name counts as doubtful. Then the following applies to all doubtful names at once. If no
 error would be left to report, the one whose anchor comes first is reported after all.
@@ -54,8 +54,8 @@ Wherever a declaration uses a doubtful name where a top-level or predeclared nam
 a local, and does not mean itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
-need it is still checked. So a doubtful name after `distinct`, or, in an external function, as the whole type, type arguments included, of a parameter without a mode or of the result, is E4020 (5.10, 27.1) if a declaration gives it, whatever declares it, because no declaration makes a primitive type.
-A doubtful predeclared name (2.6) and a missing `main` are unknown there too, and give no error.
+need it is still checked. So a doubtful name after `distinct`, or, in an external function, as the whole type, type arguments included, of a parameter without a mode or of the result, or in an exported function of such a parameter, is E4020 (5.10, 27.1, 35.2) if a declaration gives it, whatever declares it, because no declaration makes a primitive type.
+A doubtful predeclared name (2.6) and a `main` that is asked for and missing are unknown there too, and give no error.
 
 An error in the body of a function is of phase 5 or 6 and makes no name doubtful: its head is right, so
 calls of the function are checked as usual.
