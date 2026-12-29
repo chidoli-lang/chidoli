@@ -57,6 +57,7 @@ func TestV002SyntaxDiagnostics(t *testing.T) {
 		modeHelp   = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
 		typeHelp   = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 		layoutHelp = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
+		indexHelp  = "There are no parts of a slice. Pass the whole and two indices to a function that takes them: `f(a, 1, 3)`."
 	)
 	for _, tc := range []struct{ marked, code, help string }{
 		{"let @mut x = 0", "E2010", "Write `var x = ...` or `var x: T` for a variable that changes."},
@@ -103,8 +104,11 @@ func TestV002SyntaxDiagnostics(t *testing.T) {
 		{"fn main() {\n    arena a(64) { @return\n    }\n}", "E2006", "Put each statement on its own line."},
 		{"fn main() {\n    arena a(64) {\n        return @}\n}", "E2006", ""},
 		{"fn main() {\n    arena a(64) {} @else {}\n}", "E2006", ""},
-		{"let x = a[1@..3]", "E2001", "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."},
-		{"let x = f(mut a[(1@..3)])", "E2001", "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."},
+		// 13.5: only a range token inside an index gets this help.
+		{"let x = a[1@..3]", "E2001", indexHelp},
+		{"let x = a[1 @3]", "E2001", ""},
+		{"let x = f(mut a[(1@..3)])", "E2001", indexHelp},
+		{"let x = f(a[1]@..3)", "E2001", ""},
 		{"let x = f(\n    \"str\"\n@)", "E2007", layoutHelp},
 	} {
 		t.Run(tc.marked, func(t *testing.T) { rejected(t, tc.marked, tc.code, tc.help) })

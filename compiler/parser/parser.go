@@ -32,13 +32,14 @@ const (
 	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
 	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
 
-	helpType     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
-	helpDistinct = "Write `type Name = distinct T`. There are no second names for a type."
-	helpExtern   = "Write the name in C first: `extern \"InitWindow\" fn init_window()`."
-	helpArm      = "`match` has no arm for all other cases. Write an arm for each case."
-	helpArena    = "Write the capacity in bytes: `arena name(65536) {`."
-	helpIndex    = "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."
-	helpImport   = "Write one import on each line, with the name of the file without `.chi`: `import level`."
+	helpType      = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
+	helpDistinct  = "Write `type Name = distinct T`. There are no second names for a type."
+	helpExtern    = "Write the name in C first: `extern \"InitWindow\" fn init_window()`."
+	helpArm       = "`match` has no arm for all other cases. Write an arm for each case."
+	helpNumberArm = "The arms are cases of a union, `Option` or `Result`. Compare numbers with `if`."
+	helpArena     = "Write the capacity in bytes: `arena name(65536) {`."
+	helpIndex     = "There are no parts of a slice. Pass the whole and two indices to a function that takes them: `f(a, 1, 3)`."
+	helpImport    = "Write one import on each line, with the name of the file without `.chi`: `import level`."
 )
 
 type parser struct {

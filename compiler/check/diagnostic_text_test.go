@@ -13,7 +13,7 @@ func TestClearErrorText(t *testing.T) {
 		{"operator", inMain("let a: i32 = 1\nlet b: i64 = 2\nlet x = a + @b"), "E4001", "expected i32, found i64", ""},
 		{"argument", f + inMain("let a: i32 = 1\nlet x = f(@a)"), "E4001", "expected i64, found i32", ""},
 		{"return", "fn f(a: i32) -> i64 {\n    return @a\n}\nfn main() {}\n", "E4001", "expected i64, found i32", ""},
-		{"attempt arena", f + inMain("var n = 1\nlet x = attempt(mut @n, f(1))"), "E4001", "expected Arena, found i64", ""},
+		{"attempt arena", f + inMain("var n = 1\nlet x = attempt(mut @n, f(1))"), "E4001", "expected Arena, found i64", wantAttemptArenaHelp},
 		{"arity", f + inMain("let x = @f(1, 2)"), "E4007", "expected 1 argument, got 2 arguments", ""},
 		{"field", "struct Player {\n    health: i64\n}\n" + inMain("let p: Player = zeroed()\nprint(p.@heath)"), "E4005", "unknown field heath", "Did you mean `health`?"},
 		{"value swap", inMain("let count = 1\nprint(@cuont)"), "E3001", "undefined name cuont", "Did you mean `count`?"},

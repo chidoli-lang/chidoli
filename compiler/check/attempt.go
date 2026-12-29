@@ -2,7 +2,6 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -35,8 +34,10 @@ func (c *checker) badAttempt(e ast.Expr) expression {
 	return invalid()
 }
 
-func (c *checker) attempt(n *ast.Call, b builtin.Function) expression {
-	c.builtinArgument(n, b, 0, nil, false)
+const attemptArenaHelp = "The first argument is the arena that keeps the copy: `attempt(mut mem, f(...))`."
+
+func (c *checker) attempt(n *ast.Call) expression {
+	c.borrowArgument(n.Args[0], arenaType, nil, true, attemptArenaBorrowHelp)
 	arg := n.Args[1]
 	if arg.Mut.Line != 0 || moving(arg.Value) {
 		c.unexpectedMode(arg)
