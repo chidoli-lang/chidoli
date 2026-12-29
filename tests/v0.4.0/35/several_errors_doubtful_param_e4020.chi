@@ -1,0 +1,12 @@
+// rule: 35.2, 17.2
+// expect: compile-error E3001 line 5 column 11
+// expect: compile-error E4020 line 10 column 22
+struct Box {
+    item: Itme
+}
+
+export "a_start"
+
+export "a_f" fn f(b: Box) {}
+
+fn main() {}

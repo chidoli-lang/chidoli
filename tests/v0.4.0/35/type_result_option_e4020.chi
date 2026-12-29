@@ -1,0 +1,9 @@
+// rule: 35.2
+// expect: compile-error E4020 line 5 column 24
+export "a_start"
+
+export "a_f" fn f() -> Option[i64] {
+    return None
+}
+
+fn main() {}

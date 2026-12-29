@@ -1,0 +1,7 @@
+// rule: 35.1, 35.11
+// expect: compile-error E3013 line 3 column 1
+export "a_f" fn f() {}
+
+export "a_g" fn g() {}
+
+fn main() {}

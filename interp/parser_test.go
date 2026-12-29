@@ -49,3 +49,55 @@ func TestParseBitwiseShiftAddPrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestParseAndRunExport(t *testing.T) {
+	t.Parallel()
+	src := `pub struct Shot {
+    at: Vec2
+    speed: Vec2
+}
+
+pub struct World {
+    shots: Pool[Shot]
+    frame: i64
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    return World{shots: alloc_pool(mut storage, shots), frame: 0}
+}
+
+@noalloc
+pub export "game_step" fn step(world: mut World, fire: bool) -> i64 {
+    world.frame += 1
+    if fire {
+        let h = insert(mut world.shots, Shot{at: Vec2{x: 0.0, y: 0.0}, speed: Vec2{x: 1.0, y: 0.5}})
+    }
+    return world.shots.rows.len
+}
+
+fn main() {
+    arena mem(4096) {
+        var world = World{shots: alloc_pool(mut mem, 4), frame: 0}
+        print(step(mut world, true))
+        print(world.frame)
+    }
+}
+`
+	cp := mustCheck(t, src)
+	var out bytes.Buffer
+	stop := Run(cp, RunOptions{
+		VirtualClock: true,
+		WriteLine: func(line []byte) error {
+			out.Write(line)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out.String() != "1\n1\n" {
+		t.Fatalf("got %q, want %q", out.String(), "1\n1\n")
+	}
+}

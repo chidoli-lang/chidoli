@@ -1,0 +1,58 @@
+// rule: 35.1, 4.8, 17.3
+// expect: compile-error E3007 line 22 column 8
+// expect: compile-error E3007 line 24 column 8
+// expect: compile-error E3007 line 26 column 8
+// expect: compile-error E3007 line 28 column 8
+// expect: compile-error E3007 line 30 column 8
+// expect: compile-error E3007 line 32 column 8
+// expect: compile-error E3007 line 34 column 8
+// expect: compile-error E3007 line 36 column 8
+// expect: compile-error E3007 line 38 column 8
+// expect: compile-error E3007 line 40 column 8
+// expect: compile-error E3007 line 42 column 8
+// expect: compile-error E3007 line 44 column 8
+// expect: compile-error E3007 line 46 column 8
+// expect: compile-error E3007 line 48 column 8
+// expect: compile-error E3007 line 50 column 8
+// expect: compile-error E3007 line 52 column 8
+// expect: compile-error E3007 line 54 column 8
+// expect: compile-error E3007 line 56 column 8
+export "a_start"
+
+export "bcmp" fn f1() {}
+
+export "bzero" fn f2() {}
+
+export "clock_gettime" fn f3() {}
+
+export "memchr" fn f4() {}
+
+export "memcmp" fn f5() {}
+
+export "memcpy" fn f6() {}
+
+export "memmove" fn f7() {}
+
+export "memset" fn f8() {}
+
+export "snprintf" fn f9() {}
+
+export "sprintf" fn f10() {}
+
+export "sqrt" fn f11() {}
+
+export "sqrtf" fn f12() {}
+
+export "strcpy" fn f13() {}
+
+export "strlen" fn f14() {}
+
+export "trunc" fn f15() {}
+
+export "truncf" fn f16() {}
+
+export "write" fn f17() {}
+
+export "writev" fn f18() {}
+
+fn main() {}

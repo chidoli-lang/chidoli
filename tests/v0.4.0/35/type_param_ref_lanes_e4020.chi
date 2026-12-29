@@ -1,0 +1,7 @@
+// rule: 35.2, 27.1
+// expect: compile-error E4020 line 5 column 26
+export "a_start"
+
+export "a_f" fn f(x: ref f32x4) {}
+
+fn main() {}

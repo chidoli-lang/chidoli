@@ -1,0 +1,11 @@
+// rule: 35.1, 23.6
+// expect: compile-error E3011 line 9 column 30
+struct World {
+    items: Pool[i64]
+}
+
+export "a_start"
+
+pub export "a_f" fn f(w: ref World) {}
+
+fn main() {}

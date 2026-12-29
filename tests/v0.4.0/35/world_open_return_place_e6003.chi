@@ -1,0 +1,18 @@
+// rule: 35.3, 9.6
+// expect: compile-error E6003 line 15 column 12
+struct Shot {
+    at: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    let w = World{shots: alloc_pool(mut storage, shots)}
+    return w
+}
+
+fn main() {}

@@ -98,12 +98,14 @@ func (p *parser) parseProgram() *Program {
 			p.skipNL()
 			hasNoalloc = true
 		}
+		hasPub := false
 		if p.peek().Kind == TokPub {
 			p.next()
+			hasPub = true
 		}
-		if hasNoalloc && p.peek().Kind != TokFn && p.peek().Kind != TokExtern {
+		if hasNoalloc && p.peek().Kind != TokFn && p.peek().Kind != TokExtern && p.peek().Kind != TokExport {
 			tok := p.peek()
-			failf("syntax error at %d:%d: @noalloc only allowed before fn or extern, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+			failf("syntax error at %d:%d: @noalloc only allowed before fn, extern or export, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
 		}
 		switch p.peek().Kind {
 		case TokFn:
@@ -116,6 +118,10 @@ func (p *parser) parseProgram() *Program {
 			prog.Distincts = append(prog.Distincts, p.parseDistinctDecl())
 		case TokExtern:
 			prog.Externs = append(prog.Externs, p.parseExternDecl())
+		case TokExport:
+			if fn := p.parseExportDecl(hasNoalloc || hasPub); fn != nil {
+				prog.Funcs = append(prog.Funcs, fn)
+			}
 		case TokLet:
 			gl := p.parseLetDecl(false)
 			gl.IsGlobal = true
@@ -219,6 +225,19 @@ func (p *parser) parseExternDecl() *ExternDecl {
 		retType = p.parseType()
 	}
 	return &ExternDecl{CName: cName.Text, Name: nameTok.Text, Pos: nameTok.Pos, Params: params, RetType: retType}
+}
+
+func (p *parser) parseExportDecl(mustBeFn bool) *FnDecl {
+	p.expect(TokExport)
+	p.expect(TokString)
+	if p.peek().Kind == TokFn {
+		return p.parseFnDecl()
+	}
+	if mustBeFn {
+		tok := p.peek()
+		failf("syntax error at %d:%d: expected fn after export string, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+	}
+	return nil
 }
 
 func (p *parser) parseUnionDecl() *UnionDecl {

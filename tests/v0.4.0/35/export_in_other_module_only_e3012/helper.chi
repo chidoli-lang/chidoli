@@ -1,0 +1,1 @@
+export "write" fn f(v: Vec2) {}

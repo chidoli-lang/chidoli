@@ -1,0 +1,12 @@
+// rule: 35.2, 27.1
+// expect: compile-error E4020 line 10 column 26
+struct Pair[T] {
+    a: T
+    b: T
+}
+
+export "a_start"
+
+export "a_f" fn f(x: ref Pair[i32]) {}
+
+fn main() {}
