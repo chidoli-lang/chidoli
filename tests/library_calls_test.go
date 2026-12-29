@@ -34,6 +34,14 @@ type libraryCallCase struct {
 	wantStops  []expectedError
 	stopBase   string // base filename for checkStopDiagnostics when wantStops is non-empty
 	wantExit   int
+	// needsPthread adds -pthread when compiling and linking main.c.
+	needsPthread bool
+	// noSanitize omits the case from the sanitizer build (e.g. stack-size and
+	// stack-pattern measurements of 35.12).
+	noSanitize bool
+	// allowNoCommaLocale treats stdout "NO_COMMA_LOCALE\n" as an unavailable
+	// locale on the host, logging with t.Log and skipping output comparison.
+	allowNoCommaLocale bool
 }
 
 // allowedLibraryCSymbols is the list of C library names that 35.1 and 35.4
@@ -144,7 +152,11 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 	}
 
 	writeCLIFile(t, filepath.Join(dir, "main.c"), tc.cSrc)
-	ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "main.c"}
+	ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+	if tc.needsPthread {
+		ccArgs = append(ccArgs, "-pthread")
+	}
+	ccArgs = append(ccArgs, "main.c")
 	ccArgs = append(ccArgs, objPaths...)
 	ccArgs = append(ccArgs, "-lm", "-o", "prog")
 	ccRes := r.execCmd(dir, cc.path, ccArgs...)
@@ -158,6 +170,10 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 		failListed(t, listed, err)
 		return
 	}
+	if tc.allowNoCommaLocale && runRes.stdout == "NO_COMMA_LOCALE\n" {
+		t.Log("no locale with comma decimal point installed; leaving out comma-locale check")
+		return
+	}
 	if runRes.stdout != tc.wantStdout {
 		failListed(t, listed, fmt.Errorf("%s stdout mismatch:\n%s", cc.name, diffOutput(tc.wantStdout, runRes.stdout)))
 		return
@@ -165,6 +181,130 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 	if len(tc.wantStops) == 0 {
 		if runRes.stderr != "" {
 			failListed(t, listed, fmt.Errorf("%s expected empty stderr, got %q", cc.name, runRes.stderr))
+		}
+		return
+	}
+	base := tc.stopBase
+	if base == "" {
+		base = tc.libs[0].fileName
+	}
+	failListed(t, listed, checkStopDiagnostics(runRes.stderr, base, tc.wantStops))
+}
+
+// librarySanitizeCCFlags returns the C compiler flags of rules 35.10 and 14.9
+// (without -lm and -Wl,-stack_size, with -c and -fPIC) plus AddressSanitizer
+// and UndefinedBehaviorSanitizer.
+func librarySanitizeCCFlags(ccName, goos, goarch string) ([]string, error) {
+	flags := []string{
+		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
+		"-pthread", "-c", "-fPIC",
+		"-fsanitize=address,undefined,float-cast-overflow",
+		"-fno-sanitize-recover=all",
+	}
+	if goarch == "amd64" {
+		flags = append(flags, "-mno-red-zone")
+	}
+	if goos == "linux" {
+		flags = append(flags, "-fstack-clash-protection")
+	}
+	switch ccName {
+	case "clang":
+		if goarch == "arm64" {
+			flags = append(flags, "-mno-outline")
+		}
+		flags = append(flags, "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000")
+	case "gcc":
+		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf", "-fno-devirtualize")
+	default:
+		return nil, fmt.Errorf("unknown C compiler %q for library sanitizer flags (35.10)", ccName)
+	}
+	return flags, nil
+}
+
+func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc detectedCC, tc libraryCallCase) {
+	t.Helper()
+	dir := t.TempDir()
+	ccEnv := []string{"CC=" + cc.path}
+	sanFlags, err := librarySanitizeCCFlags(cc.name, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		failListed(t, listed, err)
+		return
+	}
+	var objPaths []string
+
+	for _, lib := range tc.libs {
+		writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
+		stem := strings.TrimSuffix(lib.fileName, ".chi")
+		cName := stem + ".emit.c"
+		objName := stem + ".san.o"
+		args := append([]string{"build", "--library", "--emit-c", cName}, lib.buildArgs...)
+		args = append(args, lib.fileName)
+		buildRes := r.execCmdEnv(dir, ccEnv, r.bin, args...)
+		if err := r.checkBuildOK(buildRes, "build --library --emit-c ("+cc.name+")", lib.fileName); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+
+		hdrRes := r.execCmd(dir, r.bin, "check", "--c-header", lib.fileName)
+		if err := r.checkExecOK(hdrRes, 0, "check --c-header", nil); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+		if hdrRes.stderr != "" {
+			failListed(t, listed, fmt.Errorf("check --c-header %s wrote stderr: %q", lib.fileName, hdrRes.stderr))
+			return
+		}
+		writeCLIFile(t, filepath.Join(dir, lib.headerName), hdrRes.stdout)
+
+		cCompileArgs := append([]string(nil), sanFlags...)
+		cCompileArgs = append(cCompileArgs, cName, "-o", objName)
+		cRes := r.execCmd(dir, cc.path, cCompileArgs...)
+		if err := r.checkBuildOK(cRes, cc.name+" sanitize "+cName, cName); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+		objPaths = append(objPaths, objName)
+	}
+
+	writeCLIFile(t, filepath.Join(dir, "main.c"), tc.cSrc)
+	ccArgs := []string{
+		"-std=c11", "-Wall", "-Wextra", "-Werror",
+		"-fsanitize=address,undefined,float-cast-overflow",
+		"-fno-sanitize-recover=all",
+	}
+	if tc.needsPthread {
+		ccArgs = append(ccArgs, "-pthread")
+	}
+	ccArgs = append(ccArgs, "main.c")
+	ccArgs = append(ccArgs, objPaths...)
+	ccArgs = append(ccArgs, "-lm", "-o", "prog")
+	ccRes := r.execCmd(dir, cc.path, ccArgs...)
+	if err := r.checkBuildOK(ccRes, cc.name+" sanitize main.c", "main.c"); err != nil {
+		failListed(t, listed, err)
+		return
+	}
+
+	sanEnv := []string{
+		"UBSAN_OPTIONS=halt_on_error=1:exitcode=102:abort_on_error=0",
+		"ASAN_OPTIONS=halt_on_error=1:abort_on_error=0",
+	}
+	runRes := r.execCmdEnv(dir, sanEnv, filepath.Join(dir, "prog"))
+	if err := r.checkExecOK(runRes, tc.wantExit, "prog sanitize ("+cc.name+")", nil); err != nil {
+		failListed(t, listed, err)
+		return
+	}
+	if tc.allowNoCommaLocale && runRes.stdout == "NO_COMMA_LOCALE\n" {
+		t.Log("no locale with comma decimal point installed; leaving out comma-locale check")
+		return
+	}
+	if runRes.stdout != tc.wantStdout {
+		failListed(t, listed, fmt.Errorf("%s sanitize stdout mismatch:\n%s", cc.name, diffOutput(tc.wantStdout, runRes.stdout)))
+		return
+	}
+	if len(tc.wantStops) == 0 {
+		if runRes.stderr != "" {
+			failListed(t, listed, fmt.Errorf("%s sanitize expected empty stderr, got %q", cc.name, runRes.stderr))
 		}
 		return
 	}
@@ -2071,7 +2211,7 @@ var stopAnchorPrefixes = map[string][]string{
 	"R0104": {"u8"},
 	"R0201": {"["},
 	"R0301": {"assert"},
-	"R0401": {"down", "recurse"},
+	"R0401": {"down", "recurse", "do_deep"},
 	"R0501": {"arena", "alloc_pool"},
 	"R0502": {"arena"},
 	"R0503": {"alloc_pool", "alloc_zeroed"},
@@ -2124,6 +2264,30 @@ func checkStopAnchors(t *testing.T, tc libraryCallCase) {
 	}
 }
 
+func checkLibraryCallCaseCompiles(t *testing.T, runner testRunner, listed bool, ccs []detectedCC, tc libraryCallCase) {
+	t.Helper()
+	checkStopAnchors(t, tc)
+	dir := t.TempDir()
+	for _, lib := range tc.libs {
+		writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
+		failListed(t, listed, checkCleanSuccess(runner, runner.execCmd(dir, runner.bin, "check", lib.fileName), "check"))
+		failListed(t, listed, runner.checkBuildOK(runner.execCmd(dir, runner.bin, "fmt", "--check", lib.fileName), "fmt --check", lib.fileName))
+		writeCLIFile(t, filepath.Join(dir, lib.headerName), lib.handHeader)
+	}
+	cPath := filepath.Join(dir, "main.c")
+	writeCLIFile(t, cPath, tc.cSrc)
+	for _, cc := range ccs {
+		objPath := filepath.Join(dir, cc.name+"_main.o")
+		ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+		if tc.needsPthread {
+			ccArgs = append(ccArgs, "-pthread")
+		}
+		ccArgs = append(ccArgs, "-c", cPath, "-o", objPath)
+		ccRes := runner.execCmd(dir, cc.path, ccArgs...)
+		failListed(t, listed, runner.checkBuildOK(ccRes, cc.name+" -std=c11", "main.c"))
+	}
+}
+
 // TestLibraryTestProgramsCompile verifies every .chi library and C test program
 // in libraryHeaderCases and libraryCallCases without needing `build --library`:
 // each .chi file passes `chidoli check` and `chidoli fmt --check`, every
@@ -2157,21 +2321,7 @@ func TestLibraryTestProgramsCompile(t *testing.T) {
 		tc := tc
 		t.Run("calls_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			checkStopAnchors(t, tc)
-			dir := t.TempDir()
-			for _, lib := range tc.libs {
-				writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
-				failListed(t, listed, checkCleanSuccess(runner, runner.execCmd(dir, runner.bin, "check", lib.fileName), "check"))
-				failListed(t, listed, runner.checkBuildOK(runner.execCmd(dir, runner.bin, "fmt", "--check", lib.fileName), "fmt --check", lib.fileName))
-				writeCLIFile(t, filepath.Join(dir, lib.headerName), lib.handHeader)
-			}
-			cPath := filepath.Join(dir, "main.c")
-			writeCLIFile(t, cPath, tc.cSrc)
-			for _, cc := range ccs {
-				objPath := filepath.Join(dir, cc.name+"_main.o")
-				ccRes := runner.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", cPath, "-o", objPath)
-				failListed(t, listed, runner.checkBuildOK(ccRes, cc.name+" -std=c11", "main.c"))
-			}
+			checkLibraryCallCaseCompiles(t, runner, listed, ccs, tc)
 		})
 	}
 }
