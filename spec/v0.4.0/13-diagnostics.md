@@ -7,7 +7,7 @@ exits with code 1. The first line of each is:
 error[<code>] <path>:<line>:<column>: <message>
 ```
 
-It may be followed by one line `help: <text>`. `<path>` is the path given on
+It may be followed by one line `help: <text>`. `<path>` is that given on
 the command line; a `<file.chi>` path with a byte below 0x20 is a usage error (12.3) for every
 command, before the file is read. For another module, `<path>` is that of 23.1. Lines and columns start at 1; columns count bytes.
 The same file, command line and options always give the same diagnostics in the
@@ -276,7 +276,7 @@ are not such cases.
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
 **13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 35. The wording may differ; the meaning may not.
-Only the triggers listed need a help line. When two rows match, the more
+Only these triggers need a help line. When two rows match, the more
 specific one wins, as for `a.len()`.
 
 | Trigger | Code | Help |
@@ -295,7 +295,7 @@ specific one wins, as for `a.len()`.
 | A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
 | `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |
-| A number where an arm is expected (`match n { 0 {`) | E2001 | The arms are cases of a union, `Option` or `Result`. Compare numbers with `if`. |
+| A number, also after `-`, where an arm is expected | E2001 | The arms are cases of a union, `Option` or `Result`. Compare numbers with `if`. |
 | `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
 | A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take what fits `ref []u8`. |
@@ -337,4 +337,4 @@ specific one wins, as for `a.len()`.
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
 | A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct. |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
-| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), as in `1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal of the same value: `16.0` for `0x10`.) |
+| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), as in `1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal of the same mathematical value: `16.0` for `0x10`.) |
