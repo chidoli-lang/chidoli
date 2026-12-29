@@ -93,6 +93,7 @@ func checkObjectSymbols(r testRunner, dir, objName string, wantDefined, allowedE
 	}
 
 	externSet := make(map[string]bool, len(allowedExterns))
+	seenExtern := make(map[string]bool, len(allowedExterns))
 	for _, name := range allowedExterns {
 		externSet[name] = true
 	}
@@ -109,12 +110,27 @@ func checkObjectSymbols(r testRunner, dir, objName string, wantDefined, allowedE
 			sym = strings.TrimPrefix(sym, "_")
 		}
 		if typ == "U" {
-			if strings.HasPrefix(sym, "_") || allowedLibraryCSymbols[sym] || externSet[sym] {
+			if externSet[sym] {
+				seenExtern[sym] = true
+				continue
+			}
+			if strings.HasPrefix(sym, "_") || allowedLibraryCSymbols[sym] {
 				continue
 			}
 			return fmt.Errorf("%s references disallowed undefined symbol %q (35.4)", objName, sym)
 		}
 		gotDefined = append(gotDefined, sym)
+	}
+
+	var missingExterns []string
+	for _, name := range allowedExterns {
+		if !seenExtern[name] {
+			missingExterns = append(missingExterns, name)
+		}
+	}
+	if len(missingExterns) > 0 {
+		sort.Strings(missingExterns)
+		return fmt.Errorf("%s missing required undefined external symbols %v (19.3, 35.4)", objName, missingExterns)
 	}
 
 	sort.Strings(gotDefined)
@@ -244,10 +260,28 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 	failListed(t, listed, checkStopDiagnostics(runRes.stderr, base, tc.wantStops))
 }
 
+type librarySanitizeMode int
+
+const (
+	libSanASan librarySanitizeMode = iota
+	libSanUBSan
+)
+
+func (m librarySanitizeMode) String() string {
+	switch m {
+	case libSanASan:
+		return "asan"
+	case libSanUBSan:
+		return "ubsan"
+	default:
+		return "unknown"
+	}
+}
+
 // librarySanitizeCCFlags returns the C compiler flags of rules 35.10 and 14.9
-// (sharing the common flags with asanCCFlags) plus UndefinedBehaviorSanitizer
-// and object-file flags (-pthread -c -fPIC).
-func librarySanitizeCCFlags(ccName, goos, goarch string) ([]string, error) {
+// (sharing the common flags with asanCCFlags) for either AddressSanitizer or
+// UndefinedBehaviorSanitizer, plus object-file flags (-pthread -c -fPIC).
+func librarySanitizeCCFlags(mode librarySanitizeMode, ccName, goos, goarch string) ([]string, error) {
 	var kind ccKind
 	switch ccName {
 	case "clang":
@@ -257,15 +291,26 @@ func librarySanitizeCCFlags(ccName, goos, goarch string) ([]string, error) {
 	default:
 		return nil, fmt.Errorf("unknown C compiler %q for library sanitizer flags (35.10)", ccName)
 	}
-	flags, err := asanCCFlags(kind, goos, goarch)
+	base, err := asanCCFlags(kind, goos, goarch)
 	if err != nil {
 		return nil, err
 	}
-	flags = append(flags,
-		"-pthread", "-c", "-fPIC",
-		"-fsanitize=undefined,float-cast-overflow",
-		"-fno-sanitize-recover=all",
-	)
+	flags := make([]string, 0, len(base)+5)
+	for _, f := range base {
+		if mode == libSanUBSan && f == "-fsanitize=address" {
+			continue
+		}
+		flags = append(flags, f)
+	}
+	flags = append(flags, "-pthread", "-c", "-fPIC")
+	switch mode {
+	case libSanASan:
+		flags = append(flags, "-fno-sanitize-recover=all")
+	case libSanUBSan:
+		flags = append(flags, "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all")
+	default:
+		return nil, fmt.Errorf("unknown library sanitizer mode %d", mode)
+	}
 	return flags, nil
 }
 
@@ -308,11 +353,11 @@ int main(void) {
 }
 `
 
-func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc detectedCC, tc libraryCallCase) {
+func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc detectedCC, mode librarySanitizeMode, tc libraryCallCase) {
 	t.Helper()
 	dir := t.TempDir()
 	ccEnv := []string{"CC=" + cc.path}
-	sanFlags, err := librarySanitizeCCFlags(cc.name, runtime.GOOS, runtime.GOARCH)
+	sanFlags, err := librarySanitizeCCFlags(mode, cc.name, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		failListed(t, listed, err)
 		return
@@ -327,7 +372,7 @@ func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc det
 		args := append([]string{"build", "--library", "--emit-c", cName}, lib.buildArgs...)
 		args = append(args, lib.fileName)
 		buildRes := r.execCmdEnv(dir, ccEnv, r.bin, args...)
-		if err := r.checkBuildOK(buildRes, "build --library --emit-c ("+cc.name+")", lib.fileName); err != nil {
+		if err := r.checkBuildOK(buildRes, "build --library --emit-c ("+cc.name+" "+mode.String()+")", lib.fileName); err != nil {
 			failListed(t, listed, err)
 			return
 		}
@@ -346,7 +391,7 @@ func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc det
 		cCompileArgs := append([]string(nil), sanFlags...)
 		cCompileArgs = append(cCompileArgs, cName, "-o", objName)
 		cRes := r.execCmd(dir, cc.path, cCompileArgs...)
-		if err := r.checkBuildOK(cRes, cc.name+" sanitize "+cName, cName); err != nil {
+		if err := r.checkBuildOK(cRes, cc.name+" "+mode.String()+" "+cName, cName); err != nil {
 			failListed(t, listed, err)
 			return
 		}
@@ -354,17 +399,27 @@ func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc det
 	}
 
 	writeCLIFile(t, filepath.Join(dir, "main.c"), tc.cSrc)
-	writeCLIFile(t, filepath.Join(dir, "san_runner.c"), sanThreadRunnerC)
-	mainCompileArgs := []string{
-		"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
-		"-fsanitize=address,undefined,float-cast-overflow",
-		"-fno-sanitize-recover=all",
-		"-DCHIDOLI_SANITIZED=1",
-		"-Dmain=chidoli_test_main",
-		"-c", "main.c", "-o", "main.san.o",
+	var hostSanFlag string
+	if mode == libSanASan {
+		hostSanFlag = "-fsanitize=address"
+	} else {
+		hostSanFlag = "-fsanitize=undefined,float-cast-overflow"
 	}
-	if mainRes := r.execCmd(dir, cc.path, mainCompileArgs...); r.checkBuildOK(mainRes, cc.name+" sanitize main.c", "main.c") != nil {
-		failListed(t, listed, r.checkBuildOK(mainRes, cc.name+" sanitize main.c", "main.c"))
+	mainCompileArgs := []string{
+		"-std=c11", "-Wall", "-Wextra", "-Werror",
+		hostSanFlag,
+		"-fno-sanitize-recover=all",
+	}
+	if mode == libSanASan || tc.needsPthread {
+		mainCompileArgs = append(mainCompileArgs, "-pthread")
+	}
+	if mode == libSanASan {
+		writeCLIFile(t, filepath.Join(dir, "san_runner.c"), sanThreadRunnerC)
+		mainCompileArgs = append(mainCompileArgs, "-DCHIDOLI_SANITIZED=1", "-Dmain=chidoli_test_main")
+	}
+	mainCompileArgs = append(mainCompileArgs, "-c", "main.c", "-o", "main.san.o")
+	if mainRes := r.execCmd(dir, cc.path, mainCompileArgs...); r.checkBuildOK(mainRes, cc.name+" "+mode.String()+" main.c", "main.c") != nil {
+		failListed(t, listed, r.checkBuildOK(mainRes, cc.name+" "+mode.String()+" main.c", "main.c"))
 		return
 	}
 	extraObjs := make([]string, 0, len(tc.extraC))
@@ -372,60 +427,73 @@ func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc det
 		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
 		ecObj := strings.TrimSuffix(ec.fileName, ".c") + ".san.o"
 		ecArgs := []string{
-			"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
-			"-fsanitize=address,undefined,float-cast-overflow",
+			"-std=c11", "-Wall", "-Wextra", "-Werror",
+			hostSanFlag,
 			"-fno-sanitize-recover=all",
-			"-DCHIDOLI_SANITIZED=1",
-			"-c", ec.fileName, "-o", ecObj,
 		}
-		if ecRes := r.execCmd(dir, cc.path, ecArgs...); r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName) != nil {
-			failListed(t, listed, r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName))
+		if mode == libSanASan || tc.needsPthread {
+			ecArgs = append(ecArgs, "-pthread")
+		}
+		if mode == libSanASan {
+			ecArgs = append(ecArgs, "-DCHIDOLI_SANITIZED=1")
+		}
+		ecArgs = append(ecArgs, "-c", ec.fileName, "-o", ecObj)
+		if ecRes := r.execCmd(dir, cc.path, ecArgs...); r.checkBuildOK(ecRes, cc.name+" "+mode.String()+" "+ec.fileName, ec.fileName) != nil {
+			failListed(t, listed, r.checkBuildOK(ecRes, cc.name+" "+mode.String()+" "+ec.fileName, ec.fileName))
 			return
 		}
 		extraObjs = append(extraObjs, ecObj)
 	}
 	ccArgs := []string{
-		"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
-		"-fsanitize=address,undefined,float-cast-overflow",
+		"-std=c11", "-Wall", "-Wextra", "-Werror",
+		hostSanFlag,
 		"-fno-sanitize-recover=all",
-		"san_runner.c", "main.san.o",
 	}
+	if mode == libSanASan || tc.needsPthread {
+		ccArgs = append(ccArgs, "-pthread")
+	}
+	if mode == libSanASan {
+		ccArgs = append(ccArgs, "san_runner.c")
+	}
+	ccArgs = append(ccArgs, "main.san.o")
 	ccArgs = append(ccArgs, extraObjs...)
 	ccArgs = append(ccArgs, objPaths...)
 	ccArgs = append(ccArgs, "-lm", "-o", "prog")
 	ccRes := r.execCmd(dir, cc.path, ccArgs...)
-	if err := r.checkBuildOK(ccRes, cc.name+" sanitize link", "san_runner.c"); err != nil {
+	if err := r.checkBuildOK(ccRes, cc.name+" "+mode.String()+" link", "main.san.o"); err != nil {
 		failListed(t, listed, err)
 		return
 	}
 
-	asanOpt := "detect_leaks=0:halt_on_error=1:abort_on_error=0"
-	if cur := os.Getenv("ASAN_OPTIONS"); cur != "" {
-		asanOpt = cur + ":" + asanOpt
+	var sanEnv []string
+	if mode == libSanASan {
+		asanOpt := "detect_leaks=0:halt_on_error=1:abort_on_error=0"
+		if cur := os.Getenv("ASAN_OPTIONS"); cur != "" {
+			asanOpt = cur + ":" + asanOpt
+		}
+		sanEnv = []string{"ASAN_OPTIONS=" + asanOpt}
+	} else {
+		sanEnv = []string{"UBSAN_OPTIONS=halt_on_error=1:exitcode=102:abort_on_error=0"}
 	}
-	sanEnv := []string{
-		"UBSAN_OPTIONS=halt_on_error=1:exitcode=102:abort_on_error=0",
-		"ASAN_OPTIONS=" + asanOpt,
-	}
-	runRes, ok := runProgramCheckingLocale(t, r, listed, "prog sanitize ("+cc.name+")", dir, sanEnv, tc)
+	runRes, ok := runProgramCheckingLocale(t, r, listed, "prog "+mode.String()+" ("+cc.name+")", dir, sanEnv, tc)
 	if !ok {
 		return
 	}
 	wantStdout := tc.wantStdout
-	if tc.sanWantStdout != "" {
+	if mode == libSanASan && tc.sanWantStdout != "" {
 		wantStdout = tc.sanWantStdout
 	}
 	if runRes.stdout != wantStdout {
-		failListed(t, listed, fmt.Errorf("%s sanitize stdout mismatch:\n%s", cc.name, diffOutput(wantStdout, runRes.stdout)))
+		failListed(t, listed, fmt.Errorf("%s %s stdout mismatch:\n%s", cc.name, mode.String(), diffOutput(wantStdout, runRes.stdout)))
 		return
 	}
 	wantStops := tc.wantStops
-	if tc.sanWantStops != nil {
+	if mode == libSanASan && tc.sanWantStops != nil {
 		wantStops = tc.sanWantStops
 	}
 	if len(wantStops) == 0 {
 		if runRes.stderr != "" {
-			failListed(t, listed, fmt.Errorf("%s sanitize expected empty stderr, got %q", cc.name, runRes.stderr))
+			failListed(t, listed, fmt.Errorf("%s %s expected empty stderr, got %q", cc.name, mode.String(), runRes.stderr))
 		}
 		return
 	}
@@ -891,11 +959,22 @@ int32_t ty_fill(int64_t *xs, int64_t xs_len_);
 `,
 			},
 		},
-		cSrc: `#include "types.h"
+		cSrc: `#define _POSIX_C_SOURCE 200809L
+#include "types.h"
+#include <float.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
+
+static int64_t monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return -1;
+    }
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+}
 
 int main(void) {
     void *b1 = malloc(512);
@@ -924,8 +1003,6 @@ int main(void) {
     uint16_t u16lo = 1, u16hi = 0;
     uint32_t u32lo = 1, u32hi = 0;
     uint64_t u64lo = 1, u64hi = 0;
-    float f32v = 0.0f, f32nan = 0.0f;
-    double f64v = 0.0, f64inf = 0.0;
     bool bf = true, bt = false;
 
     int32_t ok = 0;
@@ -945,12 +1022,52 @@ int main(void) {
     rc = ty_u32(UINT32_MAX, &u32hi); ok |= rc;
     rc = ty_u64(0, &u64lo); ok |= rc;
     rc = ty_u64(UINT64_MAX, &u64hi); ok |= rc;
-    rc = ty_f32(-0.0f, &f32v); ok |= rc;
-    rc = ty_f32(NAN, &f32nan); ok |= rc;
-    rc = ty_f64(-2.25, &f64v); ok |= rc;
-    rc = ty_f64(-INFINITY, &f64inf); ok |= rc;
     rc = ty_bool(false, &bf); ok |= rc;
     rc = ty_bool(true, &bt); ok |= rc;
+
+    // Exact f32 checks: signed zeros, precision (1 + 1 ULP), extrema, normals, subnormals, infinities, NaN (35.12).
+    const float f32_finite[] = {
+        0.0f, -0.0f, 0x1.000002p0f, -2.25f,
+        -FLT_MAX, FLT_MAX, -FLT_MIN, FLT_MIN, -FLT_TRUE_MIN, FLT_TRUE_MIN,
+    };
+    int f32_ok = 1;
+    for (size_t i = 0; i < sizeof(f32_finite) / sizeof(f32_finite[0]); ++i) {
+        float out = 1.0f;
+        rc = ty_f32(f32_finite[i], &out);
+        ok |= rc;
+        if (!(out == f32_finite[i]) || (signbit(out) != 0) != (signbit(f32_finite[i]) != 0)) {
+            f32_ok = 0;
+        }
+    }
+    float f32_pinf = 0.0f, f32_ninf = 0.0f, f32_nan = 0.0f;
+    rc = ty_f32(INFINITY, &f32_pinf); ok |= rc;
+    rc = ty_f32(-INFINITY, &f32_ninf); ok |= rc;
+    rc = ty_f32(NAN, &f32_nan); ok |= rc;
+    f32_ok &= isinf(f32_pinf) && !signbit(f32_pinf);
+    f32_ok &= isinf(f32_ninf) && signbit(f32_ninf);
+    f32_ok &= isnan(f32_nan) != 0;
+
+    // Exact f64 checks: signed zeros, precision (1 + 1 ULP), extrema, normals, subnormals, infinities, NaN (35.12).
+    const double f64_finite[] = {
+        0.0, -0.0, 0x1.0000000000001p0, -2.25,
+        -DBL_MAX, DBL_MAX, -DBL_MIN, DBL_MIN, -DBL_TRUE_MIN, DBL_TRUE_MIN,
+    };
+    int f64_ok = 1;
+    for (size_t i = 0; i < sizeof(f64_finite) / sizeof(f64_finite[0]); ++i) {
+        double out = 1.0;
+        rc = ty_f64(f64_finite[i], &out);
+        ok |= rc;
+        if (!(out == f64_finite[i]) || (signbit(out) != 0) != (signbit(f64_finite[i]) != 0)) {
+            f64_ok = 0;
+        }
+    }
+    double f64_pinf = 0.0, f64_ninf = 0.0, f64_nan = 0.0;
+    rc = ty_f64(INFINITY, &f64_pinf); ok |= rc;
+    rc = ty_f64(-INFINITY, &f64_ninf); ok |= rc;
+    rc = ty_f64(NAN, &f64_nan); ok |= rc;
+    f64_ok &= isinf(f64_pinf) && !signbit(f64_pinf);
+    f64_ok &= isinf(f64_ninf) && signbit(f64_ninf);
+    f64_ok &= isnan(f64_nan) != 0;
 
     printf("%d %d %d %d %d %" PRId32 " %" PRId32 " %" PRId64 " %" PRId64 "\n",
            (int)ok, (int)i8lo, (int)i8hi, (int)i16lo, (int)i16hi,
@@ -958,9 +1075,7 @@ int main(void) {
     printf("%u %u %u %u %" PRIu32 " %" PRIu32 " %" PRIu64 " %" PRIu64 "\n",
            (unsigned)u8lo, (unsigned)u8hi, (unsigned)u16lo, (unsigned)u16hi,
            u32lo, u32hi, u64lo, u64hi);
-    printf("%d %d %.2f %d %d %d\n",
-           f32v == 0.0f && signbit(f32v) != 0, isnan(f32nan) != 0, f64v,
-           isinf(f64inf) && f64inf < 0, (int)bf, (int)bt);
+    printf("%d %d %d %d\n", f32_ok, f64_ok, (int)bf, (int)bt);
 
     // Compound types: Vec2/3/4, distinct, array, struct, slices (incl. empty), str with NUL, worlds.
     struct Bag *bag1 = NULL, *bag2 = NULL;
@@ -1010,14 +1125,16 @@ int main(void) {
     int32_t d2 = ty_div(10, 2, &q);
     printf("%d %" PRId64 " %d %" PRId64 "\n", (int)d1, q_after_stop, (int)d2, q);
 
-    // Print f64 and real clock_ns without --virtual-clock (35.4, 35.8, 10.4).
+    // Print f64 and real clock_ns without --virtual-clock (35.4, 35.8, 10.4, 14.5).
     fflush(stdout);
     rc1 = ty_print_f64(1.5);
-    int64_t t1 = 0, t2 = 0;
+    int64_t c0 = monotonic_ns();
+    int64_t t1 = -1, t2 = -1;
     rc2 = ty_clock(&t1);
     rc3 = ty_clock(&t2);
+    int64_t c1 = monotonic_ns();
     printf("%d %d %d %d\n", (int)rc1, (int)rc2, (int)rc3,
-           t2 >= t1 && !(t1 == 0 && t2 == 1000));
+           c0 >= 0 && c1 >= c0 && t1 >= c0 && t1 <= t2 && t2 <= c1);
 
     // A loop that a C compiler can make a call of memset_pattern16 (35.1, 35.4).
     int64_t filled[40] = {0};
@@ -1038,7 +1155,7 @@ int main(void) {
 			"0 0 42 0 15\n" +
 			"0 -128 127 -32768 32767 -2147483648 2147483647 -9223372036854775808 9223372036854775807\n" +
 			"0 255 0 65535 0 4294967295 0 18446744073709551615\n" +
-			"1 1 -2.25 1 0 1\n" +
+			"1 1 0 1\n" +
 			"0 0\n" +
 			"0 13.0 4.0 8 140 11 12 11\n" +
 			"0 2\n" +
@@ -1200,10 +1317,15 @@ int main(void) {
     uint8_t ok_str[1] = {'a'};
     int32_t a[12];
 
-    // Call before start: -2, and -2 before -4/-3 (35.7).
-    a[0] = ref_str_and_mut(ok_str, 1, NULL, 0, &r);
+    // Call before start: -2, and -2 before -4/-3 (35.7); nothing changed.
+    uint8_t pre_mut[2] = {11, 22};
+    uint8_t pre_saved[2];
+    memcpy(pre_saved, pre_mut, sizeof(pre_mut));
+    int64_t r_saved = r;
+    a[0] = ref_str_and_mut(ok_str, 1, pre_mut, 2, &r);
+    int pre_unchanged = memcmp(pre_mut, pre_saved, sizeof(pre_mut)) == 0 && r == r_saved;
     a[1] = ref_str_and_mut(NULL, -1, NULL, -1, NULL);
-    printf("pre: %d %d\n", (int)a[0], (int)a[1]);
+    printf("pre: %d %d %d\n", (int)a[0], (int)a[1], pre_unchanged);
 
     // Start refusals (35.6): -4, -3, -8, just inside/outside, and order.
     void *high16 = (void *)(uintptr_t)(~(uintptr_t)0 - 15);
@@ -1294,20 +1416,32 @@ int main(void) {
     printf("slice_ref: %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
            (int)a[5], (int)a[6], (int)a[7], (int)a[8]);
+    int32_t saved_i32s[4];
+    memcpy(saved_i32s, i32s, sizeof(i32s));
+    r_saved = r;
+    int slice_mut_unchanged = 1;
     a[0] = ref_i32_slices(NULL, 0, i32s, -1, &r);
+    slice_mut_unchanged &= memcmp(i32s, saved_i32s, sizeof(i32s)) == 0 && r == r_saved;
     a[1] = ref_i32_slices(NULL, 0, i32s, 268435457, &r);
+    slice_mut_unchanged &= memcmp(i32s, saved_i32s, sizeof(i32s)) == 0 && r == r_saved;
     a[2] = ref_i32_slices(NULL, 0, i32s, 268435456, NULL);
+    slice_mut_unchanged &= memcmp(i32s, saved_i32s, sizeof(i32s)) == 0;
     a[3] = ref_i32_slices(NULL, 0, NULL, 1, &r);
+    slice_mut_unchanged &= r == r_saved;
     a[4] = ref_i32_slices(NULL, 0, NULL, 0, &r);
+    r_saved = r;
     a[5] = ref_i32_slices(NULL, 0, bad_i32_align, 1, &r);
+    slice_mut_unchanged &= memcmp(i32s, saved_i32s, sizeof(i32s)) == 0 && r == r_saved;
     a[6] = ref_i32_slices(NULL, 0, bad_i32_align, 0, &r);
+    slice_mut_unchanged &= memcmp(i32s, saved_i32s, sizeof(i32s)) == 0 && r == r_saved;
     a[7] = ref_i32_slices(NULL, 0, high_i32, 1, &r);
+    slice_mut_unchanged &= r == r_saved;
     a[8] = ref_i32_slices(NULL, 0, just_in_i32, 1, NULL);
-    printf("slice_mut: %d %d %d %d %d %d %d %d %d\n",
+    printf("slice_mut: %d %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
-           (int)a[5], (int)a[6], (int)a[7], (int)a[8]);
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8], slice_mut_unchanged);
 
-    // str (-4, -3, -5, valid boundaries).
+    // str (-4, -3, -5, valid boundaries, including exact 1 GiB boundary).
     uint8_t bad_u1[1] = {0x80};
     uint8_t bad_u2[3] = {0xED, 0xA0, 0x80};
     uint8_t bad_u3[4] = {0xF4, 0x90, 0x80, 0x80};
@@ -1317,20 +1451,21 @@ int main(void) {
     const uint8_t *high_u8 = (const uint8_t *)(uintptr_t)(~(uintptr_t)0);
     a[0] = ref_str_and_mut(ok_str, -1, NULL, 0, &r);
     a[1] = ref_str_and_mut(ok_str, 1073741825, NULL, 0, &r);
-    a[2] = ref_str_and_mut(NULL, 1, NULL, 0, &r);
-    a[3] = ref_str_and_mut(NULL, 0, NULL, 0, &r);
-    a[4] = ref_str_and_mut(high_u8, 1, NULL, 0, &r);
-    a[5] = ref_str_and_mut(bad_u1, 1, NULL, 0, &r);
-    a[6] = ref_str_and_mut(bad_u2, 3, NULL, 0, &r);
-    a[7] = ref_str_and_mut(bad_u3, 4, NULL, 0, &r);
-    a[8] = ref_str_and_mut(ok_u1, 3, NULL, 0, &r);
-    a[9] = ref_str_and_mut(ok_u2, 4, NULL, 0, &r);
-    a[10] = ref_str_and_mut(ok_nul, 1, NULL, 0, &r);
-    printf("str_ref: %d %d %d %d %d %d %d %d %d %d %d\n",
+    a[2] = ref_str_and_mut(NULL, 1073741824, NULL, 0, &r);
+    a[3] = ref_str_and_mut(NULL, 1, NULL, 0, &r);
+    a[4] = ref_str_and_mut(NULL, 0, NULL, 0, &r);
+    a[5] = ref_str_and_mut(high_u8, 1, NULL, 0, &r);
+    a[6] = ref_str_and_mut(bad_u1, 1, NULL, 0, &r);
+    a[7] = ref_str_and_mut(bad_u2, 3, NULL, 0, &r);
+    a[8] = ref_str_and_mut(bad_u3, 4, NULL, 0, &r);
+    a[9] = ref_str_and_mut(ok_u1, 3, NULL, 0, &r);
+    a[10] = ref_str_and_mut(ok_u2, 4, NULL, 0, &r);
+    a[11] = ref_str_and_mut(ok_nul, 1, NULL, 0, &r);
+    printf("str_ref: %d %d %d %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5],
-           (int)a[6], (int)a[7], (int)a[8], (int)a[9], (int)a[10]);
+           (int)a[6], (int)a[7], (int)a[8], (int)a[9], (int)a[10], (int)a[11]);
 
-    // Block and World (W has size 40, so 32 + s = 72).
+    // Block and World (W has size 40, so 32 + s = 72), including address wraparound probes.
     struct W *w = NULL;
     struct W **bad_w_res = (struct W **)((uintptr_t)&w + 4);
     const struct W *bad_w_align = (const struct W *)((uintptr_t)zero_blk + 8);
@@ -1342,18 +1477,27 @@ int main(void) {
     a[5] = ref_open((char *)blk + 8, 72, 0, &w);
     a[6] = ref_open(blk, 72, 0, NULL);
     a[7] = ref_open(blk, 72, 0, bad_w_res);
-    a[8] = ref_open(blk, 72, 0, &w);
-    printf("blk_ref: %d %d %d %d %d %d %d %d %d %d\n",
+    a[8] = ref_open((void *)(UINTPTR_MAX - 63), 72, 0, NULL);
+    a[9] = ref_open((void *)(UINTPTR_MAX - 79), 72, 0, NULL);
+    a[10] = ref_open(blk, 72, 0, (struct W **)(UINTPTR_MAX - 7));
+    a[11] = ref_open(blk, 72, 0, &w);
+    printf("blk_ref: %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
-           (int)a[5], (int)a[6], (int)a[7], (int)a[8], (void *)w == blk);
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8], (int)a[9],
+           (int)a[10], (int)a[11], (void *)w == blk);
 
     a[0] = ref_count(NULL, &r);
     a[1] = ref_count(bad_w_align, &r);
     a[2] = ref_count((const struct W *)high16, &r);
-    a[3] = ref_count((const struct W *)zero_blk, &r);
-    printf("w_ref: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
+    a[3] = ref_count((const struct W *)(UINTPTR_MAX - 63), &r);
+    a[4] = ref_count((const struct W *)(UINTPTR_MAX - 63), NULL);
+    a[5] = ref_count((const struct W *)zero_blk, &r);
+    printf("w_ref: %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
 
     // Two reasons in one call (35.7 order).
+    uint8_t saved_bad_u1 = bad_u1[0];
+    r_saved = r;
     a[0] = ref_i32_slices(NULL, 1, i32s, -1, &r);
     a[1] = ref_order_str_i64(bad_u1, 1, NULL, &r);
     a[2] = ref_count((const struct W *)zero_blk, NULL);
@@ -1361,43 +1505,65 @@ int main(void) {
     a[4] = ref_str_and_mut(NULL, 1, NULL, 0, &r);
     a[5] = ref_count(bad_w_align, &r);
     a[6] = ref_str_and_mut(bad_u1, 1, bad_u1, 1, &r);
+    int order_unchanged = bad_u1[0] == saved_bad_u1 && r == r_saved;
     a[7] = ref_count((const struct W *)zero_blk, (int64_t *)zero_blk);
-    printf("order: %d %d %d %d %d %d %d %d\n",
+    printf("order: %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3],
-           (int)a[4], (int)a[5], (int)a[6], (int)a[7]);
+           (int)a[4], (int)a[5], (int)a[6], (int)a[7], order_unchanged);
 
-    // Overlaps by 1 unit of alignment and by 0 (35.7).
+    // Overlaps by 1 unit of alignment and by 0 (35.7); check mut and result unchanged immediately after each refusal.
+    uint8_t saved_u8s[8];
+    memcpy(saved_u8s, u8s, sizeof(u8s));
+    r_saved = r;
     a[0] = ref_u8_slices(&u8s[0], 3, &u8s[2], 3, &r);
+    int ov_u8_unchanged = memcmp(u8s, saved_u8s, sizeof(u8s)) == 0 && r == r_saved;
     a[1] = ref_u8_slices(&u8s[0], 3, &u8s[3], 3, &r);
-    printf("ov_u8: %d %d\n", (int)a[0], (int)a[1]);
+    printf("ov_u8: %d %d %d\n", (int)a[0], (int)a[1], ov_u8_unchanged);
 
+    memcpy(saved_i32s, i32s, sizeof(i32s));
+    r_saved = r;
     a[0] = ref_i32_slices(&i32s[0], 2, &i32s[1], 2, &r);
+    int ov_i32_unchanged = memcmp(i32s, saved_i32s, sizeof(i32s)) == 0 && r == r_saved;
     a[1] = ref_i32_slices(&i32s[0], 2, &i32s[2], 2, &r);
     a[2] = ref_two_refs(&i32s[0], 2, &i32s[0], 2, &r);
-    printf("ov_i32: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
+    printf("ov_i32: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], ov_i32_unchanged);
 
+    int64_t saved_vals[4];
+    memcpy(saved_vals, vals, sizeof(vals));
+    r_saved = r;
+    int ov_i64_unchanged = 1;
     a[0] = ref_i64_pair(&vals[0], &vals[0], &r);
+    ov_i64_unchanged &= memcmp(vals, saved_vals, sizeof(vals)) == 0 && r == r_saved;
     a[1] = ref_i64_pair(&vals[0], &vals[1], &vals[0]);
+    ov_i64_unchanged &= memcmp(vals, saved_vals, sizeof(vals)) == 0;
     a[2] = ref_i64_pair(&vals[0], &vals[1], &vals[1]);
+    ov_i64_unchanged &= memcmp(vals, saved_vals, sizeof(vals)) == 0;
     a[3] = ref_i64_pair(&vals[0], &vals[1], &vals[2]);
-    printf("ov_i64: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
+    printf("ov_i64: %d %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3], ov_i64_unchanged);
 
     // Work block overlap by 1 byte, adjacent (0 bytes), and 0-length slice overlapping nothing.
+    uint8_t saved_work[128];
+    memcpy(saved_work, work, sizeof(saved_work));
+    r_saved = r;
     a[0] = ref_u8_slices(&u8s[0], 1, &work[63], 2, &r);
+    int ov_work_unchanged = memcmp(work, saved_work, sizeof(saved_work)) == 0 && r == r_saved;
     a[1] = ref_u8_slices(&u8s[0], 1, &work[64], 2, &r);
     a[2] = ref_u8_slices(&u8s[0], 3, &u8s[1], 0, &r);
-    printf("ov_work: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
+    printf("ov_work: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], ov_work_unchanged);
 
     // World block overlaps (start and end of block) and refused opening preserves open world.
     a[0] = ref_open(blk, 256, 2, &w);
     a[1] = ref_push(w, 55, &r);
     printf("open2: %d %d\n", (int)a[0], (int)a[1]);
 
+    struct W *saved_w = w;
+    memcpy(saved_work, work, sizeof(saved_work));
     a[0] = ref_count(w, (int64_t *)w);
     a[1] = ref_count(w, (int64_t *)((uintptr_t)w + 248));
     a[2] = ref_open(blk, 256, 2, (struct W **)blk);
     a[3] = ref_open(work, 128, 1, &w);
-    printf("ov_w: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3]);
+    int ov_w_unchanged = w == saved_w && memcmp(work, saved_work, sizeof(saved_work)) == 0;
+    printf("ov_w: %d %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3], ov_w_unchanged);
 
     // Refused openings (-3, -4, -6) must not close or change the open world w.
     int32_t ro1 = ref_open(blk, 256, 1, NULL);
@@ -1405,7 +1571,7 @@ int main(void) {
     int32_t ro3 = ref_open(blk, 256, 1, (struct W **)blk);
     int64_t cnt = -1;
     int32_t rc_cnt = ref_count(w, &cnt);
-    printf("keep_w: %d %d %d %d %" PRId64 "\n", (int)ro1, (int)ro2, (int)ro3, (int)rc_cnt, cnt);
+    printf("keep_w: %d %d %d %d %" PRId64 " %d\n", (int)ro1, (int)ro2, (int)ro3, (int)rc_cnt, cnt, w == saved_w);
 
     free(zero_blk);
     free(blk);
@@ -1414,7 +1580,7 @@ int main(void) {
 }
 `,
 		wantStdout: "" +
-			"pre: -2 -2\n" +
+			"pre: -2 -2 1\n" +
 			"start_ref: -4 -4 -4 -8 -8 -3 -3 -3 -8 -4 -3\n" +
 			"still_pre: -2 0\n" +
 			"reenter: 0 -1 0 -1\n" +
@@ -1422,18 +1588,18 @@ int main(void) {
 			"pair_ref: -3 -3 -4 -3 -3 -3 -4 -3\n" +
 			"sentinels: 111 222 3 4 333\n" +
 			"slice_ref: -4 -4 -3 -3 0 -3 -3 -4 -3\n" +
-			"slice_mut: -4 -4 -3 -3 0 -3 -3 -4 -3\n" +
-			"str_ref: -4 -4 -3 0 -4 -5 -5 -5 0 0 0\n" +
-			"blk_ref: -4 -4 -4 -3 -3 -3 -3 -3 0 1\n" +
-			"w_ref: -3 -3 -4 -7\n" +
-			"order: -3 -5 -7 -4 -3 -3 -5 -7\n" +
-			"ov_u8: -6 0\n" +
-			"ov_i32: -6 0 0\n" +
-			"ov_i64: -6 -6 -6 0\n" +
-			"ov_work: -6 0 0\n" +
+			"slice_mut: -4 -4 -3 -3 0 -3 -3 -4 -3 1\n" +
+			"str_ref: -4 -4 -3 -3 0 -4 -5 -5 -5 0 0 0\n" +
+			"blk_ref: -4 -4 -4 -3 -3 -3 -3 -3 -4 -3 -4 0 1\n" +
+			"w_ref: -3 -3 -4 -4 -4 -7\n" +
+			"order: -3 -5 -7 -4 -3 -3 -5 -7 1\n" +
+			"ov_u8: -6 0 1\n" +
+			"ov_i32: -6 0 0 1\n" +
+			"ov_i64: -6 -6 -6 0 1\n" +
+			"ov_work: -6 0 0 1\n" +
 			"open2: 0 0\n" +
-			"ov_w: -6 -6 -6 -6\n" +
-			"keep_w: -3 -4 -6 0 1\n",
+			"ov_w: -6 -6 -6 -6 1\n" +
+			"keep_w: -3 -4 -6 0 1 1\n",
 		wantStops: nil,
 		wantExit:  0,
 	},
@@ -2404,11 +2570,52 @@ int32_t libb_stop(struct World *w, int64_t *result_);
 `,
 			},
 		},
-		cSrc: `#include "liba.h"
+		extraC: []cSource{
+			{
+				fileName: "libb_wrap.c",
+				src: `// Separate translation unit for libb.h so no C file includes two headers
+// that both declare struct World (35.5).
 #include "libb.h"
+#include <stddef.h>
+#include <stdint.h>
+
+int32_t wrap_libb_start(void *memory, int64_t memory_len_, int64_t stack) {
+    return libb_start(memory, memory_len_, stack);
+}
+
+int32_t wrap_libb_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, void **result_) {
+    struct World *w = NULL;
+    int32_t rc = libb_open(mem, mem_len_, cap, val, &w);
+    if (rc == 0) {
+        *result_ = w;
+    }
+    return rc;
+}
+
+int32_t wrap_libb_tick(int64_t *result_) {
+    return libb_tick(result_);
+}
+
+int32_t wrap_libb_read(const void *w, int64_t *result_) {
+    return libb_read((const struct World *)w, result_);
+}
+
+int32_t wrap_libb_stop(void *w, int64_t *result_) {
+    return libb_stop((struct World *)w, result_);
+}
+`,
+			},
+		},
+		cSrc: `#include "liba.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+int32_t wrap_libb_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t wrap_libb_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, void **result_);
+int32_t wrap_libb_tick(int64_t *result_);
+int32_t wrap_libb_read(const void *w, int64_t *result_);
+int32_t wrap_libb_stop(void *w, int64_t *result_);
 
 static int64_t cb_b_clock = -1;
 
@@ -2418,7 +2625,7 @@ int32_t bridge_cb(void) {
     int64_t dummy = 0;
     int32_t ra1 = liba_tick(&dummy);
     int32_t ra2 = liba_tick(&dummy);
-    int32_t rb = libb_tick(&cb_b_clock);
+    int32_t rb = wrap_libb_tick(&cb_b_clock);
     if (ra1 != -1 || ra2 != -1 || rb != 0) {
         return -99;
     }
@@ -2436,29 +2643,29 @@ int main(void) {
 
     // Starting liba does not start libb.
     r[0] = liba_start(NULL, 0, 1048576);
-    r[1] = libb_tick(&t);
-    r[2] = libb_start(NULL, 0, 1048576);
+    r[1] = wrap_libb_tick(&t);
+    r[2] = wrap_libb_start(NULL, 0, 1048576);
     printf("starts: %d %d %d\n", (int)r[0], (int)r[1], (int)r[2]);
 
     struct World *wa = NULL;
-    struct World *wb = NULL;
+    void *wb = NULL;
     int64_t va = 0, vb = 0;
     r[0] = liba_open(ba, 256, 1, 10, &wa);
-    r[1] = libb_open(bb, 256, 1, 20, &wb);
+    r[1] = wrap_libb_open(bb, 256, 1, 20, &wb);
     r[2] = liba_read(wa, &va);
-    r[3] = libb_read(wb, &vb);
+    r[3] = wrap_libb_read(wb, &vb);
     printf("open: %d %d %d %" PRId64 " %d %" PRId64 "\n",
            (int)r[0], (int)r[1], (int)r[2], va, (int)r[3], vb);
 
     // World of another library with the same type name and fields -> -7 (35.7, 35.10).
-    r[0] = liba_read(wb, &va);
-    r[1] = libb_read(wa, &vb);
+    r[0] = liba_read((const struct World *)wb, &va);
+    r[1] = wrap_libb_read(wa, &vb);
     printf("cross_world: %d %d\n", (int)r[0], (int)r[1]);
 
     // Independent virtual clocks (35.6).
     int64_t ta0 = -1, tb0 = -1, ta1 = -1;
     r[0] = liba_tick(&ta0);
-    r[1] = libb_tick(&tb0);
+    r[1] = wrap_libb_tick(&tb0);
     r[2] = liba_tick(&ta1);
     printf("clocks: %d %" PRId64 " %d %" PRId64 " %d %" PRId64 "\n",
            (int)r[0], ta0, (int)r[1], tb0, (int)r[2], ta1);
@@ -2469,8 +2676,8 @@ int main(void) {
     printf("cb: %d %d %" PRId64 "\n", (int)r[0], (int)ext_res, cb_b_clock);
 
     // Stop in libb closes wb, leaves wa open (35.8).
-    r[0] = libb_stop(wb, &vb);
-    r[1] = libb_read(wb, &vb);
+    r[0] = wrap_libb_stop(wb, &vb);
+    r[1] = wrap_libb_read(wb, &vb);
     r[2] = liba_read(wa, &va);
     printf("stop_b: %d %d %d %" PRId64 "\n", (int)r[0], (int)r[1], (int)r[2], va);
 
