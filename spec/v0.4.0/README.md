@@ -76,3 +76,5 @@ each must do and where they must agree.
 | [Appendix I. Game sample: the screen](appendix-i-game-sample-screen.md) |
 | [Appendix J. Game sample: going back and saving](appendix-j-game-sample-saves.md) |
 | [Appendix K. Order book sample](appendix-k-order-book-sample.md) |
+| [Appendix L. Game on the screen](appendix-l-screen-sample.md) |
+| [Appendix M. Game on the screen: the window](appendix-m-screen-sample-window.md) |
