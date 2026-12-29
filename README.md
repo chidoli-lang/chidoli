@@ -21,9 +21,10 @@ input. Games and simulations are the first targets.
 > never finds an element that took the place of its own. Values of [byte
 > types](spec/v0.3.0/33-bytes.md), which hold no handles, can be turned into
 > bytes and read back, with the same bytes on every machine. An
-> [attempt](spec/v0.3.0/34-attempts.md) calls a function that may stop the
-> program or return an error; if it does, everything it was given to change is
-> as it was before, and the program goes on. Slices (column
+> [attempt](spec/v0.3.0/34-attempts.md) calls a function and catches most stops
+> in it. After such a stop, or if the function returns an `Err` or a `None`,
+> what it was given to change is as it was before, except that handles it made
+> stay invalid for good, and the program goes on. Slices (column
 > slices included), lists, maps, strings and saved states cannot be stored in a
 > struct; neither they nor pools, nor structs that hold pools, can be returned
 > from a function. Resources cannot be stored in other types than `Option` and
@@ -107,7 +108,7 @@ eight at once, and the [game sample](spec/v0.3.0/appendix-h-game-sample.md), a
 small 2D game of five modules whose C file draws into memory; it goes back to
 earlier frames and writes its world into bytes. The newest is the
 [order book sample](spec/v0.3.0/appendix-k-order-book-sample.md), which
-discards wrong messages and ends as if they had never come.
+discards wrong messages and ends with the same book as without them.
 
 ## An AI-built language
 
