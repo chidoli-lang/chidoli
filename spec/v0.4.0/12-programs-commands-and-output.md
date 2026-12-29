@@ -2,13 +2,14 @@
 
 **12.1** A program is a `.chi` file and the modules it reaches (23.1). Execution starts with a call of `main`. When
 that first call returns (and nothing is left of a record, 18.4), standard output is flushed and the program exits
-with code **0**. Later calls of `main` are ordinary.
+with code **0**. Later calls of `main` are ordinary. For libraries see 35.
 
 **12.2** Commands:
 
 | Command | Meaning |
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4). `--no-cache` builds without stored results (12.9) |
+| `chidoli build --library <file.chi> [-o <file.o>] [--emit-c <file.c>] [--virtual-clock] [--no-cache]` | Compiles to an object file with functions that a C program calls (35.4) |
 | `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache] [--record <file>] [--replay <file>]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code. `--record` and `--replay` are in section 18 |
 | `chidoli check [--checks] [--layout] [--c-header] <file.chi>` | Reports the compile errors that `build` would, or lists copies (12.7), with `--checks` also checks (12.10), with `--layout` also layouts (12.11), or writes C declarations (27.6). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
@@ -135,7 +136,7 @@ size, that exceeds the limit:
 | Identifier length | 255 characters | Lexically, over the whole file |
 | Brackets `(`, `[`, `{` open at the same time | 256 | Lexically, over the whole file |
 | Fields in a struct, cases in a union, arms in a `match`, parameters of a function, elements in an array literal | 65,536 each | While parsing |
-| Parameters of an external function | 127 | While parsing |
+| Parameters of an external or an exported function | 127 | While parsing |
 | Unary operators (`-`, `~`, `not`) applied directly one to another | 256 | While parsing |
 | Total size of the types of all global constants | 64 MiB | With the declarations (13.3 phase 4), at the name of the first constant in the file that makes the total exceed it |
 | Columns of all column array types together | 262,144 | After all other checks (13.3 phase 7), at the word `soa` where the file first names the type that makes the total exceed it |

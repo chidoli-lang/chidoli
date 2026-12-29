@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.3.0/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.4.0/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -127,6 +127,7 @@ is accepted ("success" tests catch rules that are too strict).
   an arena that fits exactly and by one byte not; `restore` in loops over rows. The end of the generations (32.4) takes too many
   steps for a program: tests inside of both implementations start with a pool that is close to it.
 - Attempts (34): the list of 34.11.
+- Calls from C (35): the list of 35.12.
 - Bytes (33): every kind of type of 33.1 written and read back, with the smallest and largest numbers, `-0.0`, infinities and NaNs of every kind; the
   positions -1, 0, `data.len` - 1, `data.len`, `data.len` + 1 and both ends of `i64`; data cut off after each byte; every wrong `bool`; wrong case numbers: the first one, those around each byte boundary and 4,294,967,295;
   types without bytes; a list that fits exactly and by one byte not; `at` after `Some` and after `None`; types as deep and as large as can be read, and as can only be written.
@@ -251,7 +252,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.3.0/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.4.0/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 

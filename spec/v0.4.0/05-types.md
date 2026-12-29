@@ -183,6 +183,7 @@ statement (7.9) and is passed on as `mut`.
 | `T` in `Saves[T]` | Managed types |
 | After `distinct` | Primitive types |
 | Parameter or result of an external function | See 27.1 |
+| Parameter or result of an exported function | See 35.2 |
 | `let` or `var` in a function | Value types, view types and managed types |
 | Parameter with `ref` | Value types, view types and managed types |
 | Parameter with `mut` | Value types, slices, lists, maps, saves, `Arena` and managed types |

@@ -5,11 +5,12 @@ are in double quotes. `NL` is the terminator from 2.12. The grammar does not
 describe line layout; rules 3.10 and 3.11 add it.
 
 ```ebnf
-program      = { import_decl NL } { ( [ "pub" ] top_decl | marked_decl ) NL } EOF ;
+program      = { import_decl NL } { ( [ "pub" ] top_decl | marked_decl | start_line ) NL } EOF ;
 import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
-             | resource_decl | extern_decl | global_let ;
-marked_decl  = "@noalloc" NL [ "pub" ] ( fn_decl | extern_decl ) ;    (* section 29 *)
+             | resource_decl | extern_decl | export_decl | global_let ;
+marked_decl  = "@noalloc" NL [ "pub" ] ( fn_decl | extern_decl | export_decl ) ;    (* section 29 *)
+start_line   = "export" string_lit ;       (* section 35 *)
 
 fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
@@ -30,6 +31,8 @@ extern_decl  = "extern" string_lit "fn" ident
                "(" [ extern_param { "," extern_param } [ "," ] ] ")"
                [ "->" type ] ;
 extern_param = param ;                     (* types: 27.1 *)
+export_decl  = "export" string_lit "fn" ident "(" [ param { "," param } [ "," ] ] ")"
+               [ "->" type ] block ;       (* types: 35.2 *)
 
 qual         = ident "." ;                 (* 3.23 *)
 type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
