@@ -1,0 +1,72 @@
+# The C baselines of the run-time workloads
+
+What the checked C of [the workloads](README.md) checks, and where it differs from
+Chidoli.
+
+## Checks in the checked C
+
+In the timed loops, the checked C follows the checks listed by
+`chidoli check --checks` under 30.2 and the Differences below. Outside those
+loops, a row that one sum reads several times is checked once. When a `.chi`
+source or section 30 changes, compare the two again:
+
+| Workload | Checks kept | Left out, by item of 30.2 |
+| --- | --- | --- |
+| `particles_aos`, `particles_soa` | none | bounds of `[count]T` by the loop variable (6) |
+| `integers` | overflow of the sum, the product and the total | bounds (6); `% 97 + 1` (1) |
+| `collision` | overflow of the hit counters | bounds (6); `i + 1` (1) |
+| `slices` | bounds of `xs[i]` in `axpy`, all four of `smooth3` | bounds of `ys[i]` in a loop over `ys.len` (7) |
+| `handles` | overflow of `stale`; the tests of a handle | bounds of `order[i]` (7) |
+| `spawn` | bounds of `perm`, `handles` and the rows; overflow of `idx + frame` and the counters | `batch - 1 - k`, `offset + k` and `base_hp + k % 17` (1); `% count` (2, 3) |
+| `large_structs` | overflow of `ticks` and `score`; the tests of a handle | bounds of `handles[i]` (7) |
+| `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1); `% count` (2, 3) |
+| `particles_columns` | bounds of each column access | none |
+| `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
+| `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | `x / tile_size`, `y / tile_size` (2, 3); `row * room_width + col` (1) |
+| `maps` | overflow of `found`, `absent`, `offset + k`, `batch - 1 - k`, `offset + rev`, `frame + k`; zero check of `% n`; bounds of `live_keys[pos]`; map capacity in `put` | bounds of `lookup_keys[i]` and `values[i]` (7); overflow of `% n` (3); `i64(key)` (5) |
+| `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
+| `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
+| `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
+| `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (6) |
+
+## Differences between Chidoli and C baselines
+
+The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
+-ffp-contract=off -fno-finite-loops -pthread -lm` and run on a 64 MiB `pthread`
+stack so arrays live on the thread stack as in Chidoli. Differences from
+sections 14.7 and 14.9 not replicated in C:
+
+- The flags of 14.9 for frame sizes, calls, inlining and placement are omitted.
+- Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
+  alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
+  14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
+  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; in
+  `calls`, Chidoli sets its stack and arena counters in each call (35.6, 35.10) and the
+  checked C does not, while the remaining workloads call no user function when
+  timed, and built-in helpers like `pool_get` check no budget. No C helper is
+  marked `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9, and
+  the export bodies in `calls`, 35.10), which lets the C compiler inline Chidoli
+  functions too (14.7). Clang has a lower limit for that in Chidoli's C (14.9),
+  so it may inline a helper in the baselines only, which makes the targets
+  harder to meet.
+- The arena of each frame in `sprites` has the budget check of `arena`, but the C
+  takes its memory from one buffer: a test and an addition less.
+- `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
+  the baselines link one compiled with the flags above.
+- The map of `maps` in C stores the mask of its table; the struct of 25.6 has no
+  room for one, so Chidoli works it out from `cap`. The hash (one multiplication)
+  and the linear search are the C's own choice (25.6). The mask makes the target harder. Compare again when the
+  compiler's map changes.
+- Checked C in `bytes` makes one range check for all 36 bytes of a record.
+  The encoded size is constant, so rule 33.6 of specification revision 5
+  lets the compiler do the same.
+- In `attempts`, C copies and restores by hand. Checked C recovers as well,
+  with `_setjmp` in a `noinline` function (34.9). The step opens no arena, so
+  `chd_open` and `chd_top` are not kept; none stops when timed, so a caught
+  stop has no number and no line.
+- In `calls`, all three versions link the same `calls_host.c` (including the
+  header from `chidoli check --c-header`) with a separately compiled library
+  object (`chidoli build --library` or `-c`), so the compiler sees no body
+  across the call. Checked C does the 35.7 checks and `_setjmp` in each export
+  and keeps each body `noinline` (35.10).
+- Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
