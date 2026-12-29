@@ -190,8 +190,8 @@ The answers add up to the findings. `alone` counts the findings whose
 underlying problem no other reviewer of that round named, in whatever class.
 Each line of a round with two or more reviewers has it, those added by a move
 up included, and each of an `extra review`, which is compared with the
-earlier rounds and other extra reviews of the same change. Reviewers are `codex`, `claude-code
-session`, `claude-code subagent` and `antigravity`; `high` may follow the
+earlier rounds and other extra reviews of the same change. Claude Code makes the comparison.
+Reviewers are `codex`, `claude-code session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
 `as-app.sh <token> -- comment <number> <file>` posts them, in no
 other form.
@@ -204,7 +204,7 @@ issue (open or closed) opened by the App has a title starting with
 newest is over 30 days old, or a version was frozen or accepted after
 it.
 
-**What.** Since the previous review (or from the start):
+**What.** Since the previous review:
 
 - Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
   mode, seconds, exit status, tokens when reported): count, time and tokens
@@ -229,7 +229,7 @@ it.
   condition against the pull request (#923).
 
 Only the App's and Copilot's comments are read.
-Missing data is reported as missing, not estimated.
+Missing data is reported, not estimated.
 
 **Output.** One issue, "Workflow review <date>", with no milestone, labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It

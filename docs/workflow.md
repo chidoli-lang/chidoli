@@ -256,8 +256,8 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
   the maintainer's turn. The orchestrator adds it to a pull request when
   the review rounds, the decision review and Copilot's review are
   answered, the threads resolved and every check except `human-gate`
-  passes; to an issue, an `escalated` pull request or a twice-failed run
-  when it stops there. It removes it when it pushes again. Only `ready-for-human`
+  passes; to an issue, an `escalated` pull request or a twice-failed or
+  content-stopped run when it stops there. It removes it when it pushes again. Only `ready-for-human`
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes these *covered* `needs-human`
@@ -504,8 +504,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
   run` (for the App, inside `as-app.sh`; `--budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
-  nothing more. A session ends at its [checkpoint](#checkpoints); as a
-  safety net, after ten hours it starts nothing new: it updates the
+  nothing more. A session ends at its [checkpoint](#checkpoints); after
+  ten hours it starts nothing new: it updates the
   digest, releases the lock and stops.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
