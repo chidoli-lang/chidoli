@@ -239,8 +239,8 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	}
 	if record != nil {
 		fields = c.fields[record]
-		if t.poolStruct && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
-			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
+		if t.poolStruct && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
+			c.error(n.Position(), "E4030", "misplaced pool struct literal", "")
 		}
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
@@ -282,7 +282,18 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		if t != unknown && (t.generic == nil || !c.genericLimits.bodyLimited) {
 			want = c.fieldType(t, i)
 		}
-		args = append(args, c.useValue(field.Value, want))
+		value := c.useValue(field.Value, want)
+		if n == c.stmt.worldReturn && want.kind == poolKind && value.known() {
+			// Only direct pool allocations share the block (8.7, 35.3).
+			if call, ok := ungroup(field.Value).(*ast.Call); ok && call.Callee.Unqualified() == "alloc_pool" {
+				arg := call.Args[0].Value
+				b := c.function.body
+				if b.expression(ungroup(arg)).token != b.blockParam {
+					c.error(arg.Position(), "E4037", "allocate world pools in the block parameter", "")
+				}
+			}
+		}
+		args = append(args, value)
 	}
 	if inspection != nil && !c.lookInto(inspection, n.Name.Position) && t != unknown {
 		return invalid()

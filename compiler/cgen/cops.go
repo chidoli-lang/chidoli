@@ -605,7 +605,7 @@ func (g *generator) conversion(to, from check.Type, at lexer.Position, a string)
 func (g *generator) callCode(n *ast.Call, t check.Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
 	target := g.body.Call(n)
-	// exhaustiveness: omit *Binding *Struct *Union *Import *Resource
+	// exhaustiveness: omit *Binding *Struct *Union *Import *Resource *Export
 	switch d := target.Decl.(type) {
 	case *ast.Function:
 		body := target.SpecializedBody()

@@ -6,11 +6,13 @@ import (
 )
 
 func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
+	fn, export := c.current.(*ast.Function)
+	facts := c.typeFacts(node)
 	t := c.resolveIn(node, externalType)
 	if t == unknown {
 		// A known declaration in this position rules out a primitive even
 		// when a diagnostic in the declaration hides its type.
-		if mode == "" {
+		if mode == "" && !(export && result) {
 			var name ast.Reference
 			switch n := node.(type) {
 			case *ast.NamedType:
@@ -23,28 +25,35 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 				panic("unexpected external type syntax")
 			}
 			if decl := c.lookup(name); decl != nil && c.hidden(name) {
-				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false))
+				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false, export))
 			}
 		}
 		return
 	}
 	var allowed, badBits bool
+	world := export && t.poolStruct && t.generic == nil
 	switch mode {
 	case "":
-		allowed = t.numeric() || t.kind == boolKind || result && t.kind == optionKind && t.elem.kind == resourceKind
+		allowed = t.numeric() || t.kind == boolKind || result && (world || !export && t.kind == optionKind && t.elem.kind == resourceKind)
 	case "move":
-		allowed = t.kind == resourceKind
+		allowed = !export && t.kind == resourceKind
 	case "ref", "mut":
+		if export && mode == "mut" && t == arenaType {
+			r := facts[fn.Result]
+			allowed = r != nil && (r == unknown || r.poolStruct)
+			break
+		}
 		value := t
 		if t.kind == sliceKind {
 			value = t.elem
 		}
 		shape := c.externalShape(value)
-		badBits = shape.badBits
-		allowed = t.kind == resourceKind || mode == "ref" && t.kind == stringKind ||
-			!t.columns && shape.status == cValueValid && (mode == "ref" || !badBits)
-		if shape.status == cValueUnknown && !t.columns && (mode == "ref" || !badBits) {
-			c.types[node] = unknown
+		badBits = shape.badBits && (!export || shape.status == cValueValid)
+		safe := !shape.badBits || !export && mode == "ref"
+		allowed = world || !export && t.kind == resourceKind || mode == "ref" && t.kind == stringKind ||
+			!t.columns && shape.status == cValueValid && safe
+		if !allowed && shape.status == cValueUnknown && !t.columns && safe {
+			facts[node] = unknown
 			return
 		}
 	default:
@@ -52,8 +61,8 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	}
 	at := node.Position()
 	if !allowed {
-		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits))
-		c.types[node] = unknown
+		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits, export))
+		facts[node] = unknown
 		return
 	}
 	if result && t.kind == optionKind {
@@ -139,26 +148,36 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 	}
 }
 
-func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool) string {
+func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits, export bool) string {
 	const primitive = "A C function takes and returns only numbers and `bool`."
 	switch {
 	case t == nil:
 		return primitive
-	case result && t.kind == resourceKind:
+	case t.columns:
+		return "C cannot use it. Pass each column as a slice of its own, with `ref` to read it or `mut` to write it. Convert fields that C cannot take."
+	case export && t.kind == arenaKind && !result:
+		return "Use an `arena` statement: its memory comes from the work block."
+	case export && badBits:
+		return "C could have left a byte that is no `bool`. Pass numbers and compare them."
+	case export && mode == "" && t.kind == structKind && c.externalShape(t) == (cValueShape{}):
+		return "Pass it with `ref`, or let C give a place as `mut`."
+	case export && (t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.kind == poolKind):
+		return "Put pools into a struct, and let C open it as a world. Pass elements as a slice."
+	case !export && result && t.kind == resourceKind:
 		return "Opening can fail: write `Option[R]`. A null pointer of C is `None`."
-	case t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.managed() || t.kind == arenaKind:
+	case !export && (t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.managed() || t.kind == arenaKind):
 		return "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
 	case mode == "mut" && badBits:
 		return "C could write bytes that are no value. Pass numbers and convert them."
-	case !result && mode == "" && t.kind == structKind && c.externalShape(t).status == cValueValid:
+	case !export && !result && mode == "" && t.kind == structKind && c.externalShape(t).status == cValueValid:
 		return "Pass it with `ref`: C gets a pointer."
 	case !result && mode == "" && t.kind == stringKind:
 		return "Write `ref` before the type: `p: ref str`."
-	case !result && mode == "" && t.kind == sliceKind:
+	case !result && mode == "" && (t.kind == sliceKind || t.managed()):
 		return "Write `ref` or `mut` before the type, for example `p: ref []T`."
 	case result && t.kind == stringKind:
 		return "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
-	case result && t.kind == sliceKind:
+	case result && (t.kind == sliceKind || t.managed()):
 		return "Let the caller make it, and pass it as `mut`."
 	case mode == "" && !t.owns():
 		return primitive

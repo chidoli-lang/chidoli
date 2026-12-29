@@ -74,7 +74,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	for _, decl := range tree.Decls {
 		switch n := decl.(type) {
-		case *ast.Import:
+		case *ast.Import, *ast.Export:
 		case *ast.Extern:
 			names := g.functionNames(n.Name, 0)
 			costs[names.symbol] = 0

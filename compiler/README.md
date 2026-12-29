@@ -37,7 +37,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `check/diagnostics.go` | Checker phase order and diagnostic selection and recovery (§§13.3, 17) |
 | `check/eval.go` | Constant evaluation and stops (§§6.9–6.10, 11) |
 | `check/expr.go` | Expression typing, operators, constant contexts, and copy checks (§§6, 9) |
-| `check/external.go` | C-facing signatures and type restrictions (§§19, 27) |
+| `check/external.go`, `check/export.go` | C-facing signatures, export names and worlds (§§19, 27, 35) |
 | `check/flow.go` | Initialization, control flow, and frame accounting (§§8, 11.3) |
 | `check/generic.go` | Generic declaration and type instance checking (§24) |
 | `check/generic_cycles.go` | Type dependencies, and growing type and function cycles (§§5.4, 24.7) |

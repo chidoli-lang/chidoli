@@ -11,7 +11,7 @@ import (
 
 // WriteHeader checks the program and writes its external C declarations (27.6).
 func WriteHeader(tree *ast.Program, dst io.Writer) (*check.Diagnostics, error) {
-	program, diagnostic := check.AnalyzeForTranslation(tree)
+	program, diagnostic := check.AnalyzeForHeader(tree)
 	if diagnostic != nil {
 		return diagnostic, nil
 	}

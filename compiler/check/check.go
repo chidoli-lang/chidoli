@@ -194,13 +194,22 @@ type Program struct {
 
 // AnalyzeForTranslation completes type interning before returning the facts.
 func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
-	c, diagnostic := analyzeAll(program)
+	return analyzeProgram(program, programMode)
+}
+
+// AnalyzeForHeader follows check's main requirement (35.4).
+func AnalyzeForHeader(program *ast.Program) (Program, *Diagnostics) {
+	return analyzeProgram(program, checkMode)
+}
+
+func analyzeProgram(program *ast.Program, mode analysisMode) (Program, *Diagnostics) {
+	c, diagnostic := analyzeMode(program, mode)
 	if diagnostic != nil {
 		return Program{}, diagnostic
 	}
 	// The runtime needs this type even if no source expression used it.
 	c.byteSlice = c.byteSliceType()
-	c.main = c.names[declarationKey{program.Position().File, "main"}].(*ast.Function)
+	c.main, _ = c.names[declarationKey{program.Position().File, "main"}].(*ast.Function)
 	return c.Program, nil
 }
 
@@ -229,6 +238,7 @@ type statementState struct {
 	shortCircuit bool
 	inDefer      bool
 	initializer  *ast.Binding // Whole local initializer (20.2).
+	worldReturn  ast.Expr     // Whole return expression of an opener (35.3).
 }
 
 // proofState holds range facts for one function and the current loop.
@@ -294,6 +304,7 @@ type testCounts struct {
 
 type checker struct {
 	Program
+	mode          analysisMode
 	byteTypes     map[*checkedType]byteShape
 	syntax        *ast.Program
 	function      functionContext
@@ -376,7 +387,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 					}
 				}
 			}
-		case *ast.Import, *ast.Resource, *ast.Distinct: // Resolved during declaration.
+		case *ast.Export, *ast.Import, *ast.Resource, *ast.Distinct: // Resolved during declaration.
 		case *ast.Extern:
 			c.externs = append(c.externs, d)
 			for _, p := range d.Params {
@@ -396,6 +407,11 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 		case *ast.Function:
 			c.function.body = newBody(d)
 			c.bodies[d] = c.function.body
+			if c.exported(d) {
+				c.exportSignature(d)
+				c.function.body = nil
+				continue
+			}
 			for _, param := range d.Params {
 				c.resolveParam(param)
 			}
@@ -414,7 +430,7 @@ func (c *checker) prepare(order []ast.Decl) {
 	for _, decl := range order {
 		c.preparation.prepareStep++
 		c.current = decl
-		// exhaustiveness: omit *Function *Resource *Distinct *Extern *Import
+		// exhaustiveness: omit *Function *Resource *Distinct *Extern *Import *Export
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			t := c.records[d]
@@ -493,6 +509,7 @@ func predeclared(name string) bool {
 
 func (c *checker) declare(program *ast.Program) {
 	hasMain, wrongMain := false, false
+	hasExports := c.checkExports(program)
 	symbols := make(map[declarationKey]bool)
 	for _, decl := range program.Decls {
 		c.current = decl
@@ -500,6 +517,8 @@ func (c *checker) declare(program *ast.Program) {
 		var mainSignature bool
 		typeName := true
 		switch d := decl.(type) {
+		case *ast.Export:
+			continue
 		case *ast.Import:
 			name, typeName = d.Name, false
 		case *ast.Union:
@@ -520,7 +539,7 @@ func (c *checker) declare(program *ast.Program) {
 			c.globals[d] = &global{}
 		case *ast.Function:
 			name, typeName = d.Name, false
-			mainSignature = len(d.Params) == 0 && d.Result == nil && len(d.TypeParams) == 0
+			mainSignature = !c.exported(d) && len(d.Params) == 0 && d.Result == nil && len(d.TypeParams) == 0
 		default:
 			panic("unexpected declaration")
 		}
@@ -560,10 +579,12 @@ func (c *checker) declare(program *ast.Program) {
 		}
 	}
 	c.importErrors(program)
-	if !hasMain {
-		c.current = nil
-		at := program.Position()
-		at.Line, at.Column = 1, 1
+	c.current = nil
+	at := program.Position()
+	at.Line, at.Column = 1, 1
+	if c.mode == libraryMode && !hasExports {
+		c.error(at, "E3013", "missing exports", "Write `export \"c_name\" fn` for each function that C calls, and one start line.")
+	} else if !hasMain && (c.mode == programMode || c.mode == checkMode && !hasExports) {
 		c.error(at, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
@@ -606,7 +627,7 @@ func (c *checker) declare(program *ast.Program) {
 			if len(d.Fields) == 0 {
 				c.error(d.Name.Position, "E4013", "struct has no fields", "")
 			}
-		case *ast.Resource, *ast.Binding, *ast.Import:
+		case *ast.Resource, *ast.Binding, *ast.Import, *ast.Export:
 		default:
 			panic("unexpected declaration")
 		}

@@ -298,7 +298,7 @@ func nameRoleMatches(decl ast.Decl, role nameRole) bool {
 		return role == typeName || role == structName
 	case *ast.Union:
 		return role == typeName || role == unionName
-	case *ast.Import:
+	case *ast.Import, *ast.Export:
 		return false
 	default:
 		panic("unexpected declaration kind")

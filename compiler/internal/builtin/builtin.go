@@ -136,7 +136,7 @@ func (f Function) NeedsResultType() bool {
 	switch f.Op {
 	case Tagged:
 		return !f.Option || f.Arity == 0
-	case Zeroed, Filled, AllocateZeroed, AllocateFilled, AllocateList, AllocatePool, AllocateMap, AllocateSaves, ReadBytes:
+	case Zeroed, Filled, AllocateZeroed, AllocateList, AllocatePool, AllocateMap, AllocateSaves, ReadBytes:
 		return true
 	}
 	return false

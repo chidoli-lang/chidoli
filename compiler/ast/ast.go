@@ -122,6 +122,7 @@ func (p *Program) QualifiedName(name lexer.Token, separator string) string {
 
 type Function struct {
 	At
+	Export    *Export
 	NoAlloc   bool
 	BodyCalls uint32 // Number of call nodes parsed in the body.
 	Generic
@@ -172,6 +173,14 @@ type Distinct struct {
 	Name lexer.Token
 	Base Type
 }
+
+// Export stands alone on a start line or prefixes a function.
+type Export struct {
+	At
+	Symbol lexer.Token
+}
+
+func (*Export) decl() {}
 
 type Extern struct {
 	At

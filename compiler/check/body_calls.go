@@ -93,7 +93,10 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 	info.index = uint32(len(body.calls))
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
-	if statement && !noResult {
+	opening := userFunction && c.opening(fn)
+	if opening {
+		c.error(n.Callee.Position, "E4038", "only C can open a world", "Write the literal in a `let` or `var` in the program: this function is for C.")
+	} else if statement && !noResult {
 		arity := int(b.Arity)
 		if userFunction {
 			arity = len(fn.Params)
@@ -130,7 +133,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			types = body.types
 		}
 		t := unknown
-		if fn.Result != nil {
+		if fn.Result != nil && !opening {
 			t = types[fn.Result].valueContext()
 		}
 		for i, node := range n.Args {
@@ -396,13 +399,12 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	default:
 		panic("unexpected allocation view")
 	}
-	if want == nil || want != unknown && want.kind != kind {
-		if want == nil {
-			c.untypedAllocation(n, b, kind)
-			return invalid()
-		} else {
-			c.contextTypeError(n.Callee.Position, want, allocationTypeText(kind, nil)+" from "+n.Callee.Text)
-		}
+	if want == nil && b.NeedsResultType() {
+		c.untypedAllocation(n, b, kind)
+		return invalid()
+	}
+	if want != nil && want != unknown && want.kind != kind {
+		c.contextTypeError(n.Callee.Position, want, allocationTypeText(kind, nil)+" from "+n.Callee.Text)
 		c.uncheckedArguments(n)
 		return invalid()
 	}
@@ -423,11 +425,22 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 		valid = false
 	}
 	if b.Op == builtin.AllocateFilled {
-		elem := unknown
-		if want != unknown {
+		elem := want
+		if want != nil && want != unknown {
 			elem = want.elem
 		}
-		v := c.builtinArgument(n, b, 2, elem, true)
+		v := c.builtinArgument(n, b, 2, elem, false)
+		if want == nil && v.known() {
+			if !v.typ.valueOrUnknown() {
+				c.error(n.Callee.Position, "E4020", "slice elements must have a value type", "")
+				return invalid()
+			}
+			want = c.registerBodyComposite(c.sliceType(v.typ))
+			if c.genericBody() {
+				c.function.body.noteLayout(want)
+			}
+		}
+		v = c.checkCopy(n.Args[2].Value, v, elem)
 		valid = valid && v.known()
 	}
 	if !valid {
@@ -451,18 +464,6 @@ func (c *checker) untypedAllocation(n *ast.Call, b builtin.Function, kind typeKi
 		}
 		if b.Op == builtin.AllocateSaves && i == 1 && e.known() && e.typ.managed() {
 			elem = e.typ
-		}
-		if b.Op == builtin.AllocateFilled && i == 2 {
-			if e.known() && e.typ.valueOrUnknown() {
-				elem = e.typ
-			} else if !e.bad {
-				switch c.literalKind(arg.Value) {
-				case integerLiteral:
-					elem = primitives["i64"]
-				case floatLiteral:
-					elem = primitives["f64"]
-				}
-			}
 		}
 	}
 	if reported {

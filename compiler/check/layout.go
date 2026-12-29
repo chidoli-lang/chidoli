@@ -532,7 +532,7 @@ func (c *checker) recordNotices(groups map[lexer.Position][]Notice, decl ast.Dec
 			members = append(members, Notice{item.Name.Position, text})
 		}
 		contentsSize = 4 + largestPayload
-	case *ast.Binding, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Function, *ast.Import:
+	case *ast.Binding, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Function, *ast.Import, *ast.Export:
 		return
 	default:
 		panic("unexpected declaration syntax")

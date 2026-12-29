@@ -115,7 +115,19 @@ func (c *checker) checkTypes(p *ast.Program, neededStops []*ast.Binding) {
 	c.reportStops(order)
 }
 
-func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
+type analysisMode uint8
+
+const (
+	checkMode analysisMode = iota
+	programMode
+	libraryMode
+)
+
+func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
+	return analyzeMode(p, checkMode)
+}
+
+func analyzeMode(p *ast.Program, mode analysisMode) (_ *checker, diagnostic *Diagnostics) {
 	defer func() {
 		if diagnostic != nil {
 			diagnostic.program = p
@@ -128,6 +140,7 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 	var fallback *Diagnostics
 	for {
 		c := newChecker(p, nil)
+		c.mode = mode
 		c.diagnostic.limitHelp = maxDiagnostics
 		if fallback != nil {
 			c.doubtful = doubtful
@@ -135,10 +148,10 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 		c.diagnostic.problems = make(map[ast.Decl]lexer.Diagnostic)
 		c.diagnostic.report = func(d lexer.Diagnostic) {
 			if fallback == nil && c.function.locals == nil && d.Code != "E9001" {
-				if c.current == nil {
+				if c.current == nil && d.Code == "E3006" {
 					doubtful[declarationKey{p.Position().File, "main"}] = true
-				} else {
-					doubtful[c.declared[c.current]] = true
+				} else if key, named := c.declared[c.current]; named {
+					doubtful[key] = true
 				}
 			}
 			if _, ok := c.diagnostic.problems[c.current]; !ok {

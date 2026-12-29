@@ -144,7 +144,7 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 
 func TestCallShapeDependencies(t *testing.T) {
 	for _, tt := range []struct{ body, code string }{
-		{"arena frame(64) {\n    let x = @alloc_filled(mut frame, 1, zeroed())\n}", "E4009"},
+		{"arena frame(64) {\n    let x = alloc_filled(mut frame, 1, @zeroed())\n}", "E4009"},
 		{"arena frame(64) {\n    let x: List[i32] = @alloc_filled(mut frame, 1, 0)\n}", "E4001"},
 		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, @missing, 0)\n}", "E3001"},
 		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1, @missing)\n}", "E3001"},
