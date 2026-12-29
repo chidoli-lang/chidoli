@@ -2,48 +2,11 @@ package interp
 
 import (
 	"fmt"
+	"math"
 	"math/bits"
 	"strconv"
 	"strings"
 )
-
-type attemptPoolSnap struct {
-	pool      *poolObj
-	length    int64
-	slots     []poolSlot
-	rowToSlot []uint32
-	freeStack []uint32
-	rows      []byte
-}
-
-func takeAttemptPoolSnap(p *poolObj) attemptPoolSnap {
-	rowBytes := p.length * p.elemSize
-	var rows []byte
-	if rowBytes > 0 {
-		rows = make([]byte, rowBytes)
-		copy(rows, p.mem.buf[p.rowsOff:p.rowsOff+rowBytes])
-	}
-	return attemptPoolSnap{
-		pool:      p,
-		length:    p.length,
-		slots:     append([]poolSlot(nil), p.slots...),
-		rowToSlot: append([]uint32(nil), p.rowToSlot...),
-		freeStack: append([]uint32(nil), p.freeStack...),
-		rows:      rows,
-	}
-}
-
-func (s *attemptPoolSnap) restore() {
-	p := s.pool
-	p.raiseLowGen()
-	p.length = s.length
-	p.slots = s.slots
-	p.rowToSlot = s.rowToSlot
-	p.freeStack = s.freeStack
-	if len(s.rows) > 0 {
-		copy(p.mem.buf[p.rowsOff:p.rowsOff+int64(len(s.rows))], s.rows)
-	}
-}
 
 type savedPlaceSnapshot struct {
 	pools []savedPoolMeta
@@ -75,8 +38,9 @@ type attemptSnapshot struct {
 	length int64
 
 	// snapPool / snapPoolStruct
-	ps    *poolStructObj
-	pools []attemptPoolSnap
+	ps        *poolStructObj
+	pools     []*poolObj
+	poolSnaps []savedPoolMeta
 
 	// snapMap
 	m           *mapObj
@@ -109,10 +73,10 @@ func (s *attemptSnapshot) restore() {
 			copy(s.list.mem.buf[s.list.off:s.list.off+int64(len(s.bytes))], s.bytes)
 		}
 	case snapPool:
-		s.pools[0].restore()
+		s.poolSnaps[0].restore(s.pools[0], nil)
 	case snapPoolStruct:
-		for i := range s.pools {
-			s.pools[i].restore()
+		for i := range s.poolSnaps {
+			s.poolSnaps[i].restore(s.pools[i], nil)
 		}
 		if len(s.bytes) > 0 {
 			copy(s.ps.mem.buf, s.bytes)
@@ -217,6 +181,236 @@ type activeAttempt struct {
 	savedBorrowBase int
 }
 
+type roomSum struct {
+	total    uint64
+	overflow bool
+}
+
+func (r *roomSum) addPart(n uint64) {
+	if r.overflow {
+		return
+	}
+	if n > math.MaxUint64-7 {
+		r.overflow = true
+		return
+	}
+	rounded := (n + 7) &^ 7
+	sum, carry := bits.Add64(r.total, rounded, 0)
+	if carry != 0 {
+		r.overflow = true
+		return
+	}
+	r.total = sum
+}
+
+func (r *roomSum) addMul(count, size int64) {
+	if r.overflow {
+		return
+	}
+	if count < 0 || size < 0 {
+		r.overflow = true
+		return
+	}
+	hi, lo := bits.Mul64(uint64(count), uint64(size))
+	if hi != 0 {
+		r.overflow = true
+		return
+	}
+	r.addPart(lo)
+}
+
+func (r *roomSum) addRoom(other roomSum) {
+	if r.overflow || other.overflow {
+		r.overflow = true
+		return
+	}
+	sum, carry := bits.Add64(r.total, other.total, 0)
+	if carry != 0 {
+		r.overflow = true
+		return
+	}
+	r.total = sum
+}
+
+// attemptArgRoom validates one mut argument of f and computes its room per the
+// table of 34.3, keeping exact arithmetic so overflow never wraps to a small room.
+func (ev *evaluator) attemptArgRoom(pt *Type, slot localSlot) roomSum {
+	var r roomSum
+	switch pt.Kind {
+	case TySlice:
+		sv := slot.ref.(*sliceView)
+		checkArena(sv.mem)
+		r.addMul(sv.length, sv.elemType.Size)
+	case TySoaSlice:
+		sv := slot.ref.(*soaSliceView)
+		checkArena(sv.mem)
+		r.addPart(uint64(sv.totalSize))
+	case TyList:
+		lh := slot.ref.(*listHeader)
+		checkArena(lh.mem)
+		r.addPart(24)
+		r.addMul(lh.capacity, lh.elemType.Size)
+	case TyPool:
+		po := slot.ref.(*poolObj)
+		checkPool(po)
+		r.addPart(uint64(computeSavesPlaceLayout(pt, []*poolObj{po}).placeSize))
+	case TyMap:
+		m := slot.ref.(*mapObj)
+		checkMap(m)
+		r.addPart(uint64(pt.Size))
+		r.addPart(mapTableBytes(m.capacity))
+		r.addMul(m.capacity, m.keyType.Size)
+		r.addMul(m.capacity, m.valType.Size)
+	case TySaves:
+		sv := slot.ref.(*savesObj)
+		checkSaves(sv)
+		r.addPart(32)
+		r.addMul(sv.count, sv.layout.placeSize)
+	case TyArena:
+		targetAr := slot.ref.(*arenaObj)
+		checkArenaObj(targetAr)
+		r.addPart(8)
+	case TyStruct:
+		if pt.IsPoolStruct {
+			pools := ev.extractWorldPools(pt, slot.ref)
+			r.addPart(uint64(computeSavesPlaceLayout(pt, pools).placeSize))
+			break
+		}
+		r.addPart(uint64(pt.Size))
+	default:
+		r.addPart(uint64(pt.Size))
+	}
+	return r
+}
+
+// snapshotAttemptArg makes the snapshot of one validated mut argument of f
+// (34.3 step 4, 34.5).
+func snapshotAttemptArg(pt *Type, slot localSlot) attemptSnapshot {
+	switch pt.Kind {
+	case TySlice:
+		sv := slot.ref.(*sliceView)
+		nBytes := sv.length * sv.elemType.Size
+		return attemptSnapshot{
+			kind:  snapBytes,
+			mem:   sv.mem,
+			off:   sv.off,
+			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
+		}
+	case TySoaSlice:
+		sv := slot.ref.(*soaSliceView)
+		return attemptSnapshot{
+			kind:  snapBytes,
+			mem:   sv.mem,
+			off:   sv.off,
+			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+sv.totalSize]),
+		}
+	case TyList:
+		lh := slot.ref.(*listHeader)
+		nBytes := lh.length * lh.elemType.Size
+		return attemptSnapshot{
+			kind:   snapList,
+			list:   lh,
+			length: lh.length,
+			bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
+		}
+	case TyPool:
+		po := slot.ref.(*poolObj)
+		var state savedPoolMeta
+		state.save(po, nil)
+		return attemptSnapshot{
+			kind:      snapPool,
+			pools:     []*poolObj{po},
+			poolSnaps: []savedPoolMeta{state},
+		}
+	case TyMap:
+		m := slot.ref.(*mapObj)
+		var idxScalar map[uint64]int64
+		if len(m.indexScalar) > 0 {
+			idxScalar = make(map[uint64]int64, len(m.indexScalar))
+			for k, v := range m.indexScalar {
+				idxScalar[k] = v
+			}
+		}
+		var idxHandle map[[12]byte]int64
+		if len(m.indexHandle) > 0 {
+			idxHandle = make(map[[12]byte]int64, len(m.indexHandle))
+			for k, v := range m.indexHandle {
+				idxHandle[k] = v
+			}
+		}
+		return attemptSnapshot{
+			kind:        snapMap,
+			m:           m,
+			length:      m.length,
+			keyBytes:    copyBytes(m.mem.buf[m.keysOff : m.keysOff+m.length*m.keyType.Size]),
+			valBytes:    copyBytes(m.mem.buf[m.valsOff : m.valsOff+m.length*m.valType.Size]),
+			indexScalar: idxScalar,
+			indexHandle: idxHandle,
+		}
+	case TySaves:
+		sv := slot.ref.(*savesObj)
+		var places map[int64]savedPlaceSnapshot
+		if len(sv.places) > 0 {
+			places = make(map[int64]savedPlaceSnapshot, len(sv.places))
+			for idx, sp := range sv.places {
+				if sp == nil {
+					continue
+				}
+				meta := make([]savedPoolMeta, len(sp.pools))
+				for j := range sp.pools {
+					meta[j] = sp.pools[j].clone()
+				}
+				base := sv.placeOff(idx)
+				places[idx] = savedPlaceSnapshot{
+					pools: meta,
+					bytes: copyBytes(sv.mem.buf[base : base+sv.layout.placeSize]),
+				}
+			}
+		}
+		return attemptSnapshot{
+			kind:        snapSaves,
+			saves:       sv,
+			savedPlaces: places,
+		}
+	case TyArena:
+		snap := newArenaAttemptSnap(slot.ref.(*arenaObj))
+		snap.activateArena()
+		return snap
+	case TyStruct:
+		if pt.IsPoolStruct {
+			ps := slot.ref.(*poolStructObj)
+			n := ps.poolCount()
+			pools := make([]*poolObj, n)
+			poolSnaps := make([]savedPoolMeta, n)
+			for j := range n {
+				po := ps.poolAt(j)
+				pools[j] = po
+				poolSnaps[j].save(po, nil)
+			}
+			return attemptSnapshot{
+				kind:      snapPoolStruct,
+				ps:        ps,
+				pools:     pools,
+				poolSnaps: poolSnaps,
+				bytes:     copyBytes(ps.mem.buf),
+			}
+		}
+		return attemptSnapshot{
+			kind:  snapBytes,
+			mem:   slot.mem,
+			off:   slot.off,
+			bytes: copyBytes(slot.mem.buf[slot.off : slot.off+pt.Size]),
+		}
+	default:
+		return attemptSnapshot{
+			kind:  snapBytes,
+			mem:   slot.mem,
+			off:   slot.off,
+			bytes: copyBytes(slot.mem.buf[slot.off : slot.off+pt.Size]),
+		}
+	}
+}
+
 func (ev *evaluator) startAttempt(ins instr) {
 	if ins.arg > 0 {
 		ev.popBorrows(ins.arg)
@@ -226,221 +420,37 @@ func (ev *evaluator) startAttempt(ins instr) {
 	arenaSlotIdx := slotBase - 1
 	ar := ev.callArgs[arenaSlotIdx].ref.(*arenaObj)
 	checkArenaObj(ar)
+	slotArgs := ev.callArgs[slotBase:]
 
-	// 34.3 steps 2-3: compute exact room and check capacity of a.
+	// 34.3 step 2: compute exact room and start.
 	start := roundUp(ar.used, 8)
-	if start > ar.capacity {
+	var room roomSum
+	fn.forEachParam(func(p Param, pt *Type, isScalar bool, slotIdx int) {
+		if isScalar || p.Mode != ModeMut {
+			return
+		}
+		room.addRoom(ev.attemptArgRoom(pt, slotArgs[slotIdx]))
+	})
+
+	// 34.3 step 3: check end against capacity of a once.
+	if start > ar.capacity || room.overflow || room.total > uint64(ar.capacity-start) {
 		stopf("R0503", ins.extra.pos, "arena out of space")
 	}
-	avail := uint64(ar.capacity - start)
-	var room uint64
-	addPart := func(n uint64) bool {
-		if n > avail {
-			return false
-		}
-		r := (n + 7) &^ 7
-		if r > avail-room {
-			return false
-		}
-		room += r
-		return true
-	}
-	addMul := func(count, size int64) bool {
-		hi, lo := bits.Mul64(uint64(count), uint64(size))
-		if hi != 0 {
-			return false
-		}
-		return addPart(lo)
-	}
 
-	slotArgs := ev.callArgs[slotBase:]
+	// 34.3 step 4: used becomes the end, and the copy is made.
+	oldUsed := ar.used
+	ar.used = start + int64(room.total)
 	var snaps []attemptSnapshot
-	slotIdx := 0
-	for i, p := range fn.Params {
-		pt := fn.ParamTypes[i]
-		isScalarVal := (p.Mode == ModeNone || p.Mode == ModeMove) && pt.storage() == storeScalar
-		if isScalarVal {
-			continue
+	fn.forEachParam(func(p Param, pt *Type, isScalar bool, slotIdx int) {
+		if isScalar || p.Mode != ModeMut {
+			return
 		}
-		slot := slotArgs[slotIdx]
-		slotIdx++
-		if p.Mode != ModeMut {
-			continue
-		}
-		switch pt.Kind {
-		case TySlice:
-			sv := slot.ref.(*sliceView)
-			checkArena(sv.mem)
-			if !addMul(sv.length, sv.elemType.Size) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			nBytes := sv.length * sv.elemType.Size
-			snaps = append(snaps, attemptSnapshot{
-				kind:  snapBytes,
-				mem:   sv.mem,
-				off:   sv.off,
-				bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
-			})
-		case TySoaSlice:
-			sv := slot.ref.(*soaSliceView)
-			checkArena(sv.mem)
-			if !addPart(uint64(sv.totalSize)) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:  snapBytes,
-				mem:   sv.mem,
-				off:   sv.off,
-				bytes: copyBytes(sv.mem.buf[sv.off : sv.off+sv.totalSize]),
-			})
-		case TyList:
-			lh := slot.ref.(*listHeader)
-			checkArena(lh.mem)
-			if !addPart(24) || !addMul(lh.capacity, lh.elemType.Size) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			nBytes := lh.length * lh.elemType.Size
-			snaps = append(snaps, attemptSnapshot{
-				kind:   snapList,
-				list:   lh,
-				length: lh.length,
-				bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
-			})
-		case TyPool:
-			po := slot.ref.(*poolObj)
-			checkPool(po)
-			if !addPart(uint64(savesPlaceSize(pt, []*poolObj{po}))) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:  snapPool,
-				pools: []attemptPoolSnap{takeAttemptPoolSnap(po)},
-			})
-		case TyMap:
-			m := slot.ref.(*mapObj)
-			checkMap(m)
-			if !addPart(uint64(pt.Size)) ||
-				!addPart(mapTableBytes(m.capacity)) ||
-				!addMul(m.capacity, m.keyType.Size) ||
-				!addMul(m.capacity, m.valType.Size) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			var idxScalar map[uint64]int64
-			if len(m.indexScalar) > 0 {
-				idxScalar = make(map[uint64]int64, len(m.indexScalar))
-				for k, v := range m.indexScalar {
-					idxScalar[k] = v
-				}
-			}
-			var idxHandle map[[12]byte]int64
-			if len(m.indexHandle) > 0 {
-				idxHandle = make(map[[12]byte]int64, len(m.indexHandle))
-				for k, v := range m.indexHandle {
-					idxHandle[k] = v
-				}
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:        snapMap,
-				m:           m,
-				length:      m.length,
-				keyBytes:    copyBytes(m.mem.buf[m.keysOff : m.keysOff+m.length*m.keyType.Size]),
-				valBytes:    copyBytes(m.mem.buf[m.valsOff : m.valsOff+m.length*m.valType.Size]),
-				indexScalar: idxScalar,
-				indexHandle: idxHandle,
-			})
-		case TySaves:
-			sv := slot.ref.(*savesObj)
-			checkSaves(sv)
-			if !addPart(32) || !addMul(sv.count, sv.layout.placeSize) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			var places map[int64]savedPlaceSnapshot
-			if len(sv.places) > 0 {
-				places = make(map[int64]savedPlaceSnapshot, len(sv.places))
-				for idx, sp := range sv.places {
-					if sp == nil {
-						continue
-					}
-					meta := make([]savedPoolMeta, len(sp.pools))
-					for j, pm := range sp.pools {
-						meta[j] = savedPoolMeta{
-							length:    pm.length,
-							slots:     append([]poolSlot(nil), pm.slots...),
-							rowToSlot: append([]uint32(nil), pm.rowToSlot...),
-							freeStack: append([]uint32(nil), pm.freeStack...),
-						}
-					}
-					base := sv.placeOff(idx)
-					places[idx] = savedPlaceSnapshot{
-						pools: meta,
-						bytes: copyBytes(sv.mem.buf[base : base+sv.layout.placeSize]),
-					}
-				}
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:        snapSaves,
-				saves:       sv,
-				savedPlaces: places,
-			})
-		case TyArena:
-			targetAr := slot.ref.(*arenaObj)
-			checkArenaObj(targetAr)
-			if !addPart(8) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			snaps = append(snaps, newArenaAttemptSnap(targetAr))
-		case TyStruct:
-			if pt.IsPoolStruct {
-				ps, pools := ev.extractWorldPools(pt, slot.ref)
-				if !addPart(uint64(savesPlaceSize(pt, pools))) {
-					stopf("R0503", ins.extra.pos, "arena out of space")
-				}
-				poolSnaps := make([]attemptPoolSnap, len(pools))
-				for j, po := range pools {
-					poolSnaps[j] = takeAttemptPoolSnap(po)
-				}
-				snaps = append(snaps, attemptSnapshot{
-					kind:  snapPoolStruct,
-					ps:    ps,
-					pools: poolSnaps,
-					bytes: copyBytes(ps.mem.buf),
-				})
-				break
-			}
-			if !addPart(uint64(pt.Size)) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:  snapBytes,
-				mem:   slot.mem,
-				off:   slot.off,
-				bytes: copyBytes(slot.mem.buf[slot.off : slot.off+pt.Size]),
-			})
-		default:
-			if !addPart(uint64(pt.Size)) {
-				stopf("R0503", ins.extra.pos, "arena out of space")
-			}
-			snaps = append(snaps, attemptSnapshot{
-				kind:  snapBytes,
-				mem:   slot.mem,
-				off:   slot.off,
-				bytes: copyBytes(slot.mem.buf[slot.off : slot.off+pt.Size]),
-			})
-		}
-	}
-
-	// Activate arena snapshots (creating fresh memObjs for invalid-memory watch)
-	// only after all R0503 checks have succeeded.
-	for i := range snaps {
-		snaps[i].activateArena()
-	}
+		snaps = append(snaps, snapshotAttemptArg(pt, slotArgs[slotIdx]))
+	})
 
 	// Remove the attempt's arena slot from ev.callArgs while keeping f's slot args on top.
 	copy(ev.callArgs[arenaSlotIdx:], ev.callArgs[slotBase:])
 	ev.callArgs = truncate(ev.callArgs, len(ev.callArgs)-1)
-
-	oldUsed := ar.used
-	ar.used = start + int64(room)
 
 	ev.attempts = append(ev.attempts, activeAttempt{
 		resultTyp:       ins.typ,
