@@ -7,7 +7,7 @@ An exported function has no type parameters: a `[` after its name is E2001. `pub
 In both, the string stands on the line of `export`; otherwise error **E2006**, at the string.
 Both are top-level declarations (16, 17). The start line declares no name in the program.
 
-- `export` in a module other than the main one is error **E3012**, at `export`. Of this section only E2001 and E2006 apply to it, and it counts nowhere else as an export.
+- `export` in a module other than the main one is error **E3012**, at `export`. Of the rest of this section only E2001 and E2006 apply. It counts nowhere as an export.
 - A main module with `export` has exactly one start line and at least one exported function. Otherwise error **E3013**: at the `export` of each start line after the first, and, if one of the two kinds is missing, at the first `export` of the other.
 - The string is a name in C as in 4.8. It also does not begin with `_` or `CHIDOLI_HEADER_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function of the program, in whatever module, also a later one,
   nor of an earlier `export`. Otherwise error **E3007**, at the string.

@@ -164,7 +164,7 @@ Syntax: section 3. Others:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type not allowed there, the `[` of the array literal (6.16), or the name of `Some` or of the built-in (5.14, 10.2, 24.3, 33, 34.2) |
+| E4020 | The first token of the type not allowed there, the `[` of an array literal (6.16), or the name of `Some`, a built-in (5.14, 10.2, 24.3, 33) or `f` (34.2) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E4023 | The first token of the expression after `match` |
