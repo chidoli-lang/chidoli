@@ -597,7 +597,11 @@ func (g *generator) emitType(t check.Type) {
 	case check.UnionKind, check.OptionKind, check.ResultKind:
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
-		g.emitRuntimeMacro("CHD_DEFINE_POOL", name, g.elementType(t.Elem()), g.typeNames[t.Elem()])
+		copyElement := "CHD_POOL_ASSIGN"
+		if arrayStorage(t.Elem()) {
+			copyElement = "__builtin_memmove"
+		}
+		g.emitRuntimeMacro("CHD_DEFINE_POOL", name, g.elementType(t.Elem()), copyElement)
 	case check.SavesKind:
 		g.emitWorld(t.Elem())
 		return

@@ -608,7 +608,7 @@ func TestAttemptLimits(t *testing.T) {
 	}
 	const harness = `
 #undef main
-CHD_DEFINE_POOL(trial_pool, uint8_t, uint8_t)
+CHD_DEFINE_POOL(trial_pool, uint8_t, CHD_POOL_ASSIGN)
 
 static _Noreturn void test_full_snapshot(const chd_arena *arena, const void *args) {
     chd_arena_stop(arena, 2 * CHD_ARENA_BUDGET, 9, 5);

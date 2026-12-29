@@ -2,12 +2,176 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// 35.3 and 35.5. The example header includes no types from inside World.
+func TestCHeaderWorldExample(t *testing.T) {
+	const source = `struct Shot {
+    at: Vec2
+    speed: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+    frame: i64
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    return World{shots: alloc_pool(mut storage, shots), frame: 0}
+}
+
+export "game_step" fn step(world: mut World, fire: bool) -> i64 {
+    world.frame += 1
+    if fire {
+        let h = insert(mut world.shots, Shot{at: Vec2{x: 0.0, y: 0.0}, speed: Vec2{x: 1.0, y: 0.5}})
+    }
+    for i in 0..world.shots.rows.len {
+        world.shots.rows[i].at += world.shots.rows[i].speed
+    }
+    return world.shots.rows.len
+}
+`
+	const want = `#ifndef CHIDOLI_HEADER_game_start
+#define CHIDOLI_HEADER_game_start
+#include <stdbool.h>
+#include <stdint.h>
+struct World;
+int32_t game_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t game_open(void *storage, int64_t storage_len_, int64_t shots, struct World **result_);
+int32_t game_step(struct World *world, bool fire, int64_t *result_);
+#endif
+`
+	requireStrictCHeader(t, source, want)
+}
+
+// 35.2 and 35.5. Each primitive is a parameter and a result. Numbers
+// can also be borrowed directly or as elements of a slice.
+func TestCHeaderExportPrimitives(t *testing.T) {
+	for _, tc := range []struct{ chi, c string }{
+		{"i8", "int8_t"}, {"i16", "int16_t"}, {"i32", "int32_t"}, {"i64", "int64_t"},
+		{"u8", "uint8_t"}, {"u16", "uint16_t"}, {"u32", "uint32_t"}, {"u64", "uint64_t"},
+		{"f32", "float"}, {"f64", "double"}, {"bool", "bool"},
+	} {
+		t.Run(tc.chi, func(t *testing.T) {
+			params, cParams := "x: "+tc.chi, tc.c+" x"
+			if tc.chi != "bool" {
+				params += fmt.Sprintf(", a: ref %[1]s, b: mut %[1]s, xs: ref []%[1]s, ys: mut []%[1]s", tc.chi)
+				cParams += fmt.Sprintf(", const %[1]s *a, %[1]s *b, const %[1]s *xs, int64_t xs_len_, %[1]s *ys, int64_t ys_len_", tc.c)
+			}
+			source := "export \"game_start\"\n\nexport \"game_value\" fn value(" + params + ") -> " + tc.chi + " {\n    return x\n}\n"
+			const head = "#ifndef CHIDOLI_HEADER_game_start\n#define CHIDOLI_HEADER_game_start\n#include <stdbool.h>\n#include <stdint.h>\n"
+			const start = "int32_t game_start(void *memory, int64_t memory_len_, int64_t stack);\n"
+			want := head + start + "int32_t game_value(" + cParams + ", " + tc.c + " *result_);\n#endif\n"
+			if got := checkHeaderText(t, "game.chi", source); got != want {
+				t.Fatalf("header:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// 27.2, 27.5, 27.6 and 35.5. Check shared types, dependencies and
+// declaration order with the start line in the middle of the exports.
+func TestCHeaderExportBorrowedTypes(t *testing.T) {
+	const source = `type Meters = distinct f32
+
+struct Shared {
+    at: Vec2
+}
+
+struct Cell {
+    count_t: [2]Meters
+    normal: Vec3
+    tint: Vec4
+}
+
+struct World {
+    shots: Pool[Cell]
+}
+
+export "game_cells" fn cells(long: ref Cell, output: mut Cell, src: ref []Cell, dst: mut []Cell, info: mut Shared, text: ref str) {}
+
+extern "c_read" fn read(data: ref Shared)
+
+export "game_start"
+
+export "game_arrays" fn arrays(atomic_flag: ref [2][3]Meters, sizeof: mut [2][3]Meters, int: ref [][3]Meters, rows: mut [][3]Meters, a: ref Meters, b: mut Meters, xs: ref []Meters, ys: mut []Meters) {}
+
+export "game_worlds" fn worlds(a: ref World, b: mut World) {}
+
+export "game_open" fn open(atomic_storage: mut Arena) -> World {
+    return World{shots: alloc_pool(mut atomic_storage, 1)}
+}
+
+export "game_flag" fn flag() -> bool {
+    return true
+}
+
+export "game_idle" fn idle() {}
+`
+	const want = `#ifndef CHIDOLI_HEADER_game_start
+#define CHIDOLI_HEADER_game_start
+#include <stdbool.h>
+#include <stdint.h>
+struct Vec2 {
+    float x;
+    float y;
+};
+struct Shared {
+    struct Vec2 at;
+};
+struct Vec3 {
+    float x;
+    float y;
+    float z;
+};
+struct Vec4 {
+    float x;
+    float y;
+    float z;
+    float w;
+};
+struct Cell {
+    float count_t_[2];
+    struct Vec3 normal;
+    struct Vec4 tint;
+};
+struct World;
+void c_read(const struct Shared *data);
+int32_t game_cells(const struct Cell *long_, struct Cell *output, const struct Cell *src, int64_t src_len_, struct Cell *dst, int64_t dst_len_, struct Shared *info, const uint8_t *text, int64_t text_len_);
+int32_t game_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t game_arrays(const float (*atomic_flag__)[2][3], float (*sizeof_)[2][3], const float (*int_)[3], int64_t int_len_, float (*rows)[3], int64_t rows_len_, const float *a, float *b, const float *xs, int64_t xs_len_, float *ys, int64_t ys_len_);
+int32_t game_worlds(const struct World *a, struct World *b);
+int32_t game_open(void *atomic_storage__, int64_t atomic_storage_len_, struct World **result_);
+int32_t game_flag(bool *result_);
+int32_t game_idle(void);
+#endif
+`
+	requireStrictCHeader(t, source, want)
+}
+
+func requireStrictCHeader(t *testing.T, source, want string) {
+	t.Helper()
+	got := checkHeaderText(t, "game.chi", source)
+	if got != want {
+		t.Fatalf("header:\n%s\nwant:\n%s", got, want)
+	}
+	dir := t.TempDir()
+	testFile(t, filepath.Join(dir, "game.h"), got, 0600)
+	cmd := testCommand(t, "clang", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only", "-x", "c", "-")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("#include \"game.h\"\n#include \"game.h\"\n")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Clang: %v\n%s", err, output)
+	}
+}
 
 // 12.2, 12.3 and 27.6, including the examples in 27.6 and Appendix F.
 func TestCheckCHeader(t *testing.T) {

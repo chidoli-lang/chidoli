@@ -84,7 +84,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
 // Hashing and row access are typed. Value pointers refer to the caller's
 // temporaries. The arena and the probing code need no extra storage per row.
 // Inline removal so loops can keep the map header and table mask in registers.
-#define CHD_DEFINE_MAP(M, K, V, HOME, EQUAL) \
+#define CHD_DEFINE_MAP(M, K, V, HOME, EQUAL, COPY) \
     typedef struct { uint32_t *table; K *keys; V *values; int64_t len, cap; } M; \
     static M M##_alloc(chd_arena *arena, int64_t n, int line, int column) { \
         M m; \
@@ -113,7 +113,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
         uint32_t slot = HOME(key, shift); \
         uint32_t row = M##_find(m, key, UINT32_MAX >> shift, &slot); \
         if (row == 0) return 0; \
-        __builtin_memcpy(out, &m->values[row - 1], sizeof(V)); \
+        COPY(out, &m->values[row - 1], sizeof(V)); \
         return 1; \
     } \
     static inline uint32_t M##_put(M *m, K key, V *out, const V *value, int line, int column) { \
@@ -123,14 +123,14 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
         uint32_t row = M##_find(m, key, UINT32_MAX >> shift, &slot); \
         uint32_t found = row != 0; \
         if (found) { \
-            __builtin_memcpy(out, &m->values[row - 1], sizeof(V)); \
+            COPY(out, &m->values[row - 1], sizeof(V)); \
         } else { \
             if (m->len == m->cap) chd_stop("R0508", line, column, "map is full"); \
             m->keys[m->len] = key; \
             row = (uint32_t)++m->len; \
             m->table[slot] = row; \
         } \
-        __builtin_memcpy(&m->values[row - 1], value, sizeof(V)); \
+        COPY(&m->values[row - 1], value, sizeof(V)); \
         return found; \
     } \
     static inline __attribute__((always_inline)) uint32_t M##_remove(M *m, K key, V *out) { \
@@ -141,7 +141,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
         uint32_t entry = M##_find(m, key, mask, &hole); \
         if (entry == 0) return 0; \
         uint32_t row = entry - 1; \
-        __builtin_memcpy(out, &m->values[row], sizeof(V)); \
+        COPY(out, &m->values[row], sizeof(V)); \
         /* Shift only entries whose probe path crosses the hole. */ \
         for (uint32_t slot = (hole + 1) & mask; m->table[slot] != 0; slot = (slot + 1) & mask) { \
             uint32_t home = HOME(m->keys[m->table[slot] - 1], shift); \
@@ -159,7 +159,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
             while (m->table[slot] != last + 1) slot = (slot + 1) & mask; \
             m->table[slot] = row + 1; \
             m->keys[row] = moved; \
-            __builtin_memcpy(&m->values[row], &m->values[last], sizeof(V)); \
+            COPY(&m->values[row], &m->values[last], sizeof(V)); \
         } \
         return 1; \
     } \
