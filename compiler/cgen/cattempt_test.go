@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+// 34.3 and 34.9. The table's copy length is conditional, but its room is not.
+func TestAttemptEmptyMapTableCopy(t *testing.T) {
+	code := translateConstantData(t, `fn size(m: mut Map[i64, i64]) -> i64 {
+    return m.keys.len
+}
+
+fn main() {
+    arena a(256) {
+        var m: Map[i64, i64] = alloc_map(mut a, 2)
+        let r = attempt(mut a, size(mut m))
+    }
+}
+`)
+	const reserve = "chd_snapshot_part(&s, args->chdu_m->table, args->chdu_m->len ? table_bytes : 0, table_bytes);"
+	if !strings.Contains(code, reserve) {
+		t.Fatal("the table reservation must copy zero bytes when the original map is empty")
+	}
+}
+
 // 34.9 and 11.8. Both ends of the attempted call are ineligible even
 // if each would otherwise be selected for inlining.
 func TestAttemptFrames(t *testing.T) {
