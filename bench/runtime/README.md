@@ -127,7 +127,7 @@ sections 14.7 and 14.9 not replicated in C:
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
   `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; in
-  `calls`, Chidoli sets its stack counter in each call (35.6, 35.10) and the
+  `calls`, Chidoli sets its stack and arena counters in each call (35.6, 35.10) and the
   checked C does not, while the remaining workloads call no user function when
   timed, and built-in helpers like `pool_get` check no budget. No C helper is
   marked `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9, and

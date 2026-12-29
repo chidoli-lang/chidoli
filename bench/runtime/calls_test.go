@@ -131,6 +131,28 @@ int main(void) {
     if (calls_accum(&x, (int64_t *)work, 3) != -6) return 47;
     if (calls_accum(&x, &y, 3) != 0 || x != 4 || y != 6) return 48;
 
+    /* Each other pair of ranges that a call can see overlap (35.7). */
+    if (calls_mix(a, 8, b, 8, 1, (int64_t *)work) != -6) return 63;
+    if (calls_mix(a, 8, b, 8, 1, &a[3]) != -6) return 64;
+    if (calls_accum((int64_t *)work, &y, 3) != -6) return 65;
+    if (calls_open(moved, 4096, 32, (struct World **)work) != -6) return 66;
+    if (calls_read(w0, 0, (int64_t *)work) != -6) return 67;
+    /* A world counts as its whole block. */
+    if (calls_read(w0, 0, (int64_t *)((char *)block0 + 2048)) != -6) return 68;
+    if (calls_start(block0, 4096, 1048576) != 0) return 69;
+    if (calls_step(w0, 1, 0) != -6) return 70;
+    if (calls_read(w0, 0, &out) != -6) return 71;
+    if (calls_start(work, 4096, 1048576) != 0) return 72;
+
+    /* The length in a head: too short and over 1 GiB. Its wrap at 2^64 would
+       need a block within 1 GiB of the end of the addresses. */
+    memcpy(moved, block0, 4096);
+    ((chd_world_head *)moved)->self = moved;
+    ((chd_world_head *)moved)->block_len = 599;
+    if (calls_step((struct World *)moved, 1, 0) != -7) return 73;
+    ((chd_world_head *)moved)->block_len = 1073741825;
+    if (calls_step((struct World *)moved, 1, 0) != -7) return 74;
+
     /* 7. Stops (35.8): open stops leave result_ unchanged; mut world closes on stop. */
     struct World *saved = w0;
     if (calls_open(moved, 4096, -1, &saved) != 501) return 49;
