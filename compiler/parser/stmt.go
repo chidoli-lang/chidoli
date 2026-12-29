@@ -92,6 +92,8 @@ func (p *parser) firstInBody(open lexer.Token, kind bodyKind) {
 		fail(next, "E2003", "unexpected else", helpElse)
 	case kind == matchBody && next.Kind == "else":
 		fail(next, "E2001", "expected a match arm", helpArm)
+	case kind == matchBody && p.numericMatchArm():
+		p.expectedWithHelp("expected a new line after {", helpNumberArm)
 	default:
 		p.expected("expected a new line after {")
 	}
@@ -219,6 +221,14 @@ func (p *parser) arenaStmt() *ast.Arena {
 	return a
 }
 
+func (p *parser) numericMatchArm() bool {
+	kind := p.peek().Kind
+	if kind == "-" {
+		kind = p.tokens[p.next+1].Kind
+	}
+	return hasKind(kind, lexer.Integer, lexer.Float)
+}
+
 func (p *parser) matchStmt() ast.Stmt {
 	start := p.take()
 	m := &ast.Match{At: ast.At(start.Position), Value: p.moveExpression(true)}
@@ -228,6 +238,9 @@ func (p *parser) matchStmt() ast.Stmt {
 		p.mark(p.next, Item)
 		if p.peek().Kind == "else" {
 			fail(p.peek(), "E2001", "expected a match arm", helpArm)
+		}
+		if p.numericMatchArm() {
+			p.expectedWithHelp("expected identifier", helpNumberArm)
 		}
 		name := p.expect(lexer.Identifier)
 		checkCount(name, len(m.Arms), maxMembers, "arms")

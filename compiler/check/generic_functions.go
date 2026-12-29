@@ -130,11 +130,11 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 				param.Mode.Kind == "ref" && want.kind == sliceKind && !want.columns {
 				validLayout = validLayout && c.givenLayouts(n.Callee.Position, want)
 				if !validLayout {
-					c.borrowArgument(arg, unknown, unknown, false, false)
+					c.borrowArgument(arg, unknown, unknown, false, defaultBorrowHelp)
 					return invalid()
 				}
 			}
-			return c.borrowArgument(arg, want, want, param.Mode.Kind == "mut", false)
+			return c.borrowArgument(arg, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 		}
 		return c.inferBorrow(arg, values[i].param, param.Mode.Kind == "mut")
 	}, func(i int, e expression, want *checkedType) expression {

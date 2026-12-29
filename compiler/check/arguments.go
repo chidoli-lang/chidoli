@@ -106,8 +106,16 @@ func (c *checker) unmarkedArgument(arg ast.Argument, want *checkedType, copyValu
 	return c.expr(arg.Value, want)
 }
 
-func (c *checker) borrowArgument(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
-	e := c.checkBorrow(arg, want, mutExpected, mutable, utf8Bytes)
+type borrowHelp uint8
+
+const (
+	defaultBorrowHelp borrowHelp = iota
+	utf8BorrowHelp
+	attemptArenaBorrowHelp
+)
+
+func (c *checker) borrowArgument(arg ast.Argument, want, mutExpected *checkedType, mutable bool, help borrowHelp) expression {
+	e := c.checkBorrow(arg, want, mutExpected, mutable, help)
 	c.recordBorrow(arg)
 	return e
 }
@@ -140,14 +148,14 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sl
 	return place
 }
 
-func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
+func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable bool, help borrowHelp) expression {
 	if !c.argumentMode(arg, mutable) {
 		return invalid()
 	}
 	node := arg.Value
 	if mutable {
 		place := c.mutArgumentPlace(node, mutExpected, sliceArgumentFor(want))
-		result := c.borrowType(node, place, want)
+		result := c.borrowType(node, place, want, help)
 		if !c.mutableArgument(node, place) {
 			return invalid()
 		}
@@ -168,11 +176,11 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	} else {
 		e = c.exprType(node, want)
 	}
-	if utf8Bytes && e.known() && e.typ.kind == stringKind {
+	if help == utf8BorrowHelp && e.known() && e.typ.kind == stringKind {
 		c.typeMismatch(anchor(node), want, e.typ, "A string is always valid UTF-8. These take what fits `ref []u8`.")
 		e = invalid()
 	} else {
-		e = c.borrowType(node, e, want)
+		e = c.borrowType(node, e, want, help)
 		if e.known() && e.typ.kind == resourceKind && !e.place() && want == e.typ {
 			c.error(anchor(node), "E6006", "cannot lend a temporary resource", "Give it a name first, so that it can be ended.")
 			return invalid()
@@ -200,9 +208,13 @@ func (c *checker) borrowColumnElement(node ast.Expr, e expression, want *checked
 	return e
 }
 
-func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) expression {
+func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, help borrowHelp) expression {
 	if !e.known() {
 		return e
+	}
+	if help == attemptArenaBorrowHelp && e.place() && e.typ.kind != arenaKind {
+		c.typeMismatch(anchor(node), want, e.typ, attemptArenaHelp)
+		return invalid()
 	}
 	if want == anyPool || want == anyPoolOrMap {
 		if e.typ.kind != poolKind && !(want == anyPoolOrMap && e.typ.kind == mapKind) {

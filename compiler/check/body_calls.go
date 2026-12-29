@@ -25,7 +25,11 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *
 	arg, param := n.Args[i], b.Param(i)
 	mode, typ := builtinParam(param, want, c.byteSliceType, c.floatSliceType)
 	if mode != "" {
-		return c.borrowArgument(arg, typ, nil, mode == "mut", param == builtin.RefUTF8)
+		help := defaultBorrowHelp
+		if param == builtin.RefUTF8 {
+			help = utf8BorrowHelp
+		}
+		return c.borrowArgument(arg, typ, nil, mode == "mut", help)
 	}
 	e := c.unmarkedArgument(arg, want, copyValue)
 	if b.BorrowString && e.typ.kind == stringKind {
@@ -145,7 +149,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			} else if param.Mode.Kind == "move" {
 				arg = c.moveArgument(node, want)
 			} else {
-				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", false)
+				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 			}
 			if arg.bad {
 				t = unknown
@@ -165,7 +169,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checkedType) expression {
 	switch entry.Op {
 	case builtin.Attempt:
-		return c.attempt(n, entry)
+		return c.attempt(n)
 	case builtin.Dot:
 		a, b := c.argumentPair(n.Args[0], n.Args[1], nil, false)
 		if a.known() && b.known() {
