@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -87,7 +88,42 @@ func TestAttemptDiscardEmptyMap(t *testing.T) {
 		})
 	}
 	short := strings.Replace(source, "%s\n", "", 1)
-	runAttempts(t, strings.Replace(short, "3112", "3111", 1), "", 101, "R0503:36:15")
+	short = strings.Replace(short, "3112", "3111", 1)
+	runAttempts(t, short, "", 101, "R0503:36:15")
+	exe, _ := buildProgram(t, short)
+	out, _ := exec.Command(exe).CombinedOutput()
+	if !strings.HasSuffix(string(out), ": allocation needs 1576 bytes, 1575 bytes remain\n") {
+		t.Fatalf("got %s, want the room of the whole table", out)
+	}
+}
+
+// 34.4 and 34.5. The stop comes after the empty map is full, so the
+// discard must see the entries that the stopped function left.
+func TestAttemptStopFilledEmptyMap(t *testing.T) {
+	runAttempts(t, attemptMapFunctions+`fn overfill(m: mut Map[i64, i64]) -> i64 {
+    fill(mut m, 64)
+    let old = put(mut m, 0, 1)
+    return m.keys.len
+}
+
+fn main() {
+    arena a(3112) {
+        var m: Map[i64, i64] = alloc_map(mut a, 64)
+        match attempt(mut a, overfill(mut m)) {
+            Ok(n) {
+                assert(false)
+            }
+            Err(s) {
+                assert(s.code == 508)
+            }
+        }
+        misses(m, 0)
+        misses(m, 64)
+        fill(mut m, 0)
+        print(m.keys.len)
+    }
+}
+`, "64\n", 0, "R0508:35:15")
 }
 
 // 34.4 and 34.5. An outer attempt can keep an inner discard or discard
@@ -146,7 +182,8 @@ fn main() {
 `, "64\n", 0)
 }
 
-// 25.6 and 34.4. Empty storage is null, including on the longjmp path.
+// 34.3 and 34.4. A map of capacity 0 needs only the room of its header,
+// and its stop is caught.
 func TestAttemptZeroCapacityMap(t *testing.T) {
 	runAttempts(t, `fn put_one(m: mut Map[i64, i64]) -> i64 {
     let old = put(mut m, 1, 2)
