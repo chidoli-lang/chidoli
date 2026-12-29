@@ -74,14 +74,15 @@ jobs:
           all='^TestRandomDifferential$'
           plain="$all/^seed_[0-9]+\$/^idx_"
           conformance='^TestCompilerConformance$'
+          # go test passes when a filter matches nothing, so the first two parts
+          # look first whether theirs matches.
           case "$PART" in
             "compiler conformance")
-              # go test passes when a filter matches nothing, so this part
-              # fails if the test is gone or renamed.
               test "$(go test -list "$conformance" ./tests/ | grep -c '^Test')" = 1
               go test -count=1 -timeout 9m -run "$conformance" ./tests/
               exit ;;
             "other tests")
+              go test -list . ./tests/ | grep '^Test' | grep -qvE "$all|$conformance"
               go test -count=1 -timeout 9m -skip "$all|$conformance" ./tests/
               exit ;;
             "random programs") filter=(-run "$all") kinds="idx checks mod attempt" ;;
