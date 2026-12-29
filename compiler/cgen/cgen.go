@@ -1048,7 +1048,11 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 			if f.body != &g.globalInit {
 				g.finishFiller(f.body)
 				g.runtimeSymbols[f.body.name] = true
-				fmt.Fprintf(&g.initializers, "static void %s(%s) {\n%s}\n", f.body.name, f.body.params, f.body.String())
+				attribute := ""
+				if g.library {
+					attribute = noinlineAttribute // Inlined, small fillers would undo the split.
+				}
+				fmt.Fprintf(&g.initializers, "static %svoid %s(%s) {\n%s}\n", attribute, f.body.name, f.body.params, f.body.String())
 			}
 			stack = stack[:i]
 		case t.Columns():

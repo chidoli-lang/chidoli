@@ -6,7 +6,9 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,13 +172,76 @@ func TestSiblingConstantFrames(t *testing.T) {
 	buildConstants(t, src.String(), n*(n+1)/2)
 }
 
+// 35.10. Each table is small, but all of them inlined into one
+// function would keep the values that come back live and spill them.
+func TestRepeatedTableFrames(t *testing.T) {
+	var src strings.Builder
+	const tables, width, period = 120, 200, 60
+	sum := 0
+	for i := range tables {
+		fmt.Fprintf(&src, "let a%d: [%d]f64 = [", i, width)
+		for j := range width {
+			if j > 0 {
+				src.WriteString(", ")
+			}
+			fmt.Fprintf(&src, "%d.5", i%period*width+j+1)
+		}
+		src.WriteString("]\n")
+		sum += i%period*width + 2
+	}
+	src.WriteString("\nexport \"demo_start\"\n\nexport \"demo_read\" fn read(i: i64) -> i32 {\n    var s: f64 = 0.0\n")
+	for i := range tables {
+		fmt.Fprintf(&src, "    s += a%d[i]\n", i)
+	}
+	src.WriteString("    return i32(s)\n}\n")
+	buildConstants(t, src.String(), sum+tables/2)
+}
+
+// 12.6, 35.10. The filler of one table is split, and every part runs.
+func TestSplitTable(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("let a: [1000]i32 = [1")
+	for i := 1; i < 1000; i++ {
+		fmt.Fprintf(&src, ", %d", i+1)
+	}
+	src.WriteString("]\n\nexport \"demo_start\"\n\nexport \"demo_read\" fn read(i: i64) -> i32 {\n    var s: i32 = 0\n    for j in 0..1000 {\n        s += a[j]\n    }\n    return s\n}\n")
+	buildConstants(t, src.String(), 1000*1001/2)
+}
+
+// 21.2, 35.10. Columns above the shared fillers repeat their first element.
+func TestDeepColumns(t *testing.T) {
+	buildConstants(t, `struct S {
+    x: i32
+    deep: [1][1][1][1][1][1][1][1][2]i32
+}
+
+let a: soa [3]S = filled(S{x: 4, deep: filled(filled(filled(filled(filled(filled(filled(filled(filled(5)))))))))})
+
+export "demo_start"
+
+export "demo_read" fn read(i: i64) -> i32 {
+    return a[i + 1].x + a[i + 1].deep[0][0][0][0][0][0][0][0][i]
+}
+`, 9)
+}
+
 func buildConstants(t *testing.T, source string, want int) {
 	t.Helper()
 	dir := t.TempDir()
 	var code bytes.Buffer
 	frames := translateFillLibrary(t, source, &code)
+	// Every call in the C counts, also one of a filler that others call.
+	calls := map[string][]string{}
+	for _, f := range regexp.MustCompile(`(?ms)^static [^\n]*void (chd_init_\w+)\([^\n]*\{\n(.*?)^\}`).FindAllStringSubmatch(code.String(), -1) {
+		for _, c := range regexp.MustCompile(`(?m)^(chd_init_\w+)\(`).FindAllStringSubmatch(f[2], -1) {
+			calls[f[1]] = append(calls[f[1]], c[1])
+		}
+	}
 	depth := map[string]int{}
 	for _, f := range frames.Fillers {
+		if !slices.Equal(f.Calls, calls[f.Name]) {
+			t.Fatalf("%s calls %v in the C, recorded %v", f.Name, calls[f.Name], f.Calls)
+		}
 		d := 1
 		for _, child := range f.Calls {
 			if depth[child] == 0 {

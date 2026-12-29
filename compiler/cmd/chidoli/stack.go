@@ -290,6 +290,10 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		return err
 	}
 	defer file.Close()
+	fillers := make(map[string]bool, len(frames.Fillers))
+	for _, f := range frames.Fillers {
+		fillers[f.Name] = true
+	}
 	lines := bufio.NewScanner(file)
 	if strings.ContainsAny(source, "\t\n") {
 		lines.Split(stackReportLines(source))
@@ -319,7 +323,7 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		if copy && suffix == "" || !checked && !helper && !frames.Runtime[name] {
 			return fmt.Errorf("unknown C stack usage symbol %s", symbol)
 		}
-		filler := frames.Library && frames.Runtime[name] && strings.HasPrefix(name, "chd_init_")
+		filler := fillers[name]
 		if !filler && !checked && !helper {
 			continue
 		}
