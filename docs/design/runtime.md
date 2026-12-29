@@ -6,7 +6,9 @@ Failures come in two kinds, and there are no exceptions. Recoverable failures
 are propagated with `Result` / `Option` and `?`. Rule violations (out of
 bounds, overflow, out of capacity, failed assertions) are stops. A stop
 ends the program (11.1). Since v0.3.0, one that can be caught ends the
-innermost active attempt instead, if there is one (34.3–34.6).
+innermost active attempt instead, if there is one (34.3–34.6). Since v0.4.0, one
+that no attempt catches in a call from C ends that call and not the process: C
+gets its number, and every world passed as `mut` is closed (35.7, 35.8, D37).
 
 ### Typing of `?`
 

@@ -10,20 +10,22 @@ fixed before implementation.
 | --- | --- | --- | --- | --- |
 | Value types | Primitives, value structs, fixed-size arrays, `Handle` | Implicit if it contains no array, explicit (`copy`) if it does | Yes | Yes |
 | View types | Slices, lists, maps (v0.0.6), saves (v0.2.0), string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
-| Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | No |
+| Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | Only to C (v0.4.0) |
 | Resource types (v0.0.6) | `resource File`, `Option[File]`, `Result[File, E]` | No, only moved | No | Yes |
 
 There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
 
-Managed types are created where they are declared and never returned from a
-function. In v0.0.3 the only one is `Arena`, created with its size by an
+Managed types are created where they are declared and never returned to a
+Chidoli function. In v0.0.3 the only one is `Arena`, created with its size by an
 `arena` block. A function gets an arena only through a `mut` parameter, which
 lets it change a value the caller has already initialized: a call never
 initializes its argument (8.1 of v0.0.3). From v0.0.4 a function gets a pool,
 or a struct that holds one, as `ref` or `mut`.
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
-itself a managed type: made only as the whole initializer of a declaration, by
+itself a managed type: made only as the whole initializer of a declaration (or,
+since v0.4.0, in the `return` of an exported function, which only C calls and
+which makes it in memory that C gives: 35.3, D37), by
 a struct literal whose pool fields are `alloc_pool` calls, and never assigned
 afterwards, as a pool is not. Neither is ever an element, a payload of a union,
 `Option` or `Result`, or, for such a struct, a field (`syntax-v0.0.4-rules.md`).

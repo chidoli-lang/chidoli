@@ -2,7 +2,7 @@
 
 What Chidoli claims, what those claims rest on, and what they do not cover.
 It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.3.0 as of 2026-12-29.
+to them. It describes v0.4.0 as of 2026-12-30.
 
 Two subjects, whose attackers and harms differ:
 
@@ -28,7 +28,8 @@ assuming that everything in 1.2 is correct:
 - **No undefined behavior,** for any input. Every violation of the rules is
   a compile error (section 13) or a defined stop at run time (11.1). A stop
   that can be caught ends the innermost active attempt, if there is one (34.3–34.6);
-  every other one ends the program with exit code 101. The C relies only on
+  every other one ends the program with exit code 101 (in a library, the call:
+  1.4). The C relies only on
   what 14.1 allows. This is the meaning of "memory safe" in
   [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
@@ -126,6 +127,15 @@ second implementation that the tests compare the compiler with.
 - **The meaning of bytes from outside.** `read_bytes` checks the form of
   one value (33.3), not what follows it, its version or its sense.
 - **A program that the compiler rejects** has no guarantee.
+
+### 1.4 Libraries that C calls
+
+For a library (35), 1.1 holds in each call if the C program keeps to 35.9. Each call checks
+what it can (35.7: lengths, alignment, text, overlaps, whether a world is open and is
+of this library) and refuses with a number, before anything changes. A stop that no
+attempt catches ends the call, not the process, and closes the worlds passed as `mut`
+(35.8). Nothing checks that the memory is valid and long enough, that no other thread
+uses it meanwhile, or that the stack is as large as C said.
 
 ## 2. The compiler and its tools
 
