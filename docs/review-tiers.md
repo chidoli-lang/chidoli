@@ -1,8 +1,6 @@
 # Review tiers and workflow reviews
 
-Who reviews a change, by risk, with which model, when round 2 runs, and
-how the workflow is reviewed. Limits:
-[Reviews](workflow.md#reviews).
+Who reviews a change, and when. Limits: [Reviews](workflow.md#reviews).
 
 ## Who reviews
 
@@ -11,8 +9,8 @@ Never the author of the change. By branch:
 | Branch | Reviewers |
 | --- | --- |
 | `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole`, the initialization, exclusivity or escape checks, and a [new section](#new-sections) |
-| `test/` | Claude Code, with its session's model; in M and H, also a separate Claude Code subagent that reads only the diff, in H at high effort; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
-| `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
+| `test/` | Claude Code, with its session's model; in M and H, also a separate Claude Code subagent that reads only the diff, in H at high effort; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test; a disagreement left after round 2 gets `needs-human` |
+| `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. |
 
 A `Reviewers:` line in the PR body names round-1 reviewers and why.
 Before round 2 (or ready, if none) Claude Code checks it and their reports
@@ -23,8 +21,7 @@ against the whole diff. If a required review is missing, it is a move up.
 Tiers are ordered D < M < H. Claude Code gives a pull request the highest
 tier that fits and writes it in the description with the reason: for H, what
 makes it H (`Tier: H (C generation)`); for M, that it touches none of the
-tier-H areas; for D, that no meaning changes. Copilot comments when the line
-or its reason is missing or the diff contradicts it.
+tier-H areas; for D, that no meaning changes.
 
 | Tier | Fits | Models |
 | --- | --- | --- |
@@ -53,8 +50,7 @@ models.
 From the specification of the version after v0.0.6 on, Antigravity also
 reads, in round 1, a `spec/` pull request that adds a new top-level section
 (a new numbered file) with at least one new rule. Text that only moves does
-not count. The tier stays the same, and round 2 follows
-[its own rules](#round-2-and-later-changes).
+not count. The tier stays the same.
 
 ## Tests that can fail
 
@@ -63,7 +59,7 @@ orchestrating session (not the subagent, which reads only the diff)
 breaks what they protect and sees them fail:
 
 1. It lists the rules and limits the changed tests are for, from the
-   specification and the description, so a missing test shows too.
+   specification and the description.
 2. It sees the tests pass.
 3. For each rule or side of a limit, it puts one fault into a scratch copy
    of the program under test: it removes the check, moves the limit by one
@@ -94,9 +90,8 @@ separate reviews before it is `ready-for-human`:
 - **The decision.** Claude Code writes in one comment what the maintainer
   is asked to decide: the question, the options, its recommendation and
   what each option changes, in terms of the specification and documents,
-  quoting no `compiler/` code. In an issue without a branch, such as a
-  workflow review, the body may be that comment.
-  GPT-6.3 Astra reviews it and the files it names, and again if its
+  quoting no `compiler/` code. In an issue without a branch, the body
+  may be that comment. GPT-6.3 Astra reviews it and the files it names, and again if its
   meaning changes, also when Codex wrote the change.
 
 **Reviews not run.** `needs-human` never stands in for a review. When an
@@ -105,6 +100,18 @@ change after round 2), the decision comment names each missing review and
 why it did not run, and asks the maintainer to choose: run them (on the
 whole change, outside the two-round limit) or accept the change without
 them. It is not merged before that answer.
+
+## Runs stopped for content
+
+For every run of an agent, reviews and writing alike: if a provider stops an
+agent's run for its content, Claude Code neither rewords the prompt nor runs
+it again, nor gives the task to another agent, until the maintainer has
+decided. This holds from the first refusal on. The refusal is recorded on
+the item, which gets `needs-human`; a stopped review counts as not done and
+lifts no requirement. If the decision review itself is refused, Claude Code
+records why it remains incomplete and, as an exception to the usual
+readiness rules, adds `ready-for-human` and asks the maintainer on the
+digest how to proceed. This does not waive the review.
 
 ## Round 2 and later changes
 
@@ -174,7 +181,6 @@ review ends with one line per reviewer and model. After answering Copilot and
 resolving its threads, the App adds one. Forms:
 
 ```text
-Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
 Tally: tier H, round 1, claude-code subagent opus-5.5 high: 0 blocking, 2 non-blocking, 1 nit; fixed 3, issue 0, won't fix 0; alone 2
 Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0
 Tally: tier M, copilot: 2 comments; fixed 2, issue 0, won't fix 0
@@ -184,8 +190,7 @@ The answers add up to the findings. `alone` counts the findings whose
 underlying problem no other reviewer of that round named, in whatever class.
 Each line of a round with two or more reviewers has it, those added by a move
 up included, and each of an `extra review`, which is compared with the
-earlier rounds and other extra reviews of the same change. The command
-sees one comment, so Claude Code makes the comparison. Reviewers are `codex`, `claude-code
+earlier rounds and other extra reviews of the same change. Reviewers are `codex`, `claude-code
 session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
 `as-app.sh <token> -- comment <number> <file>` posts them, in no
@@ -228,7 +233,6 @@ Missing data is reported as missing, not estimated.
 
 **Output.** One issue, "Workflow review <date>", with no milestone, labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
-gives the figures, what they show (such as a reviewer that keeps
-finding nothing) and the proposed changes, written out. A
+gives the figures, what they show and the proposed changes, written out. A
 `human/` pull request is opened only when the maintainer asks for it on the
 digest.
