@@ -15,23 +15,19 @@ After a stop, or when the health is 0, the last picture stays with a line of tex
 
 enum { WORK = 65536, BLOCK = 65536, RECTS = 433, SCALE = 6 };
 
-static void color(SDL_Renderer *r, uint32_t c) {
-    SDL_SetRenderDrawColor(r, c >> 16 & 255, c >> 8 & 255, c & 255, 255);
+static bool color(SDL_Renderer *r, uint32_t c) {
+    return SDL_SetRenderDrawColor(r, c >> 16 & 255, c >> 8 & 255, c & 255, 255);
 }
 
-static void show(SDL_Renderer *r, const struct Rect *rects, int64_t count, const struct Status *s, const char *text) {
-    color(r, 0);
-    SDL_RenderClear(r);
-    SDL_SetRenderScale(r, SCALE, SCALE);
+static bool show(SDL_Renderer *r, const struct Rect *rects, int64_t count, const struct Status *s, const char *text) {
+    if (!color(r, 0) || !SDL_RenderClear(r) || !SDL_SetRenderScale(r, SCALE, SCALE)) return false;
     for (int64_t i = 0; i < count; i++) {
         const SDL_FRect f = {(float)rects[i].x, (float)rects[i].y, (float)rects[i].width, (float)rects[i].height};
-        color(r, rects[i].color);
-        SDL_RenderFillRect(r, &f);
+        if (!color(r, rects[i].color) || !SDL_RenderFillRect(r, &f)) return false;
     }
-    SDL_SetRenderScale(r, 2, 2);
-    color(r, 0xffffff);
-    SDL_RenderDebugTextFormat(r, 4, 4, "SCORE %lld  LIFE %lld  %s", (long long)s->score, (long long)s->health, text);
-    SDL_RenderPresent(r);
+    return SDL_SetRenderScale(r, 2, 2) && color(r, 0xffffff)
+        && SDL_RenderDebugTextFormat(r, 4, 4, "SCORE %lld  LIFE %lld  %s", (long long)s->score, (long long)s->health, text)
+        && SDL_RenderPresent(r);
 }
 
 int main(int argc, char **argv) {
@@ -52,7 +48,7 @@ int main(int argc, char **argv) {
 
     const uint64_t frame = SDL_NS_PER_SECOND / 60;
     uint64_t next = SDL_GetTicksNS();
-    bool fault = false, again = false, leave = false;
+    bool fault = false, again = false, leave = false, failed = false;
     char text[48] = "";
     while (!leave) {
         for (SDL_Event e; SDL_PollEvent(&e);) {
@@ -66,17 +62,23 @@ int main(int argc, char **argv) {
             // The old world may be open or closed by a stop: its block is opened anew either way.
             world = NULL;
             code = play_open(block, BLOCK, &world);
-            text[0] = 0;
+            if (code) SDL_snprintf(text, sizeof text, "OPEN FAILED %d, PRESS R", (int)code);
+            else text[0] = 0;
         }
         if (!code && (again || status.health > 0 || status.frame == 0)) {
             const bool *key = SDL_GetKeyboardState(NULL);
             const struct game_Input input = {key[SDL_SCANCODE_RIGHT] - key[SDL_SCANCODE_LEFT], key[SDL_SCANCODE_DOWN] - key[SDL_SCANCODE_UP], key[SDL_SCANCODE_SPACE], 0};
             code = play_step(world, &input, fault, rects, RECTS, &status, &count);
-            if (code) SDL_snprintf(text, sizeof text, "STOP %d, PRESS R", (int)code);
+            if (code > 0) SDL_snprintf(text, sizeof text, "STOP %d, PRESS R", (int)code);
+            else if (code) SDL_snprintf(text, sizeof text, "STEP FAILED %d, PRESS R", (int)code);
             else if (status.health <= 0) SDL_snprintf(text, sizeof text, "THE END, PRESS R");
         }
         fault = again = false;
-        show(renderer, rects, count, &status, text);
+        if (!show(renderer, rects, count, &status, text)) {
+            SDL_Log("drawing failed: %s", SDL_GetError());
+            failed = true;
+            break;
+        }
 
         // 60 frames in a second. After a long pause the game goes on from now.
         next += frame;
@@ -89,6 +91,6 @@ int main(int argc, char **argv) {
     SDL_Quit();
     free(block);
     free(work);
-    return 0;
+    return failed ? 1 : 0;
 }
 ```

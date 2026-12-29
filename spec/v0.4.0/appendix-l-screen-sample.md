@@ -5,6 +5,7 @@ The v0.4.0 sample: the game of [Appendix H](appendix-h-game-sample.md) as a libr
 
 - `play_open` opens the world in a block. `play_step` plays one frame, writes the rectangles to draw into an array of the C program and gives their number; `fault` makes it stop on purpose, after the update.
 - C cannot keep the room, since its tiles are a union (27.1), and the world of Appendix H has no place for it. So each step reads it from its text.
+- Both C programs call from a thread with at least 1 MiB of the stack free, besides what signal handlers need, and with the floating-point environment of 35.9.
 - A stop closes the world. The C program goes on, and opens a new world in the same block.
 
 **Without a window.** `chidoli build play.chi` makes a program whose `main` plays 1,200 frames with a fixed input, so that the compiler and the interpreter can be compared. It prints `1200` (the frames), `960` (the score), `11` (the health), `24` (the enemies) and `3664240265`, a number made from all rectangles of all frames.
@@ -220,7 +221,7 @@ int main(void) {
     for (int frame = 0; frame < 1200; frame++) {
         struct game_Input input = {d[frame / 15 % 8][0], d[frame / 15 % 8][1], 1, 0};
         int32_t code = play_step(world, &input, false, rects, RECTS, &status, &count);
-        if (code) { printf("stop %d\n", (int)code); return 1; }
+        if (code) { printf("step failed %d\n", (int)code); return 1; }
         for (int64_t i = 0; i < count; i++) {
             const uint32_t part[5] = {(uint32_t)rects[i].x, (uint32_t)rects[i].y, (uint32_t)rects[i].width, (uint32_t)rects[i].height, rects[i].color};
             for (int k = 0; k < 5; k++) sum = (sum ^ part[k]) * 16777619u;
@@ -234,8 +235,13 @@ int main(void) {
     printf("%d\n", (int)play_step(world, &still, true, rects, RECTS, &status, &count));
     printf("%d\n", status.frame == 1200 && count == before);
     printf("%d\n", (int)play_step(world, &still, false, rects, RECTS, &status, &count));
-    printf("%d\n", (int)play_open(block, BLOCK, &world));
-    printf("%d\n", (int)play_step(world, &still, false, rects, RECTS, &status, &count));
+    world = NULL;
+    int32_t code = play_open(block, BLOCK, &world);
+    printf("%d\n", (int)code);
+    if (code) return 1;
+    code = play_step(world, &still, false, rects, RECTS, &status, &count);
+    printf("%d\n", (int)code);
+    if (code) return 1;
     printf("%lld\n", (long long)status.frame);
     free(block);
     free(work);
