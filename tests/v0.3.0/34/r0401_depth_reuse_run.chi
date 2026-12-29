@@ -1,4 +1,4 @@
-// rule: 11.3, 11.4, 34.5, 34.11
+// rule: 34.5, 34.11, 11.3, 11.4
 // expect: run
 // caught: stop R0401 line 14 column 12
 // caught: stop R0401 line 14 column 12
