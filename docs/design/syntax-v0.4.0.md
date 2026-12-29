@@ -10,7 +10,7 @@ A small world, with a pool of shots, was stepped 1,000 times by a Chidoli progra
 steps stops. Then the C that the compiler wrote for it was left as it is, but for its `main`, and called from a C program written by hand.
 
 - **It works.** The C program opened two worlds in its own memory and stepped them in turn. After 333 stops
-  the first one had the numbers that the Chidoli program prints, and the second one was not touched. The address and undefined behavior sanitizers found nothing.
+  the first one had the numbers of the Chidoli program, and the second one was not touched. The address and undefined behavior sanitizers found nothing.
 - **A stop without an attempt leaves a torn world**: one step had already counted the frame and inserted a shot.
 - **What a call costs**, medians of 9 runs on a laptop, a first look and not a measurement for D19:
 
@@ -84,16 +84,16 @@ while (window_is_open()) {
 - **`export "c_name" fn`** is the mirror of `extern "c_name" fn`. The function is an ordinary one too, and the program can call it,
   except one that returns a world. `export` becomes a keyword. It stands in the main module, so that one file shows all that C can call. It has no type
   parameters and, since a stop runs no `defer`, does not use resources, as 34.7 says for an attempt.
-- **`export "c_name"` alone** names the function that C calls first, once in a program with exports. Before it has succeeded, every other call is refused. Two equal names in C are an error, and
+- **`export "c_name"` alone** stands exactly once in a program with exports and names the function that C calls first. Before it has succeeded, every other call is refused. Two equal names in C are an error, and
   no other name of the object file is seen outside, so one C program can link several libraries. The header's guard gets this name too.
 - **Every call gives an `int32_t`**: 0 if the function returned; above 0 the number of the stop, 101 for R0101; below 0 a call
-  that was **refused** and changed nothing, or output that failed. The result goes through the last pointer, and only with 0.
+  that was **refused** and changed nothing, or, with a number of its own, output that failed. The result goes through the last pointer, and only with 0.
 - **What may cross** is what crosses today in the other direction (27.1, 27.2), as seen from C: primitive types without a mode; `ref` and `mut`
   of numbers, of structs and arrays of numbers, and of slices of these; `ref str`; a primitive result or none. `bool` only without a mode, since behind a pointer
   C could have left a byte that is no `bool`. New are worlds and, to open one, an `Arena`. Not lists, maps, unions, `Result`, handles and resources.
-- **What is checked at the call**, before anything else is done with it: null pointers (unless the length is 0), alignment, lengths that are negative or too large, `ref str` that is not UTF-8, and overlaps. What is passed as `mut` and the place of the
-  result overlap nothing else in the call, neither the work block nor any part of the block of a world. So exclusivity holds for C too.
-- **What C promises**, since no check finds it: the memory is there and holds values that C11 lets it read with these types (27.3), nobody else uses
+- **What is checked at the call**, before anything else is done with it: null pointers (but a slice or `str` of length 0 may have one), alignment, lengths that are negative or too large, `ref str` that is not UTF-8, and overlaps. What is passed as `mut` and the place of the
+  result overlap nothing else in the call, nor the work block; a world counts as its whole block. So exclusivity holds for C too.
+- **What C promises**, since no check finds it: the memory is there, holds values (but for results) and may be used, and written if `mut`, with these types in C11 (27.3); a world was opened by this library with this type; nobody else uses
   what is `mut` and nobody changes what is `ref` during the call, and C never reads, writes or passes on a part of a block.
 - **A file with exports needs no `main`** unless it is built as a program. A file with both can be built both ways, which is how it is tested (below).
 
@@ -104,17 +104,17 @@ A pool cannot: its bytes would be open to every mistake. So C gets a pointer to 
 
 - An exported function with a pool struct as its result opens a world. This is the one place where such a struct is returned: by `return` with its literal, made in place, so D4 gets an exception.
   The function has exactly one `mut Arena`, the block that C gives. All pools come from it, as in a declaration (8.7), and the struct itself lies in it too.
-- A block comes from `malloc` or is as well aligned and without a type of its own; an array of bytes will not do. It has at most 1 GiB, the limit of arenas today, and belongs to one world alone.
-  The world lives until C frees or reuses the block, also for a failed opening; from then on C does not use the old pointer. Nothing has to be called, as a world holds no resource. C neither moves nor copies the block.
-- As a net, not a promise: an opening first marks a world that was in the block as closed, and each call checks that the world lies where it was opened.
+- A block comes from `malloc` or is as well aligned and without a type of its own; an array of bytes will not do. It has at most 1 GiB, the limit of arenas today, and belongs to one world alone; no block in use overlaps another or a work block, of any library.
+  The world lives until C frees or reuses the block, also for an opening that stopped; from then on C does not use the old pointer. Nothing has to be called, as a world holds no resource. C neither moves nor copies the block.
+- As a net, not a promise: an opening that is not refused first marks a world that was in the block as closed; a refused one leaves it as it was. Each call checks that the world lies where it was opened.
 - Handles stay safe over all worlds: the numbers of pools go on through all calls, openings and repeated starts of a process, and none comes twice. When they run out, that is R0507.
 - A list or a map cannot be a field of a struct, so neither lasts from call to call yet. The game of v0.2.0 needs only its `World` for that; its order lists are made anew in each step.
 
 ### A stop
 
-A stop that no `attempt` catches ends the call, not the C program: the line goes to standard error as always (if it can be written), and C gets the number. This is an exception to D7 and D36.
+A stop that no `attempt` catches ends the call, not the C program: the line goes to standard error as always, and C gets the number, also if the line cannot be written. This is an exception to D7 and D36.
 Then **every world that was passed as `mut` is closed**: each later call with it is refused, until C opens a new one. So nobody
-goes on with half a step. Numbers and slices of C that were passed as `mut` stay as they were at the stop, and C knows that from the code.
+goes on with half a step. Numbers and slices of C that were passed as `mut` stay as they were at that moment, and C knows that from the code.
 
 To go on with the same world, the function says so, with what v0.3.0 has:
 
@@ -133,7 +133,7 @@ export "game_try_step" fn try_step(world: mut World, fire: bool) -> bool {
 }
 ```
 
-A room too small for the world is a stop outside the attempt, so it closes the world too. Failed output also ends only the call, with a number below 0, and closes the worlds. Only an internal error, a bug of the compiler, still ends the process (3).
+A room too small for the world is a stop outside the attempt, so it closes the world too. Failed output, which no `attempt` catches, also ends only the call, with its number below 0, and leaves worlds and other memory as a stop does. Only an internal error, a bug of the compiler, still ends the process (3).
 
 ### Memory, stack, threads and signals
 
@@ -144,7 +144,7 @@ A room too small for the world is a stop outside the attempt, so it closes the w
   those of windows often must, could not be called from Chidoli.
 - **One call at a time** in a library, `game_start` included. A second one, from another thread or from a C function that Chidoli has called, is refused at once, before it touches anything. Different threads may call one after the other.
   A C function called from inside returns normally and never jumps out.
-- **Signals** are left alone. If C does not ignore `SIGPIPE`, a closed pipe ends the process, as for output of its own. The handler of today only names bugs of the compiler and memory that the system refuses.
+- **Signals** are left alone. If C does not ignore `SIGPIPE` and `SIGXFSZ`, a closed pipe or a file that is too long ends the process, as for output of its own. The handler of today only names bugs of the compiler and memory that the system refuses.
 
 ## How it is tested
 
