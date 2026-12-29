@@ -272,7 +272,7 @@ func (ev *evaluator) attemptArgRoom(pt *Type, slot localSlot) roomSum {
 		r.addPart(8)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			_, pools := ev.extractWorldPools(pt, slot.ref)
+			pools := ev.extractWorldPools(pt, slot.ref)
 			r.addPart(uint64(computeSavesPlaceLayout(pt, pools).placeSize))
 			break
 		}

@@ -61,16 +61,16 @@ func (ev *evaluator) unpackWorld(typ *Type, ref any) (ps *poolStructObj, single 
 	}
 }
 
-func (ev *evaluator) extractWorldPools(typ *Type, ref any) (*poolStructObj, []*poolObj) {
+func (ev *evaluator) extractWorldPools(typ *Type, ref any) []*poolObj {
 	ps, single, n := ev.unpackWorld(typ, ref)
 	if ps == nil {
-		return nil, []*poolObj{single}
+		return []*poolObj{single}
 	}
 	pools := make([]*poolObj, n)
 	for i := range n {
 		pools[i] = ps.poolAt(i)
 	}
-	return ps, pools
+	return pools
 }
 
 func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int64, pos Pos) *savesObj {
@@ -85,7 +85,7 @@ func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int
 			elemType: elemTyp,
 		}
 	}
-	_, pools := ev.extractWorldPools(elemTyp, worldRef)
+	pools := ev.extractWorldPools(elemTyp, worldRef)
 	layout := computeSavesPlaceLayout(elemTyp, pools)
 	starts := ev.reserveArena(ar, n, "negative saves count", pos,
 		arenaRange{align: 8, elem: layout.placeSize},

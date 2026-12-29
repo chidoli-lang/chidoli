@@ -895,3 +895,30 @@ func TestAttemptRoomOverflowAndCheckOrder(t *testing.T) {
 		}
 	})
 }
+
+// 34.3. A room that does not fit in 64 bits stays too large.
+func TestRoomSumOverflow(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name     string
+		add      func(*roomSum)
+		total    uint64
+		overflow bool
+	}{
+		{"rounds_each_part", func(r *roomSum) { r.addPart(1); r.addMul(3, 3) }, 24, false},
+		{"largest_part", func(r *roomSum) { r.addPart(math.MaxUint64 - 7) }, math.MaxUint64 - 7, false},
+		{"rounding", func(r *roomSum) { r.addPart(math.MaxUint64 - 6) }, 0, true},
+		{"product", func(r *roomSum) { r.addMul(1<<61, 8) }, 0, true},
+		{"parts", func(r *roomSum) { r.addPart(1 << 63); r.addPart(1 << 63) }, 0, true},
+		{"stays", func(r *roomSum) { r.addMul(1<<61, 8); r.addPart(8) }, 0, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var r roomSum
+			test.add(&r)
+			if r.overflow != test.overflow || !test.overflow && r.total != test.total {
+				t.Fatalf("got %+v, want total %d, overflow %v", r, test.total, test.overflow)
+			}
+		})
+	}
+}

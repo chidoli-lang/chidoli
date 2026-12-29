@@ -190,6 +190,8 @@ func (m *savedPoolMeta) restore(p *poolObj, rowsSrc []byte) {
 	p.freeStack = copySliceReuse(p.freeStack, m.freeStack)
 }
 
+// clone copies the tables for a place of a `Saves`. It leaves out rows, which
+// such a place keeps in its arena; an attempt's own copy has them here.
 func (m *savedPoolMeta) clone() savedPoolMeta {
 	return savedPoolMeta{
 		length:    m.length,
