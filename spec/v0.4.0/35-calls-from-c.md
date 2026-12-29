@@ -9,7 +9,7 @@ Both are top-level declarations (16, 17). The start line declares no name in the
 
 - `export` in a module other than the main one is error **E3012**, at `export`. Of the rest of this section only E2001 and E2006 apply. It counts nowhere as an export.
 - A main module with `export` has exactly one start line and at least one exported function. Otherwise error **E3013**: at the `export` of each start line after the first, and, if one of the two kinds is missing, at the first `export` of the other.
-- The string is a name in C as in 4.8. It also does not begin with `_` or `CHIDOLI_HEADER_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function of the program, in whatever module, also a later one,
+- The string is a name in C as in 4.8. It also does not begin with `_` or `CHIDOLI_HEADER_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset memset_pattern16 snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function, in whatever module, also a later one,
   nor of an earlier `export`. Otherwise error **E3007**, at the string.
 - An exported function named `main` is error **E3006**, at that name (4.7).
 - An exported function that uses resources (34.7) is error **E5019**, at its name, since a stop runs no `defer`.
