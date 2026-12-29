@@ -1,0 +1,13 @@
+struct Foreign {
+    values: Pool[i64]
+}
+
+export "other_start"
+
+export "other_open" fn begin(b: mut Arena) -> Foreign {
+    return Foreign{values: alloc_pool(mut b, 0)}
+}
+
+export "EOF" fn tick() -> i64 {
+    return clock_ns()
+}

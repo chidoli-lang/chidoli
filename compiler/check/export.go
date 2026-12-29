@@ -12,7 +12,7 @@ func (c *checker) exported(fn *ast.Function) bool {
 
 func exportSymbol(s string) bool {
 	switch s {
-	case "bcmp", "bzero", "clock_gettime", "memchr", "memcmp", "memcpy", "memmove", "memset", "snprintf", "sprintf", "sqrt", "sqrtf", "strcpy", "strlen", "trunc", "truncf", "write", "writev":
+	case "bcmp", "bzero", "clock_gettime", "memchr", "memcmp", "memcpy", "memmove", "memset", "memset_pattern16", "snprintf", "sprintf", "sqrt", "sqrtf", "strcpy", "strlen", "trunc", "truncf", "write", "writev":
 		return false
 	}
 	return validSymbol(s) && !strings.HasPrefix(s, "_") && !strings.HasPrefix(s, "CHIDOLI_HEADER_")

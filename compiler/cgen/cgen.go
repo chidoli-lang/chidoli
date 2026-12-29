@@ -19,6 +19,10 @@ import (
 // StackFrames describes the symbols in the generated C. A zero cost denotes
 // an external wrapper with a fixed frame limit (19.2).
 type StackFrames struct {
+	Library      bool
+	ExportFrames map[string]bool   // Boundary functions, with a 16 KiB limit.
+	ExportLabels map[string]string // Assembly label to the C identifier.
+	ColumnFrames map[string]bool
 	Attempts     map[string]string // Attempt symbol to enclosing function.
 	Costs        map[string]int64
 	HelperFrames map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
@@ -36,19 +40,28 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	if diagnostic != nil {
 		return StackFrames{}, diagnostic, nil
 	}
-	frames, err := trace.generateC(program, checked, path, virtualClock, singleLoops, out)
+	frames, err := trace.generateC(program, checked, path, virtualClock, false, singleLoops, out)
 	return frames, nil, err
 }
 
-func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
+func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock, library bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
 	frames := StackFrames{
 		Costs:        make(map[string]int64),
 		HelperFrames: make(map[string]bool),
 		Runtime:      make(map[string]bool),
 		Inline:       make(map[string]bool),
 	}
+	if library {
+		frames.Library = true
+		frames.ExportFrames = make(map[string]bool)
+		frames.ExportLabels = make(map[string]string)
+		frames.ColumnFrames = make(map[string]bool)
+	}
 	g := generator{
-		program: checked, tree: tree, Recording: trace,
+		library:      library,
+		columnFrames: frames.ColumnFrames,
+		byteDepth:    -1,
+		program:      checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
 		helperFrames:   frames.HelperFrames,
 		inlineBytes:    frames.Inline,
@@ -124,8 +137,14 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		clock = 1
 	}
 	g.bodyState = bodyState{code: bufio.NewWriterSize(out, 32<<10)}
-	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs[mainSymbol], clock, g.paths[0])
+	var budget string
+	if library {
+		budget = "#define CHD_BUDGET chd_budget\n"
+		g.resources.WriteString("static uint64_t chd_budget;\n")
+	} else {
+		budget = fmt.Sprintf("#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n", check.StackBudget, costs[mainSymbol])
+	}
+	_, err := fmt.Fprintf(out, "%s#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n", budget, clock, g.paths[0])
 	if err != nil {
 		return frames, err
 	}
@@ -136,7 +155,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	// precede the streamed typedefs.
 	runtime, entry := g.runtime(len(singleLoops) != 0)
 	const initGlobals = "static void chd_init_globals(void) {\n"
-	g.collectRuntimeSymbols(runtime, entry, initGlobals)
+	g.collectRuntimeSymbols(runtime, entry, cRunStart, initGlobals)
 	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return frames, err
@@ -154,7 +173,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.typeOrder = nil
 	for _, part := range []string{g.traceTypes.String(), g.declarations.String(), g.initializers.String(),
-		initGlobals, g.globalInit.String(), "}\n"} {
+		initGlobals, g.globalInit.String(), "}\n", cRunStart} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return frames, err
 		}
@@ -224,6 +243,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.code.Write(body.Bytes())
 		}
 		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.inlineParts, pass.callees)
+		if library && fn.Export != nil {
+			inline.function(names.symbol).blocked = true
+		}
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
@@ -234,11 +256,16 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		return frames, err
 	}
 	inline.mark(frames.Inline)
-	_, err = io.WriteString(out, entry)
+	if _, err = io.WriteString(out, entry); err == nil && library {
+		err = g.writeExports(out, &frames)
+	}
 	return frames, err
 }
 
 type generator struct {
+	library       bool
+	columnFrames  map[string]bool
+	byteDepth     int                 // -1 means no byte operation.
 	hasAttempts   bool                // At least one emitted function uses attempt.
 	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
 	worlds        map[check.Type]bool
@@ -309,6 +336,7 @@ type bodyState struct {
 	matchExits               map[matchCopy]matchExit
 	nextMatchExit            int
 	destination, returnValue string
+	worldResult              bool
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
 	loopSlice                lexer.Position
@@ -1014,10 +1042,17 @@ func (g *generator) signature(fn *ast.Function, result check.Type, names functio
 		params = "const " + names.params + " *chd_args"
 	}
 	prefix := functionPrefix
-	if external || names.symbol == mainSymbol {
+	if external || names.symbol == mainSymbol || g.library && fn.Export != nil {
 		prefix = noinlinePrefix
 	}
+	if g.worldReturn(result) {
+		result = check.Type{}
+	}
 	return fmt.Sprintf(prefix+"%s %s(%s)", g.cType(result), names.symbol, params)
+}
+
+func (g *generator) worldReturn(result check.Type) bool {
+	return g.library && result != (check.Type{}) && result.IsPoolStruct()
 }
 
 func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
@@ -1025,6 +1060,9 @@ func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) che
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
 			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, resolve(p.Type)), user(p.Name.Text))
+		}
+		if result := resolve(fn.Result); g.worldReturn(result) {
+			fmt.Fprintf(&g.declarations, "%s *chd_world_result;\n", g.cType(result))
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", name)
 	}
@@ -1110,6 +1148,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
 		loopNumber: g.lastLoopNumber,
 	}
+	g.worldResult = g.worldReturn(g.body.Resolve(fn.Result))
 	if code != program.code {
 		// Helpers precede their enclosing function and are emitted only
 		// while buffering its body, even if that body must be streamed later.

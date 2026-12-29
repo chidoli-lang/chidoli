@@ -47,3 +47,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-26 | — | judgment | Asked for two plans for the time after v0.1.0: a comparison with other languages in a repository of its own (#994), and a website that introduces the language (#995) |
 | 2026-12-29 | v0.4.0 | judgment | Named the next version v0.4.0; after an outside review asked for clearer error texts (#1160), for tasks solved by agents that have never seen Chidoli (#1161), and for a proposal of what the next version adds (#1162), to be decided after the first results of #1161 |
 | 2026-12-29 | v0.4.0 | judgment | Confirmed the syntax of calls from C (#1184, all six questions A), with its exceptions to D4, D7 and D36 (D37) |
+| 2026-12-29 | v0.4.0 | judgment | Decided `rule` on #1204: when a provider stops an agent's run for its content, reviews and writing alike, nothing is reworded, repeated or given to another agent until the maintainer has decided |

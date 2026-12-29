@@ -55,10 +55,19 @@ var cResourceBytes string
 var cResourcePrefix, cResourceLayoutAndHelpers = cutRuntimeMarker(cResourceBytes, "CHD_VALUE_LAYOUT")
 var cResourceLayout, cResourceHelpers = cutRuntimeMarker(cResourceLayoutAndHelpers, "CHD_VALUE_LAYOUT_END")
 
-// runtime fills the placeholders in entry.c.
-//
 //go:embed runtime/entry.c
-var cEntry string
+var cRunStart string
+
+//go:embed runtime/process.c
+var cProcess string
+
+//go:embed runtime/process_arena.c
+var cProcessArena string
+
+//go:embed runtime/library.c
+var cLibrary string
+
+var cLibraryRuntime, cLibraryStart = cutRuntimeMarker(cLibrary, "CHD_LIBRARY_START")
 
 //go:embed runtime/handle.c
 var cHandle string
@@ -156,9 +165,35 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
-	entry := fillRuntimePlaceholder(cEntry, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
-	entry = fillRuntimePlaceholder(entry, "CHD_MAIN_PARAMS", mainParams, 1)
-	entry = fillRuntimePlaceholder(entry, "    /* CHD_TRACE_BEGIN */\n", begin, 1)
+	var entry, environment, arena, options, decimal string
+	arenaBase, outputFailure, stopExit := "chd_region", "_Exit(103)", "    _Exit(101);"
+	if g.library {
+		environment = cLibraryRuntime
+		if g.hasAttempts {
+			environment = fillRuntimePlaceholder(environment, "/* CHD_ABANDON_ATTEMPT */", "chd_handler = NULL;", 1)
+		} else {
+			environment = fillRuntimePlaceholder(environment, "/* CHD_ABANDON_ATTEMPT */", "", 1)
+		}
+		arenaBase, outputFailure = "chd_work", "chd_abort_export(-103)"
+		arena = `    if (chd_start > chd_work_size || chd_cap > chd_work_size - chd_start)
+        chd_stop("R0502", chd_line, chd_column, "arena budget exceeded");`
+		decimal = `        if (chd_n < 0 || (size_t)chd_n >= sizeof chd_buffer) chd_abort_export(-103);
+        chd_n = chd_decimal_point(chd_buffer, chd_n);
+`
+		stopExit = "    chd_abort_export(code);"
+	} else {
+		environment, arena = cutRuntimeMarker(cProcessArena, "CHD_PROCESS_ARENA")
+		arena, options = cutRuntimeMarker(arena, "CHD_PROCESS_OPTIONS")
+		entry = fillRuntimePlaceholder(cProcess, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
+		entry = fillRuntimePlaceholder(entry, "CHD_MAIN_PARAMS", mainParams, 1)
+		entry = fillRuntimePlaceholder(entry, "    /* CHD_TRACE_BEGIN */\n", begin, 1)
+	}
+	preamble = fillRuntimePlaceholder(preamble, "/* CHD_ENVIRONMENT */", environment, 1)
+	preamble = fillRuntimePlaceholder(preamble, "    /* CHD_ARENA_CHECK */", strings.TrimRight(arena, "\n"), 1)
+	preamble = fillRuntimePlaceholder(preamble, "CHD_ARENA_BASE", arenaBase, 1)
+	preamble = fillRuntimePlaceholder(preamble, "CHD_OUTPUT_FAILURE", outputFailure, 2)
+	preamble = fillRuntimePlaceholder(preamble, "        /* CHD_DECIMAL_POINT */\n", decimal, 1)
+	preamble = fillRuntimePlaceholder(preamble, "/* CHD_PROCESS_OPTIONS */", options, 1)
 	// The ABI has already emitted the feature macros. Keep their line slots
 	// so cABIEnd still maps the runtime to the same lines.
 	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) + preamble
@@ -185,7 +220,7 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		head, rest := cutRuntimeMarker(source, "CHD_ATTEMPT_STOP")
 		stop, defs := cutRuntimeMarker(rest, "CHD_ATTEMPT_RUNTIME")
 		stateHeads += head
-		preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stop+"    _Exit(101);", 1)
+		stopExit = stop + stopExit
 		stateRuntime += defs
 		if len(g.attemptWorlds) > 0 {
 			head, defs := cutRuntimeMarker(attemptPools, "CHD_ATTEMPT_POOL_RUNTIME")
@@ -193,6 +228,13 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 			stateRuntime += defs
 		}
 	}
+	if g.library || g.hasAttempts {
+		stopExit = `    int code = 0;
+    for (int i = 1; i <= 4; ++i)
+        code = 10 * code + (chd_code[i] - '0');
+` + stopExit
+	}
+	preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stopExit, 1)
 	var earlyTrace string
 	if g.Hash != "" {
 		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
