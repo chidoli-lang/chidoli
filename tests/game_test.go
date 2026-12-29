@@ -735,7 +735,7 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 		t.Fatalf("reading compiler conformance list: %v", err)
 	}
 	listed := req["v0.3.0/34/order_book_run.chi"]
-	if !listed && os.Getenv("CHIDOLI_RUN_ALL") != "1" {
+	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
 		t.Skip("v0.3.0/34/order_book_run.chi not listed in compiler/conformance.txt")
 	}
 
@@ -760,4 +760,117 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 		res := r.execCmd(dir, r.bin, "run", "book.chi", "--virtual-clock")
 		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "book.chi", wantShort))
 	})
+}
+
+var screenSample = gameSampleSpec{
+	version: "v0.4.0",
+	files: []gameSampleFile{
+		{name: "level.chi", appendix: "appendix-h-game-sample.md"},
+		{name: "game.chi", appendix: "appendix-h-game-sample.md"},
+		{name: "play.chi", appendix: "appendix-l-screen-sample.md"},
+		{name: "play.h", appendix: "appendix-l-screen-sample.md"},
+		{name: "test.c", appendix: "appendix-l-screen-sample.md"},
+	},
+	wantStdout: "1200\n960\n11\n24\n3664240265\n",
+}
+
+// TestScreenSampleInterp tests Appendix L (play.chi with Appendix H's level.chi
+// and game.chi) on the reference interpreter (15.5, Appendix L).
+func TestScreenSampleInterp(t *testing.T) {
+	requireImplDir(t, "interpreter", "../interp/cmd/interp")
+	bin := buildInterp(t)
+	r := testRunner{kind: implInterp, bin: bin}
+
+	files, _ := loadGameSample(t, screenSample)
+	dir := t.TempDir()
+	for _, name := range []string{"level.chi", "game.chi", "play.chi"} {
+		writeCLIFile(t, filepath.Join(dir, name), files[name])
+	}
+	want := testHeader{kind: expectRun, stdout: screenSample.wantStdout}
+	res := r.execCmd(dir, r.bin, "play.chi", "--virtual-clock")
+	if err := r.checkRuntime(res, "play.chi", want); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestScreenSampleCompiler tests Appendix L (play.chi, play.h, test.c with
+// Appendix H's level.chi and game.chi) on the compiler: fmt --check, exact
+// check --c-header match against play.h, standalone program execution matching
+// the interpreter, and build --library linked with test.c at -O0, -O2 and -O3
+// with stop R0301 at play.chi:107:5 and world reopening (15.5, 35.5, Appendix L).
+func TestScreenSampleCompiler(t *testing.T) {
+	r, listed := setupLayoutSectionTest(t, "35")
+	needsLibrary(t)
+	ccs := requireCCompilers(t)
+
+	files, _ := loadGameSample(t, screenSample)
+
+	t.Run("fmt_header_and_program", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		for _, name := range []string{"level.chi", "game.chi", "play.chi"} {
+			writeCLIFile(t, filepath.Join(dir, name), files[name])
+			fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", name)
+			failListed(t, listed, r.checkBuildOK(fmtRes, "fmt --check", name))
+		}
+
+		hdrRes := r.execCmd(dir, r.bin, "check", "--c-header", "play.chi")
+		if err := r.checkExecOK(hdrRes, 0, "check --c-header play.chi", nil); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+		if hdrRes.stderr != "" {
+			failListed(t, listed, fmt.Errorf("check --c-header play.chi wrote stderr: %q", hdrRes.stderr))
+			return
+		}
+		if hdrRes.stdout != files["play.h"] {
+			failListed(t, listed, fmt.Errorf("check --c-header play.chi mismatch:\n%s", diffOutput(files["play.h"], hdrRes.stdout)))
+			return
+		}
+
+		wantProg := testHeader{kind: expectRun, stdout: screenSample.wantStdout}
+		runRes := r.execCmd(dir, r.bin, "run", "play.chi", "--virtual-clock")
+		failListed(t, listed, r.checkRuntime(runRes, "play.chi", wantProg))
+	})
+
+	wantTestCStdout := screenSample.wantStdout + "301\n1\n-7\n0\n0\n1\n"
+	wantTestCStops := []expectedError{{code: "R0301", line: 107, column: 5}}
+
+	for _, cc := range ccs {
+		cc := cc
+		for _, opt := range []string{"-O0", "-O2", "-O3"} {
+			opt := opt
+			t.Run("library_"+cc.name+"_"+strings.TrimPrefix(opt, "-"), func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				for name, src := range files {
+					writeCLIFile(t, filepath.Join(dir, name), src)
+				}
+				buildRes := r.execCmdEnv(dir, []string{"CC=" + cc.path}, r.bin, "build", "--library", "play.chi")
+				if err := r.checkBuildOK(buildRes, "build --library ("+cc.name+")", "play.chi"); err != nil {
+					failListed(t, listed, err)
+					return
+				}
+				if err := checkObjectSymbols(r, dir, "play.o", []string{"play_start", "play_open", "play_step"}, nil); err != nil {
+					failListed(t, listed, err)
+					return
+				}
+				ccRes := r.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", opt, "test.c", "play.o", "-lm", "-o", "test_prog")
+				if err := r.checkBuildOK(ccRes, cc.name+" "+opt+" test.c", "test.c"); err != nil {
+					failListed(t, listed, err)
+					return
+				}
+				runRes := r.execCmd(dir, filepath.Join(dir, "test_prog"))
+				if err := r.checkExecOK(runRes, 0, "test_prog ("+cc.name+" "+opt+")", nil); err != nil {
+					failListed(t, listed, err)
+					return
+				}
+				if runRes.stdout != wantTestCStdout {
+					failListed(t, listed, fmt.Errorf("%s %s stdout mismatch:\n%s", cc.name, opt, diffOutput(wantTestCStdout, runRes.stdout)))
+					return
+				}
+				failListed(t, listed, checkStopDiagnostics(runRes.stderr, "play.chi", wantTestCStops))
+			})
+		}
+	}
 }
