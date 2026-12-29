@@ -243,7 +243,7 @@ fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 
 **15.7** The commands are tested with the same programs. `chidoli check` gives, for a
 `compile-error` test, the lines that 15.3 expects and exit code 1, and for a
-`stop` or `run` test exit code 0. What `check` lists is tested with several copies on
+`stop` or `run` test exit code 0. A main module with `export` and no `main` is tested by 35.12 alone. What `check` lists is tested with several copies on
 one line, in global constants and in functions that are never called, of
 different sizes, and with none, and with `--checks` (12.10) with each check that is left out, next to one that just is not. The list is
 compared with the stops in the C of `--emit-c`, for a generic function with each of its uses and, without any, with none (24.8), and random programs run the same with the checks of 30 left out and with all of them. A second

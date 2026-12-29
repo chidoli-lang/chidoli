@@ -220,15 +220,15 @@ The declaration stands for a C function with these types, in the order of the pa
 | No result type | `void` |
 | Parameters with a mode, resources | See 27.2 |
 
-Every external function that the program declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
-C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+In a program that is built as an executable, every external function declared, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
+C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3). For a library, each must be found when the C program is linked, in that program or in what is linked with it (35.4).
 The linker looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 
 **The guarantees of this specification end at an external function.** The compiler cannot check C
 code, so for a run without `--replay` they hold only as long as:
 
-- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with types that C11 (6.2.7) calls compatible with those above and of 27.2, as those of the header (27.6) are, and not with a variable
+- every external function that it declares, called or not, is a function defined in C, in a file of `--link`, in the C library or, for a library, in the C program or what is linked with it, with types that C11 (6.2.7) calls compatible with those above and of 27.2, as those of the header (27.6) are, and not with a variable
   number of arguments;
 - the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;

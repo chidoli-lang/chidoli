@@ -90,7 +90,7 @@ fn main() {
 
 With a mark on `grow` too, `update` has no error, and the error is in `grow`, at `alloc_list`. In a marked function with the body `if false { arena a(64) {} }`, written on lines as 3.10 asks, it is at `arena`.
 
-**29.4** External functions. The mark on an external function is a promise about C, which the compiler cannot check: during a call, the C function takes no memory from the system, itself or through what it calls. It may use memory that it has already, give memory back, and
+**29.4** External functions. The mark on an external function is a promise about C, which the compiler cannot check: during a call, the C function takes no memory from the system, itself or through what it calls. It may use memory that it has already, also through another library (35) in its work block or a block, give memory back, and
 create a resource if that takes no new memory. The stack is not meant. If the promise is broken, only what 29.5 says of the callers is lost, and no other guarantee.
 
 Two declarations with the same name in C (23.10) may differ in the mark; each call looks at the declaration that it names.
@@ -112,7 +112,7 @@ fn main() {
 }
 ```
 
-**29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limits (11.3, 11.5), and what the runtime, the C library and the operating system need themselves
+**29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena of this program. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limits (11.3, 11.5), and what the runtime, the C library and the operating system need themselves
 for `print`, `clock_ns`, a stop, `--record` and `--replay`.
 
 The mark changes nothing else: neither a value, a stop or the output, nor the C that `--emit-c` writes (11.8, 14), the header (27.6), a record (18) or a list of `check`. The only exception is the hash of the source (23.14), which changes with every byte of a file, wherever it
