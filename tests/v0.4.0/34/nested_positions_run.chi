@@ -1,0 +1,84 @@
+// rule: 34.3, 34.4, 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 26 column 9
+// caught: stop R0301 line 35 column 9
+// caught: stop R0301 line 44 column 9
+// caught: stop R0503 line 51 column 13
+// stdout:
+// 301
+// 10
+// 301
+// 10
+// 301
+// 10
+// 503
+// 10
+// end
+
+fn add(x: mut i64, d: i64) -> i64 {
+    x += d
+    return x
+}
+
+fn outer_work(a: mut Arena, x: mut i64, where: i64) -> i64 {
+    x += 1
+    if where == 0 {
+        assert(false)
+    }
+    match attempt(mut a, add(mut x, 20)) {
+        Ok(v) {}
+        Err(stop) {
+            assert(false)
+        }
+    }
+    if where == 1 {
+        assert(false)
+    }
+    match attempt(mut a, add(mut x, 300)) {
+        Ok(v) {}
+        Err(stop) {
+            assert(false)
+        }
+    }
+    if where == 2 {
+        assert(false)
+    }
+    return x
+}
+
+fn inner_oom(a: mut Arena, x: mut i64) -> i64 {
+    x += 99
+    let r = attempt(mut a, add(mut x, 1))
+    return x
+}
+
+fn main() {
+    arena outer_a(64) {
+        arena inner_a(64) {
+            for where in 0..3 {
+                var x: i64 = 10
+                match attempt(mut outer_a, outer_work(mut inner_a, mut x, where)) {
+                    Ok(v) {
+                        print(v)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+                print(x)
+            }
+        }
+        arena tiny(7) {
+            var x: i64 = 10
+            match attempt(mut outer_a, inner_oom(mut tiny, mut x)) {
+                Ok(v) {
+                    print(v)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(x)
+        }
+    }
+}

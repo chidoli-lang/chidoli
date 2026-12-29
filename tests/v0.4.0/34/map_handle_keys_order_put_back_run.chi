@@ -1,0 +1,27 @@
+// rule: 34.5
+// expect: run
+// stdout:
+// true
+// true
+// end
+
+fn swap_keys(m: mut Map[Handle[i64], i64], h1: Handle[i64], h2: Handle[i64]) -> Option[i64] {
+    clear(mut m)
+    let a = put(mut m, h2, 200)
+    let b = put(mut m, h1, 100)
+    return None
+}
+
+fn main() {
+    arena mem(4096) {
+        var p: Pool[i64] = alloc_pool(mut mem, 2)
+        let h1 = insert(mut p, 10)
+        let h2 = insert(mut p, 20)
+        var m: Map[Handle[i64], i64] = alloc_map(mut mem, 2)
+        let a = put(mut m, h1, 1)
+        let b = put(mut m, h2, 2)
+        let r = attempt(mut mem, swap_keys(mut m, h1, h2))
+        print(m.keys[0] == h1)
+        print(m.keys[1] == h2)
+    }
+}

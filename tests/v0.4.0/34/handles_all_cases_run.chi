@@ -1,0 +1,190 @@
+// rule: 34.5, 34.11, 32.4
+// expect: run
+// caught: stop R0509 line 61 column 5
+// stdout:
+// ok
+// end
+
+fn ins_err(p: mut Pool[i64], v: i64) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, v)
+    return Err(h)
+}
+
+fn rem_ins_err(p: mut Pool[i64], old: Handle[i64], v: i64) -> Result[i64, Handle[i64]] {
+    let gone = remove(mut p, old)
+    let h = insert(mut p, v)
+    return Err(h)
+}
+
+fn rem_only_err(p: mut Pool[i64], old: Handle[i64]) -> Result[i64, i64] {
+    let gone = remove(mut p, old)
+    return Err(1)
+}
+
+fn inner_ins(p: mut Pool[i64], v: i64) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, v)
+    return Err(h)
+}
+
+fn outer_nested(a: mut Arena, p: mut Pool[i64]) -> Result[i64, Handle[i64]] {
+    match attempt(mut a, inner_ins(mut p, 77)) {
+        Ok(res) {
+            match res {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(h) {
+                    return Err(h)
+                }
+            }
+        }
+        Err(stop) {
+            assert(false)
+        }
+    }
+    return Ok(0)
+}
+
+fn save_and_fail(p: mut Pool[i64], s: mut Saves[Pool[i64]]) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, 500)
+    save(mut s, 1, p)
+    return Err(h)
+}
+
+fn restore_and_fail(p: mut Pool[i64], s: ref Saves[Pool[i64]]) -> Result[i64, Handle[i64]] {
+    restore(mut p, s, 0)
+    let h = insert(mut p, 600)
+    return Err(h)
+}
+
+fn try_restore(p: mut Pool[i64], s: ref Saves[Pool[i64]], idx: i64) -> i64 {
+    restore(mut p, s, idx)
+    return 1
+}
+
+fn unwrap_err_handle(r: Result[Result[i64, Handle[i64]], Stop]) -> Handle[i64] {
+    match r {
+        Ok(inner) {
+            match inner {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(h) {
+                    return h
+                }
+            }
+        }
+        Err(stop) {
+            assert(false)
+        }
+    }
+    assert(false)
+    // Reachable because assert does not end a path (8); never runs.
+    return unwrap_err_handle(r)
+}
+
+fn is_none(o: Option[i64]) -> bool {
+    match o {
+        Some(v) {
+            return false
+        }
+        None {
+            return true
+        }
+    }
+}
+
+fn unwrap_some(o: Option[i64]) -> i64 {
+    match o {
+        Some(v) {
+            return v
+        }
+        None {
+            assert(false)
+            return -1
+        }
+    }
+}
+
+fn main() {
+    arena storage(2048) {
+        arena a1(512) {
+            arena a2(512) {
+                var p: Pool[i64] = alloc_pool(mut storage, 4)
+
+                // 1. Never-used slot: insert in discarded attempt, then insert again.
+                let h_never_err = unwrap_err_handle(attempt(mut a1, ins_err(mut p, 10)))
+                assert(is_none(get(p, h_never_err)))
+                assert(p.rows.len == 0)
+                let h_never_after = insert(mut p, 11)
+                assert(h_never_after != h_never_err)
+                assert(unwrap_some(get(p, h_never_after)) == 11)
+
+                // 2. Free slot (freed before attempt): remove h_never_after, then insert in discarded attempt.
+                assert(unwrap_some(remove(mut p, h_never_after)) == 11)
+                let h_free_err = unwrap_err_handle(attempt(mut a1, ins_err(mut p, 20)))
+                assert(is_none(get(p, h_free_err)))
+                let h_free_after = insert(mut p, 21)
+                assert(h_free_after != h_free_err)
+                assert(h_free_after != h_never_after)
+                assert(unwrap_some(get(p, h_free_after)) == 21)
+
+                // 3. Used slot: removed and reinserted in discarded attempt.
+                let h_used_err = unwrap_err_handle(attempt(mut a1, rem_ins_err(mut p, h_free_after, 30)))
+                assert(unwrap_some(get(p, h_free_after)) == 21)
+                assert(is_none(get(p, h_used_err)))
+                assert(unwrap_some(remove(mut p, h_free_after)) == 21)
+                let h_used_after = insert(mut p, 31)
+                assert(h_used_after != h_used_err)
+                assert(h_used_after != h_free_after)
+
+                // 4. Used slot freed in discarded attempt: still live after discard.
+                let r4 = attempt(mut a1, rem_only_err(mut p, h_used_after))
+                assert(unwrap_some(get(p, h_used_after)) == 31)
+
+                // 5. Several discarded attempts in a row: all handles distinct.
+                let h_d1 = unwrap_err_handle(attempt(mut a1, ins_err(mut p, 40)))
+                let h_d2 = unwrap_err_handle(attempt(mut a1, ins_err(mut p, 41)))
+                let h_d3 = unwrap_err_handle(attempt(mut a1, ins_err(mut p, 42)))
+                assert(h_d1 != h_d2)
+                assert(h_d2 != h_d3)
+                assert(h_d1 != h_d3)
+                let h_d_after = insert(mut p, 43)
+                assert(h_d_after != h_d1)
+                assert(h_d_after != h_d2)
+                assert(h_d_after != h_d3)
+
+                // 6. Nested discarded attempts: inner raises lowGen, outer discarded keeps it raised.
+                let h_nest_err = unwrap_err_handle(attempt(mut a1, outer_nested(mut a2, mut p)))
+                assert(is_none(get(p, h_nest_err)))
+                let h_nest_after = insert(mut p, 78)
+                assert(h_nest_after != h_nest_err)
+
+                // 7. Saves inside, outside and across attempts.
+                var s: Saves[Pool[i64]] = alloc_saves(mut storage, p, 2)
+                save(mut s, 0, p)
+                let h_save_err = unwrap_err_handle(attempt(mut a1, save_and_fail(mut p, mut s)))
+                assert(is_none(get(p, h_save_err)))
+                // Place 1 must still be empty (R0509).
+                match attempt(mut a1, try_restore(mut p, s, 1)) {
+                    Ok(v) {
+                        assert(false)
+                    }
+                    Err(stop) {
+                        assert(stop.code == 509)
+                    }
+                }
+                let h_rest_err = unwrap_err_handle(attempt(mut a1, restore_and_fail(mut p, s)))
+                assert(is_none(get(p, h_rest_err)))
+                let h_rest_after = insert(mut p, 601)
+                assert(h_rest_after != h_rest_err)
+                assert(h_rest_after != h_save_err)
+                restore(mut p, s, 0)
+                assert(unwrap_some(get(p, h_used_after)) == 31)
+                assert(unwrap_some(get(p, h_nest_after)) == 78)
+                assert(is_none(get(p, h_rest_after)))
+            }
+        }
+    }
+    print("ok")
+}

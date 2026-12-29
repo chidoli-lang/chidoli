@@ -486,9 +486,6 @@ func checkHeaderAgainstSpec(disp, ver, sectionDir string, hdr testHeader, specRu
 			errs = append(errs, fmt.Sprintf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir))
 		}
 	}
-	if ver == "v0.2.0" && len(hdr.caught) > 0 {
-		errs = append(errs, fmt.Sprintf("%s:3: caught header is not allowed in %s (15.2)", disp, ver))
-	}
 	return errs
 }
 
@@ -587,8 +584,8 @@ func TestSpecRulesLookup(t *testing.T) {
 		wants []string
 		bad   string
 	}{
-		{"v0.2.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1", "32.1", "33.1"}, "33.999"},
 		{"v0.3.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1", "32.1", "33.1", "34.1"}, "34.999"},
+		{"v0.4.0", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1", "31.1", "32.1", "33.1", "34.1", "35.1"}, "35.999"},
 	} {
 		rules, err := loadSpecRules(tc.ver)
 		if err != nil {

@@ -2042,7 +2042,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			}
 			call.Typ = NewResultType(ot.Elem, c.checkExpr(args[1], nil))
 		}
-	case CallAllocZeroed, CallAllocFilled, CallAllocList:
+	case CallAllocZeroed, CallAllocList:
 		if expected == nil {
 			failf("E4009: %s() without expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 		}
@@ -2055,7 +2055,19 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		}
 		call.Typ = expected
 		c.checkExpr(args[1], TypeI64)
-		if kind == CallAllocFilled {
+	case CallAllocFilled:
+		c.checkExpr(args[1], TypeI64)
+		if expected == nil {
+			elem := c.checkExpr(args[2], nil)
+			if elem.IsNoCopy() {
+				failf("E4020: %s() element type must be a value type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			}
+			call.Typ = c.recordType(NewSliceType(elem))
+		} else {
+			if expected.Kind != TySlice && expected.Kind != TySoaSlice {
+				failf("E4001: %s() with wrong expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			}
+			call.Typ = expected
 			c.checkExpr(args[2], expected.Elem)
 		}
 	case CallAppend:

@@ -1,0 +1,42 @@
+// rule: 34.6, 18.5
+// expect: run
+// caught: stop R0301 line 19 column 5
+// stdout:
+// 3
+// 301
+// 7
+// end
+
+extern "abs" fn absolute(x: i32) -> i32
+
+fn size(n: i32) -> i32 {
+    return absolute(n)
+}
+
+fn call_then_stop(n: i32) -> i32 {
+    let v = absolute(n)
+    print(v)
+    assert(false)
+    return v
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, call_then_stop(-3)) {
+            Ok(n) {
+                print(n)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        match attempt(mut room, size(-7)) {
+            Ok(n) {
+                print(n)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}

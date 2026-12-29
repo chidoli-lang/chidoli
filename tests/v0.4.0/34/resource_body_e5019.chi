@@ -1,0 +1,26 @@
+// rule: 34.7, 34.10
+// expect: compile-error E5019 line 24 column 38
+
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+fn load(path: ref str) -> i64 {
+    match open_file(path) {
+        Some(file) {
+            close_file(move file)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, load("a.txt"))
+    }
+}

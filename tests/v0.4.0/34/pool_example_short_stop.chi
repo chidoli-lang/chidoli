@@ -1,0 +1,21 @@
+// rule: 34.3, 34.5
+// expect: stop R0503 line 12 column 15
+
+fn add(p: mut Pool[i64], n: i64) -> Result[i64, Handle[i64]] {
+    let h = insert(mut p, n)
+    return Err(h)
+}
+
+fn main() {
+    arena storage(119) {
+        var p: Pool[i64] = alloc_pool(mut storage, 2)
+        match attempt(mut storage, add(mut p, 5)) {
+            Ok(done) {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+}

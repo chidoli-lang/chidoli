@@ -1,0 +1,56 @@
+// rule: 34.5, 33.3
+// expect: run
+// caught: stop R0301 line 24 column 5
+// stdout:
+// 10
+// 8
+// 301
+// 0
+// 10
+// 8
+// end
+
+fn read_then_stop(buf: ref []u8, at: mut i64) -> i64 {
+    let first: Option[i64] = read_bytes(buf, mut at)
+    match first {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+    print(at)
+    assert(false)
+    return at
+}
+
+fn main() {
+    arena storage(64) {
+        var buf: List[u8] = alloc_list(mut storage, 16)
+        append_bytes(mut buf, 10)
+        append_bytes(mut buf, 20)
+        var at: i64 = 0
+        arena room(16) {
+            match attempt(mut room, read_then_stop(buf, mut at)) {
+                Ok(v) {
+                    print(v)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+        print(at)
+        let again: Option[i64] = read_bytes(buf, mut at)
+        match again {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        print(at)
+    }
+}

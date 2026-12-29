@@ -1,0 +1,15 @@
+// rule: 34.2, 34.10
+// expect: compile-error E4036 line 10 column 38
+
+fn f(n: i64) -> Option[i64] {
+    return Some(n)
+}
+
+fn g() -> Option[i64] {
+    arena storage(64) {
+        let x = attempt(mut storage, f(1)?)
+    }
+    return None
+}
+
+fn main() {}

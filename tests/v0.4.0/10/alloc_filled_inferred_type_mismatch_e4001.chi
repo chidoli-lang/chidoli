@@ -1,0 +1,12 @@
+// rule: 10.2
+// expect: compile-error E4001 line 10 column 21
+fn total(xs: ref []f64) -> f64 {
+    return xs[0]
+}
+
+fn main() {
+    arena a(64) {
+        var xs = alloc_filled(mut a, 4, 0)
+        print(total(xs))
+    }
+}

@@ -1,0 +1,5 @@
+pub fn step(x: mut i64, d: i64) -> i64 {
+    x += 15
+    let q = 30 / d
+    return x + q - 15
+}

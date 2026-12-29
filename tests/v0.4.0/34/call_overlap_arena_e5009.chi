@@ -1,0 +1,12 @@
+// rule: 34.2, 34.10, 8.7
+// expect: compile-error E5009 line 10 column 25
+
+fn fill(a: mut Arena) -> i64 {
+    return 1
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, fill(mut storage))
+    }
+}

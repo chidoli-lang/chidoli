@@ -1,0 +1,12 @@
+// rule: 34.2, 34.10
+// expect: compile-error E4036 line 10 column 38
+
+fn f(n: i64) -> i64 {
+    return n
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, (f(1)))
+    }
+}

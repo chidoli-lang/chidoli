@@ -1,0 +1,23 @@
+// rule: 34.2, 5.6, 11.3
+// expect: run
+// caught: stop R0401 line 14 column 30
+// stdout:
+// 401
+// end
+
+fn big() -> [16777208]u8 {
+    return zeroed()
+}
+
+fn main() {
+    arena a(0) {
+        match attempt(mut a, big()) {
+            Ok(v) {
+                print(v.len)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

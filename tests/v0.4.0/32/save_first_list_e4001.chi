@@ -1,0 +1,9 @@
+// rule: 32.2
+// expect: compile-error E4001 line 7 column 18
+fn main() {
+    arena a(512) {
+        var world: Pool[i64] = alloc_pool(mut a, 4)
+        var list: List[i64] = alloc_list(mut a, 4)
+        save(mut list, 0, world)
+    }
+}

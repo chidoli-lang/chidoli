@@ -560,11 +560,11 @@ esac
 case " $* " in
     *" --record run.rec "*)
         if [ "$CC" = "fake-clang-san-bad" ] || [ "$CC" = "fake-clang-san-same-fault" ]; then
-            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
+            printf 'chidoli-record v0.4.0\nprogram 00\nclock 0\ncall abs -999 = 999\n' > run.rec
         elif [ "$CC" = "fake-clang-san" ]; then
-            printf 'chidoli-record v0.3.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.4.0\nprogram 00\nclock 1000\ncall abs -3 = 3\n' > run.rec
         else
-            printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+            printf 'chidoli-record v0.4.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
         fi
         printf '0\n3\n'
         exit 0
@@ -649,7 +649,7 @@ func makeCaughtStopAgreementFake(t *testing.T) string {
 	const script = `#!/bin/sh
 case " $* " in
     *" --record run.rec "*)
-        printf 'chidoli-record v0.3.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
+        printf 'chidoli-record v0.4.0\nprogram 00\nclock 0\ncall abs -3 = 3\n' > run.rec
         printf '0\n3\n'
         printf 'stop[R0102] sample.chi:14:11: division by zero\nstop[R0201] sample.chi:16:11: index out of range\n' >&2
         exit 0
@@ -702,7 +702,7 @@ func TestStopAgreementRecordReplayWithoutCall(t *testing.T) {
 	const script = `#!/bin/sh
 case " $* " in
     *" --record run.rec "*)
-        printf 'chidoli-record v0.3.0\nprogram 00\n' > run.rec
+        printf 'chidoli-record v0.4.0\nprogram 00\n' > run.rec
         printf '1\n'
         printf 'stop[R0102] sample.chi:11:22: division by zero\n' >&2
         exit 101
@@ -764,9 +764,9 @@ exit 2
 case " $* " in
     *" --record run.rec "*)
         if [ "$CC" = "fake-clang-san-call" ]; then
-            printf 'chidoli-record v0.3.0\nprogram 00\ncall abs 1\n' > run.rec
+            printf 'chidoli-record v0.4.0\nprogram 00\ncall abs 1\n' > run.rec
         else
-            printf 'chidoli-record v0.3.0\nprogram 00\n' > run.rec
+            printf 'chidoli-record v0.4.0\nprogram 00\n' > run.rec
         fi
         printf '1\n'
         printf 'stop[R0102] sample.chi:11:22: division by zero\n' >&2
