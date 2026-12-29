@@ -2251,3 +2251,51 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		}
 	})
 }
+
+// 8.1, 34.1: runtime borrow watch for attempt() must catch mut/ref aliasing on
+// both the attempt's call arguments and its room arena.
+func TestAttemptBorrowWatch(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "attempt_arg_mut_ref_conflict",
+			src: `fn bump(a: mut i64, b: ref i64) -> i64 {
+    a += b
+    return a
+}
+
+fn main() {
+    arena room(64) {
+        var x: i64 = 1
+        let r = attempt(mut room, bump(mut x, x))
+    }
+}
+`,
+		},
+		{
+			name: "attempt_arena_mut_ref_conflict",
+			src: `fn peek(a: ref Arena) -> i64 {
+    return 1
+}
+
+fn main() {
+    arena room(64) {
+        let r = attempt(mut room, peek(room))
+    }
+}
+`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "conflicting borrows") {
+				t.Fatalf("stop = %+v, want internal conflicting borrows error", stop)
+			}
+		})
+	}
+}

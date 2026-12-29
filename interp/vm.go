@@ -59,7 +59,7 @@ func (fn *FnDecl) forEachParam(yield func(p Param, pt *Type, isScalar bool, idx 
 	scalarIdx, slotIdx := 0, 0
 	for i, p := range fn.Params {
 		pt := fn.ParamTypes[i]
-		if (p.Mode == ModeNone || p.Mode == ModeMove) && pt.storage() == storeScalar {
+		if paramArgMode(p.Mode) == argValue && pt.storage() == storeScalar {
 			yield(p, pt, true, scalarIdx)
 			scalarIdx++
 		} else {
@@ -840,7 +840,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			}
 			nVals, nSlots := 0, 0
 			for _, p := range ins.extra.ext.Params {
-				if p.Mode == ModeNone || p.Mode == ModeMove {
+				if paramArgMode(p.Mode) == argValue {
 					nVals++
 				} else {
 					nSlots++

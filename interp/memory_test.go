@@ -1629,3 +1629,27 @@ func TestAllocArenaAndMapR0503LeavesUsedUnchanged(t *testing.T) {
 		t.Fatalf("allocMap huge table R0503 changed ar.used to %d, want 0", arMapHuge.used)
 	}
 }
+
+// 10.5, 13.1: untyped alloc_filled whose fill value has no type must report
+// E4017 rather than panicking on a nil element type.
+func TestAllocFilledVoidValue(t *testing.T) {
+	t.Parallel()
+	src := `fn main() {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 1, print(1))
+    }
+}
+`
+	tokens, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	_, err = Check(prog)
+	if err == nil || !strings.Contains(err.Error(), "E4017") {
+		t.Fatalf("Check: got err=%v, want E4017", err)
+	}
+}

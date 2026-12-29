@@ -99,6 +99,7 @@ const (
 	TokDotDot
 	TokArrow
 	TokQuestion
+	tokKindCount // sentinel: keep last
 )
 
 type Token struct {

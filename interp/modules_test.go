@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -1020,5 +1021,99 @@ func TestModulesStopAfterCall(t *testing.T) {
 		if stop == nil || stop.Code != "R0102" || stop.File != tc.file || stop.Pos != tc.pos || out != tc.out {
 			t.Errorf("%s: got out=%q stop=%+v, want %q and R0102 at %s:%+v", tc.main, out, stop, tc.out, tc.file, tc.pos)
 		}
+	}
+}
+
+// 12.3, 12.5, 23.2: an existing module whose full path hits ENAMETOOLONG is a
+// usage error (exit 2), while an absent module is E3008, regardless of whether
+// an earlier import listed the directory.
+func TestModulesENAMETOOLONG(t *testing.T) {
+	dir := t.TempDir()
+	const (
+		presentMod = "existing_module_with_long_name"
+		missingMod = "missing_module_with_long_name"
+	)
+	writeFiles(t, dir, map[string]string{
+		"a.chi":             "pub let v: i64 = 1\n",
+		presentMod + ".chi": "pub let v: i64 = 2\n",
+		"only_present.chi":  "import " + presentMod + "\n\nfn main() {}\n",
+		"after_present.chi": "import a\nimport " + presentMod + "\n\nfn main() {}\n",
+		"only_missing.chi":  "import " + missingMod + "\n\nfn main() {}\n",
+		"after_missing.chi": "import a\nimport " + missingMod + "\n\nfn main() {}\n",
+	})
+	t.Chdir(dir)
+
+	// Find a "./" prefix long enough that presentMod.chi triggers ENAMETOOLONG
+	// while the main file paths still open.
+	var prefix string
+	for n := 64; n <= 4096; n++ {
+		p := strings.Repeat("./", n)
+		_, mainErr := os.Stat(p + "after_present.chi")
+		_, modErr := os.Lstat(p + presentMod + ".chi")
+		if mainErr == nil && errors.Is(modErr, syscall.ENAMETOOLONG) {
+			prefix = p
+			break
+		}
+	}
+	if prefix == "" {
+		t.Skip("filesystem did not trigger ENAMETOOLONG for repeated ./ prefix")
+	}
+
+	for _, mainFile := range []string{"only_present.chi", "after_present.chi"} {
+		_, err := LoadProgram(prefix + mainFile)
+		var le *LoadError
+		if !errors.As(err, &le) || !le.IsUsage {
+			t.Errorf("%s: got err=%v, want usage LoadError (exit 2)", mainFile, err)
+		}
+	}
+	for _, mainFile := range []string{"only_missing.chi", "after_missing.chi"} {
+		_, err := LoadProgram(prefix + mainFile)
+		var le *LoadError
+		if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
+			t.Errorf("%s: got err=%v, want non-usage E3008 LoadError", mainFile, err)
+		}
+	}
+}
+
+// 23.2: case-insensitive directory lookup must not keep unrelated .chi names.
+func TestModulesDirLookupBounded(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"main.chi":   "import helper\n\nfn main() {\n    print(helper.v)\n}\n",
+		"helper.chi": "pub let v: i64 = 1\n",
+	})
+	for i := 0; i < 4096; i++ {
+		name := fmt.Sprintf("unrelated_%04d_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chi", i)
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Check directly that the directory lookup keeps only requested names.
+	checked := make(map[string]bool)
+	if err := checkDirEntries(dir, checked, []*Module{{Name: "helper"}}); err != nil {
+		t.Fatalf("checkDirEntries: %v", err)
+	}
+	if len(checked) != 1 || !checked["helper.chi"] {
+		t.Fatalf("checkDirEntries kept %d entries (%v), want only helper.chi", len(checked), checked)
+	}
+	// Also check LoadProgram does not allocate a map of all unrelated files.
+	mainPath := filepath.Join(dir, "main.chi")
+	if _, err := LoadProgram(mainPath); err != nil {
+		t.Fatalf("LoadProgram: %v", err)
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if _, err := LoadProgram(mainPath); err != nil {
+		t.Fatalf("LoadProgram: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	allocDelta := after.TotalAlloc - before.TotalAlloc
+	t.Logf("LoadProgram TotalAlloc with 4096 unrelated .chi files: %d bytes", allocDelta)
+	// Without keeping unrelated names in a map, only Readdirnames batches and
+	// the two small modules are allocated.
+	if allocDelta > 650*1024 {
+		t.Fatalf("LoadProgram allocated %d bytes for 4096 unrelated .chi files, want <= %d", allocDelta, 650*1024)
 	}
 }

@@ -29,8 +29,7 @@ func runVMCode(ev *evaluator, code []instr) {
 func makeValidPoolAndStruct() (*Type, *poolObj, *Type, *poolStructObj) {
 	poolTyp := NewPoolType(TypeI64)
 	pool := &poolObj{mem: &memObj{buf: make([]byte, 8)}, elemSize: 8, elemType: TypeI64}
-	psTyp := &Type{Kind: TyStruct, Name: "PS", IsPoolStruct: true}
-	ps := &poolStructObj{typ: psTyp, mem: &memObj{buf: make([]byte, 8)}, pools: []*poolObj{pool}}
+	psTyp, ps := newTestPoolStruct("PS", []*poolObj{pool})
 	return poolTyp, pool, psTyp, ps
 }
 
@@ -437,15 +436,7 @@ func TestPlaceFieldAndPoolRowsNilRef(t *testing.T) {
 		t.Parallel()
 		openPool := &poolObj{mem: &memObj{buf: make([]byte, 16), arena: &arenaObj{closed: false}}}
 		closedPool := &poolObj{mem: &memObj{buf: make([]byte, 16), arena: &arenaObj{closed: true}}}
-		psTyp := ComputeStructLayout("PS", []StructField{
-			{Name: "a", Type: NewPoolType(TypeI64)},
-			{Name: "b", Type: NewPoolType(TypeI64)},
-			{Name: "n", Type: TypeI64},
-		})
-		ps := &poolStructObj{
-			mem:   &memObj{buf: make([]byte, psTyp.Size)},
-			pools: []*poolObj{openPool, closedPool, nil},
-		}
+		psTyp, ps := newTestPoolStruct("PS", []*poolObj{openPool, closedPool}, StructField{Name: "n", Type: TypeI64})
 
 		// Accessing the open pool field or the non-pool field succeeds.
 		for _, fieldIdx := range []int{0, 2} {
@@ -1850,5 +1841,36 @@ func TestBorrowTempSliceInternalErrors(t *testing.T) {
 		if sv.length != arrI64x2.Len || !sv.elemType.Equal(sliceI64.Elem) || sv.off != 0 || len(sv.mem.buf) != len(buf) {
 			t.Fatalf("unexpected sliceView: %+v", sv)
 		}
+	})
+}
+
+func TestParamArgModeUsed(t *testing.T) {
+	t.Parallel()
+	badMode := ParamMode(99)
+	expectPanic := func(name string, fn func()) {
+		t.Helper()
+		defer func() {
+			if r := recover(); r == nil {
+				t.Errorf("%s: expected panic on invalid ParamMode, got none", name)
+			}
+		}()
+		fn()
+	}
+
+	expectPanic("forEachParam", func() {
+		fn := &FnDecl{
+			Params:     []Param{{Name: "x", Mode: badMode}},
+			ParamTypes: []*Type{TypeI64},
+		}
+		fn.forEachParam(func(Param, *Type, bool, int) {})
+	})
+
+	expectPanic("readMutWords", func() {
+		rec := &Record{}
+		ext := &ExternDecl{
+			Params:     []Param{{Name: "x", Mode: badMode}},
+			ParamTypes: []*Type{TypeI64},
+		}
+		rec.readMutWords(ext, []localSlot{{}}, false)
 	})
 }

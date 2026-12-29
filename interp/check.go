@@ -53,8 +53,6 @@ type fnInstKey struct {
 }
 
 type checker struct {
-	prog               *Program
-	mods               []*Module
 	curMod             *Module
 	globalVals         []Value
 	globalState        []uint8
@@ -143,8 +141,6 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		allGlobals = append(allGlobals, m.Prog.Globals...)
 	}
 	c := &checker{
-		prog:               prog,
-		mods:               mods,
 		curMod:             mods[0],
 		globalVals:         make([]Value, len(allGlobals)),
 		globalState:        make([]uint8, len(allGlobals)),
@@ -774,7 +770,7 @@ func (c *checker) checkFunc(fn *FnDecl) {
 	c.pushScope()
 	for i, p := range fn.Params {
 		typ := fn.ParamTypes[i]
-		isScalar := (p.Mode == ModeNone || p.Mode == ModeMove) && typ.storage() == storeScalar
+		isScalar := paramArgMode(p.Mode) == argValue && typ.storage() == storeScalar
 		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar, false)
 		if p.Mode == ModeRef || p.Mode == ModeMut {
 			lv := c.scopes[len(c.scopes)-1][p.Name]
@@ -2059,6 +2055,10 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[1], TypeI64)
 		if expected == nil {
 			elem := c.checkExpr(args[2], nil)
+			if elem == nil {
+				pos := exprPos(args[2])
+				failf("E4017: %s() value has no type at %d:%d", call.Name, pos.Line, pos.Col)
+			}
 			if elem.IsNoCopy() {
 				failf("E4020: %s() element type must be a value type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 			}

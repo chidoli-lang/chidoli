@@ -42,7 +42,8 @@ func LoadProgram(mainPath string) (*Program, error) {
 	mainMod := &Module{Name: "", Path: mainPath, Src: mainSrc, Prog: mainProg}
 	mods := []*Module{mainMod}
 	byName := make(map[string]*Module)
-	var dirEntries map[string]bool
+	var checkedEntries map[string]bool
+	dirCaseInsensitive := false
 	dirCaseSensitive := false
 	readDir := dirPart
 	if readDir == "" {
@@ -62,16 +63,31 @@ func LoadProgram(mainPath string) (*Program, error) {
 				}
 				d.Close()
 			}
-			if dirEntries != nil {
-				if !dirEntries[entryName] {
+			if dirCaseInsensitive {
+				if _, ok := checkedEntries[entryName]; !ok {
+					if err := checkDirEntries(readDir, checkedEntries, mods[i:]); err != nil {
+						return nil, err
+					}
+				}
+				if !checkedEntries[entryName] {
 					return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
 				}
 			} else {
 				_, err := os.Lstat(cur.Path)
 				if err != nil {
-					// The longest names of modules are too long for a file.
-					if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENAMETOOLONG) {
+					if errors.Is(err, os.ErrNotExist) {
 						return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+					}
+					if errors.Is(err, syscall.ENAMETOOLONG) {
+						// 12.3, 12.5, 23.2: E3008 only when the entry is absent;
+						// an existing entry whose path is too long is a usage error.
+						found, dirErr := dirHasEntry(readDir, entryName)
+						if dirErr != nil {
+							return nil, dirErr
+						}
+						if !found {
+							return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+						}
 					}
 					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read %s: %v", cur.Path, err)}
 				}
@@ -82,11 +98,12 @@ func LoadProgram(mainPath string) (*Program, error) {
 					if errors.Is(altErr, os.ErrNotExist) {
 						dirCaseSensitive = true
 					} else {
-						dirEntries, err = readChiDirEntries(readDir)
-						if err != nil {
+						dirCaseInsensitive = true
+						checkedEntries = make(map[string]bool)
+						if err := checkDirEntries(readDir, checkedEntries, mods[i:]); err != nil {
 							return nil, err
 						}
-						if !dirEntries[entryName] {
+						if !checkedEntries[entryName] {
 							return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
 						}
 					}
@@ -153,27 +170,50 @@ func LoadProgram(mainPath string) (*Program, error) {
 	return mainProg, nil
 }
 
-func readChiDirEntries(readDir string) (map[string]bool, error) {
+func checkDirEntries(readDir string, checked map[string]bool, pending []*Module) error {
+	need := make(map[string]struct{})
+	for _, m := range pending {
+		name := m.Name + ".chi"
+		if _, ok := checked[name]; !ok {
+			checked[name] = false
+			need[name] = struct{}{}
+		}
+	}
+	if len(need) == 0 {
+		return nil
+	}
 	f, err := os.Open(readDir)
 	if err != nil {
-		return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+		return &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
 	}
 	defer f.Close()
-	dirEntries := make(map[string]bool)
-	for {
+	for len(need) > 0 {
 		names, err := f.Readdirnames(256)
 		for _, name := range names {
-			if strings.HasSuffix(name, ".chi") {
-				dirEntries[name] = true
+			if _, ok := need[name]; ok {
+				checked[name] = true
+				delete(need, name)
+				if len(need) == 0 {
+					return nil
+				}
 			}
 		}
 		if err == io.EOF {
-			return dirEntries, nil
+			return nil
 		}
 		if err != nil {
-			return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+			return &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
 		}
 	}
+	return nil
+}
+
+func dirHasEntry(readDir, want string) (bool, error) {
+	checked := make(map[string]bool, 1)
+	if err := checkDirEntries(readDir, checked, []*Module{{Name: strings.TrimSuffix(want, ".chi")}}); err != nil {
+		return false, err
+	}
+	return checked[want], nil
 }
 
 func readModuleFile(path string) ([]byte, error) {
