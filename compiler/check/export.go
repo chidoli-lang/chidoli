@@ -1,0 +1,96 @@
+package check
+
+import (
+	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+)
+
+func (c *checker) exported(fn *ast.Function) bool {
+	return fn.Export != nil && fn.Name.File == c.syntax.Position().File
+}
+
+func exportSymbol(s string) bool {
+	switch s {
+	case "bcmp", "bzero", "clock_gettime", "memchr", "memcmp", "memcpy", "memmove", "memset", "snprintf", "sprintf", "sqrt", "sqrtf", "strcpy", "strlen", "trunc", "truncf", "write", "writev":
+		return false
+	}
+	return validSymbol(s) && !strings.HasPrefix(s, "_") && !strings.HasPrefix(s, "CHIDOLI_HEADER_")
+}
+
+// All externs reserve their names, even those in later modules (35.1).
+func (c *checker) checkExports(p *ast.Program) bool {
+	names := make(map[string]bool)
+	for _, d := range p.Decls {
+		if ext, ok := d.(*ast.Extern); ok {
+			names[string(ext.Symbol.Value)] = true
+		}
+	}
+	var start *ast.Export
+	var first *ast.Function
+	for _, d := range p.Decls {
+		e, line := d.(*ast.Export)
+		fn, function := d.(*ast.Function)
+		if function {
+			e = fn.Export
+		}
+		if e == nil {
+			continue
+		}
+		c.current = d
+		if function {
+			c.declared[d] = keyFor(fn.Name)
+		}
+		if e.Position().File != p.Position().File {
+			c.error(e.Position(), "E3012", "export outside the main module", "")
+			continue
+		}
+		if line {
+			if start != nil {
+				c.error(e.Position(), "E3013", "duplicate start line", "")
+			} else {
+				start = e
+			}
+		} else if first == nil {
+			first = fn
+		}
+		s := string(e.Symbol.Value)
+		if !exportSymbol(s) || names[s] {
+			c.error(e.Symbol.Position, "E3007", "invalid or repeated C export name", "")
+		}
+		names[s] = true
+	}
+	if start == nil && first != nil {
+		c.current = first
+		c.error(first.Position(), "E3013", "missing start line", "Add a line `export \"name_start\"`: C calls this function first, with memory and the size of the stack.")
+	} else if start != nil && first == nil {
+		c.current = start
+		c.error(start.Position(), "E3013", "missing exported function", "")
+	}
+	return start != nil || first != nil
+}
+
+func (c *checker) exportSignature(fn *ast.Function) {
+	b := c.function.body
+	if fn.Result != nil {
+		c.external(fn.Result, "", true)
+	}
+	for i := range fn.Params {
+		p := &fn.Params[i]
+		c.external(p.Type, p.Mode.Kind, false)
+		if b.types[p.Type] == arenaType {
+			if b.blockParam != nil {
+				c.error(p.Type.Position(), "E4037", "a world needs just one block", "")
+			} else {
+				b.blockParam = &p.Name
+			}
+		}
+	}
+	if t := b.types[fn.Result]; t != nil && t.poolStruct && b.blockParam == nil {
+		c.error(fn.Result.Position(), "E4037", "opening a world requires a mut Arena parameter", "")
+	}
+}
+
+func (c *checker) opening(fn *ast.Function) bool {
+	return c.exported(fn) && c.bodies[fn].blockParam != nil
+}

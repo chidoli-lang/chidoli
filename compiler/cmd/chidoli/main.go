@@ -397,6 +397,8 @@ func parseOptions(args []string) (options, error) {
 		arg := args[0]
 		args = args[1:]
 		switch {
+		case opts.command == "build" && arg == "--library":
+			return opts, errors.New("build --library is not yet implemented")
 		case opts.command == "run" && (arg == "--record" || arg == "--replay"):
 			if len(args) == 0 || args[0] == "" {
 				return opts, fmt.Errorf("missing path for %s", arg)

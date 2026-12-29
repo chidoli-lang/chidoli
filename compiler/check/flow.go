@@ -13,6 +13,7 @@ const stackBudget = 64 * 1024 * 1024
 // Body holds the facts for one check of a function body.
 type Body struct {
 	fn           *ast.Function
+	blockParam   *lexer.Token
 	expressions  []bodyExpression
 	bindings     map[*ast.Binding]bodyBinding
 	counters     map[*ast.For]*checkedType
@@ -169,6 +170,9 @@ func (c *checker) checkFlow(program *ast.Program) {
 			}
 			f.frameCost = 256 + 512*int64(len(body.attempts))
 			f.checkAttempts(c.resources, program)
+			if node := c.resources[n]; c.exported(n) && node != nil && node.distance != 0 {
+				f.errorWithHelp(n.Name.Position, "E5019", "exported function uses resources", "A stop runs no `defer`, so a resource opened here would stay open. Let C open it.")
+			}
 			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
@@ -189,7 +193,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 			if f.first != nil {
 				c.diagnostic.problems[n] = *f.first
 			}
-		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Import:
+		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Import, *ast.Export:
 		default:
 			panic("unexpected declaration")
 		}

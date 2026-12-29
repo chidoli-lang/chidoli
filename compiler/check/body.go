@@ -197,7 +197,11 @@ func (c *checker) statement(stmt ast.Stmt) {
 				result = unknown
 			}
 			if n.Value != nil {
+				if c.opening(c.function.body.fn) {
+					c.stmt.worldReturn = ungroup(n.Value)
+				}
 				c.useValue(n.Value, result)
+				c.stmt.worldReturn = nil
 			}
 		case "break", "continue": // Checked during flow analysis.
 		default:

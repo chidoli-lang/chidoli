@@ -17,6 +17,9 @@ import (
 func FuzzSourceToC(f *testing.F) {
 	fuzzseed.Add(f, "../../../tests", ".chi")
 	for _, source := range []string{
+		"export \"start\"\n@noalloc\npub export \"step\" fn step() {}\nfn main() {\n    step()\n}\n",
+		"export\n\"start\"\nexport \"f\" fn f[T]() {}\n",
+		"export \"a\"\nexport \"a\"\nexport \"write\" fn main() {}\n",
 		"",
 		"\xff",
 		"\x80",

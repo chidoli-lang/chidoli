@@ -17,9 +17,8 @@ func TestClearErrorText(t *testing.T) {
 		{"arity", f + inMain("let x = @f(1, 2)"), "E4007", "expected 1 argument, got 2 arguments", ""},
 		{"field", "struct Player {\n    health: i64\n}\n" + inMain("let p: Player = zeroed()\nprint(p.@heath)"), "E4005", "unknown field heath", "Did you mean `health`?"},
 		{"value swap", inMain("let count = 1\nprint(@cuont)"), "E3001", "undefined name cuont", "Did you mean `count`?"},
-		{"filled", arena + "        var xs = @alloc_filled(mut mem, 10, 0)" + end, "E4009", "cannot determine allocation type", "Write the type: `var xs: []i64 = alloc_filled(...)`."},
-		{"filled typed", arena + "        let value: i32 = 0\n        let xs = @alloc_filled(mut mem, 1, value)" + end, "E4009", "cannot determine allocation type", "Write the type: `let xs: []i32 = alloc_filled(...)`."},
 		{"map", arena + "        var m = @alloc_map(mut mem, 8)" + end, "E4009", "cannot determine allocation type", "Write the type: `var m: Map[K, V] = alloc_map(...)`."},
+		{"slice", arena + "        var xs = @alloc_zeroed(mut mem, 3)" + end, "E4009", "cannot determine allocation type", "Write the type: `var xs: []T = alloc_zeroed(...)`."},
 		{"discard", arena + "        var p: Pool[i64] = alloc_pool(mut mem, 1)\n        let h = insert(mut p, 0)\n        let result = 0\n        @remove(mut p, h)" + end, "E4017", "call result cannot be discarded", "Prefix the call with `let result_2 =` to bind its result."},
 		{"discard deferred", f + inMain("defer @f(1)"), "E4017", "call result cannot be discarded", ""},
 		{"discard filled", inMain("@filled(1)"), "E4017", "call result cannot be discarded", ""},
@@ -107,25 +106,15 @@ fn main() {}
 	}
 }
 
-func TestAllocationHelpWithInvalidElement(t *testing.T) {
+func TestFilledWithDoubtfulLength(t *testing.T) {
 	const src = `let n: i64 = missing
 
 fn main() {
     arena mem(64) {
         let v: [n]i64 = zeroed()
-        var xs = @alloc_filled(mut mem, 3, v)
+        var xs = alloc_filled(mut mem, 3, copy(v))
     }
 }
 `
-	source, at := marked(t, src)
-	_, d := analyzeAll(parse(t, source))
-	want := "Write the type: `var xs: []T = alloc_filled(...)`."
-	if d != nil {
-		for _, problem := range d.Rest {
-			if problem.Position == at && problem.Code == "E4009" && problem.Help == want {
-				return
-			}
-		}
-	}
-	t.Fatalf("got %+v, want E4009 at %v with help %q", d, at, want)
+	checkDiagnostics(t, src, "E3001@1:14")
 }

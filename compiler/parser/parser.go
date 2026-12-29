@@ -211,7 +211,7 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 			p.mark(p.next, Item)
 		}
 		public := p.accept("pub")
-		if noAlloc && !hasKind(p.peek().Kind, "fn", "extern") {
+		if noAlloc && !hasKind(p.peek().Kind, "fn", "extern", "export") {
 			p.expected("expected a function after @noalloc")
 		}
 		if public && p.peek().Kind == "let" {
@@ -219,8 +219,20 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 		}
 		var decl ast.Decl
 		switch p.peek().Kind {
-		case "fn":
-			fn := p.function()
+		case "fn", "export":
+			var export *ast.Export
+			if start := p.peek(); p.accept("export") {
+				symbol := p.expect(lexer.String)
+				if symbol.Line != start.Line {
+					fail(symbol, "E2006", "C name must be on the export line", "")
+				}
+				export = &ast.Export{At: ast.At(start.Position), Symbol: symbol}
+				if !public && !noAlloc && p.peek().Kind == lexer.NL {
+					decl = export
+					break
+				}
+			}
+			fn := p.function(export)
 			fn.NoAlloc = noAlloc
 			if noAlloc {
 				fn.DeclTokens++
@@ -266,11 +278,16 @@ func (p *parser) qualify(name lexer.Token) ast.Reference {
 	return ast.Reference{Text: name.Text, Position: name.Position}
 }
 
-func (p *parser) function() *ast.Function {
+func (p *parser) function(export *ast.Export) *ast.Function {
 	start := p.next
-	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
-	fn.TypeParams = p.typeParams()
-	fn.Params, fn.Result = p.signature(false)
+	fn := &ast.Function{At: ast.At(p.expect("fn").Position), Name: p.expect(lexer.Identifier), Export: export}
+	if export == nil {
+		fn.TypeParams = p.typeParams()
+	} else {
+		fn.At = export.At
+		start -= 2
+	}
+	fn.Params, fn.Result = p.signature(export != nil)
 	fn.HeadTokens = p.genericTokens(start, fn.TypeParams)
 	fn.ExprStart = p.exprCount
 	calls := p.callCount
