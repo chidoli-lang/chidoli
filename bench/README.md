@@ -18,9 +18,9 @@ Chidoli v0.3.0. Targets:
   unchecked C) at four code shifts, checks shifts and checksums, and prints a
   Markdown report; `-accept` runs five processes for D19 medians. Tests:
   `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
-  `align_test.go`.
+  `align_test.go`, `attempts_test.go`, `calls_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
-  linked C (`sprites_draw.c`), and `common.h`.
+  linked C (`sprites_draw.c`), library host (`calls_host.c`), and `common.h`.
 
 Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.

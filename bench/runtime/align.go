@@ -10,10 +10,12 @@ import (
 )
 
 const (
-	numPlaces      = 4
-	padBaseBytes   = 64
-	padStartSymbol = "chidoli_bench_pad"
-	padEndSymbol   = "chidoli_bench_pad_end"
+	numPlaces         = 4
+	padBaseBytes      = 64
+	padStartSymbol    = "chidoli_bench_pad"
+	padEndSymbol      = "chidoli_bench_pad_end"
+	libPadStartSymbol = "chidoli_bench_lib_pad"
+	libPadEndSymbol   = "chidoli_bench_lib_pad_end"
 )
 
 var (
@@ -27,13 +29,17 @@ type alignFiles struct {
 }
 
 func prepareAlignFiles(tmpDir, cc string, skipFiles ...string) (alignFiles, error) {
+	return prepareAlignFilesNamed(tmpDir, cc, "", padStartSymbol, padEndSymbol, skipFiles...)
+}
+
+func prepareAlignFilesNamed(tmpDir, cc, prefix, startSym, endSym string, skipFiles ...string) (alignFiles, error) {
 	var af alignFiles
 	for p, shift := range placeShifts {
-		hdr, err := writePadHeader(tmpDir, shift)
+		hdr, err := writePadHeaderNamed(tmpDir, prefix, shift, startSym, endSym)
 		if err != nil {
 			return af, err
 		}
-		wrapper, err := writeCCWrapper(tmpDir, cc, hdr, shift, skipFiles...)
+		wrapper, err := writeCCWrapperNamed(tmpDir, cc, prefix, hdr, shift, skipFiles...)
 		if err != nil {
 			return af, err
 		}
@@ -44,6 +50,10 @@ func prepareAlignFiles(tmpDir, cc string, skipFiles ...string) (alignFiles, erro
 }
 
 func padHeaderContent(shift int) (string, error) {
+	return padHeaderContentNamed(shift, padStartSymbol, padEndSymbol)
+}
+
+func padHeaderContentNamed(shift int, startSym, endSym string) (string, error) {
 	if shift < 0 || shift%4 != 0 {
 		return "", fmt.Errorf("invalid shift %d: must be a non-negative multiple of 4", shift)
 	}
@@ -54,25 +64,25 @@ func padHeaderContent(shift int) (string, error) {
 __asm__(
     ".text\n"
     ".p2align 6\n"
-    ".globl _chidoli_bench_pad\n"
-    "_chidoli_bench_pad:\n"
+    ".globl _%s\n"
+    "_%s:\n"
     ".rept %d\n"
     "nop\n"
     ".endr\n"
-    ".globl _chidoli_bench_pad_end\n"
-    "_chidoli_bench_pad_end:\n"
+    ".globl _%s\n"
+    "_%s:\n"
 );
 #elif defined(__x86_64__)
 __asm__(
     ".text\n"
     ".p2align 6\n"
-    ".globl _chidoli_bench_pad\n"
-    "_chidoli_bench_pad:\n"
+    ".globl _%s\n"
+    "_%s:\n"
     ".rept %d\n"
     "nop\n"
     ".endr\n"
-    ".globl _chidoli_bench_pad_end\n"
-    "_chidoli_bench_pad_end:\n"
+    ".globl _%s\n"
+    "_%s:\n"
 );
 #else
 #error "unsupported architecture for code alignment pad"
@@ -82,41 +92,54 @@ __asm__(
 __asm__(
     ".pushsection .text\n"
     ".p2align 6\n"
-    ".globl chidoli_bench_pad\n"
-    "chidoli_bench_pad:\n"
+    ".globl %s\n"
+    "%s:\n"
     ".rept %d\n"
     "nop\n"
     ".endr\n"
-    ".globl chidoli_bench_pad_end\n"
-    "chidoli_bench_pad_end:\n"
+    ".globl %s\n"
+    "%s:\n"
     ".popsection\n"
 );
 #elif defined(__x86_64__)
 __asm__(
     ".pushsection .text\n"
     ".p2align 6\n"
-    ".globl chidoli_bench_pad\n"
-    "chidoli_bench_pad:\n"
+    ".globl %s\n"
+    "%s:\n"
     ".rept %d\n"
     "nop\n"
     ".endr\n"
-    ".globl chidoli_bench_pad_end\n"
-    "chidoli_bench_pad_end:\n"
+    ".globl %s\n"
+    "%s:\n"
     ".popsection\n"
 );
 #else
 #error "unsupported architecture for code alignment pad"
 #endif
 #endif
-`, arm64Nops, x86Nops, arm64Nops, x86Nops), nil
+`,
+		startSym, startSym, arm64Nops, endSym, endSym,
+		startSym, startSym, x86Nops, endSym, endSym,
+		startSym, startSym, arm64Nops, endSym, endSym,
+		startSym, startSym, x86Nops, endSym, endSym,
+	), nil
 }
 
 func writePadHeader(dir string, shift int) (string, error) {
-	content, err := padHeaderContent(shift)
+	return writePadHeaderNamed(dir, "", shift, padStartSymbol, padEndSymbol)
+}
+
+func writePadHeaderNamed(dir, prefix string, shift int, startSym, endSym string) (string, error) {
+	content, err := padHeaderContentNamed(shift, startSym, endSym)
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, fmt.Sprintf("pad_%d.h", shift))
+	name := fmt.Sprintf("pad_%d.h", shift)
+	if prefix != "" {
+		name = fmt.Sprintf("%s_pad_%d.h", prefix, shift)
+	}
+	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}
@@ -128,6 +151,10 @@ func shQuote(s string) string {
 }
 
 func writeCCWrapper(dir, cc, padHeader string, shift int, skipFiles ...string) (string, error) {
+	return writeCCWrapperNamed(dir, cc, "", padHeader, shift, skipFiles...)
+}
+
+func writeCCWrapperNamed(dir, cc, prefix, padHeader string, shift int, skipFiles ...string) (string, error) {
 	var body strings.Builder
 	body.WriteString("#!/bin/sh\nhas_c=0\nfor arg in \"$@\"; do\n    case \"$arg\" in\n        *.c|-)\n")
 	if len(skipFiles) > 0 {
@@ -141,7 +168,11 @@ func writeCCWrapper(dir, cc, padHeader string, shift int, skipFiles ...string) (
 	body.WriteString("            has_c=1\n            break\n            ;;\n    esac\ndone\nif [ \"$has_c\" -eq 1 ]; then\n")
 	fmt.Fprintf(&body, "    exec %s -include %s \"$@\"\nfi\nexec %s \"$@\"\n",
 		shQuote(cc), shQuote(padHeader), shQuote(cc))
-	path := filepath.Join(dir, fmt.Sprintf("cc_pad_%d.sh", shift))
+	name := fmt.Sprintf("cc_pad_%d.sh", shift)
+	if prefix != "" {
+		name = fmt.Sprintf("cc_%s_pad_%d.sh", prefix, shift)
+	}
+	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(body.String()), 0o755); err != nil {
 		return "", err
 	}
@@ -185,20 +216,24 @@ func machoSymbolAddr(syms []macho.Symbol, name string) (uint64, error) {
 // end of the alignment pad in the same section, and verifies that mainName
 // exists in that section at or after the pad end.
 func elfShiftTarget(syms []elf.Symbol, mainName string) (string, uint64, error) {
+	return elfShiftTargetWithPad(syms, mainName, padStartSymbol, padEndSymbol)
+}
+
+func elfShiftTargetWithPad(syms []elf.Symbol, mainName, padStart, padEndSym string) (string, uint64, error) {
 	var padEnd elf.Symbol
 	foundPadEnd := false
 	for _, sym := range syms {
 		if sym.Section == elf.SHN_UNDEF {
 			continue
 		}
-		if sym.Name == padEndSymbol {
+		if sym.Name == padEndSym {
 			padEnd = sym
 			foundPadEnd = true
 			break
 		}
 	}
 	if !foundPadEnd {
-		return "", 0, fmt.Errorf("pad end symbol %q not found in ELF symbol table", padEndSymbol)
+		return "", 0, fmt.Errorf("pad end symbol %q not found in ELF symbol table", padEndSym)
 	}
 
 	var mainSym elf.Symbol
@@ -220,7 +255,7 @@ func elfShiftTarget(syms []elf.Symbol, mainName string) (string, uint64, error) 
 		return "", 0, fmt.Errorf("symbol %q is in section %d, expected pad section %d", mainName, mainSym.Section, padEnd.Section)
 	}
 	if mainSym.Value < padEnd.Value {
-		return "", 0, fmt.Errorf("symbol %q at 0x%x lies before pad end %q at 0x%x", mainName, mainSym.Value, padEndSymbol, padEnd.Value)
+		return "", 0, fmt.Errorf("symbol %q at 0x%x lies before pad end %q at 0x%x", mainName, mainSym.Value, padEndSym, padEnd.Value)
 	}
 
 	var first elf.Symbol
@@ -232,7 +267,7 @@ func elfShiftTarget(syms []elf.Symbol, mainName string) (string, uint64, error) 
 		if elf.ST_TYPE(sym.Info) != elf.STT_FUNC {
 			continue
 		}
-		if sym.Name == "" || sym.Name == padStartSymbol || sym.Name == padEndSymbol {
+		if sym.Name == "" || sym.Name == padStart || sym.Name == padEndSym {
 			continue
 		}
 		if sym.Value < padEnd.Value {
@@ -244,17 +279,36 @@ func elfShiftTarget(syms []elf.Symbol, mainName string) (string, uint64, error) 
 		}
 	}
 	if !foundFirst {
-		return "", 0, fmt.Errorf("no function symbol found at or after pad end %q (0x%x) in section %d", padEndSymbol, padEnd.Value, padEnd.Section)
+		return "", 0, fmt.Errorf("no function symbol found at or after pad end %q (0x%x) in section %d", padEndSym, padEnd.Value, padEnd.Section)
 	}
 	return first.Name, first.Value, nil
 }
 
 func shiftTargetAddr(binPath, mainName string) (string, uint64, error) {
+	return shiftTargetAddrWithPad(binPath, mainName, padStartSymbol, padEndSymbol, -1)
+}
+
+func shiftTargetAddrWithPad(binPath, mainName, padStart, padEnd string, wantShift int) (string, uint64, error) {
 	mf, mErr := macho.Open(binPath)
 	if mErr == nil {
 		defer mf.Close()
 		if mf.Symtab == nil {
 			return "", 0, fmt.Errorf("%s: missing Mach-O symbol table", filepath.Base(binPath))
+		}
+		if wantShift >= 0 {
+			startAddr, err := machoSymbolAddr(mf.Symtab.Syms, padStart)
+			if err != nil {
+				return "", 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
+			}
+			endAddr, err := machoSymbolAddr(mf.Symtab.Syms, padEnd)
+			if err != nil {
+				return "", 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
+			}
+			wantSize := uint64(padBaseBytes + wantShift)
+			if endAddr < startAddr || endAddr-startAddr != wantSize {
+				return "", 0, fmt.Errorf("%s: pad %q..%q has size %d, want %d",
+					filepath.Base(binPath), padStart, padEnd, endAddr-startAddr, wantSize)
+			}
 		}
 		addr, err := machoSymbolAddr(mf.Symtab.Syms, mainName)
 		if err != nil {
@@ -270,7 +324,7 @@ func shiftTargetAddr(binPath, mainName string) (string, uint64, error) {
 		if err != nil {
 			return "", 0, fmt.Errorf("%s: read ELF symbols: %w", filepath.Base(binPath), err)
 		}
-		name, addr, err := elfShiftTarget(syms, mainName)
+		name, addr, err := elfShiftTargetWithPad(syms, mainName, padStart, padEnd)
 		if err != nil {
 			return "", 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
 		}
@@ -342,22 +396,38 @@ func checkELFShiftSyms(places [numPlaces][]elf.Symbol, mainName string) error {
 	return checkShiftTargets(names, addrs)
 }
 
-func verifyWorkloadShifts(bins [3][numPlaces]string, workload string) error {
+func verifyWorkloadShifts(bins [3][numPlaces]string, w workloadSpec) error {
 	for v := 0; v < 3; v++ {
-		sym := versionSymbols[v]
-		var names [numPlaces]string
-		var addrs [numPlaces]uint64
-		for p := 0; p < numPlaces; p++ {
-			name, addr, err := shiftTargetAddr(bins[v][p], sym)
-			if err != nil {
-				return fmt.Errorf("%s (%s, shift +%d): %w", workload, versionNames[v], placeShifts[p], err)
+		if w.hostFile != "" {
+			if err := verifyBinSetShifts(bins[v], "bench_main", padStartSymbol, padEndSymbol, true); err != nil {
+				return fmt.Errorf("%s (%s host): %w", w.name, versionNames[v], err)
 			}
-			names[p] = name
-			addrs[p] = addr
+			if err := verifyBinSetShifts(bins[v], w.libSymbol, libPadStartSymbol, libPadEndSymbol, true); err != nil {
+				return fmt.Errorf("%s (%s library): %w", w.name, versionNames[v], err)
+			}
+			continue
 		}
-		if err := checkShiftTargets(names, addrs); err != nil {
-			return fmt.Errorf("%s (%s): %w", workload, versionNames[v], err)
+		if err := verifyBinSetShifts(bins[v], versionSymbols[v], padStartSymbol, padEndSymbol, false); err != nil {
+			return fmt.Errorf("%s (%s): %w", w.name, versionNames[v], err)
 		}
 	}
 	return nil
+}
+
+func verifyBinSetShifts(bins [numPlaces]string, sym, padStart, padEnd string, checkPadSize bool) error {
+	var names [numPlaces]string
+	var addrs [numPlaces]uint64
+	for p := 0; p < numPlaces; p++ {
+		wantShift := -1
+		if checkPadSize {
+			wantShift = placeShifts[p]
+		}
+		name, addr, err := shiftTargetAddrWithPad(bins[p], sym, padStart, padEnd, wantShift)
+		if err != nil {
+			return fmt.Errorf("shift +%d: %w", placeShifts[p], err)
+		}
+		names[p] = name
+		addrs[p] = addr
+	}
+	return checkShiftTargets(names, addrs)
 }

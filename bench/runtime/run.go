@@ -32,6 +32,8 @@ type workloadSpec struct {
 	targetChecked   float64
 	targetUnchecked float64
 	linkFile        string
+	hostFile        string
+	libSymbol       string
 }
 
 var defaultWorkloads = []workloadSpec{
@@ -51,6 +53,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 }
 
 type versionStats struct {
@@ -118,8 +121,138 @@ func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlace
 	if err != nil {
 		return bins, err
 	}
-	if err := verifyWorkloadShifts(bins, w.name); err != nil {
+	if err := verifyWorkloadShifts(bins, w); err != nil {
 		return bins, err
+	}
+	return bins, nil
+}
+
+func cCompileFlags() []string {
+	args := make([]string, 0, len(cFlags))
+	for _, f := range cFlags {
+		if f == "-lm" {
+			continue
+		}
+		args = append(args, f)
+	}
+	return args
+}
+
+func writeLibraryHeader(compilerBin, tmpDir, chiPath, headerName string) (string, error) {
+	cmd := exec.Command(compilerBin, "check", "--c-header", chiPath)
+	cmd.Dir = tmpDir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("check --c-header %s: %v\n%s", filepath.Base(chiPath), err, stderr.String())
+	}
+	hdrPath := filepath.Join(tmpDir, headerName)
+	if err := os.WriteFile(hdrPath, stdout.Bytes(), 0o644); err != nil {
+		return "", err
+	}
+	return hdrPath, nil
+}
+
+func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
+	var bins [3][numPlaces]string
+
+	chiName := w.name + ".chi"
+	chiRaw, err := workloadFS.ReadFile("workloads/" + chiName)
+	if err != nil {
+		return bins, err
+	}
+	chiPath := filepath.Join(tmpDir, chiName)
+	if err := os.WriteFile(chiPath, chiRaw, 0o644); err != nil {
+		return bins, err
+	}
+	if _, err := writeLibraryHeader(compilerBin, tmpDir, chiPath, w.name+".h"); err != nil {
+		return bins, err
+	}
+
+	hostRaw, err := workloadFS.ReadFile("workloads/" + w.hostFile)
+	if err != nil {
+		return bins, err
+	}
+	hostPatched, err := patchSource(hostRaw, true, w.count, w.warmup, w.measured)
+	if err != nil {
+		return bins, fmt.Errorf("%s: %w", w.hostFile, err)
+	}
+	hostPath := filepath.Join(tmpDir, w.hostFile)
+	if err := os.WriteFile(hostPath, hostPatched, 0o644); err != nil {
+		return bins, err
+	}
+
+	hostAF, err := prepareAlignFiles(tmpDir, cc)
+	if err != nil {
+		return bins, err
+	}
+	libAF, err := prepareAlignFilesNamed(tmpDir, cc, "lib", libPadStartSymbol, libPadEndSymbol)
+	if err != nil {
+		return bins, err
+	}
+
+	compileFlags := cCompileFlags()
+	var hostObjs [numPlaces]string
+	for p, shift := range placeShifts {
+		hostObj := filepath.Join(tmpDir, fmt.Sprintf("%s_host_p%d.o", w.name, shift))
+		args := append([]string{"-I", tmpDir, "-include", hostAF.padHeaders[p]}, compileFlags...)
+		args = append(args, "-c", hostPath, "-o", hostObj)
+		cmd := exec.Command(cc, args...)
+		cmd.Dir = tmpDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return bins, fmt.Errorf("compile %s (shift +%d): %v\n%s", w.hostFile, shift, err, out)
+		}
+		hostObjs[p] = hostObj
+	}
+
+	libFiles := [3]struct {
+		srcName string
+		outName string
+		isC     bool
+	}{
+		{chiName, w.name + "_chi", false},
+		{w.name + "_checked.c", w.name + "_checked", true},
+		{w.name + "_unchecked.c", w.name + "_unchecked", true},
+	}
+	for i, f := range libFiles {
+		srcPath := chiPath
+		if f.isC {
+			raw, err := workloadFS.ReadFile("workloads/" + f.srcName)
+			if err != nil {
+				return bins, err
+			}
+			srcPath = filepath.Join(tmpDir, f.srcName)
+			if err := os.WriteFile(srcPath, raw, 0o644); err != nil {
+				return bins, err
+			}
+		}
+		for p, shift := range placeShifts {
+			libObj := filepath.Join(tmpDir, fmt.Sprintf("%s_lib_p%d.o", f.outName, shift))
+			var cmd *exec.Cmd
+			if f.isC {
+				args := append([]string{"-I", tmpDir, "-include", libAF.padHeaders[p]}, compileFlags...)
+				args = append(args, "-c", srcPath, "-o", libObj)
+				cmd = exec.Command(cc, args...)
+			} else {
+				cmd = exec.Command(compilerBin, chidoliLibraryArgs(srcPath, libObj)...)
+				cmd.Env = withEnv(os.Environ(), "CC", libAF.ccWrappers[p])
+			}
+			cmd.Dir = tmpDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return bins, fmt.Errorf("build %s (shift +%d): %v\n%s", f.srcName, shift, err, out)
+			}
+
+			outPath := filepath.Join(tmpDir, fmt.Sprintf("%s_p%d", f.outName, shift))
+			linkArgs := append([]string{}, cFlags...)
+			linkArgs = append(linkArgs, "-o", outPath, hostObjs[p], libObj)
+			linkCmd := exec.Command(cc, linkArgs...)
+			linkCmd.Dir = tmpDir
+			if out, err := linkCmd.CombinedOutput(); err != nil {
+				return bins, fmt.Errorf("link %s (shift +%d): %v\n%s", f.outName, shift, err, out)
+			}
+			bins[i][p] = outPath
+		}
 	}
 	return bins, nil
 }
@@ -154,6 +287,9 @@ func prepareLinkFile(cc, tmpDir, linkFile string) (string, string, error) {
 }
 
 func buildWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
+	if w.hostFile != "" {
+		return buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir, w)
+	}
 	var bins [3][numPlaces]string
 	linkPath, linkObj, err := prepareLinkFile(cc, tmpDir, w.linkFile)
 	if err != nil {
@@ -342,6 +478,10 @@ func percentileNs(sorted []int64, p float64) float64 {
 // scratch, never from a stored result.
 func chidoliBuildArgs(srcPath, outPath string) []string {
 	return []string{"build", srcPath, "-o", outPath, "--no-cache"}
+}
+
+func chidoliLibraryArgs(srcPath, outPath string) []string {
+	return []string{"build", "--library", srcPath, "-o", outPath, "--no-cache"}
 }
 
 // runOrder returns the order in which step (repetition*numPlaces + place)
