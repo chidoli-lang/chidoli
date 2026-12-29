@@ -2,6 +2,7 @@ package tests
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -26,14 +27,34 @@ type librarySource struct {
 	allowedExterns []string
 }
 
+type cSource struct {
+	fileName string
+	src      string
+}
+
 type libraryCallCase struct {
 	name       string
 	libs       []librarySource
 	cSrc       string
+	extraC     []cSource
 	wantStdout string
 	wantStops  []expectedError
 	stopBase   string // base filename for checkStopDiagnostics when wantStops is non-empty
 	wantExit   int
+	// needsPthread adds -pthread when compiling and linking main.c.
+	needsPthread bool
+	// noSanitize omits the case from the sanitizer build (R0401, the 35.6
+	// example, and stack-pattern measurements of 14.7 and 35.12).
+	noSanitize bool
+	// sanWantStdout and sanWantStops, when set, replace wantStdout and
+	// wantStops in the AddressSanitizer build (where CHIDOLI_SANITIZED omits
+	// R0401 per 14.7).
+	sanWantStdout string
+	sanWantStops  []expectedError
+	// allowNoCommaLocale generates a comma-decimal locale on Linux with
+	// localedef if none is installed, fails on Linux CI if none can be had,
+	// and logs an omission elsewhere.
+	allowNoCommaLocale bool
 }
 
 // allowedLibraryCSymbols is the list of C library names that 35.1 and 35.4
@@ -47,16 +68,18 @@ var allowedLibraryCSymbols = map[string]bool{
 	"memcpy":        true,
 	"memmove":       true,
 	"memset":        true,
-	"snprintf":      true,
-	"sprintf":       true,
-	"sqrt":          true,
-	"sqrtf":         true,
-	"strcpy":        true,
-	"strlen":        true,
-	"trunc":         true,
-	"truncf":        true,
-	"write":         true,
-	"writev":        true,
+	// Clang on macOS makes calls of it from loops that fill a slice.
+	"memset_pattern16": true,
+	"snprintf":         true,
+	"sprintf":          true,
+	"sqrt":             true,
+	"sqrtf":            true,
+	"strcpy":           true,
+	"strlen":           true,
+	"trunc":            true,
+	"truncf":           true,
+	"write":            true,
+	"writev":           true,
 }
 
 func checkObjectSymbols(r testRunner, dir, objName string, wantDefined, allowedExterns []string) error {
@@ -103,6 +126,45 @@ func checkObjectSymbols(r testRunner, dir, objName string, wantDefined, allowedE
 	return nil
 }
 
+func runProgramCheckingLocale(t *testing.T, r testRunner, listed bool, label, dir string, env []string, tc libraryCallCase) (execResult, bool) {
+	t.Helper()
+	progPath := filepath.Join(dir, "prog")
+	runRes := r.execCmdEnv(dir, env, progPath)
+	if err := r.checkExecOK(runRes, tc.wantExit, label, nil); err != nil {
+		failListed(t, listed, err)
+		return runRes, false
+	}
+	if !tc.allowNoCommaLocale || runRes.stdout != "NO_COMMA_LOCALE\n" {
+		return runRes, true
+	}
+	if runtime.GOOS == "linux" {
+		if localedef, err := exec.LookPath("localedef"); err == nil {
+			locDir := filepath.Join(dir, "loc")
+			if err := os.MkdirAll(locDir, 0o755); err == nil {
+				genRes := r.execCmd(dir, localedef, "-i", "de_DE", "-f", "UTF-8", filepath.Join(locDir, "de_DE.UTF-8"))
+				if genRes.startErr == nil && !genRes.timedOut && genRes.exitCode == 0 {
+					locEnv := append([]string(nil), env...)
+					locEnv = append(locEnv, "LOCPATH="+locDir)
+					runRes = r.execCmdEnv(dir, locEnv, progPath)
+					if err := r.checkExecOK(runRes, tc.wantExit, label+" (LOCPATH)", nil); err != nil {
+						failListed(t, listed, err)
+						return runRes, false
+					}
+					if runRes.stdout != "NO_COMMA_LOCALE\n" {
+						return runRes, true
+					}
+				}
+			}
+		}
+	}
+	if isLinuxCI() {
+		failListed(t, listed, fmt.Errorf("%s: no locale with comma decimal point available on Linux CI", label))
+		return runRes, false
+	}
+	t.Log("no locale with comma decimal point installed; leaving out comma-locale check")
+	return runRes, false
+}
+
 func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, tc libraryCallCase) {
 	t.Helper()
 	dir := t.TempDir()
@@ -144,7 +206,15 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 	}
 
 	writeCLIFile(t, filepath.Join(dir, "main.c"), tc.cSrc)
-	ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "main.c"}
+	ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+	if tc.needsPthread {
+		ccArgs = append(ccArgs, "-pthread")
+	}
+	ccArgs = append(ccArgs, "main.c")
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+		ccArgs = append(ccArgs, ec.fileName)
+	}
 	ccArgs = append(ccArgs, objPaths...)
 	ccArgs = append(ccArgs, "-lm", "-o", "prog")
 	ccRes := r.execCmd(dir, cc.path, ccArgs...)
@@ -153,9 +223,8 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 		return
 	}
 
-	runRes := r.execCmd(dir, filepath.Join(dir, "prog"))
-	if err := r.checkExecOK(runRes, tc.wantExit, "prog ("+cc.name+")", nil); err != nil {
-		failListed(t, listed, err)
+	runRes, ok := runProgramCheckingLocale(t, r, listed, "prog ("+cc.name+")", dir, nil, tc)
+	if !ok {
 		return
 	}
 	if runRes.stdout != tc.wantStdout {
@@ -173,6 +242,198 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 		base = tc.libs[0].fileName
 	}
 	failListed(t, listed, checkStopDiagnostics(runRes.stderr, base, tc.wantStops))
+}
+
+// librarySanitizeCCFlags returns the C compiler flags of rules 35.10 and 14.9
+// (sharing the common flags with asanCCFlags) plus UndefinedBehaviorSanitizer
+// and object-file flags (-pthread -c -fPIC).
+func librarySanitizeCCFlags(ccName, goos, goarch string) ([]string, error) {
+	var kind ccKind
+	switch ccName {
+	case "clang":
+		kind = ccClang
+	case "gcc":
+		kind = ccGCC
+	default:
+		return nil, fmt.Errorf("unknown C compiler %q for library sanitizer flags (35.10)", ccName)
+	}
+	flags, err := asanCCFlags(kind, goos, goarch)
+	if err != nil {
+		return nil, err
+	}
+	flags = append(flags,
+		"-pthread", "-c", "-fPIC",
+		"-fsanitize=undefined,float-cast-overflow",
+		"-fno-sanitize-recover=all",
+	)
+	return flags, nil
+}
+
+// sanThreadRunnerC runs the test program's body (compiled with
+// -Dmain=chidoli_test_main) on a thread with the 8 GiB stack of 14.7 (35.10).
+const sanThreadRunnerC = `#include <pthread.h>
+#include <stddef.h>
+
+int chidoli_test_main(void);
+
+struct chidoli_san_ctx {
+    int rc;
+};
+
+static void *chidoli_san_entry(void *arg) {
+    struct chidoli_san_ctx *ctx = (struct chidoli_san_ctx *)arg;
+    ctx->rc = chidoli_test_main();
+    return NULL;
+}
+
+int main(void) {
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        return 2;
+    }
+    if (pthread_attr_setstacksize(&attr, (size_t)8 * 1024 * 1024 * 1024) != 0) {
+        pthread_attr_destroy(&attr);
+        return 2;
+    }
+    struct chidoli_san_ctx ctx;
+    ctx.rc = 2;
+    pthread_t th;
+    if (pthread_create(&th, &attr, chidoli_san_entry, &ctx) != 0) {
+        pthread_attr_destroy(&attr);
+        return 2;
+    }
+    pthread_join(th, NULL);
+    pthread_attr_destroy(&attr);
+    return ctx.rc;
+}
+`
+
+func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc detectedCC, tc libraryCallCase) {
+	t.Helper()
+	dir := t.TempDir()
+	ccEnv := []string{"CC=" + cc.path}
+	sanFlags, err := librarySanitizeCCFlags(cc.name, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		failListed(t, listed, err)
+		return
+	}
+	var objPaths []string
+
+	for _, lib := range tc.libs {
+		writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
+		stem := strings.TrimSuffix(lib.fileName, ".chi")
+		cName := stem + ".emit.c"
+		objName := stem + ".san.o"
+		args := append([]string{"build", "--library", "--emit-c", cName}, lib.buildArgs...)
+		args = append(args, lib.fileName)
+		buildRes := r.execCmdEnv(dir, ccEnv, r.bin, args...)
+		if err := r.checkBuildOK(buildRes, "build --library --emit-c ("+cc.name+")", lib.fileName); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+
+		hdrRes := r.execCmd(dir, r.bin, "check", "--c-header", lib.fileName)
+		if err := r.checkExecOK(hdrRes, 0, "check --c-header", nil); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+		if hdrRes.stderr != "" {
+			failListed(t, listed, fmt.Errorf("check --c-header %s wrote stderr: %q", lib.fileName, hdrRes.stderr))
+			return
+		}
+		writeCLIFile(t, filepath.Join(dir, lib.headerName), hdrRes.stdout)
+
+		cCompileArgs := append([]string(nil), sanFlags...)
+		cCompileArgs = append(cCompileArgs, cName, "-o", objName)
+		cRes := r.execCmd(dir, cc.path, cCompileArgs...)
+		if err := r.checkBuildOK(cRes, cc.name+" sanitize "+cName, cName); err != nil {
+			failListed(t, listed, err)
+			return
+		}
+		objPaths = append(objPaths, objName)
+	}
+
+	writeCLIFile(t, filepath.Join(dir, "main.c"), tc.cSrc)
+	writeCLIFile(t, filepath.Join(dir, "san_runner.c"), sanThreadRunnerC)
+	mainCompileArgs := []string{
+		"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+		"-fsanitize=address,undefined,float-cast-overflow",
+		"-fno-sanitize-recover=all",
+		"-DCHIDOLI_SANITIZED=1",
+		"-Dmain=chidoli_test_main",
+		"-c", "main.c", "-o", "main.san.o",
+	}
+	if mainRes := r.execCmd(dir, cc.path, mainCompileArgs...); r.checkBuildOK(mainRes, cc.name+" sanitize main.c", "main.c") != nil {
+		failListed(t, listed, r.checkBuildOK(mainRes, cc.name+" sanitize main.c", "main.c"))
+		return
+	}
+	extraObjs := make([]string, 0, len(tc.extraC))
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+		ecObj := strings.TrimSuffix(ec.fileName, ".c") + ".san.o"
+		ecArgs := []string{
+			"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+			"-fsanitize=address,undefined,float-cast-overflow",
+			"-fno-sanitize-recover=all",
+			"-DCHIDOLI_SANITIZED=1",
+			"-c", ec.fileName, "-o", ecObj,
+		}
+		if ecRes := r.execCmd(dir, cc.path, ecArgs...); r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName) != nil {
+			failListed(t, listed, r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName))
+			return
+		}
+		extraObjs = append(extraObjs, ecObj)
+	}
+	ccArgs := []string{
+		"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+		"-fsanitize=address,undefined,float-cast-overflow",
+		"-fno-sanitize-recover=all",
+		"san_runner.c", "main.san.o",
+	}
+	ccArgs = append(ccArgs, extraObjs...)
+	ccArgs = append(ccArgs, objPaths...)
+	ccArgs = append(ccArgs, "-lm", "-o", "prog")
+	ccRes := r.execCmd(dir, cc.path, ccArgs...)
+	if err := r.checkBuildOK(ccRes, cc.name+" sanitize link", "san_runner.c"); err != nil {
+		failListed(t, listed, err)
+		return
+	}
+
+	asanOpt := "detect_leaks=0:halt_on_error=1:abort_on_error=0"
+	if cur := os.Getenv("ASAN_OPTIONS"); cur != "" {
+		asanOpt = cur + ":" + asanOpt
+	}
+	sanEnv := []string{
+		"UBSAN_OPTIONS=halt_on_error=1:exitcode=102:abort_on_error=0",
+		"ASAN_OPTIONS=" + asanOpt,
+	}
+	runRes, ok := runProgramCheckingLocale(t, r, listed, "prog sanitize ("+cc.name+")", dir, sanEnv, tc)
+	if !ok {
+		return
+	}
+	wantStdout := tc.wantStdout
+	if tc.sanWantStdout != "" {
+		wantStdout = tc.sanWantStdout
+	}
+	if runRes.stdout != wantStdout {
+		failListed(t, listed, fmt.Errorf("%s sanitize stdout mismatch:\n%s", cc.name, diffOutput(wantStdout, runRes.stdout)))
+		return
+	}
+	wantStops := tc.wantStops
+	if tc.sanWantStops != nil {
+		wantStops = tc.sanWantStops
+	}
+	if len(wantStops) == 0 {
+		if runRes.stderr != "" {
+			failListed(t, listed, fmt.Errorf("%s sanitize expected empty stderr, got %q", cc.name, runRes.stderr))
+		}
+		return
+	}
+	base := tc.stopBase
+	if base == "" {
+		base = tc.libs[0].fileName
+	}
+	failListed(t, listed, checkStopDiagnostics(runRes.stderr, base, wantStops))
 }
 
 var libraryCallCases = []libraryCallCase{
@@ -322,7 +583,7 @@ int main(void) {
 					"ty_u8", "ty_u16", "ty_u32", "ty_u64",
 					"ty_f32", "ty_f64", "ty_bool",
 					"ty_compound", "ty_div", "ty_sum127",
-					"ty_print_f64", "ty_clock",
+					"ty_print_f64", "ty_clock", "ty_fill",
 				},
 				chiSrc: `type Meters = distinct f32
 
@@ -573,6 +834,12 @@ export "ty_print_f64" fn print_f64(v: f64) {
 export "ty_clock" fn real_clock() -> i64 {
     return clock_ns()
 }
+
+export "ty_fill" fn fill(xs: mut []i64) {
+    for i in 0..xs.len {
+        xs[i] = 1234567
+    }
+}
 `,
 				handHeader: `#ifndef CHIDOLI_HEADER_ty_start
 #define CHIDOLI_HEADER_ty_start
@@ -619,6 +886,7 @@ int32_t ty_div(int64_t a, int64_t b, int64_t *result_);
 int32_t ty_sum127(int64_t p1, int64_t p2, int64_t p3, int64_t p4, int64_t p5, int64_t p6, int64_t p7, int64_t p8, int64_t p9, int64_t p10, int64_t p11, int64_t p12, int64_t p13, int64_t p14, int64_t p15, int64_t p16, int64_t p17, int64_t p18, int64_t p19, int64_t p20, int64_t p21, int64_t p22, int64_t p23, int64_t p24, int64_t p25, int64_t p26, int64_t p27, int64_t p28, int64_t p29, int64_t p30, int64_t p31, int64_t p32, int64_t p33, int64_t p34, int64_t p35, int64_t p36, int64_t p37, int64_t p38, int64_t p39, int64_t p40, int64_t p41, int64_t p42, int64_t p43, int64_t p44, int64_t p45, int64_t p46, int64_t p47, int64_t p48, int64_t p49, int64_t p50, int64_t p51, int64_t p52, int64_t p53, int64_t p54, int64_t p55, int64_t p56, int64_t p57, int64_t p58, int64_t p59, int64_t p60, int64_t p61, int64_t p62, int64_t p63, int64_t p64, int64_t p65, int64_t p66, int64_t p67, int64_t p68, int64_t p69, int64_t p70, int64_t p71, int64_t p72, int64_t p73, int64_t p74, int64_t p75, int64_t p76, int64_t p77, int64_t p78, int64_t p79, int64_t p80, int64_t p81, int64_t p82, int64_t p83, int64_t p84, int64_t p85, int64_t p86, int64_t p87, int64_t p88, int64_t p89, int64_t p90, int64_t p91, int64_t p92, int64_t p93, int64_t p94, int64_t p95, int64_t p96, int64_t p97, int64_t p98, int64_t p99, int64_t p100, int64_t p101, int64_t p102, int64_t p103, int64_t p104, int64_t p105, int64_t p106, int64_t p107, int64_t p108, int64_t p109, int64_t p110, int64_t p111, int64_t p112, int64_t p113, int64_t p114, int64_t p115, int64_t p116, int64_t p117, int64_t p118, int64_t p119, int64_t p120, int64_t p121, int64_t p122, int64_t p123, int64_t p124, int64_t p125, int64_t p126, int64_t p127, int64_t *result_);
 int32_t ty_print_f64(double v);
 int32_t ty_clock(int64_t *result_);
+int32_t ty_fill(int64_t *xs, int64_t xs_len_);
 #endif
 `,
 			},
@@ -751,6 +1019,15 @@ int main(void) {
     printf("%d %d %d %d\n", (int)rc1, (int)rc2, (int)rc3,
            t2 >= t1 && !(t1 == 0 && t2 == 1000));
 
+    // A loop that a C compiler can make a call of memset_pattern16 (35.1, 35.4).
+    int64_t filled[40] = {0};
+    rc1 = ty_fill(filled, 39);
+    int64_t right = 0;
+    for (int i = 0; i < 39; ++i) {
+        right += filled[i] == 1234567;
+    }
+    printf("%d %" PRId64 " %" PRId64 "\n", (int)rc1, right, filled[39]);
+
     free(b2);
     free(b1);
     return 0;
@@ -768,7 +1045,8 @@ int main(void) {
 			"0 690880\n" +
 			"102 777 0 5\n" +
 			"1.5\n" +
-			"0 0 0 1\n",
+			"0 0 0 1\n" +
+			"0 39 0\n",
 		wantStops: []expectedError{
 			{code: "R0102", line: 101, column: 14},
 		},
@@ -789,13 +1067,18 @@ int main(void) {
 				headerName: "refuse.h",
 				wantDefined: []string{
 					"ref_start", "ref_open", "ref_push", "ref_count",
-					"ref_reenter", "ref_i64_pair", "ref_u8_slices",
+					"ref_reenter", "ref_i64_pair", "ref_pair", "ref_u8_slices",
 					"ref_i32_slices", "ref_two_refs", "ref_str_and_mut",
 					"ref_order_str_i64",
 				},
 				allowedExterns: []string{"ext_reenter"},
 				chiSrc: `struct W {
     p: Pool[i64]
+}
+
+struct Pair {
+    a: i32
+    b: i32
 }
 
 extern "ext_reenter" fn ext_reenter(mode: i32) -> i32
@@ -822,6 +1105,12 @@ export "ref_reenter" fn do_reenter(mode: i32) -> i32 {
 export "ref_i64_pair" fn i64_pair(a: ref i64, b: mut i64) -> i64 {
     b += a
     return b
+}
+
+export "ref_pair" fn pair_fn(a: ref Pair, b: mut Pair) -> i32 {
+    b.a += a.a
+    b.b += a.b
+    return b.a + b.b
 }
 
 export "ref_u8_slices" fn u8_slices(a: ref []u8, b: mut []u8) -> i64 {
@@ -858,6 +1147,10 @@ export "ref_order_str_i64" fn order_str_i64(s: ref str, x: ref i64) -> i64 {
 #include <stdbool.h>
 #include <stdint.h>
 struct W;
+struct Pair {
+    int32_t a;
+    int32_t b;
+};
 int32_t ext_reenter(int32_t mode);
 int32_t ref_start(void *memory, int64_t memory_len_, int64_t stack);
 int32_t ref_open(void *mem, int64_t mem_len_, int64_t cap, struct W **result_);
@@ -865,6 +1158,7 @@ int32_t ref_push(struct W *w, int64_t v, int64_t *result_);
 int32_t ref_count(const struct W *w, int64_t *result_);
 int32_t ref_reenter(int32_t mode, int32_t *result_);
 int32_t ref_i64_pair(const int64_t *a, int64_t *b, int64_t *result_);
+int32_t ref_pair(const struct Pair *a, struct Pair *b, int32_t *result_);
 int32_t ref_u8_slices(const uint8_t *a, int64_t a_len_, uint8_t *b, int64_t b_len_, int64_t *result_);
 int32_t ref_i32_slices(const int32_t *a, int64_t a_len_, int32_t *b, int64_t b_len_, int64_t *result_);
 int32_t ref_two_refs(const int32_t *a, int64_t a_len_, const int32_t *b, int64_t b_len_, int64_t *result_);
@@ -947,18 +1241,44 @@ int main(void) {
     // ref/mut i64 and result i64*.
     int64_t *bad_i64_align = (int64_t *)((uintptr_t)&vals[0] + 4);
     int64_t *high_i64 = (int64_t *)(uintptr_t)(~(uintptr_t)0 - 7);
+    int64_t *just_in_i64 = (int64_t *)(uintptr_t)(~(uintptr_t)0 - 15);
     a[0] = ref_i64_pair(NULL, &vals[1], &r);
     a[1] = ref_i64_pair(bad_i64_align, &vals[1], &r);
     a[2] = ref_i64_pair(high_i64, &vals[1], &r);
-    a[3] = ref_i64_pair(&vals[0], &vals[1], NULL);
-    a[4] = ref_i64_pair(&vals[0], &vals[1], bad_i64_align);
-    a[5] = ref_i64_pair(&vals[0], &vals[1], high_i64);
-    printf("i64_ref: %d %d %d %d %d %d\n",
-           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5]);
-    // Nothing changed on refusal.
-    printf("sentinels: %" PRId64 " %" PRId64 "\n", vals[1], r);
+    a[3] = ref_i64_pair(just_in_i64, &vals[1], NULL);
+    a[4] = ref_i64_pair(&vals[0], NULL, &r);
+    a[5] = ref_i64_pair(&vals[0], bad_i64_align, &r);
+    a[6] = ref_i64_pair(&vals[0], high_i64, &r);
+    a[7] = ref_i64_pair(&vals[0], just_in_i64, NULL);
+    a[8] = ref_i64_pair(&vals[0], &vals[1], NULL);
+    a[9] = ref_i64_pair(&vals[0], &vals[1], bad_i64_align);
+    a[10] = ref_i64_pair(&vals[0], &vals[1], high_i64);
+    printf("i64_ref: %d %d %d %d %d %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8], (int)a[9], (int)a[10]);
 
-    // Slices []i32 (elem size 4, align 4).
+    // ref/mut C value (struct Pair, size 8, align 4).
+    struct Pair pairs[2] = {{1, 2}, {3, 4}};
+    int32_t pr32 = 333;
+    struct Pair *bad_pair_align = (struct Pair *)((uintptr_t)&pairs[0] + 2);
+    struct Pair *high_pair = (struct Pair *)(uintptr_t)(~(uintptr_t)0 - 7);
+    struct Pair *just_in_pair = (struct Pair *)(uintptr_t)(~(uintptr_t)0 - 11);
+    a[0] = ref_pair(NULL, &pairs[1], &pr32);
+    a[1] = ref_pair(bad_pair_align, &pairs[1], &pr32);
+    a[2] = ref_pair(high_pair, &pairs[1], &pr32);
+    a[3] = ref_pair(just_in_pair, &pairs[1], NULL);
+    a[4] = ref_pair(&pairs[0], NULL, &pr32);
+    a[5] = ref_pair(&pairs[0], bad_pair_align, &pr32);
+    a[6] = ref_pair(&pairs[0], high_pair, &pr32);
+    a[7] = ref_pair(&pairs[0], just_in_pair, NULL);
+    printf("pair_ref: %d %d %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3],
+           (int)a[4], (int)a[5], (int)a[6], (int)a[7]);
+    // Nothing changed on refusal.
+    printf("sentinels: %" PRId64 " %" PRId64 " %" PRId32 " %" PRId32 " %" PRId32 "\n",
+           vals[1], r, pairs[1].a, pairs[1].b, pr32);
+
+    // Slices ref []i32 and mut []i32 (elem size 4, align 4).
     int32_t *bad_i32_align = (int32_t *)((uintptr_t)&i32s[0] + 2);
     int32_t *high_i32 = (int32_t *)(uintptr_t)(~(uintptr_t)0 - 3);
     int32_t *just_in_i32 = (int32_t *)(uintptr_t)(~(uintptr_t)0 - 7);
@@ -972,6 +1292,18 @@ int main(void) {
     a[7] = ref_i32_slices(high_i32, 1, NULL, 0, &r);
     a[8] = ref_i32_slices(just_in_i32, 1, NULL, 0, NULL);
     printf("slice_ref: %d %d %d %d %d %d %d %d %d\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
+           (int)a[5], (int)a[6], (int)a[7], (int)a[8]);
+    a[0] = ref_i32_slices(NULL, 0, i32s, -1, &r);
+    a[1] = ref_i32_slices(NULL, 0, i32s, 268435457, &r);
+    a[2] = ref_i32_slices(NULL, 0, i32s, 268435456, NULL);
+    a[3] = ref_i32_slices(NULL, 0, NULL, 1, &r);
+    a[4] = ref_i32_slices(NULL, 0, NULL, 0, &r);
+    a[5] = ref_i32_slices(NULL, 0, bad_i32_align, 1, &r);
+    a[6] = ref_i32_slices(NULL, 0, bad_i32_align, 0, &r);
+    a[7] = ref_i32_slices(NULL, 0, high_i32, 1, &r);
+    a[8] = ref_i32_slices(NULL, 0, just_in_i32, 1, NULL);
+    printf("slice_mut: %d %d %d %d %d %d %d %d %d\n",
            (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4],
            (int)a[5], (int)a[6], (int)a[7], (int)a[8]);
 
@@ -1086,9 +1418,11 @@ int main(void) {
 			"start_ref: -4 -4 -4 -8 -8 -3 -3 -3 -8 -4 -3\n" +
 			"still_pre: -2 0\n" +
 			"reenter: 0 -1 0 -1\n" +
-			"i64_ref: -3 -3 -4 -3 -3 -4\n" +
-			"sentinels: 111 222\n" +
+			"i64_ref: -3 -3 -4 -3 -3 -3 -4 -3 -3 -3 -4\n" +
+			"pair_ref: -3 -3 -4 -3 -3 -3 -4 -3\n" +
+			"sentinels: 111 222 3 4 333\n" +
 			"slice_ref: -4 -4 -3 -3 0 -3 -3 -4 -3\n" +
+			"slice_mut: -4 -4 -3 -3 0 -3 -3 -4 -3\n" +
 			"str_ref: -4 -4 -3 0 -4 -5 -5 -5 0 0 0\n" +
 			"blk_ref: -4 -4 -4 -3 -3 -3 -3 -3 0 1\n" +
 			"w_ref: -3 -3 -4 -7\n" +
@@ -1105,8 +1439,10 @@ int main(void) {
 	},
 
 	// Case 4: Rule 35.6 (exact example: 66,915 / 66,916 and depths 711 / 712).
+	// Not run with AddressSanitizer (14.7, 35.12).
 	{
-		name: "start_stack_example_35_6",
+		name:       "start_stack_example_35_6",
+		noSanitize: true,
 		libs: []librarySource{
 			{
 				fileName:    "demo.chi",
@@ -1558,7 +1894,8 @@ int main(void) {
 				wantDefined: []string{
 					"st_start", "st_open", "st_ping", "st_trigger", "st_caught",
 					"st_arena_stop", "st_arena_ok", "st_print_world",
-					"st_print_attempt", "st_after",
+					"st_open_print", "st_print_attempt", "st_print_nested",
+					"st_after",
 				},
 				chiSrc: `struct State {
     p: Pool[i64]
@@ -1577,9 +1914,28 @@ fn fail_div(x: mut i64) -> i64 {
     return 1 / z
 }
 
-fn do_print() -> i64 {
+fn do_print(x: mut i64) -> i64 {
+    x = 44
     print(1)
     return 1
+}
+
+fn inner_print(x: mut i64) -> i64 {
+    x = 99
+    print(1)
+    return 1
+}
+
+fn outer_print(a2: mut Arena, x: mut i64) -> i64 {
+    x = 88
+    match attempt(mut a2, inner_print(mut x)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return stop.code
+        }
+    }
 }
 
 export "st_start"
@@ -1716,14 +2072,35 @@ export "st_print_world" fn print_world(s: mut State, x: mut i64) -> i64 {
     return 1
 }
 
-export "st_print_attempt" fn print_attempt() -> i64 {
+export "st_open_print" fn open_print(mem: mut Arena, cap: i64, x: mut i64) -> State {
+    x = 66
+    print(1)
+    return State{p: alloc_pool(mut mem, cap)}
+}
+
+export "st_print_attempt" fn print_attempt(x: mut i64) -> i64 {
     arena a(64) {
-        match attempt(mut a, do_print()) {
+        match attempt(mut a, do_print(mut x)) {
             Ok(v) {
                 return v
             }
             Err(stop) {
                 return stop.code
+            }
+        }
+    }
+}
+
+export "st_print_nested" fn print_nested(x: mut i64) -> i64 {
+    arena a1(64) {
+        arena a2(64) {
+            match attempt(mut a1, outer_print(mut a2, mut x)) {
+                Ok(v) {
+                    return v
+                }
+                Err(stop) {
+                    return stop.code
+                }
             }
         }
     }
@@ -1746,7 +2123,9 @@ int32_t st_caught(int64_t *x, int64_t *result_);
 int32_t st_arena_stop(int64_t *result_);
 int32_t st_arena_ok(int64_t *result_);
 int32_t st_print_world(struct State *s, int64_t *x, int64_t *result_);
-int32_t st_print_attempt(int64_t *result_);
+int32_t st_open_print(void *mem, int64_t mem_len_, int64_t cap, int64_t *x, struct State **result_);
+int32_t st_print_attempt(int64_t *x, int64_t *result_);
+int32_t st_print_nested(int64_t *x, int64_t *result_);
 int32_t st_after(int64_t *result_);
 #endif
 `,
@@ -1763,18 +2142,24 @@ int32_t st_after(int64_t *result_);
 int main(void) {
     void *work = malloc(256);
     void *blk = malloc(256);
-    if (!work || !blk) {
+    void *blk2 = malloc(256);
+    if (!work || !blk || !blk2) {
         return 2;
     }
     int32_t rc_start = st_start(work, 256, 1048576);
     printf("start: %d\n", (int)rc_start);
 
-    // All 16 triggerable stop codes of 11.2.
+    // All 16 triggerable stop codes of 11.2 (R0401 omitted under ASan per 14.7).
     int64_t x = 10;
     int64_t arr[1] = {20};
     int64_t res = 999;
     printf("codes:");
     for (int32_t k = 1; k <= 16; k++) {
+#ifdef CHIDOLI_SANITIZED
+        if (k == 7) {
+            continue;
+        }
+#endif
         int32_t rc_k = st_trigger(k, &x, arr, 1, &res);
         printf(" %d", (int)rc_k);
     }
@@ -1794,9 +2179,13 @@ int main(void) {
     int32_t rc_ar2 = st_arena_ok(&ar2);
     printf("arena_free: %d %d %" PRId64 "\n", (int)rc_ar1, (int)rc_ar2, ar2);
 
-    // Output failure (-103) directly and inside an attempt (35.8, 12.4).
+    // Output failure (-103) directly, in an opening (over an already open
+    // world so closing its head is observable), in an attempt, and in nested
+    // attempts (35.7, 35.8, 35.12, 12.4).
     struct State *st = NULL;
     int32_t rc_open = st_open(blk, 256, 1, &st);
+    struct State *st2_prev = NULL;
+    int32_t rc_open2 = st_open(blk2, 256, 1, &st2_prev);
     fflush(stdout);
     int saved_out = dup(1);
     if (saved_out < 0) {
@@ -1813,27 +2202,43 @@ int main(void) {
     }
     close(pfd[1]);
 
-    int64_t px = 11, pres = 888, ares = 777;
+    int64_t px = 11, pres = 888, ares1 = 771;
     int32_t rc_p1 = st_print_world(st, &px, &pres);
-    int32_t rc_ping = st_ping(st, &ares);
-    int32_t rc_p2 = st_print_attempt(&ares);
+    int32_t rc_ping = st_ping(st, &ares1);
+
+    struct State *sentinel = (struct State *)work;
+    struct State *st2 = sentinel;
+    int64_t opx = 12, ares2 = 772;
+    int32_t rc_op = st_open_print(blk2, 256, 1, &opx, &st2);
+    int32_t rc_op_ping = st_ping(st2_prev, &ares2);
+    int op_keep = (st2 == sentinel);
+
+    int64_t ax = 13, atres = 777;
+    int32_t rc_p2 = st_print_attempt(&ax, &atres);
+
+    int64_t nx = 14, nres = 666;
+    int32_t rc_p3 = st_print_nested(&nx, &nres);
 
     if (dup2(saved_out, 1) < 0) {
         return 2;
     }
     close(saved_out);
 
-    // After -103 in an attempt: work block is free again, attempt pointer is
+    // After -103 in attempts: work block is free again, attempt pointer is
     // cleared (so st_arena_stop gives 301 and its line), then st_after works (35.8, 35.10).
     int64_t ar_ok = 0, ar_st = 0, after = 0;
     int32_t rc_ar_ok = st_arena_ok(&ar_ok);
     int32_t rc_ar_st = st_arena_stop(&ar_st);
     int32_t rc_after = st_after(&after);
-    printf("out_fail: %d %d %" PRId64 " %" PRId64 " %d %d %" PRId64 " %d %" PRId64 " %d %d %" PRId64 "\n",
-           (int)rc_open, (int)rc_p1, px, pres, (int)rc_ping,
-           (int)rc_p2, ares, (int)rc_ar_ok, ar_ok, (int)rc_ar_st,
+    printf("out_fail: %d %d %d %" PRId64 " %" PRId64 " %d %" PRId64 " %d %" PRId64 " %d %d %" PRId64 " %d %" PRId64 " %" PRId64 " %d %" PRId64 " %" PRId64 " %d %" PRId64 " %d %d %" PRId64 "\n",
+           (int)rc_open, (int)rc_open2, (int)rc_p1, px, pres, (int)rc_ping, ares1,
+           (int)rc_op, opx, op_keep, (int)rc_op_ping, ares2,
+           (int)rc_p2, ax, atres,
+           (int)rc_p3, nx, nres,
+           (int)rc_ar_ok, ar_ok, (int)rc_ar_st,
            (int)rc_after, after);
 
+    free(blk2);
     free(blk);
     free(work);
     return 0;
@@ -1845,27 +2250,54 @@ int main(void) {
 			"mut_kept: 77 88 999\n" +
 			"caught: 0 5 102\n" +
 			"arena_free: 301 0 1\n" +
-			"out_fail: 0 -103 55 888 -7 -103 777 0 1 301 0 42\n",
+			"out_fail: 0 0 -103 55 888 -7 771 -103 66 1 -7 772 -103 44 777 -103 99 666 0 1 301 0 42\n",
+		sanWantStdout: "" +
+			"start: 0\n" +
+			"codes: 101 102 103 104 201 301 501 502 503 504 505 506 508 509 510\n" +
+			"mut_kept: 77 88 999\n" +
+			"caught: 0 5 102\n" +
+			"arena_free: 301 0 1\n" +
+			"out_fail: 0 0 -103 55 888 -7 771 -103 66 1 -7 772 -103 44 777 -103 99 666 0 1 301 0 42\n",
 		wantStops: []expectedError{
-			{code: "R0101", line: 36, column: 19},
-			{code: "R0102", line: 40, column: 18},
-			{code: "R0103", line: 45, column: 18},
-			{code: "R0104", line: 49, column: 20},
-			{code: "R0201", line: 54, column: 19},
-			{code: "R0301", line: 61, column: 9},
+			{code: "R0101", line: 55, column: 19},
+			{code: "R0102", line: 59, column: 18},
+			{code: "R0103", line: 64, column: 18},
+			{code: "R0104", line: 68, column: 20},
+			{code: "R0201", line: 73, column: 19},
+			{code: "R0301", line: 80, column: 9},
 			{code: "R0401", line: 9, column: 12},
-			{code: "R0501", line: 68, column: 9},
-			{code: "R0502", line: 71, column: 9},
-			{code: "R0503", line: 75, column: 28},
-			{code: "R0504", line: 83, column: 13},
-			{code: "R0505", line: 89, column: 21},
-			{code: "R0506", line: 97, column: 22},
-			{code: "R0508", line: 104, column: 22},
-			{code: "R0509", line: 111, column: 13},
-			{code: "R0510", line: 119, column: 13},
+			{code: "R0501", line: 87, column: 9},
+			{code: "R0502", line: 90, column: 9},
+			{code: "R0503", line: 94, column: 28},
+			{code: "R0504", line: 102, column: 13},
+			{code: "R0505", line: 108, column: 21},
+			{code: "R0506", line: 116, column: 22},
+			{code: "R0508", line: 123, column: 22},
+			{code: "R0509", line: 130, column: 13},
+			{code: "R0510", line: 138, column: 13},
 			{code: "R0102", line: 15, column: 14},
-			{code: "R0301", line: 140, column: 9},
-			{code: "R0301", line: 140, column: 9},
+			{code: "R0301", line: 159, column: 9},
+			{code: "R0301", line: 159, column: 9},
+		},
+		sanWantStops: []expectedError{
+			{code: "R0101", line: 55, column: 19},
+			{code: "R0102", line: 59, column: 18},
+			{code: "R0103", line: 64, column: 18},
+			{code: "R0104", line: 68, column: 20},
+			{code: "R0201", line: 73, column: 19},
+			{code: "R0301", line: 80, column: 9},
+			{code: "R0501", line: 87, column: 9},
+			{code: "R0502", line: 90, column: 9},
+			{code: "R0503", line: 94, column: 28},
+			{code: "R0504", line: 102, column: 13},
+			{code: "R0505", line: 108, column: 21},
+			{code: "R0506", line: 116, column: 22},
+			{code: "R0508", line: 123, column: 22},
+			{code: "R0509", line: 130, column: 13},
+			{code: "R0510", line: 138, column: 13},
+			{code: "R0102", line: 15, column: 14},
+			{code: "R0301", line: 159, column: 9},
+			{code: "R0301", line: 159, column: 9},
 		},
 		wantExit: 0,
 	},
@@ -2071,7 +2503,7 @@ var stopAnchorPrefixes = map[string][]string{
 	"R0104": {"u8"},
 	"R0201": {"["},
 	"R0301": {"assert"},
-	"R0401": {"down", "recurse"},
+	"R0401": {"down", "recurse", "do_deep"},
 	"R0501": {"arena", "alloc_pool"},
 	"R0502": {"arena"},
 	"R0503": {"alloc_pool", "alloc_zeroed"},
@@ -2083,9 +2515,9 @@ var stopAnchorPrefixes = map[string][]string{
 	"R0510": {"save"},
 }
 
-func checkStopAnchors(t *testing.T, tc libraryCallCase) {
+func checkStopAnchorsList(t *testing.T, tc libraryCallCase, stops []expectedError) {
 	t.Helper()
-	if len(tc.wantStops) == 0 {
+	if len(stops) == 0 {
 		return
 	}
 	base := tc.stopBase
@@ -2100,7 +2532,7 @@ func checkStopAnchors(t *testing.T, tc libraryCallCase) {
 		}
 	}
 	lines := strings.Split(src, "\n")
-	for i, s := range tc.wantStops {
+	for i, s := range stops {
 		if s.line < 1 || s.line > len(lines) {
 			t.Errorf("stop %d (%s): line %d out of range 1..%d", i, s.code, s.line, len(lines))
 			continue
@@ -2120,6 +2552,62 @@ func checkStopAnchors(t *testing.T, tc libraryCallCase) {
 		}
 		if !matched {
 			t.Errorf("stop %d (%s) at %s:%d:%d points to %q, want one of %v", i, s.code, base, s.line, s.column, rest, stopAnchorPrefixes[s.code])
+		}
+	}
+}
+
+func checkStopAnchors(t *testing.T, tc libraryCallCase) {
+	t.Helper()
+	checkStopAnchorsList(t, tc, tc.wantStops)
+	checkStopAnchorsList(t, tc, tc.sanWantStops)
+}
+
+func checkLibraryCallCaseCompiles(t *testing.T, runner testRunner, listed bool, ccs []detectedCC, tc libraryCallCase) {
+	t.Helper()
+	checkStopAnchors(t, tc)
+	dir := t.TempDir()
+	for _, lib := range tc.libs {
+		writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
+		failListed(t, listed, checkCleanSuccess(runner, runner.execCmd(dir, runner.bin, "check", lib.fileName), "check"))
+		failListed(t, listed, runner.checkBuildOK(runner.execCmd(dir, runner.bin, "fmt", "--check", lib.fileName), "fmt --check", lib.fileName))
+		writeCLIFile(t, filepath.Join(dir, lib.headerName), lib.handHeader)
+	}
+	cPath := filepath.Join(dir, "main.c")
+	writeCLIFile(t, cPath, tc.cSrc)
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+	}
+	for _, cc := range ccs {
+		objPath := filepath.Join(dir, cc.name+"_main.o")
+		ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+		if tc.needsPthread {
+			ccArgs = append(ccArgs, "-pthread")
+		}
+		ccArgs = append(ccArgs, "-c", cPath, "-o", objPath)
+		ccRes := runner.execCmd(dir, cc.path, ccArgs...)
+		failListed(t, listed, runner.checkBuildOK(ccRes, cc.name+" -std=c11", "main.c"))
+		if !tc.noSanitize {
+			sanObjPath := filepath.Join(dir, cc.name+"_main_san.o")
+			sanArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-DCHIDOLI_SANITIZED=1", "-Dmain=chidoli_test_main", "-c", cPath, "-o", sanObjPath}
+			sanRes := runner.execCmd(dir, cc.path, sanArgs...)
+			failListed(t, listed, runner.checkBuildOK(sanRes, cc.name+" -std=c11 -DCHIDOLI_SANITIZED=1", "main.c"))
+		}
+		for _, ec := range tc.extraC {
+			ecPath := filepath.Join(dir, ec.fileName)
+			ecObjPath := filepath.Join(dir, cc.name+"_"+strings.TrimSuffix(ec.fileName, ".c")+".o")
+			ecArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+			if tc.needsPthread {
+				ecArgs = append(ecArgs, "-pthread")
+			}
+			ecArgs = append(ecArgs, "-c", ecPath, "-o", ecObjPath)
+			ecRes := runner.execCmd(dir, cc.path, ecArgs...)
+			failListed(t, listed, runner.checkBuildOK(ecRes, cc.name+" -std=c11", ec.fileName))
+			if !tc.noSanitize {
+				sanEcObjPath := filepath.Join(dir, cc.name+"_"+strings.TrimSuffix(ec.fileName, ".c")+"_san.o")
+				sanEcArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-DCHIDOLI_SANITIZED=1", "-c", ecPath, "-o", sanEcObjPath}
+				sanEcRes := runner.execCmd(dir, cc.path, sanEcArgs...)
+				failListed(t, listed, runner.checkBuildOK(sanEcRes, cc.name+" -std=c11 -DCHIDOLI_SANITIZED=1", ec.fileName))
+			}
 		}
 	}
 }
@@ -2157,23 +2645,21 @@ func TestLibraryTestProgramsCompile(t *testing.T) {
 		tc := tc
 		t.Run("calls_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			checkStopAnchors(t, tc)
-			dir := t.TempDir()
-			for _, lib := range tc.libs {
-				writeCLIFile(t, filepath.Join(dir, lib.fileName), lib.chiSrc)
-				failListed(t, listed, checkCleanSuccess(runner, runner.execCmd(dir, runner.bin, "check", lib.fileName), "check"))
-				failListed(t, listed, runner.checkBuildOK(runner.execCmd(dir, runner.bin, "fmt", "--check", lib.fileName), "fmt --check", lib.fileName))
-				writeCLIFile(t, filepath.Join(dir, lib.headerName), lib.handHeader)
-			}
-			cPath := filepath.Join(dir, "main.c")
-			writeCLIFile(t, cPath, tc.cSrc)
-			for _, cc := range ccs {
-				objPath := filepath.Join(dir, cc.name+"_main.o")
-				ccRes := runner.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", cPath, "-o", objPath)
-				failListed(t, listed, runner.checkBuildOK(ccRes, cc.name+" -std=c11", "main.c"))
-			}
+			checkLibraryCallCaseCompiles(t, runner, listed, ccs, tc)
 		})
 	}
+
+	t.Run("san_runner", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		cPath := filepath.Join(dir, "san_runner.c")
+		writeCLIFile(t, cPath, sanThreadRunnerC)
+		for _, cc := range ccs {
+			objPath := filepath.Join(dir, cc.name+"_san_runner.o")
+			ccRes := runner.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-c", cPath, "-o", objPath)
+			failListed(t, listed, runner.checkBuildOK(ccRes, cc.name+" -std=c11", "san_runner.c"))
+		}
+	})
 }
 
 // TestCompilerLibraryCalls checks rules 35.4 to 35.10 and 35.12 by building
