@@ -50,11 +50,11 @@ place of a view type, of type `Arena` or of a managed type among the operands of
 (9.6), also when the other operand has an error: `select(true, nope, s)` with `s: ref []i64` has E3001 at `nope` and E6003 at `s`, of which one is reported (13.3). An operand that is no place has no error for its view type: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, "a", "b")`.
 
-`alloc_filled(mut a, n, v)` needs no expected type. With none, `v` is typed without one, as the initializer of a `let` without a type is, and the slice is a `[]E` with the type `E` of `v`: never a `soa []E`, whose type
+`alloc_filled(mut a, n, v)` needs no expected type. With none, `v` is typed without one too, unless its expected type is unknown (6.20, 13.3), and the slice is a `[]E` with the type `E` of `v`: never a `soa []E`, whose type
 is always written. If `E` is no value type (5.9), that is error **E4020** at the name `alloc_filled`, and `v` has no E6003 then (as in 5.14). If `v` has an unknown type (13.3), so has the slice.
 
 Accepted, with `flag: u8`: `var xs = alloc_filled(mut a, 4, 0)` (a `[]i64`), `var ys = alloc_filled(mut a, 4, 0.0)` (a `[]f64`), `var zs = alloc_filled(mut a, 4, flag)` (a `[]u8`), `var rows = alloc_filled(mut a, 4, [0.0, 1.0])` (a `[][2]f64`).
-Rejected: `var xs = alloc_filled(mut a, 4, None)` (E4009 at `None`), `var xs = alloc_filled(mut a, 4, "x")` (E4020 at `alloc_filled`), and `total(xs)` with `fn total(xs: ref []f64) -> f64` after `var xs = alloc_filled(mut a, 4, 0)` (E4001 at `xs`; `total(alloc_filled(mut a, 4, 0.0))` is accepted, and `0` there is E4001 at the `0`).
+Rejected: `var xs = alloc_filled(mut a, 4, None)` (E4009 at `None`), `var xs = alloc_filled(mut a, 4, "x")` (E4020 at `alloc_filled`), and `print(total(xs))` with `fn total(xs: ref []f64) -> f64` after `var xs = alloc_filled(mut a, 4, 0)` (E4001 at `xs`; `print(total(alloc_filled(mut a, 4, 0.0)))` is accepted, and with `0` there it is E4001 at the `0`).
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
 Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and
