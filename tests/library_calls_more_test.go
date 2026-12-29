@@ -172,6 +172,13 @@ func buildAllStopsCase() libraryCallCase {
 		kindAnchors[1],
 		kindAnchors[1],
 	)
+	var sanWantStops []expectedError
+	for _, s := range wantStops {
+		if s.code == "R0401" {
+			continue
+		}
+		sanWantStops = append(sanWantStops, s)
+	}
 
 	return libraryCallCase{
 		name: "stops_all_codes_attempts_nested_and_opening",
@@ -425,8 +432,14 @@ int main(void) {
     };
 
     // Direct: each stop returns code, leaves result_ unchanged, keeps mut x + 10.
+    // Kind 7 (R0401) is omitted under AddressSanitizer (14.7, 35.12).
     int direct_ok = 1;
     for (int32_t k = 1; k <= 16; k++) {
+#ifdef CHIDOLI_SANITIZED
+        if (k == 7) {
+            continue;
+        }
+#endif
         int64_t x = k;
         int64_t res = 900 + k;
         int32_t r = sm_direct(k, &x, &res);
@@ -439,6 +452,11 @@ int main(void) {
     // Single attempt: returns 0, result_ = stop code, mut x restored to k.
     int attempt_ok = 1;
     for (int32_t k = 1; k <= 16; k++) {
+#ifdef CHIDOLI_SANITIZED
+        if (k == 7) {
+            continue;
+        }
+#endif
         int64_t x = k;
         int64_t res = -1;
         int32_t r = sm_attempt(k, &x, &res);
@@ -451,6 +469,11 @@ int main(void) {
     // Nested attempts (inner catches, outer keeps): returns 0, result_ = code, x = k + 100.
     int nested_in_ok = 1;
     for (int32_t k = 1; k <= 16; k++) {
+#ifdef CHIDOLI_SANITIZED
+        if (k == 7) {
+            continue;
+        }
+#endif
         int64_t x = k;
         int64_t res = -1;
         int32_t r = sm_nested_inner(k, &x, &res);
@@ -481,11 +504,13 @@ int main(void) {
     int64_t rlen = -1;
     int32_t rr1 = sm_read_bag((const struct Bag *)blk, &rlen);
     int keep1 = (bag == sentinel);
+    int64_t ox1 = ox;
 
     ox = 2;
     int32_t ro2 = sm_open_stop(blk, 256, 2, &ox, &bag);
     int32_t rr2 = sm_read_bag((const struct Bag *)blk, &rlen);
     int keep2 = (bag == sentinel);
+    int64_t ox2 = ox;
 
     ox = 3;
     int32_t ro3 = sm_open_stop(blk, 256, 3, &ox, &bag);
@@ -496,9 +521,9 @@ int main(void) {
     ox = 4;
     int32_t ro4 = sm_open_stop(blk, 256, 4, &ox, &bag);
     int32_t rr4 = sm_read_bag(bag, &rlen);
-    printf("open_stops: %d %d %d %d %d %d %d %d %d %" PRId64 " %d %d %" PRId64 " %d %" PRId64 "\n",
-           (int)ro1, (int)rr1, keep1,
-           (int)ro2, (int)rr2, keep2,
+    printf("open_stops: %d %d %d %" PRId64 " %d %d %d %" PRId64 " %d %d %d %" PRId64 " %d %d %" PRId64 " %d %" PRId64 "\n",
+           (int)ro1, (int)rr1, keep1, ox1,
+           (int)ro2, (int)rr2, keep2, ox2,
            (int)ro3, (int)rr3, keep3, ox3,
            (int)ro4, (void *)bag == blk, ox, (int)rr4, rlen);
 
@@ -514,9 +539,10 @@ int main(void) {
 			"nested_in: 1\n" +
 			"nested_out: 0 7 102 0 8 301\n" +
 			"in_uncaught: 301 109 555\n" +
-			"open_stops: 501 -7 1 503 -7 1 102 -7 1 23 0 1 14 0 0\n",
-		wantStops: wantStops,
-		wantExit:  0,
+			"open_stops: 501 -7 1 11 503 -7 1 12 102 -7 1 23 0 1 14 0 0\n",
+		wantStops:    wantStops,
+		sanWantStops: sanWantStops,
+		wantExit:     0,
 	}
 }
 
@@ -534,7 +560,7 @@ var libraryCallMoreCases = []libraryCallCase{
 				fileName:       "threads.chi",
 				headerName:     "threads.h",
 				buildArgs:      []string{"--virtual-clock"},
-				wantDefined:    []string{"th_start", "th_open", "th_run", "th_read", "th_tick"},
+				wantDefined:    []string{"th_start", "th_open", "th_run", "th_read", "th_tick", "th_arena64"},
 				allowedExterns: []string{"th_hold"},
 				chiSrc: `struct Box {
     p: Pool[i64]
@@ -563,6 +589,12 @@ export "th_read" fn read_box(b: ref Box) -> i64 {
 export "th_tick" fn tick() -> i64 {
     return clock_ns()
 }
+
+export "th_arena64" fn arena64() -> i64 {
+    arena a(64) {
+        return 64
+    }
+}
 `,
 				handHeader: `#ifndef CHIDOLI_HEADER_th_start
 #define CHIDOLI_HEADER_th_start
@@ -575,6 +607,7 @@ int32_t th_open(void *mem, int64_t mem_len_, int64_t cap, int64_t v, struct Box 
 int32_t th_run(struct Box *b, int64_t x, int64_t *result_);
 int32_t th_read(const struct Box *b, int64_t *result_);
 int32_t th_tick(int64_t *result_);
+int32_t th_arena64(int64_t *result_);
 #endif
 `,
 			},
@@ -596,11 +629,15 @@ static void *g_work = NULL;
 static int32_t g_t1_rc = -99;
 static int64_t g_t1_val = -99;
 static int32_t g_t2_read = -99;
+static int64_t g_t2_dummy = -99;
 static int32_t g_t2_start = -99;
 static int32_t g_t3_read = -99;
+static int64_t g_t3_dummy = -99;
 static int32_t g_t3_start = -99;
 static int32_t g_t4_read = -99;
 static int64_t g_t4_val = -99;
+static int32_t g_t4_arena = -99;
+static int64_t g_t4_ar_val = -99;
 static int32_t g_t4_tick = -99;
 static int64_t g_t4_clk = -99;
 static int32_t g_t4_start = -99;
@@ -619,6 +656,14 @@ int64_t th_hold(int64_t x) {
 static void *worker1(void *arg) {
     (void)arg;
     g_t1_rc = th_run(g_box, 5, &g_t1_val);
+    // If th_run was wrongly refused, th_hold never ran; wake the other threads
+    // so the program ends with wrong output instead of waiting forever.
+    pthread_mutex_lock(&g_mu);
+    if (g_stage < 1) {
+        g_stage = 3;
+        pthread_cond_broadcast(&g_cv);
+    }
+    pthread_mutex_unlock(&g_mu);
     return NULL;
 }
 
@@ -632,11 +677,16 @@ static void *worker2(void *arg) {
 
     int64_t dummy = 777;
     g_t2_read = th_read(g_box, &dummy);
-    g_t2_start = th_start(g_work, 256, 1048576);
+    g_t2_dummy = dummy;
+    // Different valid arguments (NULL, 0) from the first start (g_work, 256) so
+    // worker4 can confirm that this refused start changed nothing.
+    g_t2_start = th_start(NULL, 0, 1048576);
 
     pthread_mutex_lock(&g_mu);
-    g_stage = 2;
-    pthread_cond_broadcast(&g_cv);
+    if (g_stage < 2) {
+        g_stage = 2;
+        pthread_cond_broadcast(&g_cv);
+    }
     pthread_mutex_unlock(&g_mu);
     return NULL;
 }
@@ -651,11 +701,14 @@ static void *worker3(void *arg) {
 
     int64_t dummy = 888;
     g_t3_read = th_read(g_box, &dummy);
+    g_t3_dummy = dummy;
     g_t3_start = th_start(NULL, -1, 0);
 
     pthread_mutex_lock(&g_mu);
-    g_stage = 3;
-    pthread_cond_broadcast(&g_cv);
+    if (g_stage < 3) {
+        g_stage = 3;
+        pthread_cond_broadcast(&g_cv);
+    }
     pthread_mutex_unlock(&g_mu);
     return NULL;
 }
@@ -663,6 +716,7 @@ static void *worker3(void *arg) {
 static void *worker4(void *arg) {
     (void)arg;
     g_t4_read = th_read(g_box, &g_t4_val);
+    g_t4_arena = th_arena64(&g_t4_ar_val);
     g_t4_tick = th_tick(&g_t4_clk);
     g_t4_start = th_start(g_work, 128, 1048576);
     return NULL;
@@ -679,27 +733,47 @@ int main(void) {
     int64_t t0 = -1;
     int32_t rc_t0 = th_tick(&t0);
 
+    // 35.9: each thread must have at least the told stack (1048576) plus margin
+    // (or the 8 GiB stack of 14.7 under AddressSanitizer).
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        return 2;
+    }
+#ifdef CHIDOLI_SANITIZED
+    size_t th_stack = (size_t)8 * 1024 * 1024 * 1024;
+#else
+    size_t th_stack = 2097152;
+#endif
+    if (pthread_attr_setstacksize(&attr, th_stack) != 0) {
+        pthread_attr_destroy(&attr);
+        return 2;
+    }
+
     pthread_t t1, t2, t3, t4;
-    if (pthread_create(&t1, NULL, worker1, NULL) != 0 ||
-        pthread_create(&t2, NULL, worker2, NULL) != 0 ||
-        pthread_create(&t3, NULL, worker3, NULL) != 0) {
+    if (pthread_create(&t1, &attr, worker1, NULL) != 0 ||
+        pthread_create(&t2, &attr, worker2, NULL) != 0 ||
+        pthread_create(&t3, &attr, worker3, NULL) != 0) {
+        pthread_attr_destroy(&attr);
         return 2;
     }
     pthread_join(t1, NULL);
     pthread_join(t2, NULL);
     pthread_join(t3, NULL);
 
-    if (pthread_create(&t4, NULL, worker4, NULL) != 0) {
+    if (pthread_create(&t4, &attr, worker4, NULL) != 0) {
+        pthread_attr_destroy(&attr);
         return 2;
     }
     pthread_join(t4, NULL);
+    pthread_attr_destroy(&attr);
 
     printf("init: %d %d %d %" PRId64 "\n", (int)rc_s, (int)rc_o, (int)rc_t0, t0);
     printf("t1: %d %" PRId64 "\n", (int)g_t1_rc, g_t1_val);
-    printf("t2: %d %d\n", (int)g_t2_read, (int)g_t2_start);
-    printf("t3: %d %d\n", (int)g_t3_read, (int)g_t3_start);
-    printf("t4: %d %" PRId64 " %d %" PRId64 " %d\n",
-           (int)g_t4_read, g_t4_val, (int)g_t4_tick, g_t4_clk, (int)g_t4_start);
+    printf("t2: %d %" PRId64 " %d\n", (int)g_t2_read, g_t2_dummy, (int)g_t2_start);
+    printf("t3: %d %" PRId64 " %d\n", (int)g_t3_read, g_t3_dummy, (int)g_t3_start);
+    printf("t4: %d %" PRId64 " %d %" PRId64 " %d %" PRId64 " %d\n",
+           (int)g_t4_read, g_t4_val, (int)g_t4_arena, g_t4_ar_val,
+           (int)g_t4_tick, g_t4_clk, (int)g_t4_start);
 
     free(blk);
     free(g_work);
@@ -709,9 +783,9 @@ int main(void) {
 		wantStdout: "" +
 			"init: 0 0 0 0\n" +
 			"t1: 0 35\n" +
-			"t2: -1 -1\n" +
-			"t3: -1 -1\n" +
-			"t4: 0 35 0 1000 0\n",
+			"t2: -1 777 -1\n" +
+			"t3: -1 888 -1\n" +
+			"t4: 0 35 0 64 0 1000 0\n",
 		wantStops: nil,
 		wantExit:  0,
 	},
@@ -728,7 +802,7 @@ int main(void) {
 				headerName: "names.h",
 				wantDefined: []string{
 					"SEEK_SET", "BUFSIZ", "EOF", "EINVAL", "SIGINT",
-					"NAN", "INFINITY", "PRId64", "errno", "offsetof", "assert",
+					"NAN", "INFINITY", "PRId64", "ENOMEM", "offsetof", "assert",
 				},
 				chiSrc: `struct EOF {
     errno: i32
@@ -793,7 +867,7 @@ export "PRId64" fn f_pri(errno: ref str, atomic_s: ref str) -> i64 {
     return errno.len + atomic_s.len
 }
 
-export "errno" fn f_errno(mem: mut Arena, tag: i64) -> NULL {
+export "ENOMEM" fn f_enomem(mem: mut Arena, tag: i64) -> NULL {
     return NULL{p: alloc_pool(mut mem, 1), tag: tag}
 }
 
@@ -842,7 +916,7 @@ int32_t SIGINT(const struct struct_PRId64 *p, int32_t isinf_, int32_t *result_);
 int32_t NAN(int32_t stderr_, int32_t *result_);
 int32_t INFINITY(int32_t setjmp_, int32_t *result_);
 int32_t PRId64(const uint8_t *errno_, int64_t errno_len_, const uint8_t *atomic_s__, int64_t atomic_s_len_, int64_t *result_);
-int32_t errno(void *mem, int64_t mem_len_, int64_t tag, struct struct_NULL **result_);
+int32_t ENOMEM(void *mem, int64_t mem_len_, int64_t tag, struct struct_NULL **result_);
 int32_t offsetof(const struct struct_NULL *w, int64_t *result_);
 int32_t assert(int32_t atomic_n__, int32_t item_t_, int32_t *result_);
 #endif
@@ -861,7 +935,7 @@ static int32_t wrap_sigint(const struct struct_PRId64 *p, int32_t a, int32_t *r)
 static int32_t wrap_nan(int32_t a, int32_t *r) { return NAN(a, r); }
 static int32_t wrap_inf(int32_t a, int32_t *r) { return INFINITY(a, r); }
 static int32_t wrap_pri(const uint8_t *a, int64_t al, const uint8_t *b, int64_t bl, int64_t *r) { return PRId64(a, al, b, bl, r); }
-static int32_t wrap_open(void *m, int64_t ml, int64_t tag, struct struct_NULL **r) { return errno(m, ml, tag, r); }
+static int32_t wrap_open(void *m, int64_t ml, int64_t tag, struct struct_NULL **r) { return ENOMEM(m, ml, tag, r); }
 static int32_t wrap_read(const struct struct_NULL *w, int64_t *r) { return offsetof(w, r); }
 static int32_t wrap_assert(int32_t a, int32_t b, int32_t *r) { return assert(a, b, r); }
 
@@ -1137,7 +1211,14 @@ int main(void) {
 	// Case 5 (Item 5): Rules 35.7, 35.9, 5.5.
 	// All pairs of kinds (number mut, slice ref, slice mut, string, C value,
 	// world, block, work block, place of result) not covered in the first file,
-	// by as few bytes as their alignments allow and by none.
+	// by as few bytes as their alignments allow (1 byte where alignments allow)
+	// and by none (directly adjacent).
+	// Omitted by specification:
+	// - WK + WL: needs a start whose work block overlaps an open world, which
+	//   35.9 forbids, so nothing is promised.
+	// - WL + ST and WK + ST: UTF-8 is checked before overlap (35.7), and bytes
+	//   of an opened world or the work block have no promised value, so -5
+	//   would also be right.
 	{
 		name: "overlaps_all_pairs_35_7",
 		libs: []librarySource{
@@ -1147,7 +1228,8 @@ int main(void) {
 				wantDefined: []string{
 					"ov_start", "ov_open", "ov_open_with", "ov_nm_nm",
 					"ov_nm_sr_sm_st", "ov_nm_cv", "ov_cv_cv", "ov_sr_st_cv",
-					"ov_sm_sm_st_cv", "ov_wl_all", "ov_wl_wl", "ov_u8_res",
+					"ov_sm_sm_st_cv", "ov_wl_all", "ov_wl_wl", "ov_wl_mm",
+					"ov_wl_u8", "ov_u8_res",
 				},
 				chiSrc: `struct Pair {
     a: i32
@@ -1207,10 +1289,10 @@ export "ov_nm_cv" fn nm_cv(nm: mut i32, cr: ref Pair, cm: mut Pair) -> i32 {
     return nm + cm.a
 }
 
-export "ov_cv_cv" fn cv_cv(a: ref Pair, b: mut Pair, c: mut Pair) -> i32 {
+export "ov_cv_cv" fn cv_cv(a: ref Pair, b: mut Pair, c: mut Pair) -> u8 {
     b.a += a.a
     c.b += a.b
-    return b.a + c.b
+    return u8((b.a + c.b) & 255)
 }
 
 export "ov_sr_st_cv" fn sr_st_cv(sr: ref []i32, st: ref str, cr: ref Pair, cm: mut Pair) -> i32 {
@@ -1258,6 +1340,16 @@ export "ov_wl_wl" fn wl_wl(a: ref W, b: ref W) -> i64 {
     return a.tag + b.tag
 }
 
+export "ov_wl_mm" fn wl_mm(a: mut W, b: mut W) -> i64 {
+    a.tag += 1
+    b.tag += 2
+    return a.tag + b.tag
+}
+
+export "ov_wl_u8" fn wl_u8(w: ref W) -> u8 {
+    return u8(w.tag & 255)
+}
+
 export "ov_u8_res" fn u8_res(x: u8) -> u8 {
     return x
 }
@@ -1266,22 +1358,24 @@ export "ov_u8_res" fn u8_res(x: u8) -> u8 {
 #define CHIDOLI_HEADER_ov_start
 #include <stdbool.h>
 #include <stdint.h>
+struct W;
 struct Pair {
     int32_t a;
     int32_t b;
 };
-struct W;
 int32_t ov_start(void *memory, int64_t memory_len_, int64_t stack);
 int32_t ov_open(void *mem, int64_t mem_len_, int64_t tag, struct W **result_);
 int32_t ov_open_with(void *mem, int64_t mem_len_, int32_t *nm, const uint8_t *sr, int64_t sr_len_, uint8_t *sm, int64_t sm_len_, const uint8_t *st, int64_t st_len_, struct Pair *cv, const struct W *wr, struct W **result_);
 int32_t ov_nm_nm(int32_t *a, int32_t *b, int32_t *result_);
 int32_t ov_nm_sr_sm_st(int32_t *nm, const uint8_t *sr, int64_t sr_len_, uint8_t *sm, int64_t sm_len_, const uint8_t *st, int64_t st_len_, uint8_t *result_);
 int32_t ov_nm_cv(int32_t *nm, const struct Pair *cr, struct Pair *cm, int32_t *result_);
-int32_t ov_cv_cv(const struct Pair *a, struct Pair *b, struct Pair *c, int32_t *result_);
+int32_t ov_cv_cv(const struct Pair *a, struct Pair *b, struct Pair *c, uint8_t *result_);
 int32_t ov_sr_st_cv(const int32_t *sr, int64_t sr_len_, const uint8_t *st, int64_t st_len_, const struct Pair *cr, struct Pair *cm, int32_t *result_);
 int32_t ov_sm_sm_st_cv(uint8_t *s1, int64_t s1_len_, uint8_t *s2, int64_t s2_len_, const uint8_t *st, int64_t st_len_, const struct Pair *cr, struct Pair *cm, uint8_t *result_);
 int32_t ov_wl_all(const struct W *wr, struct W *wm, int32_t *nm, const uint8_t *sr, int64_t sr_len_, uint8_t *sm, int64_t sm_len_, const uint8_t *st, int64_t st_len_, const struct Pair *cr, struct Pair *cm, int64_t *result_);
 int32_t ov_wl_wl(const struct W *a, const struct W *b, int64_t *result_);
+int32_t ov_wl_mm(struct W *a, struct W *b, int64_t *result_);
+int32_t ov_wl_u8(const struct W *w, uint8_t *result_);
 int32_t ov_u8_res(uint8_t x, uint8_t *result_);
 #endif
 `,
@@ -1298,32 +1392,48 @@ static int check_pair(int32_t rc_ov, int32_t rc_adj) {
 }
 
 int main(void) {
-    // One 1024-byte malloc region for worlds/blocks/work so adjacent addresses
+    // One 2048-byte malloc region for worlds/blocks/work so adjacent addresses
     // belong to the same allocation and obey C11 6.5.6 and 35.9.
-    uint8_t *arena = (uint8_t *)calloc(1, 1024);
+    uint8_t *arena = (uint8_t *)calloc(1, 2048);
     uint8_t *misc = (uint8_t *)calloc(1, 256);
-    if (!arena || !misc) {
+    int32_t *ro_pair = (int32_t *)malloc(2 * sizeof(int32_t));
+    int32_t *ro_ascii = (int32_t *)malloc(sizeof(int32_t));
+    if (!arena || !misc || !ro_pair || !ro_ascii) {
         return 2;
     }
-    // Layout in arena:
-    //   [0..256)   w1 block
-    //   [256..512) w2 block
-    //   [512..768) bl block (for opening)
-    //   [768..832) work block (64 bytes)
-    //   [832..960) scratch for adjacent scalars/slices/pairs
+    ro_pair[0] = 1;
+    ro_pair[1] = 2;
+    memset(ro_ascii, 'a', sizeof(int32_t));
+    // Layout in arena (all offsets multiples of 16):
+    //   [0..128)     b_w1 (128 or 129 bytes)
+    //   [128..192)   b_g1 (directly after b_w1, separate from b_w2)
+    //   [192..320)   b_w2 (128 or 129 bytes)
+    //   [320..384)   b_g2 (directly after b_w2)
+    //   [384..512)   b_bl_st (fresh block never opened before, filled with 'a')
+    //   [512..640)   b_bl (112 or 113 bytes, neighbour at +112 = 624)
+    //   [640..752)   b_bl2 (112 or 113 bytes, directly before b_w_next)
+    //   [752..880)   b_w_next (128 bytes, open world directly after b_bl2)
+    //   [896..1008)  b_bl_wk (112 or 113 bytes, directly before b_wk)
+    //   [1008..1072) b_wk (64 or 65 bytes, work block)
+    //   [1072..1200) b_adj (directly after b_wk)
     uint8_t *b_w1 = arena + 0;
-    uint8_t *b_w2 = arena + 256;
+    uint8_t *b_g1 = arena + 128;
+    uint8_t *b_w2 = arena + 192;
+    uint8_t *b_g2 = arena + 320;
+    uint8_t *b_bl_st = arena + 384;
     uint8_t *b_bl = arena + 512;
-    uint8_t *b_wk = arena + 768;
-    uint8_t *b_adj = arena + 832;
-    // Initialize b_adj with ASCII 'a' so it is valid UTF-8 and defined values.
-    memset(b_adj, 'a', 128);
+    uint8_t *b_bl2 = arena + 640;
+    uint8_t *b_w_next = arena + 752;
+    uint8_t *b_bl_wk = arena + 896;
+    uint8_t *b_wk = arena + 1008;
+    uint8_t *b_adj = arena + 1072;
+    memset(arena, 'a', 2048);
     memset(misc, 'a', 256);
 
     int32_t rc0 = ov_start(b_wk, 64, 1048576);
-    struct W *w1 = NULL, *w2 = NULL, *w3 = NULL;
-    int32_t rc1 = ov_open(b_w1, 256, 10, &w1);
-    int32_t rc2 = ov_open(b_w2, 256, 20, &w2);
+    struct W *w1 = NULL, *w2 = NULL, *w3 = NULL, *w_next = NULL;
+    int32_t rc1 = ov_open(b_w1, 128, 10, &w1);
+    int32_t rc2 = ov_open(b_w2, 128, 20, &w2);
     printf("init: %d %d %d\n", (int)rc0, (int)rc1, (int)rc2);
 
     int32_t i32a[6] = {1, 2, 3, 4, 5, 6};
@@ -1334,7 +1444,7 @@ int main(void) {
     int64_t r64 = 0;
     uint8_t r8 = 0;
 
-    // 1. NM + NM, NM + RS (4 bytes / 0 bytes).
+    // 1. NM + NM, NM + RS (4 bytes / directly adjacent 0 bytes).
     int32_t ov = ov_nm_nm(&i32a[0], &i32a[0], &r32);
     int32_t ad = ov_nm_nm(&i32a[0], &i32a[1], &r32);
     int ok1 = check_pair(ov, ad);
@@ -1342,9 +1452,9 @@ int main(void) {
     ad = ov_nm_nm(&i32a[0], &i32a[1], &i32a[2]);
     ok1 &= check_pair(ov, ad);
 
-    // 2. NM + SR, NM + SM, NM + ST, SR + RS, SM + RS, ST + RS (1 byte / 0 bytes).
+    // 2. NM + SR, NM + SM, NM + ST, SR + RS, SM + RS, ST + RS (1 byte / directly adjacent 0 bytes).
     int32_t *m_nm = (int32_t *)(void *)(misc + 0);
-    *m_nm = 10;
+    *m_nm = 0x61616161;
     ov = ov_nm_sr_sm_st(m_nm, misc + 3, 2, u8a + 0, 2, u8a + 4, 2, &r8);
     ad = ov_nm_sr_sm_st(m_nm, misc + 4, 2, u8a + 0, 2, u8a + 4, 2, &r8);
     int ok2 = check_pair(ov, ad);
@@ -1364,34 +1474,36 @@ int main(void) {
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 10);
     ok2 &= check_pair(ov, ad);
 
-    // 3. NM + CV (ref & mut), CV + CV (ref+mut & mut+mut by 4 bytes), CV + RS.
+    // 3. NM + CV (ref & mut, 4 bytes / directly adjacent 0 bytes),
+    // CV + CV (ref+mut & mut+mut, 4 bytes / directly adjacent),
+    // CV + RS (ref & mut, 1 byte via uint8_t* / directly adjacent).
     ov = ov_nm_cv(&p_arr[0].b, &p_arr[0], &p_arr[2], &r32);
     ad = ov_nm_cv(&p_arr[1].a, &p_arr[0], &p_arr[2], &r32);
     int ok3 = check_pair(ov, ad);
     ov = ov_nm_cv(&p_arr[2].b, &p_arr[0], &p_arr[2], &r32);
-    ad = ov_nm_cv(&p_arr[1].a, &p_arr[0], &p_arr[2], &r32);
+    ad = ov_nm_cv(&p_arr[3].a, &p_arr[0], &p_arr[2], &r32);
     ok3 &= check_pair(ov, ad);
     struct Pair *p_shift = (struct Pair *)((uintptr_t)&p_arr[0] + 4);
-    ov = ov_cv_cv(&p_arr[0], p_shift, &p_arr[3], &r32);
-    ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[3], &r32);
+    ov = ov_cv_cv(&p_arr[0], p_shift, &p_arr[3], &r8);
+    ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[3], &r8);
     ok3 &= check_pair(ov, ad);
-    ov = ov_cv_cv(&p_arr[3], &p_arr[0], p_shift, &r32);
-    ad = ov_cv_cv(&p_arr[3], &p_arr[0], &p_arr[1], &r32);
+    ov = ov_cv_cv(&p_arr[3], &p_arr[0], p_shift, &r8);
+    ad = ov_cv_cv(&p_arr[3], &p_arr[0], &p_arr[1], &r8);
     ok3 &= check_pair(ov, ad);
-    ov = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], &p_arr[0].b);
-    ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], &p_arr[3].a);
+    ov = ov_cv_cv(&p_arr[2], &p_arr[0], &p_arr[1], (uint8_t *)&p_arr[2] + 7);
+    ad = ov_cv_cv(&p_arr[2], &p_arr[0], &p_arr[1], (uint8_t *)&p_arr[3]);
     ok3 &= check_pair(ov, ad);
-    ov = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], &p_arr[1].b);
-    ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], &p_arr[3].a);
+    ov = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], (uint8_t *)&p_arr[2] + 7);
+    ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], (uint8_t *)&p_arr[3]);
     ok3 &= check_pair(ov, ad);
 
-    // 4. SR + ST (read-only allowed), SR + CV (ref allowed, mut -6), ST + CV(mut).
-    int32_t ro_sr_st = ov_sr_st_cv(i32a, 1, (const uint8_t *)u8a, 2, &p_arr[0], &p_arr[1], &r32);
-    int32_t ro_sr_cv = ov_sr_st_cv(&p_arr[0].a, 2, u8a, 2, &p_arr[0], &p_arr[1], &r32);
+    // 4. SR + ST (same bytes, read-only allowed), SR + CV (ref allowed with
+    // malloc int32_t[2], mut -6), SM + SM, SM + ST, SM + CV (ref & mut), ST + CV (mut).
+    int32_t ro_sr_st = ov_sr_st_cv(ro_ascii, 1, (const uint8_t *)ro_ascii, 4, &p_arr[0], &p_arr[1], &r32);
+    int32_t ro_sr_cv = ov_sr_st_cv(ro_pair, 2, u8a, 2, (const struct Pair *)(const void *)ro_pair, &p_arr[1], &r32);
     ov = ov_sr_st_cv(&p_arr[1].b, 1, u8a, 2, &p_arr[0], &p_arr[1], &r32);
     ad = ov_sr_st_cv(&p_arr[2].a, 1, u8a, 2, &p_arr[0], &p_arr[1], &r32);
     int ok4 = (ro_sr_st == 0 && ro_sr_cv == 0) && check_pair(ov, ad);
-    // SM + SM, SM + ST, SM + CV (ref & mut), ST + CV (mut).
     ov = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 2, 3, u8a + 8, 2, &p_arr[0], &p_arr[1], &r8);
     ad = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 3, 3, u8a + 8, 2, &p_arr[0], &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
@@ -1399,8 +1511,8 @@ int main(void) {
     ad = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 6, 2, u8a + 3, 2, &p_arr[0], &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
     struct Pair *mp1 = (struct Pair *)(void *)(misc + 16);
-    mp1->a = 1;
-    mp1->b = 2;
+    mp1->a = 0x61616161;
+    mp1->b = 0x61616161;
     ov = ov_sm_sm_st_cv(misc + 23, 2, u8a + 0, 2, u8a + 4, 2, mp1, &p_arr[1], &r8);
     ad = ov_sm_sm_st_cv(misc + 24, 2, u8a + 0, 2, u8a + 4, 2, mp1, &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
@@ -1411,103 +1523,113 @@ int main(void) {
     ad = ov_sm_sm_st_cv(u8a + 0, 2, u8a + 4, 2, misc + 24, 2, &p_arr[0], mp1, &r8);
     ok4 &= check_pair(ov, ad);
 
-    // 5. WL + {NM, SR, SM, ST, CV, WL, RS} (end of world block vs adjacent).
-    int32_t *adj_i32 = (int32_t *)(void *)(arena + 512);
-    *adj_i32 = 1;
-    struct Pair *adj_p = (struct Pair *)(void *)(arena + 512);
-    // WL(mut) + NM
-    ov = ov_wl_all(w1, w2, (int32_t *)((uintptr_t)w2 + 252), u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    ad = ov_wl_all(w1, w2, adj_i32, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    int ok5 = check_pair(ov, ad);
-    // WL(mut) + SR
-    ov = ov_wl_all(w1, w2, &i32a[0], (const uint8_t *)((uintptr_t)w2 + 255), 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    ad = ov_wl_all(w1, w2, &i32a[0], b_bl, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    ok5 &= check_pair(ov, ad);
-    // WL(ref) + SM and WL(mut) + SM
-    ov = ov_wl_all(w1, w2, &i32a[0], u8a, 1, (uint8_t *)((uintptr_t)w1 + 255), 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    ad = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_bl, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
-    ok5 &= check_pair(ov, ad);
-    // WL(mut) + ST
-    ov = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, (const uint8_t *)((uintptr_t)w2 + 255), 2, &p_arr[0], &p_arr[1], &r64);
-    ad = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, b_adj, 1, &p_arr[0], &p_arr[1], &r64);
-    ok5 &= check_pair(ov, ad);
-    // WL(mut) + CV(ref) and WL(ref) + CV(mut)
-    ov = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (const struct Pair *)((uintptr_t)w2 + 252), &p_arr[1], &r64);
-    ad = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, adj_p, &p_arr[1], &r64);
-    ok5 &= check_pair(ov, ad);
-    ov = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], (struct Pair *)((uintptr_t)w1 + 252), &r64);
-    ad = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], adj_p, &r64);
-    ok5 &= check_pair(ov, ad);
-    // WL(ref) + WL(mut) same world -> -6; WL(ref) + WL(ref) same world -> 0.
+    // 5. WL + {NM, SR, SM, CV, WL, RS} (1-byte overlap with 129-byte world vs
+    // directly adjacent with 128-byte world; WL + ST omitted per 35.7 UTF-8 order).
+    // b_g1 is directly after b_w1 (disjoint from b_w2); b_g2 is directly after b_w2.
+    int32_t r129_1 = ov_open(b_w1, 129, 10, &w1);
+    int32_t r129_2 = ov_open(b_w2, 129, 20, &w2);
+    int ok5 = (r129_1 == 0 && r129_2 == 0);
+    // All 1-byte overlap checks against 129-byte worlds:
+    int32_t ov_wl_nm = ov_wl_all(w1, w2, (int32_t *)(void *)b_g2, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ov_wl_sr = ov_wl_all(w1, w2, &i32a[0], b_g2, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ov_wlr_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g1, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ov_wlm_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g2, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ov_wlm_cvr = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (const struct Pair *)(void *)b_g2, &p_arr[1], &r64);
+    int32_t ov_wlr_cvm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], (struct Pair *)(void *)b_g1, &r64);
+    int32_t ov_wlm_rs = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], (int64_t *)(void *)b_g2);
+    int32_t ov_wlr_rs = ov_wl_u8(w1, b_g1);
+    // Reopen w1 and w2 with 128 bytes so b_g1 and b_g2 are directly adjacent (0 bytes).
+    int32_t r128_1 = ov_open(b_w1, 128, 10, &w1);
+    int32_t r128_2 = ov_open(b_w2, 128, 20, &w2);
+    ok5 &= (r128_1 == 0 && r128_2 == 0);
+    memset(b_g1, 'a', 64);
+    memset(b_g2, 'a', 64);
+    int32_t ad_wl_nm = ov_wl_all(w1, w2, (int32_t *)(void *)b_g2, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ad_wl_sr = ov_wl_all(w1, w2, &i32a[0], b_g2, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ad_wlr_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g1, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ad_wlm_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g2, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    int32_t ad_wlm_cvr = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (const struct Pair *)(void *)b_g2, &p_arr[1], &r64);
+    int32_t ad_wlr_cvm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], (struct Pair *)(void *)b_g1, &r64);
+    int32_t ad_wlm_rs = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], (int64_t *)(void *)b_g2);
+    int32_t ad_wlr_rs = ov_wl_u8(w1, b_g1);
+    ok5 &= check_pair(ov_wl_nm, ad_wl_nm);
+    ok5 &= check_pair(ov_wl_sr, ad_wl_sr);
+    ok5 &= check_pair(ov_wlr_sm, ad_wlr_sm);
+    ok5 &= check_pair(ov_wlm_sm, ad_wlm_sm);
+    ok5 &= check_pair(ov_wlm_cvr, ad_wlm_cvr);
+    ok5 &= check_pair(ov_wlr_cvm, ad_wlr_cvm);
+    ok5 &= check_pair(ov_wlm_rs, ad_wlm_rs);
+    ok5 &= check_pair(ov_wlr_rs, ad_wlr_rs);
+    // WL(ref) + WL(mut) same world -> -6; WL(ref) + WL(ref) same world -> 0;
+    // WL(mut) + WL(mut) same world -> -6, different worlds -> 0.
     ov = ov_wl_all(w1, w1, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
     ad = ov_wl_wl(w1, w1, &r64);
     ok5 &= check_pair(ov, ad);
-    // WL + RS (8 bytes at end vs adjacent).
-    int64_t *adj_i64 = (int64_t *)(void *)(arena + 512);
-    ov = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], (int64_t *)((uintptr_t)w2 + 248));
-    ad = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], adj_i64);
+    ov = ov_wl_mm(w1, w1, &r64);
+    ad = ov_wl_mm(w1, w2, &r64);
     ok5 &= check_pair(ov, ad);
 
-    // 6. BL + {NM, SR, SM, ST, CV, WL, WK, RS}.
-    int32_t *wk_adj_i32 = (int32_t *)(void *)(b_adj + 0);
-    *wk_adj_i32 = 1;
-    struct Pair *wk_adj_p = (struct Pair *)(void *)(b_adj + 16);
-    wk_adj_p->a = 1;
-    wk_adj_p->b = 2;
-    ov = ov_open_with(b_bl, 256, (int32_t *)(void *)(b_bl + 252), u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
-    ad = ov_open_with(b_bl, 256, wk_adj_i32, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    // 6. BL + {NM, SR, SM, ST, CV, WL, WK, RS} (all 1-byte overlap with length
+    // 113 vs directly adjacent 0-byte with length 112).
+    // BL + ST uses fresh b_bl_st (never opened before, filled with 'a').
+    ov = ov_open_with(b_bl_st, 113, &i32a[0], u8a, 1, u8a + 2, 1, b_bl_st + 112, 2, &p_arr[0], w1, &w3);
+    ad = ov_open_with(b_bl_st, 112, &i32a[0], u8a, 1, u8a + 2, 1, b_bl_st + 112, 2, &p_arr[0], w1, &w3);
     int ok6 = check_pair(ov, ad);
-    ov = ov_open_with(b_bl, 256, &i32a[0], b_bl + 255, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
-    ad = ov_open_with(b_bl, 256, &i32a[0], b_adj, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    uint8_t *bl_next = b_bl + 112;
+    ov = ov_open_with(b_bl, 113, (int32_t *)(void *)bl_next, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ad = ov_open_with(b_bl, 112, (int32_t *)(void *)bl_next, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
-    ov = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, b_bl + 255, 2, u8a + 4, 1, &p_arr[0], w1, &w3);
-    ad = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, b_adj + 32, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ov = ov_open_with(b_bl, 113, &i32a[0], bl_next, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ad = ov_open_with(b_bl, 112, &i32a[0], bl_next, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
-    ov = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, u8a + 2, 1, b_bl + 255, 2, &p_arr[0], w1, &w3);
-    ad = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, u8a + 2, 1, b_adj + 48, 1, &p_arr[0], w1, &w3);
+    ov = ov_open_with(b_bl, 113, &i32a[0], u8a, 1, bl_next, 2, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ad = ov_open_with(b_bl, 112, &i32a[0], u8a, 1, bl_next, 2, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
-    ov = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (struct Pair *)(void *)(b_bl + 252), w1, &w3);
-    ad = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, wk_adj_p, w1, &w3);
+    ov = ov_open_with(b_bl, 113, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (struct Pair *)(void *)bl_next, w1, &w3);
+    ad = ov_open_with(b_bl, 112, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (struct Pair *)(void *)bl_next, w1, &w3);
     ok6 &= check_pair(ov, ad);
-    // BL + WL (16-byte overlap at end of w2 vs adjacent b_bl).
-    ov = ov_open_with(b_w2 + 240, 256, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w2, &w3);
-    ad = ov_open_with(b_bl, 256, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w2, &w3);
+    // BL + WL (1-byte overlap with w_next directly at b_bl2 + 112 vs adjacent 112).
+    int32_t r_wn = ov_open(b_w_next, 128, 30, &w_next);
+    ov = ov_open_with(b_bl2, 113, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w_next, &w3);
+    ad = ov_open_with(b_bl2, 112, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w_next, &w3);
+    ok6 &= (r_wn == 0) && check_pair(ov, ad);
+    // BL + WK (1-byte overlap with b_wk directly at b_bl_wk + 112 vs adjacent 112).
+    ov = ov_open(b_bl_wk, 113, 1, &w3);
+    ad = ov_open(b_bl_wk, 112, 1, &w3);
     ok6 &= check_pair(ov, ad);
-    // BL + WK (16-byte overlap at start of b_wk vs adjacent b_bl).
-    ov = ov_open(b_bl + 16, 256, 1, &w3);
-    ad = ov_open(b_bl, 256, 1, &w3);
-    ok6 &= check_pair(ov, ad);
-    // BL + RS (8-byte overlap at end of b_bl vs adjacent b_adj).
-    struct W **adj_res = (struct W **)(void *)(b_adj + 64);
-    ov = ov_open(b_bl, 256, 1, (struct W **)(void *)(b_bl + 248));
-    ad = ov_open(b_bl, 256, 1, adj_res);
+    // BL + RS (1-byte overlap with result directly at b_bl + 112 vs adjacent 112).
+    ov = ov_open(b_bl, 113, 1, (struct W **)(void *)bl_next);
+    ad = ov_open(b_bl, 112, 1, (struct W **)(void *)bl_next);
     ok6 &= check_pair(ov, ad);
 
-    // 7. WK + {NM, SR, ST, CV, WL, RS}.
-    ov = ov_nm_nm((int32_t *)(void *)(b_wk + 60), &i32a[0], &r32);
-    ad = ov_nm_nm(wk_adj_i32, &i32a[0], &r32);
-    int ok7 = check_pair(ov, ad);
-    ov = ov_nm_sr_sm_st(&i32a[0], b_wk + 63, 2, u8a + 0, 1, u8a + 4, 1, &r8);
-    ad = ov_nm_sr_sm_st(&i32a[0], b_adj, 1, u8a + 0, 1, u8a + 4, 1, &r8);
-    ok7 &= check_pair(ov, ad);
-    ov = ov_nm_sr_sm_st(&i32a[0], u8a + 0, 1, u8a + 4, 1, b_wk + 63, 2, &r8);
-    ad = ov_nm_sr_sm_st(&i32a[0], u8a + 0, 1, u8a + 4, 1, b_adj, 1, &r8);
-    ok7 &= check_pair(ov, ad);
-    ov = ov_nm_cv(&i32a[0], (const struct Pair *)(void *)(b_wk + 60), &p_arr[0], &r32);
-    ad = ov_nm_cv(&i32a[0], wk_adj_p, &p_arr[0], &r32);
-    ok7 &= check_pair(ov, ad);
-    ov = ov_u8_res(7, b_wk + 63);
-    ad = ov_u8_res(7, b_adj);
-    ok7 &= check_pair(ov, ad);
-    // WK + WL: move work block to overlap w2 by 16 bytes -> -6, then adjacent -> 0.
-    int32_t rs_ov = ov_start(b_w2 + 240, 64, 1048576);
-    ov = ov_wl_wl(w1, w2, &r64);
-    int32_t rs_ad = ov_start(b_w2 + 256, 64, 1048576);
-    ad = ov_wl_wl(w1, w2, &r64);
-    ok7 &= (rs_ov == 0 && rs_ad == 0) && check_pair(ov, ad);
+    // 7. WK + {NM, SR, SM, CV, RS} (1-byte overlap with 65-byte work block vs
+    // directly adjacent 64-byte work block; WK + WL omitted per 35.9, WK + ST
+    // omitted per 35.7 UTF-8 order).
+    int32_t rs65 = ov_start(b_wk, 65, 1048576);
+    int ok7 = (rs65 == 0);
+    int32_t ov_wk_nm = ov_nm_nm((int32_t *)(void *)b_adj, &i32a[0], &r32);
+    int32_t ov_wk_sr = ov_nm_sr_sm_st(&i32a[0], b_adj, 2, u8a + 0, 1, u8a + 4, 1, &r8);
+    int32_t ov_wk_sm = ov_nm_sr_sm_st(&i32a[0], u8a + 0, 1, b_adj, 2, u8a + 4, 1, &r8);
+    int32_t ov_wk_cv = ov_nm_cv(&i32a[0], (const struct Pair *)(void *)b_adj, &p_arr[0], &r32);
+    int32_t ov_wk_rs = ov_u8_res(7, b_adj);
+    int32_t rs64 = ov_start(b_wk, 64, 1048576);
+    ok7 &= (rs64 == 0);
+    memset(b_adj, 'a', 64);
+    int32_t ad_wk_nm = ov_nm_nm((int32_t *)(void *)b_adj, &i32a[0], &r32);
+    int32_t ad_wk_sr = ov_nm_sr_sm_st(&i32a[0], b_adj, 2, u8a + 0, 1, u8a + 4, 1, &r8);
+    int32_t ad_wk_sm = ov_nm_sr_sm_st(&i32a[0], u8a + 0, 1, b_adj, 2, u8a + 4, 1, &r8);
+    int32_t ad_wk_cv = ov_nm_cv(&i32a[0], (const struct Pair *)(void *)b_adj, &p_arr[0], &r32);
+    int32_t ad_wk_rs = ov_u8_res(7, b_adj);
+    ok7 &= check_pair(ov_wk_nm, ad_wk_nm);
+    ok7 &= check_pair(ov_wk_sr, ad_wk_sr);
+    ok7 &= check_pair(ov_wk_sm, ad_wk_sm);
+    ok7 &= check_pair(ov_wk_cv, ad_wk_cv);
+    ok7 &= check_pair(ov_wk_rs, ad_wk_rs);
 
     printf("ok: %d %d %d %d %d %d %d\n", ok1, ok2, ok3, ok4, ok5, ok6, ok7);
 
+    free(ro_ascii);
+    free(ro_pair);
     free(misc);
     free(arena);
     return 0;
@@ -1523,8 +1645,11 @@ int main(void) {
 	// Case 6a (Item 6): Rules 35.6, 35.10, 11.3, 12.4.
 	// Arenas one byte too large by rounding alone; the numbers of the example
 	// of 35.6 on threads whose stacks are hardly larger; stack used by the
-	// runtime for each kind of print and for a stop, measured on a stack filled
-	// with a pattern, against what 35.6 and 35.10 allow. Not run with ASan.
+	// runtime for each kind of print (including extreme f64/f32 exponents and
+	// subnormals) and for each stop code reachable within the least accepted
+	// stack budget (66916), measured on a pattern-filled thread stack minus a
+	// baseline thread that calls nothing of the library, against the exact
+	// number told to start (66916). Not run with ASan.
 	{
 		name:         "stack_arenas_example_and_runtime_pattern",
 		needsPthread: true,
@@ -1536,7 +1661,9 @@ int main(void) {
 				wantDefined: []string{
 					"ms_start", "ms_down", "ms_round_zero", "ms_round_three",
 					"ms_print_i64", "ms_print_u64", "ms_print_bool", "ms_print_str",
-					"ms_print_f32", "ms_print_f64", "ms_stop",
+					"ms_print_f32", "ms_print_f64",
+					"ms_stop_101", "ms_stop_102", "ms_stop_103", "ms_stop_104",
+					"ms_stop_201", "ms_stop_301", "ms_stop_arena", "ms_stop_503",
 				},
 				chiSrc: `fn round_zero() {
     arena a(1) {
@@ -1593,8 +1720,38 @@ export "ms_print_f64" fn p_f64(v: f64) {
     print(v)
 }
 
-export "ms_stop" fn do_stop() {
+export "ms_stop_101" fn s101(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+export "ms_stop_102" fn s102(a: i64, b: i64) -> i64 {
+    return a / b
+}
+
+export "ms_stop_103" fn s103(a: i64, b: u64) -> i64 {
+    return a << b
+}
+
+export "ms_stop_104" fn s104(a: i64) -> u8 {
+    return u8(a)
+}
+
+export "ms_stop_201" fn s201(s: ref []i64, i: i64) -> i64 {
+    return s[i]
+}
+
+export "ms_stop_301" fn s301() {
     assert(false)
+}
+
+export "ms_stop_arena" fn s_arena(n: i64) {
+    arena a(n) {}
+}
+
+export "ms_stop_503" fn s503() {
+    arena a(0) {
+        let s: []u8 = alloc_zeroed(mut a, 1)
+    }
 }
 `,
 				handHeader: `#ifndef CHIDOLI_HEADER_ms_start
@@ -1611,7 +1768,14 @@ int32_t ms_print_bool(bool v);
 int32_t ms_print_str(const uint8_t *s, int64_t s_len_);
 int32_t ms_print_f32(float v);
 int32_t ms_print_f64(double v);
-int32_t ms_stop(void);
+int32_t ms_stop_101(int64_t a, int64_t b, int64_t *result_);
+int32_t ms_stop_102(int64_t a, int64_t b, int64_t *result_);
+int32_t ms_stop_103(int64_t a, uint64_t b, int64_t *result_);
+int32_t ms_stop_104(int64_t a, uint8_t *result_);
+int32_t ms_stop_201(const int64_t *s, int64_t s_len_, int64_t i, int64_t *result_);
+int32_t ms_stop_301(void);
+int32_t ms_stop_arena(int64_t n);
+int32_t ms_stop_503(void);
 #endif
 `,
 			},
@@ -1666,15 +1830,19 @@ static void *big_stack_worker(void *arg) {
 struct pat_ctx {
     int kind;
     int32_t rc;
-    volatile uintptr_t sp_entry;
 };
 
 static void *pattern_worker(void *arg) {
     struct pat_ctx *c = (struct pat_ctx *)arg;
-    volatile uint8_t marker = 0;
-    c->sp_entry = (uintptr_t)&marker;
     static const uint8_t hello[5] = {'h', 'e', 'l', 'l', 'o'};
+    static const int64_t one[1] = {42};
+    int64_t r64 = 0;
+    uint8_t r8 = 0;
     switch (c->kind) {
+    case -1:
+        // Baseline: calls nothing of the library.
+        c->rc = 0;
+        break;
     case 0:
         c->rc = ms_print_i64(INT64_MIN);
         break;
@@ -1691,13 +1859,52 @@ static void *pattern_worker(void *arg) {
         c->rc = ms_print_f32(-1.25f);
         break;
     case 5:
-        c->rc = ms_print_f64(-1.2345678901234567e-100);
+        c->rc = ms_print_f32(3.40282347e+38f);
         break;
     case 6:
-        c->rc = ms_print_f64(NAN);
+        c->rc = ms_print_f32(1.40129846e-45f);
         break;
     case 7:
-        c->rc = ms_stop();
+        c->rc = ms_print_f64(1.7976931348623157e308);
+        break;
+    case 8:
+        c->rc = ms_print_f64(5e-324);
+        break;
+    case 9:
+        c->rc = ms_print_f64(2.2250738585072009e-308);
+        break;
+    case 10:
+        c->rc = ms_print_f64(NAN);
+        break;
+    case 11:
+        c->rc = ms_stop_101(INT64_MAX, 1, &r64);
+        break;
+    case 12:
+        c->rc = ms_stop_102(1, 0, &r64);
+        break;
+    case 13:
+        c->rc = ms_stop_103(1, 64, &r64);
+        break;
+    case 14:
+        c->rc = ms_stop_104(-1, &r8);
+        break;
+    case 15:
+        c->rc = ms_stop_201(one, 1, 1, &r64);
+        break;
+    case 16:
+        c->rc = ms_stop_301();
+        break;
+    case 17:
+        c->rc = ms_down(1, &r64);
+        break;
+    case 18:
+        c->rc = ms_stop_arena(-1);
+        break;
+    case 19:
+        c->rc = ms_stop_arena(16);
+        break;
+    case 20:
+        c->rc = ms_stop_503();
         break;
     default:
         c->rc = -99;
@@ -1706,7 +1913,7 @@ static void *pattern_worker(void *arg) {
     return NULL;
 }
 
-static int measure_kind(int kind, int32_t want_rc, size_t max_allowed) {
+static int measure_total(int kind, int32_t want_rc, size_t *out_total) {
     const size_t stack_sz = 262144;
     void *mem = NULL;
     if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
@@ -1726,7 +1933,6 @@ static int measure_kind(int kind, int32_t want_rc, size_t max_allowed) {
     struct pat_ctx ctx;
     ctx.kind = kind;
     ctx.rc = -99;
-    ctx.sp_entry = 0;
 
     pthread_t th;
     if (pthread_create(&th, &attr, pattern_worker, &ctx) != 0) {
@@ -1737,23 +1943,17 @@ static int measure_kind(int kind, int32_t want_rc, size_t max_allowed) {
     pthread_join(th, NULL);
     pthread_attr_destroy(&attr);
 
-    uintptr_t base = (uintptr_t)mem;
-    int ok = 0;
-    if (ctx.rc == want_rc && ctx.sp_entry > base && ctx.sp_entry < base + stack_sz) {
-        size_t entry_off = (size_t)(ctx.sp_entry - base);
-        uint8_t *bytes = (uint8_t *)mem;
-        size_t low = entry_off;
-        for (size_t i = 0; i < entry_off; i++) {
-            if (bytes[i] != 0xA5) {
-                low = i;
-                break;
-            }
+    uint8_t *bytes = (uint8_t *)mem;
+    size_t low = stack_sz;
+    for (size_t i = 0; i < stack_sz; i++) {
+        if (bytes[i] != 0xA5) {
+            low = i;
+            break;
         }
-        size_t used = entry_off - low;
-        ok = (used > 0 && used <= max_allowed);
     }
+    *out_total = stack_sz - low;
     free(mem);
-    return ok;
+    return ctx.rc == want_rc && low < stack_sz;
 }
 
 int main(void) {
@@ -1806,22 +2006,32 @@ int main(void) {
     printf("big: %d %d %" PRId64 " %d\n",
            (int)bc.rc_start, (int)bc.rc711, bc.r711, (int)bc.rc712);
 
-    // 3. Runtime stack for each kind of print and stop, measured on a
-    // pattern-filled stack, against 35.6 & 35.10 (16 KiB export + 32 KiB
-    // runtime + 4 * cost(f) <= 50304 < 65536).
-    int32_t sp = ms_start(NULL, 0, 1048576);
+    // 3. Runtime stack for each kind of print and each reachable stop code,
+    // measured on a 262144-byte pattern-filled thread stack with the least
+    // accepted stack number (66916). By 35.6 and 35.10, the used bytes above
+    // the thread start/end baseline are at most the number told (66916).
+    const size_t told = 66916;
+    int32_t sp = ms_start(work, 8, (int64_t)told);
     fflush(stdout);
-    int m[8];
-    m[0] = measure_kind(0, 0, 49152 + 4 * 272);
-    m[1] = measure_kind(1, 0, 49152 + 4 * 272);
-    m[2] = measure_kind(2, 0, 49152 + 4 * 258);
-    m[3] = measure_kind(3, 0, 49152 + 4 * 288);
-    m[4] = measure_kind(4, 0, 49152 + 4 * 264);
-    m[5] = measure_kind(5, 0, 49152 + 4 * 272);
-    m[6] = measure_kind(6, 0, 49152 + 4 * 272);
-    m[7] = measure_kind(7, 301, 49152 + 4 * 257);
-    printf("pat: %d %d %d %d %d %d %d %d %d\n",
-           (int)sp, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
+
+    size_t base_total = 0;
+    int all_ok = measure_total(-1, 0, &base_total);
+    static const int32_t want_rcs[21] = {
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        101, 102, 103, 104, 201, 301, 401, 501, 502, 503,
+    };
+    for (int k = 0; k < 21; k++) {
+        size_t total = 0;
+        if (!measure_total(k, want_rcs[k], &total)) {
+            all_ok = 0;
+            continue;
+        }
+        size_t diff = (total > base_total) ? (total - base_total) : 0;
+        if (diff > told) {
+            all_ok = 0;
+        }
+    }
+    printf("pat: %d %d\n", (int)sp, all_ok);
 
     free(work);
     return 0;
@@ -1836,15 +2046,169 @@ int main(void) {
 			"true\n" +
 			"hello\n" +
 			"-1.25\n" +
-			"-1.2345678901234567e-100\n" +
+			"3.40282347e+38\n" +
+			"1.40129846e-45\n" +
+			"1.7976931348623157e+308\n" +
+			"4.9406564584124654e-324\n" +
+			"2.2250738585072009e-308\n" +
 			"nan\n" +
-			"pat: 0 1 1 1 1 1 1 1 1\n",
+			"pat: 0 1\n",
 		wantStops: []expectedError{
 			{code: "R0502", line: 3, column: 9},
 			{code: "R0502", line: 10, column: 13},
 			{code: "R0401", line: 21, column: 12},
 			{code: "R0401", line: 21, column: 12},
-			{code: "R0301", line: 57, column: 5},
+			{code: "R0101", line: 57, column: 14},
+			{code: "R0102", line: 61, column: 14},
+			{code: "R0103", line: 65, column: 14},
+			{code: "R0104", line: 69, column: 12},
+			{code: "R0201", line: 73, column: 13},
+			{code: "R0301", line: 77, column: 5},
+			{code: "R0401", line: 21, column: 12},
+			{code: "R0501", line: 81, column: 5},
+			{code: "R0502", line: 81, column: 5},
+			{code: "R0503", line: 86, column: 23},
+		},
+		wantExit: 0,
+	},
+
+	// Case 6a2 (Item 6): Rules 35.6, 35.10, 34.4, 34.9.
+	// Stack used by a stop caught inside an attempt, measured on a
+	// pattern-filled thread stack minus a baseline thread that calls nothing
+	// of the library, against the exact number told to start (73728). Not run
+	// with ASan.
+	{
+		name:         "stack_pattern_attempt_35_6",
+		needsPthread: true,
+		noSanitize:   true,
+		libs: []librarySource{
+			{
+				fileName:    "pat_attempt.chi",
+				headerName:  "pat_attempt.h",
+				wantDefined: []string{"pa_start", "pa_attempt"},
+				chiSrc: `fn fail_div() -> i64 {
+    let z: i64 = 0
+    return 1 / z
+}
+
+export "pa_start"
+
+export "pa_attempt" fn do_attempt() -> i64 {
+    arena a(64) {
+        match attempt(mut a, fail_div()) {
+            Ok(v) {
+                return v
+            }
+            Err(stop) {
+                return stop.code
+            }
+        }
+    }
+}
+`,
+				handHeader: `#ifndef CHIDOLI_HEADER_pa_start
+#define CHIDOLI_HEADER_pa_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t pa_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t pa_attempt(int64_t *result_);
+#endif
+`,
+			},
+		},
+		cSrc: `#define _POSIX_C_SOURCE 200809L
+#include "pat_attempt.h"
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct pa_ctx {
+    int run_lib;
+    int32_t rc;
+    int64_t res;
+};
+
+static void *pa_worker(void *arg) {
+    struct pa_ctx *c = (struct pa_ctx *)arg;
+    if (!c->run_lib) {
+        c->rc = 0;
+        c->res = 0;
+        return NULL;
+    }
+    c->rc = pa_attempt(&c->res);
+    return NULL;
+}
+
+static int measure_pa(int run_lib, int64_t want_res, size_t *out_total) {
+    const size_t stack_sz = 262144;
+    void *mem = NULL;
+    if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
+        return 0;
+    }
+    memset(mem, 0xA5, stack_sz);
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        free(mem);
+        return 0;
+    }
+    if (pthread_attr_setstack(&attr, mem, stack_sz) != 0) {
+        pthread_attr_destroy(&attr);
+        free(mem);
+        return 0;
+    }
+    struct pa_ctx ctx;
+    ctx.run_lib = run_lib;
+    ctx.rc = -99;
+    ctx.res = -1;
+    pthread_t th;
+    if (pthread_create(&th, &attr, pa_worker, &ctx) != 0) {
+        pthread_attr_destroy(&attr);
+        free(mem);
+        return 0;
+    }
+    pthread_join(th, NULL);
+    pthread_attr_destroy(&attr);
+
+    uint8_t *bytes = (uint8_t *)mem;
+    size_t low = stack_sz;
+    for (size_t i = 0; i < stack_sz; i++) {
+        if (bytes[i] != 0xA5) {
+            low = i;
+            break;
+        }
+    }
+    *out_total = stack_sz - low;
+    free(mem);
+    return ctx.rc == 0 && ctx.res == want_res && low < stack_sz;
+}
+
+int main(void) {
+    void *work = calloc(1, 64);
+    if (!work) {
+        return 2;
+    }
+    // By 35.6 and 35.10, the used bytes above the thread start/end baseline
+    // are at most the number told (73728).
+    const size_t told = 73728;
+    int32_t sp = pa_start(work, 64, (int64_t)told);
+    size_t base_total = 0, call_total = 0;
+    int ok = (sp == 0) &&
+             measure_pa(0, 0, &base_total) &&
+             measure_pa(1, 102, &call_total);
+    if (ok) {
+        size_t diff = (call_total > base_total) ? (call_total - base_total) : 0;
+        ok = (diff <= told);
+    }
+    printf("pat_attempt: %d %d\n", (int)sp, ok);
+    free(work);
+    return 0;
+}
+`,
+		wantStdout: "pat_attempt: 0 1\n",
+		wantStops: []expectedError{
+			{code: "R0102", line: 3, column: 14},
 		},
 		wantExit: 0,
 	},
@@ -1974,8 +2338,11 @@ func TestCompilerLibraryCallsMore(t *testing.T) {
 }
 
 // TestCompilerLibraryCallsSanitized builds the library programs of both files
-// (except the memory/stack cases marked noSanitize) from `--emit-c` with the
-// flags of 35.10 plus AddressSanitizer and UndefinedBehaviorSanitizer (35.12).
+// from `--emit-c` with the flags of 35.10 plus AddressSanitizer and
+// UndefinedBehaviorSanitizer, running each C program on a thread with the
+// 8 GiB stack of 14.7 (35.10, 35.12). Cases marked noSanitize (the 35.6
+// example and stack-pattern measurements) are omitted, and R0401 is omitted
+// via CHIDOLI_SANITIZED (14.7, 35.12).
 func TestCompilerLibraryCallsSanitized(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
 	needsLibrary(t)
