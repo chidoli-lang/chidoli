@@ -342,6 +342,9 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 		return base.unknownAccess()
 	}
 	if base.typ.indexable() && n.Name.Text == "len" {
+		if base.typ.kind == listKind {
+			c.proofs.columnLoop.listUse(base.local, n.Base, false)
+		}
 		return expression{typ: primitives["i64"]}
 	}
 	if base.typ.kind == structKind {
