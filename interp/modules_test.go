@@ -1030,7 +1030,7 @@ func TestModulesENAMETOOLONG(t *testing.T) {
 	dir := t.TempDir()
 	const (
 		presentMod = "existing_module_with_long_name"
-		missingMod = "lacking__module_with_long_name"
+		missingMod = "missing_module_with_a_long_name"
 	)
 	writeFiles(t, dir, map[string]string{
 		"a.chi":             "pub let v: i64 = 1\n",
