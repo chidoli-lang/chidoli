@@ -103,15 +103,15 @@ them. It is not merged before that answer.
 
 ## Runs stopped for content
 
-For every run of an agent, reviews and writing alike: if a provider stops an
-agent's run for its content, Claude Code neither rewords the prompt nor runs
-it again, nor gives the task to another agent, until the maintainer has
-decided. This holds from the first refusal on. The refusal is recorded on
-the item, which gets `needs-human`; a stopped review counts as not done and
-lifts no requirement. If the decision review itself is refused, Claude Code
-records why it remains incomplete and, as an exception to the usual
-readiness rules, adds `ready-for-human` and asks the maintainer on the
-digest how to proceed. This does not waive the review.
+For reviews and writing alike: if a provider stops an agent's run for its
+content, Claude Code neither rewords the prompt nor runs it again, nor gives
+the task to another agent, until the maintainer has decided. This holds from
+the first refusal on. The refusal is recorded on the item, which gets
+`needs-human`; a stopped review counts as not done and lifts no requirement.
+If the decision review itself is refused, Claude Code records why it remains
+incomplete and, as an exception to the usual readiness rules, adds
+`ready-for-human` and asks the maintainer on the digest how to proceed. This
+does not waive the review.
 
 ## Round 2 and later changes
 
@@ -204,7 +204,7 @@ issue (open or closed) opened by the App has a title starting with
 newest is over 30 days old, or a version was frozen or accepted after
 it.
 
-**What.** Since the previous review:
+**What.** Since the previous review (or from the start):
 
 - Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
   mode, seconds, exit status, tokens when reported): count, time and tokens
