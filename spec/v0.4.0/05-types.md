@@ -207,7 +207,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `worlds: Pool[World]` at `World`, a field `world: World`, and
 `var o: Option[World]` at `World`.
 
-**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3, 32.3 and 34.3
+**5.11** A view type and a managed type have a size of their own, used by 11.3, 14.3, 32.3, 34.3 and 35.3
 only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 32 for `Saves[T]`, 40 for
 `Pool[T]` and `Map[K, V]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
@@ -215,7 +215,7 @@ elements are not part of it.
 
 **5.12** Strings. A `str` is the value of a string literal (2.14), whose bytes exist
 for the whole run of the program, or of `copy_string` (10.7), whose bytes are in an
-arena. A string literal has the type `str`, whatever its expected type; it is not a place,
+arena. In a library, a `ref str` can also have bytes of C, which stay as they are during the call (35.9). A string literal has the type `str`, whatever its expected type; it is not a place,
 and not a constant expression (**E7002** in a constant context, at the
 literal).
 
