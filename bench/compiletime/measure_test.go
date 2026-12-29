@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -212,11 +213,11 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 	}
 	want := []string{
 		"Appendix A", "Appendix B", "Appendix C", "Appendix D",
-		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J", "Appendix K",
+		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J", "Appendix K", "Appendix L",
 		"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000",
 		"LongFunction 300", "LongFunction 3,000",
 		"SliceLoops 125", "SliceLoops 250",
-		"Modules 10,000", "Lanes 1,000",
+		"Modules 10,000", "Lanes 1,000", "AllocFilled 200",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("measureC workloads =\n got %q\nwant %q", got, want)
@@ -372,20 +373,25 @@ func loggedCalls(t *testing.T, log string) [][]string {
 func TestBuildRunnersPassNoCache(t *testing.T) {
 	bin, log := fakeCompiler(t)
 	dir := t.TempDir()
-	plain, err := makeBuildRunner(bin, dir, []gen.File{{Name: "p.chi", Src: []byte("fn main() {}\n")}}, nil, "", 0, "")
+	plain, err := makeBuildRunner(bin, dir, []gen.File{{Name: "p.chi", Src: []byte("fn main() {}\n")}}, nil, "", false, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	linked, err := makeBuildRunner(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), "", 0, "")
+	linked, err := makeBuildRunner(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), "", false, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	appFDir := filepath.Join(dir, "appf")
-	multi, err := makeBuildRunner(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c", 0, "")
+	multi, err := makeBuildRunner(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c", false, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fn := range []func(int) (time.Duration, error){plain, linked, multi} {
+	appLDir := filepath.Join(dir, "appl")
+	lib, err := makeBuildRunner(bin, appLDir, gen.AppendixL(), nil, "", true, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []func(int) (time.Duration, error){plain, linked, multi, lib} {
 		if _, err := fn(0); err != nil {
 			t.Fatal(err)
 		}
@@ -393,24 +399,29 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 	if _, err := measureBuildFile(bin, dir, "s.chi", []byte("fn main() {}\n"), 1, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emitCSize(bin, dir, []gen.File{{Name: "e.chi", Src: []byte("fn main() {}\n")}}, nil, ""); err != nil {
+	if _, err := emitCSize(bin, dir, []gen.File{{Name: "e.chi", Src: []byte("fn main() {}\n")}}, nil, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emitCSize(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), ""); err != nil {
+	if _, err := emitCSize(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emitCSize(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c"); err != nil {
+	if _, err := emitCSize(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emitCSize(bin, appLDir, gen.AppendixL(), nil, "", true); err != nil {
 		t.Fatal(err)
 	}
 	want := [][]string{
 		{"build", "p.chi", "-o", "p.out", "--no-cache"},
 		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c"},
 		{"build", "main.chi", "-o", "main.out", "--no-cache", "--link", "level.c"},
+		{"build", "--library", "play.chi", "-o", "play.o", "--no-cache"},
 		{"build", "s.chi", "-o", "s.out", "--no-cache"}, // warm-up
 		{"build", "s.chi", "-o", "s.out", "--no-cache"},
 		{"build", "e.chi", "-o", "e.out", "--no-cache", "--emit-c", "e.c"},
 		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c", "--emit-c", "appc.c"},
 		{"build", "main.chi", "-o", "main.out", "--no-cache", "--link", "level.c", "--emit-c", "main.c"},
+		{"build", "--library", "play.chi", "-o", "play.o", "--no-cache", "--emit-c", "play.c"},
 	}
 	if got := loggedCalls(t, log); !reflect.DeepEqual(got, want) {
 		t.Fatalf("compiler calls:\n got %q\nwant %q", got, want)
@@ -469,7 +480,7 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 		return p
 	}
 	earlyBin := writeFake("error[E4001] late10k.chi:1:1: early")
-	earlyFn, err := makeBuildRunner(earlyBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	earlyFn, err := makeBuildRunner(earlyBin, t.TempDir(), late.files, late.link, late.linkFile, late.library, late.wantExit, late.wantErr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +488,7 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 		t.Fatal("early E4001 diagnostic on line 1 was accepted, want error")
 	}
 	wrongColBin := writeFake(fmt.Sprintf("error[E4001] late10k.chi:%d:5: wrong column", wantLine))
-	wrongColFn, err := makeBuildRunner(wrongColBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	wrongColFn, err := makeBuildRunner(wrongColBin, t.TempDir(), late.files, late.link, late.linkFile, late.library, late.wantExit, late.wantErr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +496,7 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 		t.Fatal("wrong column 5 on the right line was accepted, want error")
 	}
 	lateBin := writeFake(late.wantErr + " type mismatch")
-	lateFn, err := makeBuildRunner(lateBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	lateFn, err := makeBuildRunner(lateBin, t.TempDir(), late.files, late.link, late.linkFile, late.library, late.wantExit, late.wantErr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +526,7 @@ func TestCompileErrorForbidsCC(t *testing.T) {
 			if err := os.WriteFile(callsCC, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			fn, err := makeBuildRunner(callsCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+			fn, err := makeBuildRunner(callsCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", false, 1, tc.wantErr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -528,7 +539,7 @@ func TestCompileErrorForbidsCC(t *testing.T) {
 			if err := os.WriteFile(noCC, []byte(okScript), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			okFn, err := makeBuildRunner(noCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+			okFn, err := makeBuildRunner(noCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", false, 1, tc.wantErr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -573,7 +584,7 @@ done`
 				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				fn, err := makeBuildRunner(bin, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+				fn, err := makeBuildRunner(bin, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", false, 1, tc.wantErr)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -611,29 +622,32 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		wantErr  string
 		link     bool
 		linkFile string
+		library  bool
 		files    int
 	}
 	want := map[string]timed{
-		"LateError 10,000":   {"2b: 10,000-line late error", 100 * time.Millisecond, 1, lateErrorPrefix("late10k.chi", gen.LateError(10000)), false, "", 1},
-		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false, "", 1},
-		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false, "", 1},
-		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, "", 1},
-		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, "", 1},
-		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, "", 1},
-		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, "level.c", 3},
-		"Appendix G":         {"3: Build Appendix G", 0, 0, "", false, "", 1},
-		"Appendices H and I": {"3: Build Appendices H and I", 0, 0, "", true, "screen.c", 4},
-		"Appendices H to J":  {"3: Build Appendices H to J", 0, 0, "", true, "screen.c", 5},
-		"Appendix K":         {"3: Build Appendix K", 300 * time.Millisecond, 0, "", false, "", 1},
-		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", 1},
-		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", 1},
-		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", 1},
-		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, "", 1},
-		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, "", 1},
-		"SliceLoops 125":     {"3: Build SliceLoops 125", 0, 0, "", false, "", 1},
-		"SliceLoops 250":     {"3: Build SliceLoops 250", 0, 0, "", false, "", 1},
-		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, "vault.c", 3},
-		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, "", 1},
+		"LateError 10,000":   {"2b: 10,000-line late error", 100 * time.Millisecond, 1, lateErrorPrefix("late10k.chi", gen.LateError(10000)), false, "", false, 1},
+		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false, "", false, 1},
+		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false, "", false, 1},
+		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, "", false, 1},
+		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, "", false, 1},
+		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, "", false, 1},
+		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, "level.c", false, 3},
+		"Appendix G":         {"3: Build Appendix G", 0, 0, "", false, "", false, 1},
+		"Appendices H and I": {"3: Build Appendices H and I", 0, 0, "", true, "screen.c", false, 4},
+		"Appendices H to J":  {"3: Build Appendices H to J", 0, 0, "", true, "screen.c", false, 5},
+		"Appendix K":         {"3: Build Appendix K", 0, 0, "", false, "", false, 1},
+		"Appendix L":         {"3: Build Appendix L", 300 * time.Millisecond, 0, "", false, "", true, 3},
+		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", false, 1},
+		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", false, 1},
+		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", false, 1},
+		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, "", false, 1},
+		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, "", false, 1},
+		"SliceLoops 125":     {"3: Build SliceLoops 125", 0, 0, "", false, "", false, 1},
+		"SliceLoops 250":     {"3: Build SliceLoops 250", 0, 0, "", false, "", false, 1},
+		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, "vault.c", false, 3},
+		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, "", false, 1},
+		"AllocFilled 200":    {"3: Build AllocFilled 200", 0, 0, "", false, "", false, 1},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -643,7 +657,7 @@ func TestWorkloadBuildTargets(t *testing.T) {
 			}
 			continue
 		}
-		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil, w.linkFile, len(w.files)}
+		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil, w.linkFile, w.library, len(w.files)}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
@@ -659,8 +673,8 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K",
-		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K", "Appendix L",
+		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000", "AllocFilled 200",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
@@ -672,8 +686,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range ws {
 		byName[w.name] = w
 	}
-	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "AllocFilled 200", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -687,8 +701,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "SliceLoops 250", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "SliceLoops 250", "AllocFilled 200", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -805,18 +819,50 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 	}
 }
 
-// TestSampleTargetMatchesVersionInREADME checks that the 300 ms sample target
-// (D26, 3) is on the sample of the version named in bench/README.md.
-func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
-	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+// latestSpecVersion returns the highest vMAJOR.MINOR.PATCH version directory
+// under spec/.
+func latestSpecVersion(t *testing.T) string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join("..", "..", "spec"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`Chidoli (v\d+\.\d+\.\d+)`).FindSubmatch(readme)
-	if m == nil {
-		t.Fatal("bench/README.md does not name a Chidoli version")
+	reVer := regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
+	var best string
+	var bestNums [3]int
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		m := reVer.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		var nums [3]int
+		for i := 0; i < 3; i++ {
+			nums[i], err = strconv.Atoi(m[i+1])
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if best == "" ||
+			nums[0] > bestNums[0] ||
+			(nums[0] == bestNums[0] && nums[1] > bestNums[1]) ||
+			(nums[0] == bestNums[0] && nums[1] == bestNums[1] && nums[2] > bestNums[2]) {
+			best = e.Name()
+			bestNums = nums
+		}
 	}
-	version := string(m[1])
+	if best == "" {
+		t.Fatal("no version directory found under spec/")
+	}
+	return best
+}
+
+// TestSampleTargetMatchesLatestSpec checks that the 300 ms sample target
+// (D26, 3) is on the sample of the latest specification version under spec/.
+func TestSampleTargetMatchesLatestSpec(t *testing.T) {
+	version := latestSpecVersion(t)
 
 	var sample *workload
 	for _, w := range buildWorkloads() {
@@ -830,6 +876,9 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 	if sample == nil {
 		t.Fatal("no workload has target3Sample")
 	}
+	if !sample.measureC {
+		t.Fatalf("target3Sample workload %q is not counted in item 4 (measureC=false)", sample.name)
+	}
 
 	specDir := filepath.Join("..", "..", "spec", version)
 	allApps, err := filepath.Glob(filepath.Join(specDir, "appendix-[a-z]-*.md"))
@@ -841,6 +890,7 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 	reLink := regexp.MustCompile(`\((appendix-[a-z]-[^)]+\.md)\)`)
 	var matches []string
 	seen := map[string]bool{}
+	wantLibrary := false
 	for _, path := range allApps {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -848,6 +898,9 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 		}
 		if !bytes.Contains(data, marker) {
 			continue
+		}
+		if bytes.Contains(data, []byte("chidoli build --library")) {
+			wantLibrary = true
 		}
 		if !seen[path] {
 			seen[path] = true
@@ -863,6 +916,9 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 	}
 	if len(matches) == 0 {
 		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
+	}
+	if sample.library != wantLibrary {
+		t.Fatalf("target3Sample workload %q library=%v, want %v for spec/%s", sample.name, sample.library, wantLibrary, version)
 	}
 
 	// Extract every named code block (`name.chi` or `name.c`) from the version's
@@ -919,14 +975,20 @@ func TestSampleTargetMatchesVersionInREADME(t *testing.T) {
 			t.Fatalf("target3Sample workload %q file %s differs from spec/%s", sample.name, f.Name, version)
 		}
 	}
-	if len(wantC) == 0 && (sample.link != nil || sample.linkFile != "") {
-		t.Fatalf("target3Sample workload %q has unexpected link file %q for spec/%s", sample.name, sample.linkFile, version)
-	}
-	if len(wantC) == 1 {
-		for name, want := range wantC {
-			if sample.linkFile != name || !bytes.Equal(sample.link, want) {
-				t.Fatalf("target3Sample workload %q link file %q differs from %s in spec/%s",
-					sample.name, sample.linkFile, name, version)
+	if wantLibrary {
+		if sample.link != nil || sample.linkFile != "" {
+			t.Fatalf("library target3Sample workload %q has unexpected link file %q", sample.name, sample.linkFile)
+		}
+	} else {
+		if len(wantC) == 0 && (sample.link != nil || sample.linkFile != "") {
+			t.Fatalf("target3Sample workload %q has unexpected link file %q for spec/%s", sample.name, sample.linkFile, version)
+		}
+		if len(wantC) == 1 {
+			for name, want := range wantC {
+				if sample.linkFile != name || !bytes.Equal(sample.link, want) {
+					t.Fatalf("target3Sample workload %q link file %q differs from %s in spec/%s",
+						sample.name, sample.linkFile, name, version)
+				}
 			}
 		}
 	}
@@ -981,7 +1043,7 @@ done`
 	goodBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\nif [ -n \"$cfile\" ]; then printf 'int main(void){return 0;}\\n' > \"$cfile\"; fi\n")
 
 	t.Run("build missing executable", func(t *testing.T) {
-		fn, err := makeBuildRunner(noopBin, t.TempDir(), src, nil, "", 0, "")
+		fn, err := makeBuildRunner(noopBin, t.TempDir(), src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -991,7 +1053,7 @@ done`
 	})
 
 	t.Run("build empty executable", func(t *testing.T) {
-		fn, err := makeBuildRunner(emptyExeBin, t.TempDir(), src, nil, "", 0, "")
+		fn, err := makeBuildRunner(emptyExeBin, t.TempDir(), src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1001,7 +1063,7 @@ done`
 	})
 
 	t.Run("build non-executable output", func(t *testing.T) {
-		fn, err := makeBuildRunner(nonExecBin, t.TempDir(), src, nil, "", 0, "")
+		fn, err := makeBuildRunner(nonExecBin, t.TempDir(), src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1010,12 +1072,34 @@ done`
 		}
 	})
 
+	t.Run("build library accepts non-executable object file", func(t *testing.T) {
+		dir := t.TempDir()
+		objBin := writeStandIn(t, parseArgs+"\nprintf 'obj' > \"$out\"\nchmod 0644 \"$out\"\nif [ -n \"$cfile\" ]; then printf 'int f(void){return 0;}\\n' > \"$cfile\"; fi\n")
+		fn, err := makeBuildRunner(objBin, dir, src, nil, "", true, 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err != nil {
+			t.Fatalf("library build with non-executable .o failed: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "p.o")); err != nil {
+			t.Fatalf("expected p.o output: %v", err)
+		}
+		sz, err := emitCSize(objBin, dir, src, nil, "", true)
+		if err != nil {
+			t.Fatalf("library emitCSize failed: %v", err)
+		}
+		if want := len("int f(void){return 0;}\n"); sz != want {
+			t.Fatalf("library emitCSize = %d, want %d", sz, want)
+		}
+	})
+
 	t.Run("build output not executable by owner (0645)", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root can execute mode 0645")
 		}
 		otherExecBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod 0645 \"$out\"\n")
-		fn, err := makeBuildRunner(otherExecBin, t.TempDir(), src, nil, "", 0, "")
+		fn, err := makeBuildRunner(otherExecBin, t.TempDir(), src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1029,7 +1113,7 @@ done`
 		if err := os.WriteFile(filepath.Join(dir, "p.out"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		fn, err := makeBuildRunner(noopBin, dir, src, nil, "", 0, "")
+		fn, err := makeBuildRunner(noopBin, dir, src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1040,25 +1124,25 @@ done`
 
 	t.Run("emit-c missing executable", func(t *testing.T) {
 		cOnlyBin := writeStandIn(t, parseArgs+"\nprintf 'int main(void){return 0;}\\n' > \"$cfile\"\n")
-		if _, err := emitCSize(cOnlyBin, t.TempDir(), src, nil, ""); err == nil {
+		if _, err := emitCSize(cOnlyBin, t.TempDir(), src, nil, "", false); err == nil {
 			t.Fatal("emitCSize accepted missing executable, want error")
 		}
 	})
 
 	t.Run("emit-c missing C file", func(t *testing.T) {
-		if _, err := emitCSize(exeOnlyBin, t.TempDir(), src, nil, ""); err == nil {
+		if _, err := emitCSize(exeOnlyBin, t.TempDir(), src, nil, "", false); err == nil {
 			t.Fatal("emitCSize accepted missing C file, want error")
 		}
 	})
 
 	t.Run("emit-c empty C file", func(t *testing.T) {
-		if _, err := emitCSize(emptyCBin, t.TempDir(), src, nil, ""); err == nil {
+		if _, err := emitCSize(emptyCBin, t.TempDir(), src, nil, "", false); err == nil {
 			t.Fatal("emitCSize accepted empty C file, want error")
 		}
 	})
 
 	t.Run("emit-c non-regular C file", func(t *testing.T) {
-		if _, err := emitCSize(dirCBin, t.TempDir(), src, nil, ""); err == nil {
+		if _, err := emitCSize(dirCBin, t.TempDir(), src, nil, "", false); err == nil {
 			t.Fatal("emitCSize accepted directory as C file, want error")
 		}
 	})
@@ -1068,7 +1152,7 @@ done`
 		if err := os.WriteFile(filepath.Join(dir, "p.c"), []byte("stale\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitCSize(exeOnlyBin, dir, src, nil, ""); err == nil {
+		if _, err := emitCSize(exeOnlyBin, dir, src, nil, "", false); err == nil {
 			t.Fatal("stale C file hid missing --emit-c output, want error")
 		}
 	})
@@ -1079,7 +1163,7 @@ done`
 			t.Fatal(err)
 		}
 		cOnlyBin := writeStandIn(t, parseArgs+"\nprintf 'int main(void){return 0;}\\n' > \"$cfile\"\n")
-		if _, err := emitCSize(cOnlyBin, dir, src, nil, ""); err == nil {
+		if _, err := emitCSize(cOnlyBin, dir, src, nil, "", false); err == nil {
 			t.Fatal("stale executable hid missing -o output in emitCSize, want error")
 		}
 	})
@@ -1090,7 +1174,7 @@ done`
 			t.Fatal(err)
 		}
 		symBin := writeStandIn(t, parseArgs+"\nln -s "+shellQuote(target)+" \"$out\"\n")
-		fn, err := makeBuildRunner(symBin, t.TempDir(), src, nil, "", 0, "")
+		fn, err := makeBuildRunner(symBin, t.TempDir(), src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1105,21 +1189,21 @@ done`
 			t.Fatal(err)
 		}
 		symCBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\nln -s "+shellQuote(target)+" \"$cfile\"\n")
-		if _, err := emitCSize(symCBin, t.TempDir(), src, nil, ""); err == nil {
+		if _, err := emitCSize(symCBin, t.TempDir(), src, nil, "", false); err == nil {
 			t.Fatal("emitCSize accepted symlink C file, want error")
 		}
 	})
 
 	t.Run("valid outputs succeed", func(t *testing.T) {
 		dir := t.TempDir()
-		fn, err := makeBuildRunner(goodBin, dir, src, nil, "", 0, "")
+		fn, err := makeBuildRunner(goodBin, dir, src, nil, "", false, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := fn(0); err != nil {
 			t.Fatalf("makeBuildRunner with valid executable: %v", err)
 		}
-		sz, err := emitCSize(goodBin, dir, src, nil, "")
+		sz, err := emitCSize(goodBin, dir, src, nil, "", false)
 		if err != nil {
 			t.Fatalf("emitCSize with valid outputs: %v", err)
 		}

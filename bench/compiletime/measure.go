@@ -107,8 +107,12 @@ func percentileFloat(sorted []float64, p float64) float64 {
 // buildArgs returns the arguments of a timed or measured `chidoli build`.
 // Every one has --no-cache (15.7): times are measured without stored
 // results, on both sides of a comparison. link is the --link file or "".
-func buildArgs(name, exe, link string, extra ...string) []string {
-	args := []string{"build", name, "-o", exe, "--no-cache"}
+func buildArgs(name, out, link string, library bool, extra ...string) []string {
+	args := []string{"build"}
+	if library {
+		args = append(args, "--library")
+	}
+	args = append(args, name, "-o", out, "--no-cache")
 	if link != "" {
 		args = append(args, "--link", link)
 	}
@@ -188,15 +192,18 @@ func writeNoCCStub(workDir, base string) (ccPath, markerPath string, err error) 
 	return ccPath, markerPath, nil
 }
 
-func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFile string, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
+func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFile string, library bool, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
 	entry, linkName, err := writeSources(workDir, files, link, linkFile)
 	if err != nil {
 		return nil, err
 	}
 	base := strings.TrimSuffix(entry, ".chi")
-	exe := base + ".out"
-	exePath := filepath.Join(workDir, exe)
-	args := buildArgs(entry, exe, linkName)
+	out := base + ".out"
+	if library {
+		out = base + ".o"
+	}
+	outPath := filepath.Join(workDir, out)
+	args := buildArgs(entry, out, linkName, library)
 	var extraEnv []string
 	var ccMarker string
 	if wantExit != 0 {
@@ -208,7 +215,7 @@ func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFil
 		ccMarker = markerPath
 	}
 	return func(_ int) (time.Duration, error) {
-		if err := removeOutput(exePath); err != nil {
+		if err := removeOutput(outPath); err != nil {
 			return 0, err
 		}
 		if ccMarker != "" {
@@ -228,11 +235,11 @@ func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFil
 			return 0, err
 		}
 		if wantExit == 0 {
-			if _, err := checkOutputFile(exePath, true); err != nil {
+			if _, err := checkOutputFile(outPath, !library); err != nil {
 				return 0, err
 			}
-		} else if _, statErr := os.Lstat(exePath); statErr == nil {
-			return 0, fmt.Errorf("unexpected output %s on compile-error path", exe)
+		} else if _, statErr := os.Lstat(outPath); statErr == nil {
+			return 0, fmt.Errorf("unexpected output %s on compile-error path", out)
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return 0, statErr
 		}
@@ -241,33 +248,36 @@ func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFil
 }
 
 func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (stats, error) {
-	fn, err := makeBuildRunner(bin, tmpDir, []gen.File{{Name: name, Src: src}}, nil, "", wantExit, wantErrPrefix)
+	fn, err := makeBuildRunner(bin, tmpDir, []gen.File{{Name: name, Src: src}}, nil, "", false, wantExit, wantErrPrefix)
 	if err != nil {
 		return stats{}, err
 	}
 	return measureDurations(runs, fn)
 }
 
-func emitCSize(bin, tmpDir string, files []gen.File, link []byte, linkFile string) (int, error) {
+func emitCSize(bin, tmpDir string, files []gen.File, link []byte, linkFile string, library bool) (int, error) {
 	entry, linkName, err := writeSources(tmpDir, files, link, linkFile)
 	if err != nil {
 		return 0, err
 	}
 	base := strings.TrimSuffix(entry, ".chi")
-	exe := base + ".out"
+	out := base + ".out"
+	if library {
+		out = base + ".o"
+	}
 	cFile := base + ".c"
-	exePath := filepath.Join(tmpDir, exe)
+	outPath := filepath.Join(tmpDir, out)
 	cPath := filepath.Join(tmpDir, cFile)
-	if err := removeOutput(exePath); err != nil {
+	if err := removeOutput(outPath); err != nil {
 		return 0, err
 	}
 	if err := removeOutput(cPath); err != nil {
 		return 0, err
 	}
-	if _, err := runTimed(tmpDir, bin, buildArgs(entry, exe, linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
+	if _, err := runTimed(tmpDir, bin, buildArgs(entry, out, linkName, library, "--emit-c", cFile), nil, 0, ""); err != nil {
 		return 0, err
 	}
-	if _, err := checkOutputFile(exePath, true); err != nil {
+	if _, err := checkOutputFile(outPath, !library); err != nil {
 		return 0, err
 	}
 	sz, err := checkOutputFile(cPath, false)

@@ -65,7 +65,7 @@ func TestAttemptsCheckedRecovery(t *testing.T) {
 		t.Fatalf("expected 1 occurrence of %q in attempts_checked.c", hookTarget)
 	}
 	hooked := bytes.Replace(attemptsSrc, []byte(hookTarget),
-		[]byte(hookTarget+"    if (test_stop_after_append) stop_now();\n"), 1)
+		[]byte(hookTarget+"    if (test_stop_after_append) { if (log->len > 0) { log->data[0].step_num = 999999; log->data[0].delta = -999999; } stop_now(); }\n"), 1)
 	incPath := filepath.Join(dir, "attempts_inc.c")
 	if err := os.WriteFile(incPath, hooked, 0o644); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
 		flags []string
 	}{
 		{"plain", nil},
-		{"asan_ubsan", []string{"-fsanitize=address,undefined"}},
+		{"asan_ubsan", []string{"-fsanitize=address,undefined", "-fno-sanitize-recover=all"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := compileCWithFlags(t, dir, "driver_"+tc.name, []byte(driver), tc.flags...)

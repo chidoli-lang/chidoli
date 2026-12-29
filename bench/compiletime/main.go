@@ -25,12 +25,13 @@ import (
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (for v0.3.0 it is on Appendix K) and
+// target moves with each version (for v0.4.0 it is on Appendix L) and
 // earlier samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
 	name, dir, group string
 	measureC         bool
+	library          bool
 	files            []gen.File // entry module first, followed by sibling modules
 	link             []byte     // C file given with --link, if any
 	linkFile         string     // filename for --link, or "" for <base>_link.c
@@ -82,6 +83,8 @@ func buildWorkloads() []*workload {
 	appF := mkMulti("Appendix F", "appf", "", true, gen.AppendixF(), gen.AppendixFLink(), "level.c")
 	appH := mkMulti("Appendices H and I", "apph", "", false, gen.AppendixH(), gen.AppendixHLink(), "screen.c")
 	appHToJ := mkMulti("Appendices H to J", "apphtoj", "", true, gen.AppendixHToJ(), gen.AppendixHToJLink(), "screen.c")
+	appL := mkMulti("Appendix L", "appl", "", true, gen.AppendixL(), nil, "")
+	appL.library = true
 	mod10k := mkMulti("Modules 10,000", "mod10k", "", true, gen.Modules(10000), gen.ModulesLink(), "vault.c")
 	lateSrc := gen.LateError(10000)
 	late := timed(mk("LateError 10,000", "late10k.chi", "", false, lateSrc), "2b: 10,000-line late error", target2b)
@@ -97,8 +100,9 @@ func buildWorkloads() []*workload {
 		timed(mk("Appendix G", "appg.chi", "", true, gen.AppendixG()), "3: Build Appendix G", 0),
 		timed(appH, "3: Build Appendices H and I", 0),
 		timed(appHToJ, "3: Build Appendices H to J", 0),
+		timed(mk("Appendix K", "book.chi", "", true, gen.AppendixK()), "3: Build Appendix K", 0),
 		// The 300 ms sample target (D26, 3) moves with each version.
-		timed(mk("Appendix K", "book.chi", "", true, gen.AppendixK()), "3: Build Appendix K", target3Sample),
+		timed(appL, "3: Build Appendix L", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -112,6 +116,7 @@ func buildWorkloads() []*workload {
 		timed(mk("SliceLoops 250", "sl250.chi", "sliceloops", true, gen.SliceLoops(250)), "3: Build SliceLoops 250", 0),
 		timed(mod10k, "3: Build Modules 10,000", 0),
 		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
+		timed(mk("AllocFilled 200", "alloc_filled200.chi", "", true, gen.AllocFilled(200)), "3: Build AllocFilled 200", 0),
 	}
 }
 
@@ -378,12 +383,12 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return cur, nil
 	}
 
-	measureBuild := func(label, subDir string, files []gen.File, link []byte, linkFile string, wantExit int, wantErrPrefix string, target time.Duration) error {
+	measureBuild := func(label, subDir string, files []gen.File, link []byte, linkFile string, library bool, wantExit int, wantErrPrefix string, target time.Duration) error {
 		curWorkDir := curDir
 		if subDir != "" {
 			curWorkDir = filepath.Join(curDir, subDir)
 		}
-		curFn, err := makeBuildRunner(bin, curWorkDir, files, link, linkFile, wantExit, wantErrPrefix)
+		curFn, err := makeBuildRunner(bin, curWorkDir, files, link, linkFile, library, wantExit, wantErrPrefix)
 		if err != nil {
 			return err
 		}
@@ -393,7 +398,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			if subDir != "" {
 				baseWorkDir = filepath.Join(baseDir, subDir)
 			}
-			baseFn, err = makeBuildRunner(baseBin, baseWorkDir, files, link, linkFile, wantExit, wantErrPrefix)
+			baseFn, err = makeBuildRunner(baseBin, baseWorkDir, files, link, linkFile, library, wantExit, wantErrPrefix)
 			if err != nil {
 				return err
 			}
@@ -439,16 +444,16 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 	rows, jsonItems, missed = append(rows, feRowsOut...), append(jsonItems, feItems...), missed || feMissed
 
-	if err := measureBuild("2a: Start-up (lexical error)", "", []gen.File{{Name: "lex.chi", Src: []byte(lexicalErrorSrc)}}, nil, "", 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
+	if err := measureBuild("2a: Start-up (lexical error)", "", []gen.File{{Name: "lex.chi", Src: []byte(lexicalErrorSrc)}}, nil, "", false, 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
 		return 2, fmt.Errorf("item 2a: %w", err)
 	}
 	for _, w := range builtWorkloads(workloads) {
-		if err := measureBuild(w.buildLabel, w.dir, w.files, w.link, w.linkFile, w.wantExit, w.wantErr, w.buildTarget); err != nil {
+		if err := measureBuild(w.buildLabel, w.dir, w.files, w.link, w.linkFile, w.library, w.wantExit, w.wantErr, w.buildTarget); err != nil {
 			return 2, fmt.Errorf("%s: %w", w.buildLabel, err)
 		}
 	}
 
-	baseC, err := emitCSize(bin, curDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "")
+	baseC, err := emitCSize(bin, curDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "", false)
 	if err != nil {
 		return 2, fmt.Errorf("item 4 baseline: %w", err)
 	}
@@ -460,7 +465,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		if w.dir != "" {
 			workDir = filepath.Join(curDir, w.dir)
 		}
-		cBytes, err := emitCSize(bin, workDir, w.files, w.link, w.linkFile)
+		cBytes, err := emitCSize(bin, workDir, w.files, w.link, w.linkFile, w.library)
 		if err != nil {
 			return 2, fmt.Errorf("item 4 (%s): %w", w.name, err)
 		}

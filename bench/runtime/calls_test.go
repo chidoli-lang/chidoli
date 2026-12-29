@@ -55,14 +55,21 @@ int main(void) {
     struct World *w1 = NULL;
     int64_t out = 777;
 
-    /* 1. Before start: -2 beats pointer checks (-3, -4). */
+    /* 1. Before start: -2 beats pointer checks (-3, -4) for every timed export. */
     if (calls_open(NULL, -1, 32, NULL) != -2) return 10;
     if (calls_step(NULL, 1, 0) != -2) return 11;
+    if (calls_read(NULL, 0, NULL) != -2) return 75;
+    if (calls_mix(NULL, -1, NULL, -1, 1, NULL) != -2) return 76;
+    if (calls_accum(NULL, NULL, 1) != -2) return 77;
 
-    /* 2. Busy (-1) beats -2 and does not clear the flag. */
+    /* 2. Busy (-1) beats -2 and does not clear the flag for every timed export. */
     (void)atomic_flag_test_and_set_explicit(&chd_busy, memory_order_acquire);
     if (calls_start(NULL, -1, 0) != -1) return 12;
     if (calls_open(NULL, -1, 32, NULL) != -1) return 13;
+    if (calls_step(NULL, 1, 0) != -1) return 78;
+    if (calls_read(NULL, 0, NULL) != -1) return 79;
+    if (calls_mix(NULL, -1, NULL, -1, 1, NULL) != -1) return 80;
+    if (calls_accum(NULL, NULL, 1) != -1) return 81;
     if (!atomic_flag_test_and_set_explicit(&chd_busy, memory_order_acquire)) return 14;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
 
@@ -85,7 +92,7 @@ int main(void) {
 
     /* 4. calls_open checks: -4 (len < 32+s, wrap), -3 (null, align, result_), -6 (overlap). */
     if (calls_open(NULL, 599, 32, NULL) != -4) return 24;
-    if (calls_open((char *)block0 + 8, 600, 32, NULL) != -3) return 25;
+    if (calls_open((char *)block0 + 8, 600, 32, &w0) != -3) return 25;
     if (calls_open(NULL, 600, 32, &w0) != -3) return 26;
     if (calls_open(block0, 4096, 32, NULL) != -3) return 27;
     if (calls_open(block0, 4096, 32, (struct World **)((char *)block0 + 16)) != -6) return 28;
@@ -100,7 +107,13 @@ int main(void) {
     /* 5. World checks: -4 (wrap), -3 (null, align), -7 (moved, wrong type, closed), -6 (overlap). */
     if (calls_step((struct World *)(UINTPTR_MAX - 7u), 1, 0) != -4) return 61;
     if (calls_step(NULL, 1, 0) != -3) return 34;
-    if (calls_step((struct World *)((char *)block0 + 8), 1, 0) != -3) return 35;
+    if (calls_step((struct World *)((uintptr_t)block0 + 8u), 1, 0) != -3) return 35;
+    if (calls_read((const struct World *)(UINTPTR_MAX - 7u), 0, &out) != -4) return 82;
+    if (calls_read(NULL, 0, &out) != -3) return 83;
+    if (calls_read((const struct World *)((uintptr_t)block0 + 8u), 0, &out) != -3) return 84;
+    if (calls_read(w0, 0, (int64_t *)(UINTPTR_MAX - 3u)) != -4) return 85;
+    if (calls_read(w0, 0, NULL) != -3) return 86;
+    if (calls_read(w0, 0, (int64_t *)((uintptr_t)&out + 4u)) != -3) return 87;
     memcpy(moved, block0, 4096);
     if (calls_step((struct World *)moved, 1, 0) != -7) return 36;
     ((chd_world_head *)moved)->self = moved;
@@ -118,7 +131,16 @@ int main(void) {
     if (calls_mix(a, -1, NULL, 1, 1, &out) != -4) return 40;
     if (calls_mix(a, (int64_t)134217729, b, 8, 1, &out) != -4) return 58;
     if (calls_mix((const int64_t *)(UINTPTR_MAX - 7u), 1, b, 8, 1, NULL) != -4) return 59;
-    if (calls_mix((const int64_t *)((char *)a + 4), 0, b, -1, 1, &out) != -3) return 41;
+    if (calls_mix(NULL, 1, b, 8, 1, &out) != -3) return 88;
+    if (calls_mix((const int64_t *)((uintptr_t)a + 4u), 0, b, -1, 1, &out) != -3) return 41;
+    if (calls_mix(a, 8, b, -1, 1, &out) != -4) return 89;
+    if (calls_mix(a, 8, b, (int64_t)134217729, 1, &out) != -4) return 90;
+    if (calls_mix(a, 8, (int64_t *)(UINTPTR_MAX - 7u), 1, 1, &out) != -4) return 91;
+    if (calls_mix(a, 8, NULL, 1, 1, &out) != -3) return 92;
+    if (calls_mix(a, 8, (int64_t *)((uintptr_t)b + 4u), 0, 1, &out) != -3) return 93;
+    if (calls_mix(a, 8, b, 8, 1, (int64_t *)(UINTPTR_MAX - 3u)) != -4) return 94;
+    if (calls_mix(a, 8, b, 8, 1, NULL) != -3) return 95;
+    if (calls_mix(a, 8, b, 8, 1, (int64_t *)((uintptr_t)&out + 4u)) != -3) return 96;
     if (calls_mix(NULL, 0, b, 8, 1, &out) != 0 || out != 0) return 42;
     /* Overlap between src and dst, src/dst/result_ and work, and between mut numbers a and b. */
     if (calls_mix(a, 8, a + 4, 4, 1, &out) != -6) return 43;
@@ -127,6 +149,11 @@ int main(void) {
     if (calls_mix(a, 8, (int64_t *)work, 8, 1, &out) != -6) return 45;
     int64_t x = 1, y = 2;
     if (calls_accum((int64_t *)(UINTPTR_MAX - 7u), NULL, 1) != -4) return 60;
+    if (calls_accum(NULL, &y, 1) != -3) return 97;
+    if (calls_accum((int64_t *)((uintptr_t)&x + 4u), &y, 1) != -3) return 98;
+    if (calls_accum(&x, (int64_t *)(UINTPTR_MAX - 3u), 1) != -4) return 99;
+    if (calls_accum(&x, NULL, 1) != -3) return 100;
+    if (calls_accum(&x, (int64_t *)((uintptr_t)&y + 4u), 1) != -3) return 101;
     if (calls_accum(&x, &x, 3) != -6) return 46;
     if (calls_accum(&x, (int64_t *)work, 3) != -6) return 47;
     if (calls_accum(&x, &y, 3) != 0 || x != 4 || y != 6) return 48;
@@ -165,7 +192,7 @@ int main(void) {
     if (calls_step(w0, 1, 0) != 101) return 53;
     if (calls_step(w0, 1, 0) != -7) return 54;
     if (calls_read(w0, 0, &out) != -7) return 55;
-    if (calls_read(w1, 0, &out) != 0) return 56;
+    if (calls_read(w1, 0, &out) != 0 || out != 21) return 56;
 
     free(moved);
     free(block1);
@@ -180,7 +207,7 @@ int main(void) {
 		flags []string
 	}{
 		{"plain", nil},
-		{"asan_ubsan", []string{"-fsanitize=address,undefined"}},
+		{"asan_ubsan", []string{"-fsanitize=address,undefined", "-fno-sanitize-recover=all"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := compileCWithFlags(t, dir, "calls_refusals_"+tc.name, []byte(driver), tc.flags...)
@@ -275,8 +302,13 @@ func TestCallsLibraryShifts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildWorkload(calls): %v", err)
 	}
-	if _, err := measureWorkload(bins, small, 1, 0); err != nil {
+	res, err := measureWorkload(bins, small, 1, 0)
+	if err != nil {
 		t.Fatalf("measureWorkload(calls): %v", err)
+	}
+	wantSum := fmt.Sprintf("%d", expectedCallsChecksum(int64(small.count), int64(small.warmup), int64(small.measured)))
+	if res.checksum != wantSum {
+		t.Fatalf("calls small checksum = %q, want %q", res.checksum, wantSum)
 	}
 
 	// Replacing +16 with +0 must fail shift verification for every version.
@@ -367,32 +399,45 @@ func TestELFShiftTargetLibraryPad(t *testing.T) {
 	const textSect = elf.SectionIndex(1)
 
 	t.Run("accepts shifted host and library pads", func(t *testing.T) {
-		var hostNames, libNames [numPlaces]string
-		var hostAddrs, libAddrs [numPlaces]uint64
+		var places [numPlaces][]elf.Symbol
 		for p, shift := range placeShifts {
 			hostEnd := uint64(0x1080 + shift)
 			libEnd := uint64(0x2080 + shift)
-			syms := []elf.Symbol{
+			places[p] = []elf.Symbol{
 				elfLabelSym(padStartSymbol, textSect, 0x1040),
 				elfLabelSym(padEndSymbol, textSect, hostEnd),
 				elfFuncSym("bench_main", textSect, hostEnd),
 				elfLabelSym(libPadStartSymbol, textSect, 0x2040),
 				elfLabelSym(libPadEndSymbol, textSect, libEnd),
-				elfFuncSym("calls_step", textSect, libEnd),
-			}
-			var err error
-			if hostNames[p], hostAddrs[p], err = elfShiftTargetWithPad(syms, "bench_main", padStartSymbol, padEndSymbol); err != nil {
-				t.Fatalf("host shift +%d: %v", shift, err)
-			}
-			if libNames[p], libAddrs[p], err = elfShiftTargetWithPad(syms, "calls_step", libPadStartSymbol, libPadEndSymbol); err != nil {
-				t.Fatalf("lib shift +%d: %v", shift, err)
+				elfFuncSym("calls_start", textSect, libEnd),
+				elfFuncSym("calls_step", textSect, uint64(12288+shift)),
 			}
 		}
-		if err := checkShiftTargets(hostNames, hostAddrs); err != nil {
-			t.Fatalf("host checkShiftTargets: %v", err)
+		if err := checkELFShiftSymsWithPad(places, "bench_main", padStartSymbol, padEndSymbol, false); err != nil {
+			t.Fatalf("host checkELFShiftSymsWithPad: %v", err)
 		}
-		if err := checkShiftTargets(libNames, libAddrs); err != nil {
-			t.Fatalf("lib checkShiftTargets: %v", err)
+		if err := checkELFShiftSymsWithPad(places, "calls_step", libPadStartSymbol, libPadEndSymbol, true); err != nil {
+			t.Fatalf("lib checkELFShiftSymsWithPad: %v", err)
+		}
+	})
+
+	t.Run("fails when calls_step does not move even if calls_start shifts", func(t *testing.T) {
+		var places [numPlaces][]elf.Symbol
+		for p, shift := range placeShifts {
+			libEnd := uint64(8320 + shift)
+			places[p] = []elf.Symbol{
+				elfLabelSym(libPadStartSymbol, textSect, 8256),
+				elfLabelSym(libPadEndSymbol, textSect, libEnd),
+				elfFuncSym("calls_start", textSect, libEnd),
+				elfFuncSym("calls_step", textSect, 12288),
+			}
+		}
+		err := checkELFShiftSymsWithPad(places, "calls_step", libPadStartSymbol, libPadEndSymbol, true)
+		if err == nil {
+			t.Fatal("checkELFShiftSymsWithPad succeeded, want error when calls_step stays at 12288")
+		}
+		if !strings.Contains(err.Error(), "calls_step") || !strings.Contains(err.Error(), "0x3000") {
+			t.Fatalf("error = %q, want mention of calls_step and 0x3000", err.Error())
 		}
 	})
 
@@ -403,7 +448,7 @@ func TestELFShiftTargetLibraryPad(t *testing.T) {
 			elfFuncSym("bench_main", textSect, 0x1080),
 			elfFuncSym("calls_step", textSect, 0x2080),
 		}
-		_, _, err := elfShiftTargetWithPad(syms, "calls_step", libPadStartSymbol, libPadEndSymbol)
+		_, _, _, err := elfShiftTargetWithPad(syms, "calls_step", libPadStartSymbol, libPadEndSymbol)
 		if err == nil {
 			t.Fatal("expected error when library pad end symbol is missing")
 		}
@@ -411,6 +456,110 @@ func TestELFShiftTargetLibraryPad(t *testing.T) {
 			t.Fatalf("error = %q, want mention of %q", err.Error(), libPadEndSymbol)
 		}
 	})
+}
+
+// expectedCallsChecksum computes the calls workload checksum directly from the
+// rules of calls.chi and calls_host.c (without running any of the three
+// implementations).
+func expectedCallsChecksum(count, warmup, measured int64) int64 {
+	const mul uint64 = 6364136223846793005
+	mixHash := func(h, v int64) int64 {
+		return int64((uint64(h) + uint64(v)) * mul)
+	}
+	type unit struct {
+		id, value, weight int64
+	}
+	type world struct {
+		units [32]unit
+		total int64
+		tick  int64
+	}
+	seedWorld := func(seed int64) world {
+		var w world
+		for i := int64(0); i < 32; i++ {
+			w.units[i] = unit{
+				id:     i,
+				value:  seed + i*7 + 3,
+				weight: (i & 7) + 1,
+			}
+		}
+		w.total = seed
+		w.tick = 0
+		return w
+	}
+	stepWorld := func(w *world, delta, idx int64) {
+		i0 := idx & 31
+		i1 := (idx + 7) & 31
+		var added int64
+		w.units[i0].value += delta
+		added += w.units[i0].value
+		w.units[i1].value += w.units[i1].weight
+		added += w.units[i1].value
+		w.total += added
+		w.tick++
+	}
+	readWorld := func(w *world, idx int64) int64 {
+		i0 := idx & 31
+		return w.total + w.units[i0].value + w.tick
+	}
+	digestWorld := func(w *world) int64 {
+		h := w.total + w.tick
+		for i := 0; i < 32; i++ {
+			u := w.units[i]
+			h = int64((uint64(h) + uint64(u.id)) * mul)
+			h = int64((uint64(h) + uint64(u.value)) * mul)
+			h = int64((uint64(h) + uint64(u.weight)) * mul)
+		}
+		return h
+	}
+
+	w0 := seedWorld(11)
+	w1 := seedWorld(29)
+	var inBuf, outBuf [8]int64
+	for i := int64(0); i < 8; i++ {
+		inBuf[i] = i*5 + 3
+		outBuf[i] = i*11 + 7
+	}
+	accA := int64(1)
+	accB := int64(2)
+	checksum := int64(0)
+
+	for frame := int64(0); frame < warmup+measured; frame++ {
+		frameSum := int64(0)
+		for s := int64(0); s < count; s++ {
+			stepWorld(&w0, (s&15)+1, s)
+			r0 := readWorld(&w0, s)
+			stepWorld(&w1, (r0&15)+1, s+1)
+			r1 := readWorld(&w1, s+1)
+			factor := (r1 & 7) + 1
+			var r2 int64
+			for i := 0; i < 8; i++ {
+				outBuf[i] += inBuf[i] * factor
+				r2 += outBuf[i]
+			}
+			delta := int64(uint64(r0^r1) + uint64(r2))
+			accA += delta
+			accB += accA
+			m := uint64(frameSum) + uint64(r0) + uint64(r1) + uint64(r2) + uint64(accA) + uint64(accB)
+			frameSum = int64(m * mul)
+		}
+		checksum = mixHash(checksum, frameSum)
+	}
+
+	r0End := readWorld(&w0, 0)
+	r1End := readWorld(&w1, 1)
+	checksum = mixHash(checksum, r0End)
+	checksum = mixHash(checksum, int64(uint64(r0End)>>32))
+	checksum = mixHash(checksum, r1End)
+	checksum = mixHash(checksum, int64(uint64(r1End)>>32))
+	checksum = mixHash(checksum, digestWorld(&w0))
+	checksum = mixHash(checksum, digestWorld(&w1))
+	checksum = mixHash(checksum, accA)
+	checksum = mixHash(checksum, accB)
+	for i := 0; i < 8; i++ {
+		checksum = mixHash(checksum, outBuf[i])
+	}
+	return checksum
 }
 
 func TestCallsOnlyCLI(t *testing.T) {
