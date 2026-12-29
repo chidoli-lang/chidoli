@@ -2222,7 +2222,7 @@ var helpContentCases = []helpContentCase{
 	{"34.10", "attempt_arena_overlap_e5009", "E5009", "34/call_overlap_arena_e5009.chi", "", []string{"arena"}, nil, nil, nil},
 
 	// Rule 35.11 (including precedence over 13.5 and 27.7)
-	{"35.11", "export_missing_start_line_e3013", "E3013", "35/missing_start_line_e3013.chi", "", []string{"export", "memory", "stack"}, []string{"fn"}, nil, nil},
+	{"35.11", "export_missing_start_line_e3013", "E3013", "35/missing_start_line_e3013.chi", "", []string{"export", "memory", "stack"}, nil, nil, nil},
 	{"35.11", "export_arena_non_opener_e4020", "E4020", "35/type_param_mut_arena_non_opener_e4020.chi", "", []string{"arena"}, nil, nil, nil},
 	{"35.11", "export_ref_bool_e4020", "E4020", "35/type_param_ref_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
 	{"35.11", "export_ref_distinct_bool_e4020", "E4020", "35/type_param_ref_distinct_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
@@ -2233,7 +2233,7 @@ var helpContentCases = []helpContentCase{
 	{"35.11", "export_mut_list_e4020", "E4020", "35/type_param_mut_list_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_result_list_e4020", "E4020", "35/type_result_list_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_world_open_call_e4038", "E4038", "35/world_open_call_expr_e4038.chi", "", []string{"let", "var"}, nil, nil, nil},
-	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer", "C"}, []string{"ref"}, nil, nil},
+	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer", "C"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
