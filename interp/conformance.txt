@@ -3564,5 +3564,7 @@ v0.4.0/35/all_types_35_2_run.chi
 v0.4.0/35/example_35_3_run.chi
 v0.4.0/35/export_stop_r0101.chi
 v0.4.0/35/export_uses_modules_run/main.chi
+v0.4.0/35/name_accepted_run.chi
 v0.4.0/35/params_127_run.chi
+v0.4.0/35/start_line_no_name_run.chi
 v0.4.0/35/world_open_two_pools_paren_run.chi

@@ -2,6 +2,6 @@
 // expect: compile-error E3007 line 5 column 8
 export "a_start"
 
-export "write" fn f() {}
+export "a-b" fn f() {}
 
 fn main() {}

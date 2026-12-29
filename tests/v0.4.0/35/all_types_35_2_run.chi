@@ -14,7 +14,12 @@
 // true
 // 43
 // 11
+// 3
+// 7
+// 5
 // 10
+// 7
+// 12
 // 30
 // end
 type Meters = distinct f32
@@ -143,7 +148,12 @@ fn main() {
         print(use_refs(ref_n, v2, v3, v4, m, arr, b, xs, bs, "ab", world))
         use_muts(mut n, mut v2, mut m, mut arr, mut b, mut xs, mut bs, mut world)
         print(n)
+        print(v2.x)
+        print(f32(m))
+        print(arr[0])
         print(b.tag)
+        print(xs[0])
+        print(bs[0].tag)
         print(world.ticks)
     }
 }

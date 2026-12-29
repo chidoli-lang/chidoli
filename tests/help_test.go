@@ -427,28 +427,33 @@ var helpDueEntries = map[string]bool{
 	"34/call_void_fn_e4017.chi": true,
 
 	// Rule 35.11, 27.7, 13.5: Calls from C
-	"35/missing_start_line_e3013.chi":              true,
-	"35/type_param_vec2_no_mode_e4020.chi":         true,
-	"35/type_result_struct_e4020.chi":              true,
-	"35/type_param_ref_bool_e4020.chi":             true,
-	"35/type_param_mut_bool_e4020.chi":             true,
-	"35/type_param_ref_slice_bool_e4020.chi":       true,
-	"35/type_param_mut_slice_bool_e4020.chi":       true,
-	"35/type_param_mut_array_bool_e4020.chi":       true,
-	"35/type_param_ref_struct_bool_e4020.chi":      true,
-	"35/type_param_ref_soa_slice_e4020.chi":        true,
-	"35/type_param_mut_soa_slice_e4020.chi":        true,
-	"35/type_result_soa_array_e4020.chi":           true,
-	"35/type_param_mut_list_e4020.chi":             true,
-	"35/type_param_ref_pool_e4020.chi":             true,
-	"35/type_param_mut_map_e4020.chi":              true,
-	"35/type_param_ref_saves_e4020.chi":            true,
-	"35/type_result_pool_e4020.chi":                true,
-	"35/type_result_list_e4020.chi":                true,
-	"35/type_param_mut_arena_non_opener_e4020.chi": true,
-	"35/type_param_ref_arena_e4020.chi":            true,
-	"35/type_param_str_no_mode_e4020.chi":          true,
-	"35/world_non_export_return_e4020.chi":         true,
+	"35/missing_start_line_e3013.chi":                       true,
+	"35/start_line_only_in_other_module_e3013/main.chi:6:1": true,
+	"35/type_param_vec2_no_mode_e4020.chi":                  true,
+	"35/type_param_pool_struct_no_mode_e4020.chi":           true,
+	"35/type_result_struct_e4020.chi":                       true,
+	"35/type_result_generic_pool_struct_e4020.chi":          true,
+	"35/type_param_ref_bool_e4020.chi":                      true,
+	"35/type_param_ref_distinct_bool_e4020.chi":             true,
+	"35/type_param_mut_bool_e4020.chi":                      true,
+	"35/type_param_ref_slice_bool_e4020.chi":                true,
+	"35/type_param_mut_slice_bool_e4020.chi":                true,
+	"35/type_param_mut_array_bool_e4020.chi":                true,
+	"35/type_param_ref_struct_bool_e4020.chi":               true,
+	"35/type_param_ref_soa_slice_e4020.chi":                 true,
+	"35/type_param_mut_soa_slice_e4020.chi":                 true,
+	"35/type_result_soa_array_e4020.chi":                    true,
+	"35/type_param_list_no_mode_e4020.chi":                  true,
+	"35/type_param_mut_list_e4020.chi":                      true,
+	"35/type_param_ref_pool_e4020.chi":                      true,
+	"35/type_param_mut_map_e4020.chi":                       true,
+	"35/type_param_ref_saves_e4020.chi":                     true,
+	"35/type_result_pool_e4020.chi":                         true,
+	"35/type_result_list_e4020.chi":                         true,
+	"35/type_param_mut_arena_non_opener_e4020.chi":          true,
+	"35/type_param_ref_arena_e4020.chi":                     true,
+	"35/type_param_str_no_mode_e4020.chi":                   true,
+	"35/world_non_export_return_e4020.chi":                  true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -995,34 +1000,40 @@ var helpNotDueEntries = map[string]bool{
 	"34/stop_extern_e4020.chi": true,
 
 	// Rule 35: no row in 13.5, 27.7 or 35.11
-	"35/export_no_string_e2001.chi":                    true,
-	"35/export_type_params_e2001.chi":                  true,
-	"35/start_line_pub_e2001.chi":                      true,
-	"35/start_line_noalloc_e2001.chi":                  true,
-	"35/export_keyword_as_ident_e2001.chi":             true,
-	"35/start_line_newline_string_e2006.chi":           true,
-	"35/export_fn_newline_string_e2006.chi":            true,
-	"35/missing_export_fn_e3013.chi":                   true,
-	"35/second_start_line_e3013.chi":                   true,
-	"35/two_extra_start_lines_e3013.chi:6:1":           true,
-	"35/two_extra_start_lines_e3013.chi:8:1":           true,
-	"35/type_param_array_no_mode_e4020.chi":            true,
-	"35/type_param_distinct_no_mode_e4020.chi":         true,
-	"35/type_param_handle_no_mode_e4020.chi":           true,
-	"35/type_param_mut_str_e4020.chi":                  true,
-	"35/type_param_ref_resource_e4020.chi":             true,
-	"35/type_param_move_resource_e4020.chi":            true,
-	"35/type_param_move_i64_e4020.chi":                 true,
-	"35/type_param_ref_generic_pool_struct_e4020.chi":  true,
-	"35/type_param_ref_stop_e4020.chi":                 true,
-	"35/type_param_ref_union_e4020.chi":                true,
-	"35/type_param_ref_slice_resource_e4020.chi":       true,
-	"35/type_result_option_e4020.chi":                  true,
-	"35/type_param_ref_zero_array_e4020.chi":           true,
-	"35/type_param_ref_lanes_e4020.chi":                true,
-	"35/type_result_distinct_e4020.chi":                true,
-	"35/type_result_array_e4020.chi":                   true,
-	"35/several_errors_doubtful_param_e4020.chi:10:22": true,
+	"35/export_no_string_e2001.chi":                           true,
+	"35/export_in_other_module_no_string_e2001/main.chi":      true,
+	"35/export_type_params_e2001.chi":                         true,
+	"35/start_line_pub_e2001.chi":                             true,
+	"35/start_line_noalloc_e2001.chi":                         true,
+	"35/export_keyword_as_ident_e2001.chi":                    true,
+	"35/start_line_newline_string_e2006.chi":                  true,
+	"35/export_fn_newline_string_e2006.chi":                   true,
+	"35/export_in_other_module_newline_string_e2006/main.chi": true,
+	"35/missing_export_fn_e3013.chi":                          true,
+	"35/second_start_line_e3013.chi":                          true,
+	"35/two_extra_start_lines_e3013.chi:6:1":                  true,
+	"35/two_extra_start_lines_e3013.chi:8:1":                  true,
+	"35/two_start_lines_no_export_fn_e3013.chi:4:1":           true,
+	"35/two_start_lines_no_export_fn_e3013.chi:6:1":           true,
+	"35/type_param_array_no_mode_e4020.chi":                   true,
+	"35/type_param_distinct_no_mode_e4020.chi":                true,
+	"35/type_param_handle_no_mode_e4020.chi":                  true,
+	"35/type_param_mut_str_e4020.chi":                         true,
+	"35/type_param_ref_resource_e4020.chi":                    true,
+	"35/type_param_move_resource_e4020.chi":                   true,
+	"35/type_param_move_i64_e4020.chi":                        true,
+	"35/type_param_ref_generic_pool_struct_e4020.chi":         true,
+	"35/type_param_mut_generic_pool_struct_e4020.chi":         true,
+	"35/type_param_ref_generic_struct_e4020.chi":              true,
+	"35/type_param_ref_stop_e4020.chi":                        true,
+	"35/type_param_ref_union_e4020.chi":                       true,
+	"35/type_param_ref_slice_resource_e4020.chi":              true,
+	"35/type_result_option_e4020.chi":                         true,
+	"35/type_param_ref_zero_array_e4020.chi":                  true,
+	"35/type_param_ref_lanes_e4020.chi":                       true,
+	"35/type_result_distinct_e4020.chi":                       true,
+	"35/type_result_array_e4020.chi":                          true,
+	"35/several_errors_doubtful_param_e4020.chi:10:22":        true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2008,7 +2019,7 @@ type helpContentCase struct {
 	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
-	path     string             // path under tests/<currentVersion>/; mutually exclusive with src
+	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.4.0/...") when the help is new in that version; mutually exclusive with src
 	src      string             // inline program when no corpus file exists for the row
 	contains []string           // definite tokens required in the help: text
 	absent   []string           // tokens that must not appear in the help: text
@@ -2143,7 +2154,7 @@ var helpContentCases = []helpContentCase{
 	{"26.8", "move_ref_param_e6005", "E6005", "26/move_ref_param_e6005.chi", "", []string{"ref", "mut", "move"}, nil, nil, nil},
 
 	// Rule 27.7
-	{"27.7", "extern_soa_slice_e4020", "E4020", "27/extern_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
+	{"27.7", "extern_soa_slice_e4020", "E4020", "v0.4.0/27/extern_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
 	{"27.7", "export_soa_slice_e4020", "E4020", "35/type_param_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
 	{"27.7", "extern_result_resource_e4020", "E4020", "27/extern_result_resource_e4020.chi", "", []string{"Option[", "None"}, nil, nil, nil},
 	{"27.7", "extern_ref_list_e4020", "E4020", "27/extern_ref_list_e4020.chi", "", []string{"ref", "mut", "[]"}, nil, nil, nil},
@@ -2211,16 +2222,18 @@ var helpContentCases = []helpContentCase{
 	{"34.10", "attempt_arena_overlap_e5009", "E5009", "34/call_overlap_arena_e5009.chi", "", []string{"arena"}, nil, nil, nil},
 
 	// Rule 35.11 (including precedence over 13.5 and 27.7)
-	{"35.11", "export_missing_start_line_e3013", "E3013", "35/missing_start_line_e3013.chi", "", []string{"export"}, nil, nil, nil},
+	{"35.11", "export_missing_start_line_e3013", "E3013", "35/missing_start_line_e3013.chi", "", []string{"export", "memory", "stack"}, []string{"fn"}, nil, nil},
 	{"35.11", "export_arena_non_opener_e4020", "E4020", "35/type_param_mut_arena_non_opener_e4020.chi", "", []string{"arena"}, nil, nil, nil},
 	{"35.11", "export_ref_bool_e4020", "E4020", "35/type_param_ref_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
+	{"35.11", "export_ref_distinct_bool_e4020", "E4020", "35/type_param_ref_distinct_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
 	{"35.11", "export_mut_slice_bool_e4020", "E4020", "35/type_param_mut_slice_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
 	{"35.11", "export_struct_no_mode_e4020", "E4020", "35/type_param_vec2_no_mode_e4020.chi", "", []string{"ref", "mut"}, nil, nil, nil},
 	{"35.11", "export_result_struct_e4020", "E4020", "35/type_result_struct_e4020.chi", "", []string{"ref", "mut"}, nil, nil, nil},
+	{"35.11", "export_list_no_mode_e4020", "E4020", "35/type_param_list_no_mode_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_mut_list_e4020", "E4020", "35/type_param_mut_list_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_result_list_e4020", "E4020", "35/type_result_list_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_world_open_call_e4038", "E4038", "35/world_open_call_expr_e4038.chi", "", []string{"let", "var"}, nil, nil, nil},
-	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer"}, nil, nil, nil},
+	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer", "C"}, []string{"ref"}, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
@@ -2377,11 +2390,16 @@ func TestCompilerHelpContent(t *testing.T) {
 			dir := t.TempDir()
 			var baseName string
 			if tc.path != "" {
-				relPath := cur + "/" + tc.path
+				versioned := strings.HasPrefix(tc.path, "v") && strings.Contains(tc.path, "/")
+				relPath := tc.path
+				if !versioned {
+					relPath = cur + "/" + tc.path
+				}
 				// The compiler may still implement an older version: a program
-				// that only the current one has waits until the compiler lists it.
-				if !listed[relPath] && !inOlderSuite(tc.path) {
-					t.Skipf("the compiler does not list %s, which no older suite has", relPath)
+				// that only the current one has, or whose help is new in it
+				// (marked with a version prefix), waits until the compiler lists it.
+				if !listed[relPath] && (versioned || !inOlderSuite(tc.path)) {
+					t.Skipf("the compiler does not list %s", relPath)
 				}
 				raw, err := os.ReadFile(filepath.FromSlash(relPath))
 				if err != nil {

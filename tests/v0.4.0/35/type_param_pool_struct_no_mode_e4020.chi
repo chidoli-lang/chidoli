@@ -1,0 +1,11 @@
+// rule: 35.2, 13.5
+// expect: compile-error E4020 line 9 column 22
+struct World {
+    items: Pool[i64]
+}
+
+export "a_start"
+
+export "a_f" fn f(w: World) {}
+
+fn main() {}

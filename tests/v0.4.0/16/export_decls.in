@@ -1,4 +1,4 @@
-struct World {
+pub struct World {
     items: Pool[i64]
 }
 export"game_start"

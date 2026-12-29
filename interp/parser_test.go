@@ -52,12 +52,12 @@ func TestParseBitwiseShiftAddPrecedence(t *testing.T) {
 
 func TestParseAndRunExport(t *testing.T) {
 	t.Parallel()
-	src := `struct Shot {
+	src := `pub struct Shot {
     at: Vec2
     speed: Vec2
 }
 
-struct World {
+pub struct World {
     shots: Pool[Shot]
     frame: i64
 }
