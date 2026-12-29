@@ -129,6 +129,78 @@ func (p *poolObj) raiseLowGen() {
 	p.lowGen = low
 }
 
+func copySliceReuse[T any](dst, src []T) []T {
+	if len(src) == 0 {
+		return dst[:0]
+	}
+	if cap(dst) < len(src) {
+		dst = make([]T, len(src))
+	} else {
+		dst = dst[:len(src)]
+	}
+	copy(dst, src)
+	return dst
+}
+
+// savedPoolMeta holds the saved state of one pool (32.4, 34.5). For Saves, row
+// bytes live in the Saves arena buffer (rows is nil); for attempts, rows holds
+// a copy of the live row bytes.
+type savedPoolMeta struct {
+	length    int64
+	slots     []poolSlot
+	rowToSlot []uint32
+	freeStack []uint32
+	rows      []byte
+}
+
+// save copies p's state into m (32.4, 34.5). If rowsDst is non-nil, live row
+// bytes are written into rowsDst; otherwise they are copied into m.rows.
+func (m *savedPoolMeta) save(p *poolObj, rowsDst []byte) {
+	rowBytes := p.length * p.elemSize
+	if rowsDst != nil {
+		if rowBytes > 0 {
+			copy(rowsDst[:rowBytes], p.mem.buf[p.rowsOff:p.rowsOff+rowBytes])
+		}
+	} else if rowBytes > 0 {
+		m.rows = copyBytes(p.mem.buf[p.rowsOff : p.rowsOff+rowBytes])
+	} else {
+		m.rows = nil
+	}
+	m.length = p.length
+	m.slots = copySliceReuse(m.slots, p.slots)
+	m.rowToSlot = copySliceReuse(m.rowToSlot, p.rowToSlot)
+	m.freeStack = copySliceReuse(m.freeStack, p.freeStack)
+}
+
+// restore updates p's lowest generation and restores p's state from m (32.4,
+// 32.7, 34.5). If rowsSrc is non-nil, row bytes are read from rowsSrc;
+// otherwise they are read from m.rows.
+func (m *savedPoolMeta) restore(p *poolObj, rowsSrc []byte) {
+	p.raiseLowGen()
+	rowBytes := m.length * p.elemSize
+	if rowBytes > 0 {
+		if rowsSrc == nil {
+			rowsSrc = m.rows
+		}
+		copy(p.mem.buf[p.rowsOff:p.rowsOff+rowBytes], rowsSrc[:rowBytes])
+	}
+	p.length = m.length
+	p.slots = copySliceReuse(p.slots, m.slots)
+	p.rowToSlot = copySliceReuse(p.rowToSlot, m.rowToSlot)
+	p.freeStack = copySliceReuse(p.freeStack, m.freeStack)
+}
+
+// clone copies the tables for a place of a `Saves`. It leaves out rows, which
+// such a place keeps in its arena; an attempt's own copy has them here.
+func (m *savedPoolMeta) clone() savedPoolMeta {
+	return savedPoolMeta{
+		length:    m.length,
+		slots:     append([]poolSlot(nil), m.slots...),
+		rowToSlot: append([]uint32(nil), m.rowToSlot...),
+		freeStack: append([]uint32(nil), m.freeStack...),
+	}
+}
+
 func (p *poolObj) rowOff(row int64) int64 {
 	return p.rowsOff + row*p.elemSize
 }
