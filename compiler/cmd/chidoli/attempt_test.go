@@ -1365,6 +1365,47 @@ stop[R0401] nested.chi:17:36: stack budget exceeded
 	}
 }
 
+// 34.3 and 34.9. The room is computed again for the message, from the
+// arguments, which a function without parameters does not have.
+func TestSharedAttemptRoom(t *testing.T) {
+	for _, tc := range []struct{ name, source, stop string }{
+		{"arguments", `fn size(l: mut List[i64]) -> i64 {
+    return l.len
+}
+
+fn main() {
+    arena b(80) {
+        var l: List[i64] = alloc_list(mut b, 10)
+        arena a(100) {
+            let x = attempt(mut a, size(mut l))
+            let y = attempt(mut a, size(mut l))
+        }
+    }
+}
+`, ":9:21: allocation needs 104 bytes, 100 bytes remain\n"},
+		{"none", `fn step() -> i64 {
+    return 1
+}
+
+fn main() {
+    arena a(7) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        let r = attempt(mut a, step())
+        let s = attempt(mut a, step())
+    }
+}
+`, ":8:17: allocation needs 7 bytes, 6 bytes remain\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, path := buildProgram(t, tc.source)
+			out, err := exec.Command(exe).CombinedOutput()
+			if err == nil || string(out) != "stop[R0503] "+path+tc.stop {
+				t.Fatalf("%v: %s", err, out)
+			}
+		})
+	}
+}
+
 // 34.9. Qualified names distinguish two otherwise identical signatures.
 func TestSeparateAttemptModules(t *testing.T) {
 	t.Chdir(t.TempDir())
