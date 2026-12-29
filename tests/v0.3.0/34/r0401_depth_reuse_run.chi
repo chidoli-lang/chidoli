@@ -1,0 +1,47 @@
+// rule: 11.3, 11.4, 34.5, 34.11
+// expect: run
+// caught: stop R0401 line 14 column 12
+// caught: stop R0401 line 14 column 12
+// stdout:
+// ok
+// end
+
+fn dive(n: i64) -> i64 {
+    let pad: [262144]u8 = zeroed()
+    if n == 0 {
+        return i64(pad[0])
+    }
+    return dive(n - 1) + i64(pad[0])
+}
+
+fn measure(a: mut Arena) -> i64 {
+    var depth: i64 = 0
+    for {
+        match attempt(mut a, dive(depth + 1)) {
+            Ok(v) {
+                depth += 1
+            }
+            Err(stop) {
+                assert(stop.code == 401)
+                return depth
+            }
+        }
+    }
+}
+
+fn run(a: mut Arena) {
+    let hold_a: [16777216]u8 = zeroed()
+    let hold_b: [8388608]u8 = zeroed()
+    let first = measure(mut a)
+    let second = measure(mut a)
+    assert(first > 0)
+    assert(second == first)
+    assert(hold_a[0] == 0 and hold_b[0] == 0)
+    print("ok")
+}
+
+fn main() {
+    arena a(0) {
+        run(mut a)
+    }
+}
