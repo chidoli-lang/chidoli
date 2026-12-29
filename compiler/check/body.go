@@ -192,7 +192,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 				result = unknown
 			}
 			if n.Value != nil {
-				if fn := c.function.body.fn; c.opening(fn) || c.unknownOpening(fn) {
+				// With an unknown result, whether it is a world is unknown too (17.2).
+				if fn := c.function.body.fn; c.opening(fn) || c.exported(fn) && c.function.body.types[fn.Result] == unknown {
 					c.stmt.worldReturn = ungroup(n.Value)
 				}
 				c.useValue(n.Value, result)

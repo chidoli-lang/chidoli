@@ -264,6 +264,8 @@ func TestUnknownExportWorldLiteral(t *testing.T) {
 }
 `
 	checkDiagnostics(t, src+open, "E3001@2:8")
+	noBlock := strings.Replace(open, "a: mut Arena", "", 1) // then a is not defined either
+	checkDiagnostics(t, src+noBlock, "E3001@2:8 E3001@12:39")
 }
 
 // 7.4, 13.3 and 17.2. Without a block the export opens no world, so its
