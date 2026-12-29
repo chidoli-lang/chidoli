@@ -10,7 +10,7 @@ arithmetic, IEEE 754 `float` and `double` (so a conversion to a floating
 type rounds to nearest and overflows to infinity, as in C11 Annex F, and a
 floating-point division by zero gives the IEEE 754 infinity or NaN,
 whatever the signs), `FLT_EVAL_METHOD == 0`, the layout of 5.5, and the attributes, `__builtin_`
-functions, `__asm__` labels and flags that these rules use. It must
+functions and `__asm__` labels that these rules use. It must
 not rely on anything else the C standard leaves undefined. (`--sanitize`
 does not check floating-point division by zero, 14.10.)
 
@@ -279,9 +279,8 @@ is valid with any `p`.
 Accepted: `print(total([]))` in 6.20, which prints `0`. Stops with R0201 at the `[` of
 `scores[0]`: that call, with `print(scores[0])` as the first line of `total`.
 
-The `p` of a slice is not `const`. So where the array is `const` in C, or C gives
-a library the pointer for a `ref []T` (35.5), the address of element 0 is cast
-to a pointer to the element type without `const`. Nothing is
+The `p` of a slice is not `const`. For a `const` array, or the pointer that C gives a library for a `ref []T` (35.5),
+the pointer is cast to one to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
 is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
 (14.8), which only reads. `const` is cast away nowhere else. `restrict`
@@ -301,6 +300,5 @@ The examples of 7.10 to 7.12 apply to this translation.
 
 **14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is a `[N]T` with N > 0 is a C array, `T[N]`. Elsewhere it is the struct of 14.3. For `[3]f32`, `T *p` and `T x[N]` above are `float (*p)[3]` and `float x[N][3]`.
 A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast for `const` elements. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is always its struct.
-Where these rules assign or copy such a C array, that struct is assigned instead, through its address cast to a pointer to the struct, of the same size and alignment. C11 allows it (6.5; elements are members, 6.2.5), also onto itself (6.5.16.1).
-For an array that is in no such struct, as one of C, it rests on `-fno-strict-aliasing` (14.1, 14.9).
+Where these rules assign or copy such a C array, that is a `memmove` of its size between the arrays, `e` for a struct of 14.3, also onto itself. Between two such structs it is an assignment.
 The two forms alone ask for no other temporary.
