@@ -255,7 +255,7 @@ are not such cases.
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
 | E4029 | 20.1, 21.5, 25.2 | Misused rows |
-| E4030 | 20.2 | Pool struct literal not as a whole initializer |
+| E4030 | 20.2, 35.3 | Pool struct literal at a wrong place |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
