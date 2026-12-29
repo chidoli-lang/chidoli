@@ -1,0 +1,157 @@
+struct Shot {
+    at: Vec2
+    speed: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+    frame: i64
+}
+
+struct Other {
+    shots: Pool[Shot]
+    frame: i64
+}
+
+struct Big {
+    shots: Pool[Shot]
+    payload: [24000]u8
+    frame: i64
+}
+
+extern "host_call" fn host_call() -> i64
+
+extern "host_empty" fn host_empty(text: ref str, numbers: mut []i64)
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    return World{shots: alloc_pool(mut storage, shots), frame: 0}
+}
+
+export "game_step" fn step(world: mut World, fire: bool) -> i64 {
+    world.frame += 1
+    if fire {
+        let h = insert(mut world.shots, Shot{at: Vec2{x: 0.0, y: 0.0}, speed: Vec2{x: 1.0, y: 0.5}})
+    }
+    for i in 0..world.shots.rows.len {
+        world.shots.rows[i].at += world.shots.rows[i].speed
+    }
+    return world.shots.rows.len
+}
+
+export "game_frame" fn frame(world: ref World) -> i64 {
+    return world.frame
+}
+
+export "game_other" fn open_other(storage: mut Arena) -> Other {
+    return Other{shots: alloc_pool(mut storage, 0), frame: 17}
+}
+
+export "game_inspect" fn inspect(other: ref Other) -> i64 {
+    return other.frame
+}
+
+fn bump(n: mut i64) {
+    n += 1
+}
+
+export "game_big" fn big(storage: mut Arena) -> Big {
+    var n = 7
+    defer bump(mut n)
+    return Big{shots: alloc_pool(mut storage, 0), payload: filled(13), frame: n}
+}
+
+export "game_big_check" fn big_check(world: ref Big) -> i64 {
+    return world.frame + i64(world.payload[23999])
+}
+
+export "game_border" fn border(text: ref str, numbers: mut []i64, pair: ref [2]i64) -> i64 {
+    if numbers.len > 0 {
+        numbers[0] += 1
+    }
+    return text.len + numbers.len + pair[1]
+}
+
+export "game_empty" fn empty(text: ref str, numbers: mut []i64) {
+    host_empty(text, mut numbers)
+}
+
+export "game_twice" fn twice(first: ref i64, second: ref i64) -> i64 {
+    return first + second
+}
+
+export "game_room" fn arena_room(outer: i64, inner: i64) -> i64 {
+    arena a(outer) {
+        arena b(inner) {
+            let pool: Pool[i64] = alloc_pool(mut b, 0)
+            return pool.rows.len
+        }
+    }
+}
+
+fn output(n: mut i64, text: bool) -> i64 {
+    n += 1
+    if text {
+        print("written")
+    } else {
+        print(1.25)
+    }
+    return n
+}
+
+export "game_output" fn emit(world: mut World, spare: mut World, keep: ref World, n: mut i64, caught: bool, text: bool) -> i64 {
+    world.frame += keep.frame
+    spare.frame += 1
+    if caught {
+        arena room(8) {
+            match attempt(mut room, output(mut n, text)) {
+                Ok(value) {
+                    return value
+                }
+                Err(stop) {
+                    return stop.code
+                }
+            }
+        }
+    }
+    return output(mut n, text)
+}
+
+fn needs_room(n: mut i64) -> i64 {
+    n += 1
+    arena too_much(1073741824) {}
+    return n
+}
+
+export "game_try" fn try_room(n: mut i64) -> i64 {
+    arena room(8) {
+        match attempt(mut room, needs_room(mut n)) {
+            Ok(value) {
+                return value
+            }
+            Err(stop) {
+                return stop.code
+            }
+        }
+    }
+}
+
+export "game_clock" fn time() -> i64 {
+    return clock_ns()
+}
+
+export "game_host" fn host() -> i64 {
+    return host_call()
+}
+
+export "game_print" fn show() {
+    print(1.25)
+    print(f32(-2.5))
+    print(0.000030517578125)
+    print(1.0e20)
+}
+
+export "game_oops" fn oops(world: ref World) {
+    assert(world.frame < 0)
+}

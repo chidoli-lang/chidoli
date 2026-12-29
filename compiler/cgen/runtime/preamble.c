@@ -7,8 +7,6 @@
 #include <float.h>
 #include <inttypes.h>
 #include <math.h>
-#include <pthread.h>
-#include <signal.h>
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -17,26 +15,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
-#ifndef __has_feature
-#define __has_feature(x) 0
-#endif
-#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
-#define CHD_ASAN 1
-#else
-#define CHD_ASAN 0
-#endif
-
+/* CHD_ENVIRONMENT */
 _Static_assert(FLT_EVAL_METHOD == 0, "floating-point expressions use their own precision");
-
-static uint8_t *chd_region;
-#if !CHD_ASAN
-static _Atomic uintptr_t chd_region_low, chd_region_high;
-#endif
 
 static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     while (chd_size != 0) {
@@ -45,7 +29,7 @@ static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
             chd_text += chd_n;
             chd_size -= (size_t)chd_n;
         } else if (chd_n == 0 || errno != EINTR) {
-            if (CHD_WRITE_FAILS) _Exit(103);
+            if (CHD_WRITE_FAILS) CHD_OUTPUT_FAILURE;
             return;
         }
     }
@@ -69,31 +53,16 @@ static _Noreturn void chd_fail(const char *chd_message) {
     _Exit(3);
 }
 
-#define CHD_REGION_SIZE (CHD_ARENA_BUDGET + (INT64_C(24) << 20))
 _Static_assert(CHD_ARENA_BUDGET <= INT32_MAX, "arena counts fit in int32_t");
 
 static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int chd_line, int chd_column) {
     if (chd_cap < 0)
         chd_stop("R0501", chd_line, chd_column, "negative arena capacity");
-    if (chd_cap > CHD_ARENA_BUDGET - chd_open)
-        chd_stop("R0502", chd_line, chd_column, "arena budget exceeded");
-    if (chd_region == NULL) {
-        int chd_flags = MAP_PRIVATE | MAP_ANON;
-#ifdef __linux__
-        chd_flags |= MAP_NORESERVE;
-#endif
-        void *chd_mapping = mmap(NULL, CHD_REGION_SIZE, PROT_READ | PROT_WRITE, chd_flags, -1, 0);
-        if (chd_mapping == MAP_FAILED) _Exit(104);
-        chd_region = chd_mapping;
-#if !CHD_ASAN
-        atomic_store_explicit(&chd_region_low, (uintptr_t)chd_region, memory_order_relaxed);
-        atomic_store_explicit(&chd_region_high, (uintptr_t)(chd_region + CHD_REGION_SIZE), memory_order_relaxed);
-#endif
-    }
     int64_t chd_start = (chd_top + CHD_ALIGNMENT_MASK) & ~INT64_C(CHD_ALIGNMENT_MASK);
+    /* CHD_ARENA_CHECK */
     chd_open += chd_cap;
     chd_top = chd_start + chd_cap;
-    return (chd_arena){chd_region + chd_start, chd_cap, 0};
+    return (chd_arena){CHD_ARENA_BASE + chd_start, chd_cap, 0};
 }
 
 typedef struct { void *p; uint32_t bytes; } chd_allocation;
@@ -196,7 +165,7 @@ static __attribute__((noinline)) void chd_print_str(chd_str chd_value) {
     while (chd_part != chd_parts + 2) {
         ssize_t chd_n = writev(STDOUT_FILENO, chd_part, (int)(chd_parts + 2 - chd_part));
         if (chd_n < 0 && errno == EINTR) continue;
-        if (chd_n <= 0) _Exit(103);
+        if (chd_n <= 0) CHD_OUTPUT_FAILURE;
         if ((size_t)chd_n > chd_part->iov_len) return; // Also wrote the line feed.
         if ((size_t)chd_n == chd_part->iov_len) {
             ++chd_part;
@@ -263,6 +232,7 @@ static void chd_print_float(double chd_value, const char *chd_format) {
     } else {
         char chd_buffer[64];
         int chd_n = snprintf(chd_buffer, sizeof chd_buffer, chd_format, chd_value);
+        /* CHD_DECIMAL_POINT */
         chd_write(STDOUT_FILENO, chd_buffer, (size_t)chd_n);
     }
 }
@@ -286,5 +256,4 @@ static inline int64_t chd_clock_ns(void) {
 #endif
 }
 
-// On macOS UBSan otherwise aborts instead of using its configured exit code.
-const char *__ubsan_default_options(void) { return "halt_on_error=1:exitcode=102:abort_on_error=0"; }
+/* CHD_PROCESS_OPTIONS */

@@ -73,6 +73,10 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 		}
 	}
 	g.restore(at, mark)
+	if kind == "return" && g.worldResult {
+		g.emit(at, "*chd_args->chd_world_result = %s;", value)
+		value = ""
+	}
 	if kind != "" {
 		if value != "" {
 			value = " " + value

@@ -1,0 +1,363 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLibraryC(t *testing.T) {
+	bin := testCLI(t)
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	sources, err := filepath.Abs("testdata/library")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(tool string, args ...string) string {
+		t.Helper()
+		cmd := testCommand(t, tool, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", tool, args, err, out)
+		}
+		return string(out)
+	}
+	for _, name := range []string{"stack", "game", "other"} {
+		source := filepath.Join(sources, name+".chi")
+		testFile(t, filepath.Join(dir, name+".h"), run(bin, "check", "--c-header", source), 0600)
+		run(bin, "build", "--library", "--virtual-clock", "--no-cache", "--emit-c", name+".generated.c", source)
+	}
+	flags := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-I", dir}
+	host := func(name, image string, objects ...string) {
+		t.Helper()
+		args := slices.Concat(flags, []string{filepath.Join(sources, name+".c"), "-o", image}, objects)
+		if runtime.GOOS == "linux" {
+			args = append(args, "-lm")
+		}
+		run(clang, args...)
+	}
+	host("stack", "deep", "stack.o")
+	var stderr bytes.Buffer
+	deep := testCommand(t, filepath.Join(dir, "deep"))
+	deep.Stderr = &stderr
+	if err := deep.Run(); err != nil || strings.Count(stderr.String(), "stop[R0401] ") != 3 {
+		t.Fatalf("35.6 stack: %v, stderr %s", err, &stderr)
+	}
+	generatedFlags := generatedCFlags(cCompilerFlags(false, clangCompiler, runtime.GOARCH), clangCompiler)
+	// Check the budget directly so the test needs no large stack or deep recursion.
+	const capHost = `#include "stack.generated.c"
+#include <assert.h>
+
+int main(void) {
+    const int64_t limit = INT64_C(64) << 20;
+    assert(chd_library_start(NULL, 0, 65536 + 4 * (limit + 1)) == 0);
+    assert(chd_budget == (uint64_t)limit);
+    return 0;
+}
+`
+	testFile(t, filepath.Join(dir, "cap.c"), capHost, 0600)
+	capArgs := slices.Concat(generatedFlags, []string{"cap.c", "-o", "cap"})
+	if runtime.GOOS == "linux" {
+		capArgs = append(capArgs, "-lm")
+	}
+	run(clang, capArgs...)
+	run(filepath.Join(dir, "cap"))
+	down, err := os.ReadFile(filepath.Join(sources, "stack.chi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const byteFunctions = `
+fn decode[T](data: ref []u8, value: T) {
+    var at = 0
+    let result: Option[[1][1][1]u8] = read_bytes(data, mut at)
+}
+
+fn unused_generic[T](data: ref []u8, value: T) {
+    var at = 0
+    let result: Option[[1][1][1][1][1]u8] = read_bytes(data, mut at)
+}
+
+fn unused(data: ref []u8) {
+    decode(data, 0)
+}
+`
+	byteLibrary := testFile(t, filepath.Join(dir, "bytes.chi"), string(down)+byteFunctions, 0600)
+	run(bin, "build", "--library", "--no-cache", byteLibrary)
+	host("stack", "bytes", "-DCHD_TEST_BYTE_RESERVE", "bytes.o")
+	run(filepath.Join(dir, "bytes"))
+	var localePath string
+	checkRun := func(image string) bool {
+		t.Helper()
+		var diagnostics bytes.Buffer
+		cmd := testCommand(t, filepath.Join(dir, image))
+		if localePath != "" {
+			cmd.Env = append(cmd.Environ(), "LOCPATH="+localePath)
+		}
+		cmd.Stderr = &diagnostics
+		out, err := cmd.Output()
+		const want = "1.25\n-2.5\n3.0517578125e-05\n1e+20\n"
+		if err != nil || string(out) != want {
+			t.Fatalf("%s: %v, stdout %q, stderr %s", image, err, out, &diagnostics)
+		}
+		for code, count := range map[string]int{"0301": 2, "0501": 2, "0502": 6, "0503": 1, "0506": 1} {
+			if got := strings.Count(diagnostics.String(), "stop[R"+code+"] "); got != count {
+				t.Errorf("%s: R%s count %d, want %d\n%s", image, code, got, count, &diagnostics)
+			}
+		}
+		return strings.Contains(diagnostics.String(), "decimal comma tested")
+	}
+	host("game", "linked", "game.o", "other.o")
+	comma := checkRun("linked")
+	if _, ci := os.LookupEnv("CI"); !comma && ci && runtime.GOOS == "linux" {
+		path := t.TempDir()
+		cmd := testCommand(t, "localedef", "-i", "de_DE", "-f", "UTF-8", filepath.Join(path, "de_DE.UTF-8"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Logf("35.10 localedef could not create a decimal-comma locale: %v\n%s", err, out)
+		} else {
+			localePath = path
+			comma = checkRun("linked")
+		}
+	}
+	if comma {
+		t.Log("35.10 decimal-comma locale exercised")
+	} else {
+		t.Log("35.10 no usable decimal-comma locale found")
+	}
+	run(bin, "build", "--library", "--no-cache", filepath.Join(sources, "pattern.chi"))
+	allowed := strings.Fields("bcmp bzero clock_gettime memchr memcmp memcpy memmove memset memset_pattern16 snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev")
+	for _, library := range []struct {
+		name, external, exports string
+	}{
+		{"game", "host_call host_empty", "game_big game_big_check game_border game_clock game_empty game_frame game_host game_inspect game_oops game_open game_other game_output game_print game_room game_start game_step game_try game_twice"},
+		{"other", "", "EOF other_open other_start"},
+		{"pattern", "", "pattern_fill pattern_read pattern_start"},
+		{"stack", "", "demo_down demo_start"},
+	} {
+		symbols := run("nm", "-g", "-P", library.name+".o")
+		externals := strings.Fields(library.external)
+		var defined, undefined []string
+		for _, line := range strings.Split(strings.TrimSpace(symbols), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				t.Fatalf("unexpected nm line %q", line)
+			}
+			name := fields[0]
+			if runtime.GOOS == "darwin" {
+				name = strings.TrimPrefix(name, "_")
+			}
+			if fields[1] == "U" {
+				undefined = append(undefined, name)
+				if !strings.HasPrefix(name, "_") && !slices.Contains(externals, name) && !slices.Contains(allowed, name) {
+					t.Errorf("35.4 %s needs %s", library.name, name)
+				}
+			} else {
+				defined = append(defined, name)
+			}
+		}
+		slices.Sort(defined)
+		if strings.Join(defined, " ") != library.exports {
+			t.Errorf("35.4 %s symbols:\n%s", library.name, symbols)
+		}
+		for _, name := range externals {
+			if !slices.Contains(undefined, name) {
+				t.Errorf("35.4 %s is missing external symbol %s", library.name, name)
+			}
+		}
+		t.Logf("%s undefined symbols on %s: %v", library.name, runtime.GOOS, undefined)
+	}
+
+	for _, variant := range []struct {
+		name  string
+		flags []string
+	}{
+		{name: "standalone"},
+		{name: "sanitized", flags: []string{"-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DCHD_TEST_ASAN"}},
+	} {
+		game, other := variant.name+"-game.o", variant.name+"-other.o"
+		args := slices.Concat(generatedFlags, variant.flags, []string{"-fPIC", "-c"})
+		run(clang, slices.Concat(args, []string{"game.generated.c", "-o", game})...)
+		run(clang, slices.Concat(args, []string{"other.generated.c", "-o", other})...)
+		host("game", variant.name, slices.Concat(variant.flags, []string{game, other})...)
+		checkRun(variant.name)
+	}
+}
+
+// Rules 35.10 and 11.8. Each frame is charged 16 bytes beyond its reported size.
+func TestLibraryStackReport(t *testing.T) {
+	const source = `struct Row {
+    n: i64
+}
+
+export "rows_start"
+
+export "rows_get" fn read_row(i: i64) -> i64 {
+    var rows: soa [2]Row = filled(Row{n: 1})
+    return rows[i].n
+}
+`
+	opts := options{source: "rows.chi", library: true}
+	program, diagnostic, err := loadProgram(opts.source, []byte(source), nil)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("load: %v, %v", diagnostic, err)
+	}
+	frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	if len(frames.HelperFrames) != 1 {
+		t.Fatalf("expected one column helper, got %v", frames.HelperFrames)
+	}
+	var column string
+	for name := range frames.HelperFrames {
+		column = name
+	}
+	for _, tc := range []struct{ kind, symbol string }{
+		{"export", "rows_get"},
+		{"column", column},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			report := filepath.Join(t.TempDir(), "rows.su")
+			for _, size := range []int{16*1024 - 16, 16*1024 - 15} {
+				testFile(t, report, fmt.Sprintf("rows.c:1:1:%s\t%d\tstatic\n", tc.symbol, size), 0600)
+				usage := make(map[string]stackUsage)
+				if err := checkStackReport(report, "rows.c", frames, usage); err != nil {
+					t.Fatal(err)
+				}
+				name := tc.symbol
+				if export := frames.ExportLabels[name]; export != "" {
+					name = export
+				}
+				got := usage[name]
+				wantOK := size+16 <= 16*1024
+				if !got.exact || (got.err == nil) != wantOK {
+					t.Errorf("%s at %d reported bytes: exact=%t, error=%v, want accepted=%t", name, size, got.exact, got.err, wantOK)
+				}
+			}
+		})
+	}
+}
+
+func TestLibraryOptions(t *testing.T) {
+	for _, args := range [][]string{
+		{"run", "--library"}, {"check", "--library"}, {"fmt", "--library"},
+		{"build", "--library", "--library"}, {"build", "--library", "--sanitize"},
+		{"build", "--link", "external.c", "--library"}, {"build", "--library", "--c-header"},
+		{"build", "--library", "--record", "trace"}, {"build", "--library", "--replay", "trace"},
+	} {
+		if _, err := parseOptions(append(args, "a.chi")); err == nil {
+			t.Errorf("12.2 accepted %v", args)
+		}
+	}
+	dir := t.TempDir()
+	source := testFile(t, filepath.Join(dir, "bad.chi"), "fn call() {\n    main()\n}\n", 0600)
+	output := filepath.Join(dir, "output.o")
+	generated := filepath.Join(dir, "output.c")
+	var diagnostics bytes.Buffer
+	if code := run([]string{"build", "--library", "-o", output, "--emit-c", generated, source}, &diagnostics); code != 1 ||
+		!strings.HasPrefix(diagnostics.String(), "error[E3013] "+source+":1:1:") ||
+		!strings.Contains(diagnostics.String(), "Write `export \"c_name\" fn`") ||
+		!strings.Contains(diagnostics.String(), "error[E3001]") {
+		t.Fatalf("35.4 missing exports: %d, %s", code, &diagnostics)
+	}
+	checkAbsent(t, output)
+	checkAbsent(t, generated)
+	good := testFile(t, filepath.Join(dir, "good.chi"), exports, 0600)
+	diagnostics.Reset()
+	if code := run([]string{"build", "--library", "-o", output, "--emit-c", output, good}, &diagnostics); code != 2 {
+		t.Fatalf("12.2 output conflict: %d, %s", code, &diagnostics)
+	}
+	checkAbsent(t, output)
+	diagnostics.Reset()
+	if code := run([]string{"build", "--library", "--no-cache", "-o", output, good}, &diagnostics); code != 0 {
+		t.Fatalf("35.4 -o: %d, %s", code, &diagnostics)
+	}
+	if info, err := os.Stat(output); err != nil || info.Size() == 0 || info.Mode()&0111 != 0 {
+		t.Fatalf("object output: %v, %v", info, err)
+	}
+}
+
+func TestLibraryStackRetryAndStoredObject(t *testing.T) {
+	const source = `export "retry_start"
+
+fn leaf(n: i64) -> i64 {
+    return n + 1
+}
+
+export "retry_body" fn body(n: i64) -> i64 {
+    let input = n
+    return leaf(input)
+}
+`
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := setupResults(t)
+	t.Setenv("REAL_CC", clang)
+	testFile(t, "p.chi", source, 0600)
+	testFile(t, os.Getenv("CC"), `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
+compile=no
+pic=no
+for arg do
+    case "$arg" in
+        -c) compile=yes ;;
+        -fPIC) pic=yes ;;
+        -lm|-Wl,-stack_size*) exit 1 ;;
+        *.c) file=$arg ;;
+        *.o) image=$arg ;;
+    esac
+done
+test "$compile/$pic" = yes/yes
+"$REAL_CC" "$@"
+case "$TMPDIR" in
+    */retry/retry)
+        grep -q '^CHD_STACK_UNOPTIMIZED .*noinline.* chdu_body(' "$file"
+        printf 4 >> calls
+        exit 0
+        ;;
+    */retry)
+        grep -q '^static .*noinline.* chdu_leaf(' "$file"
+        printf 3 >> calls
+        ;;
+    */inline)
+        grep -q '^static .*always_inline.* chdu_leaf(' "$file"
+        grep -q '^static .*noinline.* chdu_body(' "$file"
+        printf 1 >> calls
+        ;;
+    *)
+        cp "$file" first.c
+        printf 2 >> calls
+        ;;
+esac
+printf 'p.chi:1:chdu_body.cold\t65536\tstatic\n' >> "${image%.o}.su"
+`, 0700)
+	buildResult(t, "first.o", "--library")
+	buildResult(t, "second.o", "--library")
+	requireFileContents(t, "calls", "1234")
+	resultEntries(t, cache, 1)
+	original, err := os.ReadFile("first.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, "first.o.c", string(original))
+	requireFileContents(t, "second.o.c", string(original))
+	object, err := os.ReadFile("first.o")
+	if err != nil || len(object) == 0 {
+		t.Fatalf("first object: %v, %d bytes", err, len(object))
+	}
+	requireFileContents(t, "second.o", string(object))
+}

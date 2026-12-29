@@ -18,7 +18,7 @@ func TestArenaRegionPadding(t *testing.T) {
 	// Each open arena costs at least 24 stack bytes and loses at most
 	// MaxAlignment-1 bytes when rounding up its base (14.13).
 	const needed = (check.StackBudget / 24) * (check.MaxAlignment - 1)
-	_, size, _ := strings.Cut(cPreamble, "#define CHD_REGION_SIZE ")
+	_, size, _ := strings.Cut(cProcessArena, "#define CHD_REGION_SIZE ")
 	var mib int64
 	if _, err := fmt.Sscanf(size, "(CHD_ARENA_BUDGET + (INT64_C(%d) << 20))", &mib); err != nil {
 		t.Fatal("cannot read CHD_REGION_SIZE padding")
@@ -39,7 +39,7 @@ func TestRuntimeSharesAlignment(t *testing.T) {
 
 // 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7, 27.2–27.5 and 33.6.
 func TestRuntimeParts(t *testing.T) {
-	const entry = "entry.c"
+	const entry = "process.c"
 	const scalar = "extern \"step\" fn step(x: i64) -> i64\n\n"
 	const resource = "resource File\n\n" +
 		"extern \"open_file\" fn open_file() -> Option[File]\n\n" +
@@ -73,7 +73,7 @@ func TestRuntimeParts(t *testing.T) {
 			"trace.c replay.c replay_more.c replay.c resource_bytes.c resource_replay.c " + entry},
 	} {
 		wantBefore := strings.Fields("preamble.c abi.c " + tc.before)
-		wantAfter := strings.Fields("preamble.c " + tc.after)
+		wantAfter := strings.Fields("process_arena.c preamble.c process_arena.c preamble.c process_arena.c " + tc.after)
 		for _, file := range slices.Concat(wantBefore, wantAfter) {
 			delete(files, file)
 		}
@@ -100,6 +100,10 @@ func TestRuntimeParts(t *testing.T) {
 			before, after, ok := strings.Cut(out.String(), "void chdu_main(void) {")
 			if !ok {
 				t.Fatal("missing generated main body")
+			}
+			wantBefore = append(wantBefore, "entry.c")
+			if tc.name == "cursor bytes" {
+				wantBefore[len(wantBefore)-2], wantBefore[len(wantBefore)-1] = "entry.c", "bytes.c"
 			}
 			gotBefore, gotAfter := runtimePartNames(before, lines), runtimePartNames(after, lines)
 			if !slices.Equal(gotBefore, wantBefore) || !slices.Equal(gotAfter, wantAfter) {
@@ -137,6 +141,26 @@ func TestRuntimeParts(t *testing.T) {
 			}
 		})
 	}
+	t.Run("library", func(t *testing.T) {
+		tree := parse(t, "export \"start\"\n\nexport \"call\" fn call_it() {}\n")
+		var out strings.Builder
+		if _, diagnostic, err := TranslateLibrary(tree, "main.chi", false, nil, &out); diagnostic != nil || err != nil {
+			t.Fatalf("translate library: %v, %v", diagnostic, err)
+		}
+		parts := runtimePartNames(out.String(), lines)
+		for _, want := range []string{"library.c", "entry.c", "preamble.c", "abi.c"} {
+			if !slices.Contains(parts, want) {
+				t.Errorf("library lacks %s: %v", want, parts)
+			}
+		}
+		for _, process := range []string{"process.c", "process_arena.c"} {
+			if slices.Contains(parts, process) {
+				t.Errorf("library contains %s: %v", process, parts)
+			}
+		}
+		delete(files, "library.c")
+		delete(files, "entry.c")
+	})
 	if len(files) != 0 {
 		t.Errorf("runtime files missing from expectations: %v", slices.Sorted(maps.Keys(files)))
 	}

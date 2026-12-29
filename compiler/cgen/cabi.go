@@ -14,10 +14,13 @@ import (
 // cABI describes the types shared with separately compiled C (27.2, 27.6).
 // Keep declarators independent of the typedefs used to lower Chidoli values.
 type cABI struct {
-	tree    *ast.Program
-	program *check.Program
-	seen    map[check.Type]bool
+	tree          *ast.Program
+	program       *check.Program
+	seen          map[check.Type]bool
+	structAliases bool // Export definitions follow the system headers.
 }
+
+func (a cABI) structAlias(t check.Type) string { return "chd_abi_" + a.tag(t) }
 
 func newCABI(tree *ast.Program, program *check.Program) cABI {
 	return cABI{tree: tree, program: program, seen: make(map[check.Type]bool)}
@@ -97,7 +100,12 @@ func (a cABI) declaration(t check.Type, name string, pointer, readOnly bool) str
 	base := ""
 	// exhaustiveness: omit UnknownKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind parameterKind LaneKind
 	switch t.Kind() {
-	case check.StructKind, check.ResourceKind:
+	case check.StructKind:
+		base = "struct " + a.tag(t)
+		if a.structAliases {
+			base = a.structAlias(t)
+		}
+	case check.ResourceKind:
 		base = "struct " + a.tag(t)
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		base = primitiveCType(t)
@@ -171,10 +179,14 @@ func (a cABI) collectExport(fn *ast.Function, emit func(check.Type)) {
 }
 
 func (a cABI) exportParameters(fn *ast.Function) string {
+	return a.exportSignature(fn, func(_ int, p ast.Member) string { return p.Name.Text }, "result_")
+}
+
+func (a cABI) exportSignature(fn *ast.Function, paramName func(int, ast.Member) string, resultName string) string {
 	body := a.program.Body(fn)
 	params := make([]string, 0, len(fn.Params)+1)
-	for _, p := range fn.Params {
-		t, name := body.Resolve(p.Type), p.Name.Text
+	for i, p := range fn.Params {
+		t, name := body.Resolve(p.Type), paramName(i, p)
 		if t.Kind() == check.ArenaKind {
 			params = append(params, "void *"+abiName(name)+", int64_t "+name+"_len_")
 		} else {
@@ -183,7 +195,7 @@ func (a cABI) exportParameters(fn *ast.Function) string {
 	}
 	if fn.Result != nil {
 		t := body.Resolve(fn.Result)
-		name := "result_"
+		name := resultName
 		if t.IsPoolStruct() {
 			name = "*" + name
 		}
@@ -238,6 +250,9 @@ func (a cABI) emitType(out io.Writer, t check.Type) {
 func (g *generator) emitABIType(t check.Type) {
 	out := &g.resources
 	g.abi.emitType(out, t)
+	if g.library && t.Kind() == check.StructKind {
+		fmt.Fprintf(out, "typedef struct %s %s;\n", g.abi.tag(t), g.abi.structAlias(t))
+	}
 	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
 		return
 	}
@@ -257,7 +272,7 @@ func (g *generator) prepareABI() {
 	g.abi = newCABI(g.tree, &g.program)
 	g.resources.WriteString(strings.TrimPrefix(cFeatureMacros, "\n"))
 	g.resources.WriteString("#include <stdbool.h>\n#include <stdint.h>\n")
-	if len(g.program.Externals()) != 0 && !g.Replay {
+	if g.library || len(g.program.Externals()) != 0 && !g.Replay {
 		g.resources.WriteString("#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
 	}
 	for width := 2; width <= 4; width++ {

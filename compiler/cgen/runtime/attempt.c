@@ -11,14 +11,9 @@ typedef struct chd_snapshot {
 } chd_snapshot;
 static CHD_ATTEMPT_INLINE void chd_snapshot_part(chd_snapshot *, void *, int64_t, int64_t);
 /* CHD_ATTEMPT_STOP */
-    if (chd_handler) {
-        int code = 0;
-        for (int i = 1; i <= 4; ++i)
-            code = 10 * code + (chd_code[i] - '0');
-        if (code != 601 && code != 602) {
-            chd_caught = code;
-            _longjmp(*chd_handler, 1);
-        }
+    if (chd_handler && code != 601 && code != 602) {
+        chd_caught = code;
+        _longjmp(*chd_handler, 1);
     }
 /* CHD_ATTEMPT_RUNTIME */
 // Each part already fits in a live allocation or a value. Only the sum

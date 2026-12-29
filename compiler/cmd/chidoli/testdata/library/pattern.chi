@@ -1,0 +1,13 @@
+let values: [1024]i64 = filled(1234567)
+
+export "pattern_start"
+
+export "pattern_fill" fn fill(xs: mut []i64) {
+    for i in 0..xs.len {
+        xs[i] = 1234567
+    }
+}
+
+export "pattern_read" fn read(i: i64) -> i64 {
+    return values[i]
+}

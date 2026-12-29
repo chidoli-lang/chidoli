@@ -197,6 +197,11 @@ func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
 	return analyzeProgram(program, programMode)
 }
 
+// AnalyzeForLibrary checks a library and completes type interning.
+func AnalyzeForLibrary(program *ast.Program) (Program, *Diagnostics) {
+	return analyzeProgram(program, libraryMode)
+}
+
 // AnalyzeForHeader follows check's main requirement (35.4).
 func AnalyzeForHeader(program *ast.Program) (Program, *Diagnostics) {
 	return analyzeProgram(program, checkMode)
