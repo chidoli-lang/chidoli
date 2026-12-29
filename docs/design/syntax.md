@@ -150,8 +150,8 @@ Paired with the list of removed features, the list of kept ones is fixed too:
   pointers. A function pointer always points to a valid function; wrap it in
   `Option` to allow none.
 - Module visibility, public or private.
-- One kind of marker for the FFI boundary, the only place that leaves the
-  safety checks.
+- Explicit markers for calls across the FFI boundary, the only place that leaves
+  the safety checks.
 - `defer`.
 - An official formatter with no options, and the commands `fmt`, `build`,
   `run`, `test`, `check` and `bench`.

@@ -131,7 +131,7 @@ No name in a program ends with `_`, and none of those that get one `_` ends with
 It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, as a system may do with `st_mtime` or `<tgmath.h>` with `sin`, it cannot use the field after that; choose another name then.
 
 A function has its own name in this text whatever it is (4.8). A C compiler can refuse the text, with an error, if that is a name that C, the header guard, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
-platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.
+platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere. A name of an export (35.1), the start line included, that 35.1 accepts can be one of these too. The library is built, but the C compiler may refuse the text, or a call through it: choose another name there as well.
 
 With `extern "send" fn send(long: ref [][3]f32, int: ref str)`, the line is `void send(const float (*long_)[3], int64_t long_len_, const uint8_t *int_, int64_t int_len_);`.
 
