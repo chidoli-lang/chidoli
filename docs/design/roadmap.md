@@ -18,7 +18,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 
-After it: calling Chidoli functions from a C program (v0.4.0). An allocation that fails
+After it: calling Chidoli functions from a C program. An allocation that fails
 without a stop waits for a sample (D36). Parallelism and lanes of integers and `f64` come
 later, and a few small conveniences per version that meet D14.
 
