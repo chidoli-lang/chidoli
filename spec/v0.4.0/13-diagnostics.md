@@ -110,7 +110,7 @@ argument count of a call or conversion, and the parentheses of a `case_value` (5
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
 is not an array type for an array literal (21.5), or not a value type for `zeroed` (E4001), no expected
 type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for
-`filled`, an `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
+`filled`, an `alloc_` function or `select` (E4001), no expected type where 10.2 asks for one (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
 an element type). So `f(0, unknown)` with `fn f(x: i32)` has E4007 and

@@ -15,6 +15,8 @@ code a conforming compiler reports. The rules of
 The syntax of the first new part, calls from C, is confirmed ([#1184](https://github.com/tkakkie/chidoli/pull/1184)).
 Its design is in
 [`docs/design/syntax-v0.4.0.md`](../../docs/design/syntax-v0.4.0.md).
+The second one, `alloc_filled` without a written type (10.2), adds no syntax
+([#1162](https://github.com/tkakkie/chidoli/issues/1162)).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
