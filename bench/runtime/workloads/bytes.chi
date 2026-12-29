@@ -122,6 +122,9 @@ fn main() {
             }
             total = wrapping_add(wrapping_mul(total, 131), v)
         }
+        for i in 0..buf.len {
+            total = wrapping_add(wrapping_mul(total, 131), i64(buf[i]))
+        }
     }
 
     for frame in 0..measured_frames {

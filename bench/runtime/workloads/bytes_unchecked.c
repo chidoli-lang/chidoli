@@ -257,6 +257,9 @@ static void *bench_main(void *arg) {
         }
         total = wrap_add_i64(wrap_mul_i64(total, 131), v);
     }
+    for (int64_t i = 0; i < buf.len; i++) {
+        total = wrap_add_i64(wrap_mul_i64(total, 131), (int64_t)buf.p[i]);
+    }
 
     free(buf_mem);
 

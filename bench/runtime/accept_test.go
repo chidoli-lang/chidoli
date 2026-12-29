@@ -87,55 +87,72 @@ func TestEvaluateAcceptExactAndJustAbove(t *testing.T) {
 	specs := []workloadSpec{
 		{name: "particles_aos", targetChecked: 1.05, targetUnchecked: 1.10},
 	}
+	orders := []struct {
+		name string
+		perm [acceptRuns]int
+	}{
+		{"median first", [acceptRuns]int{2, 0, 1, 3, 4}},
+		{"median middle", [acceptRuns]int{0, 1, 2, 3, 4}},
+		{"median last", [acceptRuns]int{0, 1, 3, 4, 2}},
+	}
+	reorder := func(v [acceptRuns]float64, p [acceptRuns]int) [acceptRuns]float64 {
+		var out [acceptRuns]float64
+		for i, idx := range p {
+			out[i] = v[idx]
+		}
+		return out
+	}
 
-	t.Run("met at exact figure", func(t *testing.T) {
-		runs := makeFiveRuns(
-			specs,
-			[acceptRuns]float64{1.02, 1.08, 1.05, 1.04, 1.06},
-			[acceptRuns]float64{1.12, 1.09, 1.10, 1.08, 1.15},
-		)
-		res, err := evaluateAccept(specs, runs)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := res.rows
-		if len(rows) != 2 {
-			t.Fatalf("got %d rows, want 2", len(rows))
-		}
-		if !rows[0].binding || !rows[0].met || rows[0].median != 1.05 {
-			t.Fatalf("checked row = %+v, want binding met at 1.05", rows[0])
-		}
-		if rows[1].binding || !rows[1].met || rows[1].median != 1.10 {
-			t.Fatalf("unchecked row = %+v, want goal met at 1.10", rows[1])
-		}
-		if code := acceptExitCode(rows); code != 0 {
-			t.Fatalf("acceptExitCode = %d, want 0", code)
-		}
-	})
+	for _, ord := range orders {
+		t.Run("met at exact figure/"+ord.name, func(t *testing.T) {
+			runs := makeFiveRuns(
+				specs,
+				reorder([acceptRuns]float64{1.02, 1.08, 1.05, 1.04, 1.06}, ord.perm),
+				reorder([acceptRuns]float64{1.12, 1.09, 1.10, 1.08, 1.15}, ord.perm),
+			)
+			res, err := evaluateAccept(specs, runs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := res.rows
+			if len(rows) != 2 {
+				t.Fatalf("got %d rows, want 2", len(rows))
+			}
+			if !rows[0].binding || !rows[0].met || rows[0].median != 1.05 {
+				t.Fatalf("checked row = %+v, want binding met at 1.05", rows[0])
+			}
+			if rows[1].binding || !rows[1].met || rows[1].median != 1.10 {
+				t.Fatalf("unchecked row = %+v, want goal met at 1.10", rows[1])
+			}
+			if code := acceptExitCode(rows); code != 0 {
+				t.Fatalf("acceptExitCode = %d, want 0", code)
+			}
+		})
 
-	t.Run("missed just above figure without rounding", func(t *testing.T) {
-		justAboveChecked := 1.0504
-		justAboveUnchecked := math.Nextafter(1.10, 2.0)
-		runs := makeFiveRuns(
-			specs,
-			[acceptRuns]float64{1.04, 1.06, justAboveChecked, 1.03, 1.07},
-			[acceptRuns]float64{1.09, 1.11, justAboveUnchecked, 1.08, 1.12},
-		)
-		res, err := evaluateAccept(specs, runs)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := res.rows
-		if rows[0].met {
-			t.Fatalf("checked row unexpectedly met: median=%g target=%g", rows[0].median, rows[0].target)
-		}
-		if rows[1].met {
-			t.Fatalf("unchecked row unexpectedly met: median=%.17g target=%.17g", rows[1].median, rows[1].target)
-		}
-		if code := acceptExitCode(rows); code != 1 {
-			t.Fatalf("acceptExitCode = %d, want 1", code)
-		}
-	})
+		t.Run("missed just above figure without rounding/"+ord.name, func(t *testing.T) {
+			justAboveChecked := 1.0504
+			justAboveUnchecked := math.Nextafter(1.10, 2.0)
+			runs := makeFiveRuns(
+				specs,
+				reorder([acceptRuns]float64{1.04, 1.06, justAboveChecked, 1.03, 1.07}, ord.perm),
+				reorder([acceptRuns]float64{1.09, 1.11, justAboveUnchecked, 1.08, 1.12}, ord.perm),
+			)
+			res, err := evaluateAccept(specs, runs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := res.rows
+			if rows[0].met {
+				t.Fatalf("checked row unexpectedly met: median=%g target=%g", rows[0].median, rows[0].target)
+			}
+			if rows[1].met {
+				t.Fatalf("unchecked row unexpectedly met: median=%.17g target=%.17g", rows[1].median, rows[1].target)
+			}
+			if code := acceptExitCode(rows); code != 1 {
+				t.Fatalf("acceptExitCode = %d, want 1", code)
+			}
+		})
+	}
 }
 
 func TestAcceptExitCode(t *testing.T) {
