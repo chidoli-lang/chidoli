@@ -230,7 +230,7 @@ code, so for a run without `--replay` they hold only as long as:
 
 - every external function that it declares, called or not, is a function defined in C, in a file of `--link`, in the C library or, for a library, in the C program or what is linked with it, with types that C11 (6.2.7) calls compatible with those above and of 27.2, as those of the header (27.6) are, and not with a variable
   number of arguments;
-- the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
+- the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves (in a library, 35.8 and 35.9 say what holds for the stack and the signals);
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
 - the C code changes what the program does in no other way than by the results of these calls, by what 27.3 allows and by ending the process during one. It leaves
   alone all else that the program depends on: its memory, the floating-point environment

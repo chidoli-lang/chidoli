@@ -7,7 +7,7 @@ An exported function has no type parameters: a `[` after its name is E2001. `pub
 In both, the string stands on the line of `export`; otherwise error **E2006**, at the string.
 Both are top-level declarations (16, 17). The start line declares no name in the program.
 
-- `export` in a module other than the main one is error **E3012**, at `export`. Nothing else of this section applies to it, and it counts nowhere else as an export.
+- `export` in a module other than the main one is error **E3012**, at `export`. Of this section only E2001 and E2006 apply to it, and it counts nowhere else as an export.
 - A main module with `export` has exactly one start line and at least one exported function. Otherwise error **E3013**: at the `export` of each start line after the first, and, if one of the two kinds is missing, at the first `export` of the other.
 - The string is a name in C as in 4.8. It also does not begin with `_` or `CHIDOLI_HEADER_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function of the program, in whatever module, also a later one,
   nor of an earlier `export`. Otherwise error **E3007**, at the string.
@@ -84,7 +84,7 @@ Seen from outside, the object file defines the names of its exports and nothing 
 
 Accepted: `chidoli build --library game.chi` with 35.3. Rejected: the same with only `fn main() {}` in the file (E3013 at line 1, column 1).
 
-**35.5** The declarations in C. `chidoli check --c-header` (27.6) also writes those of the exports. For a main module with `export`, the first two lines have `CHIDOLI_HEADER_` and the name of the start line in the place of `CHIDOLI_HEADER`. After the external functions stand the start function and the exported ones, all in the order of the file; structs and worlds
+**35.5** The declarations in C. `chidoli check --c-header` (27.6) also writes those of the exports. For a main module with `export`, the first two lines have `CHIDOLI_HEADER_` and the name of the start line in the place of `CHIDOLI_HEADER`. After the external functions stand all exports in the order of the file, the start function included; structs and worlds
 come before all functions, found as in 27.6 with the exports after the external functions. A world is treated as a resource is, so its fields are not looked at: `struct World;`. All rules of 27.6 for names hold.
 
 - The start function is `int32_t game_start(void *memory, int64_t memory_len_, int64_t stack);`.

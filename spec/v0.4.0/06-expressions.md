@@ -59,7 +59,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | Range `for` bounds `a..b` | A pair with no expected type |
 | Index `a[i]`, field access `a.f`, `.len`, `i` in `handle_at(p, i)` | `a` has no expected type; `i` expects `i64` |
 | Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
-| `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element or lane type of the expected type |
+| `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element or lane type of the expected type, if any |
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (6.1) |
