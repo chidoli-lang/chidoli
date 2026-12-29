@@ -58,6 +58,9 @@ func fixedIndexLength(t *checkedType) int64 {
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	c.recordColumnIndex(n, base, index)
 	t := base.typ
+	if t.kind == listKind {
+		c.proofs.columnLoop.listUse(base.local, n.Base, false)
+	}
 	length := fixedIndexLength(t)
 	var proof *rangeProof
 	if index.local != nil {

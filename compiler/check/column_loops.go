@@ -13,6 +13,7 @@ import (
 // covered by the range guard. Body.Checks supplies the checked copy.
 type ColumnLoop struct {
 	Slices   []*ast.Name
+	Lists    []*ast.Name // Stable list headers, in first access order.
 	Indices  map[lexer.Position]bool
 	Function *LoopFunction
 }
@@ -27,13 +28,36 @@ type LoopFunction struct {
 func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop] }
 
 type columnRange struct {
-	loop    *ast.For
-	calls   int // Length of Body.calls before the loop body.
-	values  int // Counted parts of the loop body other than calls.
-	nested  bool
-	slices  []*ast.Name
-	seen    map[*local]bool
-	indices []*ast.Index
+	loop      *ast.For
+	calls     int // Length of Body.calls before the loop body.
+	values    int // Counted parts of the loop body other than calls.
+	nested    bool
+	slices    []*ast.Name
+	seen      map[*local]bool
+	indices   []*ast.Index
+	lists     []*local
+	listNames map[*local]*ast.Name
+}
+
+// A nil entry excludes the list even if its first read follows the borrow.
+// Only the innermost range matters since an enclosing loop cannot be doubled.
+func (r *columnRange) listUse(x *local, node ast.Expr, mutable bool) {
+	if r == nil || r.nested || x == nil || !x.name.Position.Before(r.loop.Position()) {
+		return
+	}
+	name, ok := ungroup(node).(*ast.Name)
+	if !ok {
+		return
+	}
+	if r.listNames == nil {
+		r.listNames = make(map[*local]*ast.Name)
+	}
+	if mutable {
+		r.listNames[x] = nil
+	} else if _, seen := r.listNames[x]; !seen {
+		r.lists = append(r.lists, x)
+		r.listNames[x] = name
+	}
 }
 
 func (r *columnRange) countValues(n int) {
@@ -129,6 +153,11 @@ func (c *checker) finishColumnRange(r *columnRange) {
 		return
 	}
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
+	for _, x := range r.lists {
+		if name := r.listNames[x]; name != nil {
+			plan.Lists = append(plan.Lists, name)
+		}
+	}
 	checked := false
 	for _, n := range r.indices {
 		plan.Indices[n.Open] = true

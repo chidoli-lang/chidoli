@@ -9,8 +9,12 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func attemptName(owner string, n *ast.Call) string {
-	return fmt.Sprintf("chd_attempt_%d_%s", n.ExprID(), owner)
+type attemptPair struct{ owner, target string }
+
+type attemptHelper struct {
+	name   string
+	first  *ast.Call
+	shared bool
 }
 
 func (g *generator) attempted(body *check.Body, n *ast.Call) (*ast.Call, *ast.Function, *check.Body, functionNames) {
@@ -25,15 +29,33 @@ func (g *generator) attempted(body *check.Body, n *ast.Call) (*ast.Call, *ast.Fu
 }
 
 func (g *generator) prepareAttempts(fn *ast.Function, body *check.Body, frames *StackFrames, graph inlineGraph) {
+	if len(body.Attempts()) == 0 {
+		return
+	}
+	if !g.hasAttempts {
+		frames.Attempts = make(map[string]string)
+		g.attempts = make(map[attemptPair]*attemptHelper)
+		g.hasAttempts = true
+	}
+	owner := g.functionNames(fn.Name, body.UseNumber()).symbol
+	graph.function(owner).blocked = true
 	for _, n := range body.Attempts() {
-		if !g.hasAttempts {
-			frames.Attempts = make(map[string]string)
-			g.hasAttempts = true
-		}
-		owner := g.functionNames(fn.Name, body.UseNumber()).symbol
-		frames.Attempts[attemptName(owner, n)] = owner
 		_, f, b, names := g.attempted(body, n)
-		graph.function(owner).blocked = true
+		pair := attemptPair{owner, names.symbol}
+		if helper := g.attempts[pair]; helper != nil {
+			helper.shared = true
+			if !g.sharedSites {
+				g.sharedSites = true
+				g.declarations.WriteString(`typedef struct { int line, column, call_line, call_column; } chd_attempt_site;
+typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_failure;
+`)
+			}
+			continue
+		}
+		// Number pairs in first occurrence order, independently of loop copies.
+		name := fmt.Sprintf("chd_attempt_%d_%s", len(frames.Attempts), owner)
+		g.attempts[pair] = &attemptHelper{name: name, first: n}
+		frames.Attempts[name] = owner
 		graph.function(names.symbol).blocked = true
 		for _, p := range f.Params {
 			if p.Mode.Kind == "mut" {
@@ -62,7 +84,15 @@ func (g *generator) attemptCall(n *ast.Call, t check.Type) string {
 	}
 	at := n.Callee.Position
 	r := g.storage(at, t, "")
-	g.emit(at, "%s(%s, %s&%s);", attemptName(g.owner, n), arena, arg, r)
+	helper := g.attempts[attemptPair{g.owner, names.symbol}]
+	extra := ""
+	if helper.shared {
+		site := g.temp()
+		c := call.Callee.Position
+		g.emit(at, "static const chd_attempt_site %s = {%d, %d, %d, %d};", site, g.stopLine(at), at.Column, g.stopLine(c), c.Column)
+		extra = ", &" + site
+	}
+	g.emit(at, "%s(%s, %s&%s%s);", helper.name, arena, arg, r, extra)
 	return r
 }
 
@@ -72,6 +102,10 @@ func (g *generator) attemptCall(n *ast.Call, t check.Type) string {
 // Nothing in this frame is changed between setjmp and a stop.
 func (g *generator) emitAttempt(n *ast.Call) {
 	call, fn, b, names := g.attempted(g.body, n)
+	helper := g.attempts[attemptPair{g.owner, names.symbol}]
+	if helper.first != n {
+		return
+	}
 	result := g.body.Expression(n).Type
 	params, arg := "", ""
 	if len(fn.Params) > 0 {
@@ -91,19 +125,32 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	g.emitColumnHelpers()
 	at := n.Callee.Position
 	out := g.code
-	stop := attemptName(g.owner, n) + "_stop"
+	stop := helper.name + "_stop"
 	g.runtimeSymbols[stop] = true
 	fmt.Fprintf(out, "static _Noreturn __attribute__((cold)) __attribute__((noinline)) void %s(const chd_arena *arena, const void *raw_args) {\n", stop)
-	if sizing.Len() != 0 {
-		fmt.Fprintf(out, "const %s *args = raw_args;\n", names.params)
-	}
-	fmt.Fprintf(out, "uint64_t end = chd_align_up(arena->used, 8);\n%schd_arena_stop(arena, end, %d, %d);\n}\n", sizing.String(), g.stopLine(at), at.Column)
-	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
-	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out) {\n", attemptName(g.owner, n), params, g.cType(result))
 	snapshotArgs := arg
 	if snapshotArgs == "" {
 		snapshotArgs = "0"
 	}
+	raw, extra := "raw_args", ""
+	var line, column any = g.stopLine(at), at.Column
+	c := call.Callee.Position
+	var callLine, callColumn any = g.stopLine(c), c.Column
+	if helper.shared {
+		// Carry the site through the snapshot's opaque failure argument.
+		// The compound literal lives for this invocation, even on reentry.
+		snapshotArgs = "&(const chd_attempt_failure){" + snapshotArgs + ", site}"
+		fmt.Fprintln(out, "const chd_attempt_failure *failure = raw_args;")
+		raw, extra = "failure->args", ", const chd_attempt_site *site"
+		line, column = "failure->site->line", "failure->site->column"
+		callLine, callColumn = "site->call_line", "site->call_column"
+	}
+	if sizing.Len() != 0 {
+		fmt.Fprintf(out, "const %s *args = %s;\n", names.params, raw)
+	}
+	fmt.Fprintf(out, "uint64_t end = chd_align_up(arena->used, 8);\n%schd_arena_stop(arena, end, %v, %v);\n}\n", sizing.String(), line, column)
+	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
+	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out%s) {\n", helper.name, params, g.cType(result), extra)
 	fmt.Fprintf(out, `chd_snapshot s = {*a, a, %s, %s, CHD_COPY};
 int64_t start = a->used, opened = chd_open, top = chd_top;
 uint64_t used = chd_used;
@@ -116,7 +163,7 @@ a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
 `, snapshotArgs, stop, walk)
-	g.chargeCall(call.Callee.Position, "chd_used", names.cost, func(_ lexer.Position, format string, args ...any) {
+	chargeCall(c, "chd_used", names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
 		fmt.Fprint(out, "    ")
 		fmt.Fprintf(out, format, args...)
 		fmt.Fprintln(out)

@@ -276,6 +276,8 @@ type generator struct {
 	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
 	worlds        map[check.Type]bool
 	owner         string
+	attempts      map[attemptPair]*attemptHelper
+	sharedSites   bool
 	program       check.Program
 	tree          *ast.Program
 	body          *check.Body
@@ -347,6 +349,7 @@ type bodyState struct {
 	worldResult              bool
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
+	listHeaders              map[lexer.Position]listHeader
 	loopSlice                lexer.Position
 	loopDefinitions          *bufio.Writer
 	loopNumber               int
@@ -1474,8 +1477,33 @@ func (g *generator) loopCode(n *ast.For) {
 	g.loopBody(n)
 }
 
+type listHeader struct{ length, data string }
+
+func (g *generator) listHeader(e ast.Expr) listHeader {
+	if g.listHeaders == nil {
+		return listHeader{}
+	}
+	if name, ok := check.Ungroup(e).(*ast.Name); ok {
+		decl, _ := g.body.Name(name)
+		return g.listHeaders[decl.Position]
+	}
+	return listHeader{}
+}
+
 func (g *generator) columnRangeCode(n *ast.For, t check.Type, plan check.ColumnLoop, start, end, header string) {
 	at := n.Position()
+	if len(plan.Lists) != 0 {
+		g.listHeaders = make(map[lexer.Position]listHeader, len(plan.Lists))
+		defer func() { g.listHeaders = nil }()
+		for _, list := range plan.Lists {
+			decl, _ := g.body.Name(list)
+			base := g.nameAccess(list).load()
+			elem := g.elementType(g.body.Expression(list).Type.Elem())
+			h := listHeader{g.temp(), g.temp()}
+			g.emit(at, "const int64_t %s = %s.len; %s *const %s = %s.p; (void)%s; (void)%s;", h.length, base, elem, h.data, base, h.length, h.data)
+			g.listHeaders[decl.Position] = h
+		}
+	}
 	g.emit(at, "if (")
 	cast := "int64_t"
 	if t.Unsigned() {
