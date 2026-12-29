@@ -60,6 +60,12 @@ specification accepts, so revision 5 was wrong there.
 
 Revision 7 says so in 35.10. On each chain of calls from the start function,
 the reports of the start function and of the fillers on it, with all their
-copies and pieces and 16 bytes added to each (11.8), are at most 48 KiB. A
-filler without a report is part of the function that calls it. The start
+copies and pieces and 16 bytes added to each (item 1 of 11.8), are at most
+48 KiB. The chains are those of the C as the compiler writes it. A filler
+without a report adds nothing, and what it calls stays on the chain. The start
 function still has its own 16 KiB, and every report must have a bound.
+
+A chain can also be too long: with 998 structs that each hold the one before
+and more fields after it, a model of the C had 78,336 bytes. Such a program is
+accepted, so the compiler must write other C there, for example fill the parts
+one after another from the start.
