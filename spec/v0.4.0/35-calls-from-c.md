@@ -14,7 +14,7 @@ Both are top-level declarations (16, 17). The start line declares no name in the
 - An exported function named `main` is error **E3006**, at that name (4.7).
 - An exported function that uses resources (34.7) is error **E5019**, at its name, since a stop runs no `defer`.
 
-Another name of the C library is accepted, but nothing is promised then (C11 7.1.3).
+For another name of the C library nothing is promised (C11 7.1.3).
 
 Accepted: 35.3, there also with `@noalloc` on the line before `export "game_step"`. Rejected: `export "a_load"` before the `fn load` of 34.7 (E5019 at `load`), `export "b_f" fn f() {}` in another module (E3012), `export` with `"a_start"` on the next line (E2006), `export fn f() {}` (E2001 at `fn`), `export "a_f" fn f[T](x: T) {}` (E2001 at `[`), `export "write" fn f() {}` and `export "_f" fn f() {}` (E3007), `export "a_main" fn main() {}` (E3006), and a file with `export "a_f" fn f() {}` and no start line (E3013 at that `export`).
 
@@ -99,7 +99,7 @@ int32_t game_open(void *storage, int64_t storage_len_, int64_t shots, struct Wor
 int32_t game_step(struct World *world, bool fire, int64_t *result_);
 ```
 
-The texts of two libraries can declare the same struct, such as `struct Vec2`. A C file then includes only one of them.
+Of two headers that declare the same struct, such as `struct Vec2`, a C file includes only one.
 
 **35.6** The start. The start function gives the library its **work block**, the memory for all `arena` statements in calls, and says how many bytes of the stack are free for each call, on whatever thread. It checks in this order, and gives the number of the first check that fails:
 
@@ -113,7 +113,7 @@ The texts of two libraries can declare the same struct, such as `struct Vec2`. A
 Otherwise it gives 0. A start that is refused changes nothing. A later one that is not refused replaces the block and the stack; worlds stay open.
 
 - **The stack.** `R` is 65,536, and if the program calls `append_bytes` or `read_bytes`, 4,096 × (`d` + 2) more, where `d` is the largest depth (5.6) of a type `T` that such a call writes or reads (33.1), also in functions that are never called, and in each use of a generic function (24.6), but not in one without uses. The stack budget of 11.3 is (`stack` - `R`) / 4, rounded down, and at most 64 MiB. In each call, `used` begins with the cost of the exported function. So R0401 comes before the stack of C ends,
-  as in 11.8, and never at the exported function itself. What the external functions need comes on top, and C does not count it in `stack`.
+  as in 11.8, and never at the exported function itself.
 - **The arenas.** An `arena` statement in a library takes its memory from the work block, from its start in each call. The start of the arena is the end of the innermost open one, or 0, rounded up to a multiple of 8. If start + capacity is greater than the length of the block, that is R0502 (after R0501): an arena of 1 byte in another of 1 byte fits in a block of 9 bytes, not of 8. There is no exit with the code 104.
 - **What goes on.** Each library has its own number of pools made (10.10) and its own virtual clock (10.4). Both go on through all its calls and starts, also after a stop.
 
@@ -172,7 +172,7 @@ Accepted, in C with the example of 35.3, where `block` and `other` come from `ma
 
 - Every world that was passed as `mut` is **closed**: each later call with it fails the check for -7, until a function opens a world in its block. One passed as `ref` stays open.
 - What else was passed as `mut` stays as it is at that moment.
-- An attempt (34) works as in a program. What it catches is no stop of the call.
+- What an attempt (34) catches is no stop of the call.
 
 Output that cannot be written ends the call too, also in an attempt, with -103 and all that is said here of a stop, but without a line. Only an internal error ends the process (12.3).
 
@@ -180,20 +180,20 @@ A library leaves the signals alone. If C ignores neither `SIGPIPE` nor `SIGXFSZ`
 
 **35.9** What C promises. The guarantees hold in a library only as long as:
 
-- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, and may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The work block, a block and a result need hold no value before. C11 (6.5.6) permits pointer arithmetic and access throughout each slice, `str` and block, with the slice's own element type or in bytes for the others;
+- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The work block, a block and a result need hold no value before. C11 (6.5.6) permits pointer arithmetic and access throughout each slice, `str` and block, with the slice's own element type or in bytes for the others. Each value that C gives the call to read has a defined value. A write that the call may make leaves unchanged every value that the call may read or has written in disjoint memory, also within one argument and under the rules of C11 (6.2.6.1) for padding and unions;
 - the work block and the blocks come from `malloc`, or are as well aligned and have no declared type (C11 6.5). A block belongs to one world of one library at a time, the work block to one library, and none of these overlaps another that is in use. C frees the work block only after the last call, or after a start with another one;
 - a pointer to a world was given by this library for this type, and its block has not been freed or used for something else since. When the block is opened again, also by an opening that stops, the old pointer is no longer used, unless it is given anew;
 - C does not read, write, copy or move a block with a world, or a part of it, nor pass on its address or that of a part, but as this world or to open the whole block again; nor that of a work block, but to start its library. Between calls C may free or reuse the block of a world;
-- during a call, nobody else, on whatever thread, changes what was passed, or uses what was passed as `mut`, the block, the place of the result or the work block; an external function does so only through what the call to it passes (27.3), also to what is C's own memory otherwise;
+- during a call, nobody else changes what was passed, or uses what was passed as `mut`, the block, the place of the result or the work block; an external function does so only through what the call to it passes (27.3), also to what is C's own memory otherwise;
 - at each call, as many bytes of the stack are free as the start was told, and what external functions and signal handlers need on top;
-- an external function that is called from a library keeps 27.3, returns and never leaves by a jump. It may call other libraries; a call of this one is refused with -1;
+- an external function that is called from a library keeps 27.3, returns and never leaves by a jump. It may call other libraries;
 - during a call, the floating-point environment is the one with which a C program starts (C11 7.6): rounding to nearest, no traps, and subnormal numbers are kept.
 
 A call or a start that is refused (35.6, 35.7) needs of this only what the checks read up to the first that fails, of a world the 32 bytes of its head, and 48 KiB of the stack, with what signal handlers need on top.
 
 Calls may come from different threads, one after the other: a call sees all that the calls before it did in the library.
 
-**35.10** Translation to C. All of 14 holds but for this. A library has no C function `main` (14.7), no thread, handler, guard region or `mmap` (14.13), and does not change how signals are treated.
+**35.10** Translation to C. All of 14 holds but for this. A library has no C function `main` (14.7), no thread, handler, guard region or `mmap` (14.13).
 
 - **Names.** The start function and, for each exported function, one more C function are the only ones that are not `static`. Each gets its symbol by a label, as in 19.1, and is declared with the types of the header (27.5). The struct of a world in the header is not defined, as one of a resource (27.5); the program has that of 14.3. The function of the program is called as in 14.7, is always `noinline`, and is none to inline (11.8).
 - **The call.** That one call runs is an atomic flag that is lock-free. An exchange with `memory_order_acquire` sets it before anything else is read. A call that finds it set gives -1 and does not clear it; the one that set it clears it with `memory_order_release` on every way out. All checks of 35.6 and 35.7 compare addresses as `uintptr_t` and compute without overflow.
