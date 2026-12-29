@@ -43,7 +43,7 @@ type libraryCallCase struct {
 	wantExit   int
 	// needsPthread adds -pthread when compiling and linking main.c.
 	needsPthread bool
-	// noSanitize omits the case from the sanitizer build (R0401, the 35.6
+	// noSanitize omits the case from the AddressSanitizer build (R0401, the 35.6
 	// example, and stack-pattern measurements of 14.7 and 35.12).
 	noSanitize bool
 	// sanWantStdout and sanWantStops, when set, replace wantStdout and
@@ -1542,11 +1542,11 @@ int main(void) {
     printf("ov_i64: %d %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3], ov_i64_unchanged);
 
     // Work block overlap by 1 byte, adjacent (0 bytes), and 0-length slice overlapping nothing.
-    uint8_t saved_work[128];
-    memcpy(saved_work, work, sizeof(saved_work));
+    uint8_t saved_work[64]; // what follows the 64 bytes of the work block itself (35.9)
+    memcpy(saved_work, work + 64, sizeof(saved_work));
     r_saved = r;
     a[0] = ref_u8_slices(&u8s[0], 1, &work[63], 2, &r);
-    int ov_work_unchanged = memcmp(work, saved_work, sizeof(saved_work)) == 0 && r == r_saved;
+    int ov_work_unchanged = memcmp(work + 64, saved_work, sizeof(saved_work)) == 0 && r == r_saved;
     a[1] = ref_u8_slices(&u8s[0], 1, &work[64], 2, &r);
     a[2] = ref_u8_slices(&u8s[0], 3, &u8s[1], 0, &r);
     printf("ov_work: %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], ov_work_unchanged);
@@ -1557,12 +1557,12 @@ int main(void) {
     printf("open2: %d %d\n", (int)a[0], (int)a[1]);
 
     struct W *saved_w = w;
-    memcpy(saved_work, work, sizeof(saved_work));
+    memcpy(saved_work, work + 64, sizeof(saved_work));
     a[0] = ref_count(w, (int64_t *)w);
     a[1] = ref_count(w, (int64_t *)((uintptr_t)w + 248));
     a[2] = ref_open(blk, 256, 2, (struct W **)blk);
     a[3] = ref_open(work, 128, 1, &w);
-    int ov_w_unchanged = w == saved_w && memcmp(work, saved_work, sizeof(saved_work)) == 0;
+    int ov_w_unchanged = w == saved_w && memcmp(work + 64, saved_work, sizeof(saved_work)) == 0;
     printf("ov_w: %d %d %d %d %d\n", (int)a[0], (int)a[1], (int)a[2], (int)a[3], ov_w_unchanged);
 
     // Refused openings (-3, -4, -6) must not close or change the open world w.

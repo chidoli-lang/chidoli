@@ -1840,7 +1840,7 @@ int main(void) {
 	// runtime for each kind of print (including extreme f64/f32 exponents and
 	// subnormals) and for each stop code reachable within the least accepted
 	// stack budget (66916), measured from a local anchor in the shared pattern
-	// worker (calibrated with a 1024-byte positive control) against the 35.10
+	// worker (calibrated with a 4096-byte positive control) against the 35.10
 	// upper bound 16384 + 32768 + 4 * 345 = 50532. Not run with ASan.
 	{
 		name:         "stack_arenas_example_and_runtime_pattern",
@@ -2660,9 +2660,11 @@ func TestCompilerLibraryCallsSanitized(t *testing.T) {
 }
 
 // stackPatternHelperC is a shared C translation unit for measuring stack usage
-// on a pattern-filled thread stack from a local anchor below a 192-byte margin.
+// on a pattern-filled thread stack from a local anchor below a 2048-byte
+// margin. The margin covers the worker's own frame, also in the build with
+// UndefinedBehaviorSanitizer, so nothing live is painted.
 // It distinguishes an invalid measurement setup from a valid call that stays
-// within the margin, and calibrates the worker with a 1024-byte positive
+// within the margin, and calibrates the worker with a 4096-byte positive
 // control before measuring.
 const stackPatternHelperC = `#define _POSIX_C_SOURCE 200809L
 #include <pthread.h>
@@ -2686,7 +2688,7 @@ struct stack_pattern_ctx {
 static int32_t stack_pattern_calibrate_fn(int kind, void *arg) {
     (void)kind;
     (void)arg;
-    volatile uint8_t probe[1024];
+    volatile uint8_t probe[4096];
     for (size_t i = 0; i < sizeof(probe); i++) {
         probe[i] = (uint8_t)(i ^ 0x5A);
     }
@@ -2698,7 +2700,7 @@ static void *stack_pattern_worker(void *arg) {
     volatile uint8_t anchor = 0;
     uintptr_t base_addr = (uintptr_t)c->stack_base;
     uintptr_t ref_addr = (uintptr_t)&anchor;
-    const size_t margin = 192;
+    const size_t margin = 2048;
     if (ref_addr <= base_addr + margin || ref_addr >= base_addr + c->stack_sz) {
         c->valid_setup = 0;
         c->touched = 0;
@@ -2788,7 +2790,7 @@ int measure_stack_pattern(stack_pattern_fn fn, int kind, void *arg,
         if (!run_stack_pattern_once(stack_pattern_calibrate_fn, 0, NULL, &cal_rc, &cal_used, &cal_touched)) {
             return 0;
         }
-        if (cal_rc != 0 || !cal_touched || cal_used < 1024) {
+        if (cal_rc != 0 || !cal_touched || cal_used < 4096) {
             return 0;
         }
         calibrated = 1;
