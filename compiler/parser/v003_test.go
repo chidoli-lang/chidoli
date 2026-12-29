@@ -39,6 +39,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		typeHelp     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 		matchHelp    = "`match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm."
 		armHelp      = "`match` has no arm for all other cases. Write an arm for each case."
+		numberHelp   = "The arms are cases of a union, `Option` or `Result`. Compare numbers with `if`."
 		questionHelp = "Put `?` on the same line as the operand it belongs to."
 		listHelp     = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 		stmtHelp     = "Put each statement on its own line."
@@ -69,7 +70,20 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("@type Meters = distinct f32"), "E2001", ""},
 		{body("@union U {}"), "E2001", ""},
 		{body("match x {\n    Some(Shape@.Circle(r)) {}\n}"), "E2001", ""},
-		{body("match x {\n    @1 {}\n}"), "E2001", ""},
+		// 13.5: numeric match arms, including at the opening brace.
+		{body("match x {\n    @1 {}\n}"), "E2001", numberHelp},
+		{body("match x {\n    Case {}\n    @1.5 {}\n}"), "E2001", numberHelp},
+		{body("match x {\n    @-1 {}\n}"), "E2001", numberHelp},
+		{body("match x {\n    @-1.5 {}\n}"), "E2001", numberHelp},
+		{body("match x { @1 {}\n}"), "E2001", numberHelp},
+		{body("match x { @-1.5 {}\n}"), "E2001", numberHelp},
+		{body("match x {\n    @\"text\" {}\n}"), "E2001", ""},
+		{body("match x {\n    @true {}\n}"), "E2001", ""},
+		{body("match x {\n    @-name {}\n}"), "E2001", ""},
+		{body("match x {\n    Name(@1) {}\n}"), "E2001", ""},
+		{body("match x {\n    Shape. @1 {}\n}"), "E2001", ""},
+		{body("match x { @Name {}\n}"), "E2006", ""},
+		{body("match x { @-true {}\n}"), "E2001", ""},
 		{body("match x {\n    @else {}\n}"), "E2001", armHelp},
 		{body("match x { @else {}\n}"), "E2001", armHelp},
 		{body("match x {\n    Some(x) @if x > 0 {}\n}"), "E2004", ""},

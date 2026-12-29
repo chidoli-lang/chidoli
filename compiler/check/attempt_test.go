@@ -10,6 +10,7 @@ import (
 )
 
 const resourceHelp = "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."
+const wantAttemptArenaHelp = "The first argument is the arena that keeps the copy: `attempt(mut mem, f(...))`."
 
 // 12.6, 29.6, 34.10. Count the function sites read when formatting a route.
 func TestCallRouteSteps(t *testing.T) {
@@ -151,7 +152,6 @@ fn large() -> [16777216]u8 {
 		{"let x = attempt(mut storage, @(" + pay + ") + 1)", "E4036", phase},
 		{"let x = attempt(mut storage, @" + pay + "?)", "E4036", phase},
 		{"let x = attempt(@storage, " + pay + ")", "E4021", ""},
-		{"let x = attempt(mut @total, " + pay + ")", "E4001", ""},
 		{"let x = attempt(mut storage, @mut missing)", "E4021", "The function does not change this argument. Write it without `mut`."},
 		{"let x = attempt(mut storage, @move missing)", "E4021", "The function does not take this over. Write `x`, or `mut x` for a `mut` parameter."},
 		{"let x = attempt(mut storage, @show(Err(Stop{code: 1})))", "E4017", "Give the function a result"},
@@ -191,6 +191,39 @@ fn large() -> [16777216]u8 {
 			}
 			if d == nil || d.Code != tc.code || d.Position != at || !strings.Contains(d.Help, tc.help) {
 				t.Fatalf("got %+v, want %s at %v with %q", d, tc.code, at, tc.help)
+			}
+		})
+	}
+}
+
+// 34.2 and 34.10. Only a mismatched place gets the arena help.
+func TestAttemptArenaHelp(t *testing.T) {
+	const head = `fn step() -> i64 {
+    return 0
+}
+
+fn probe(total: mut i32) {
+    `
+	const tail = `
+}
+
+fn main() {}
+`
+	for _, tc := range []struct{ stmt, code, message, help string }{
+		{"let result = attempt(mut @total, step())", "E4001", "expected Arena, found i32", wantAttemptArenaHelp},
+		{"let result = attempt(@total, step())", "E4021", "missing mut", "The function changes this argument. Write `mut x`."},
+		{"let result = attempt(mut @missing, step())", "E3001", "undefined name missing", ""},
+		{"let result = attempt(mut @None, step())", "E4009", "cannot determine constructor type", ""},
+		{"var list: List[i32] = alloc_list(mut @total, 1)", "E4001", "expected Arena, found i32", ""},
+	} {
+		t.Run(tc.stmt, func(t *testing.T) {
+			source, at := marked(t, head+tc.stmt+tail)
+			c, d := analyzeAll(parse(t, source))
+			if d == nil || d.Code != tc.code || d.Position != at || d.Message != tc.message || d.Help != tc.help {
+				t.Fatalf("got %+v, want %s at %v with message %q and help %q", d, tc.code, at, tc.message, tc.help)
+			}
+			if c.diagnostic.errorCount != 1 {
+				t.Fatalf("got %d errors, want 1", c.diagnostic.errorCount)
 			}
 		})
 	}
