@@ -782,9 +782,13 @@ func TestAttemptManyMutStackRetry(t *testing.T) {
 		fmt.Fprintf(&params, "    m%d: mut Map[i64, i64],\n", i)
 		fmt.Fprintf(&args, "            mut m%d,\n", i)
 	}
-	fmt.Fprintf(&source, "fn f(\n%s) -> i64 {\n    return 0\n}\n\nfn go(\n    s: mut Arena,\n%s) {\n", &params, &params)
+	// Eight functions, since attempts of the same one share their C (34.9).
 	for i := range 8 {
-		fmt.Fprintf(&source, "    let r%d = attempt(\n        mut s,\n        f(\n%s        ),\n    )\n", i, &args)
+		fmt.Fprintf(&source, "fn f%d(\n%s) -> i64 {\n    return 0\n}\n\n", i, &params)
+	}
+	fmt.Fprintf(&source, "fn go(\n    s: mut Arena,\n%s) {\n", &params)
+	for i := range 8 {
+		fmt.Fprintf(&source, "    let r%d = attempt(\n        mut s,\n        f%d(\n%s        ),\n    )\n", i, i, &args)
 	}
 	source.WriteString("}\n\nfn main() {}\n")
 	for _, mode := range []string{"plain", "sanitize"} {
@@ -807,7 +811,7 @@ case "$TMPDIR" in
         while [ "$1" != -o ]; do source=$1; shift; done
         {
             printf 'program.c:1:chdu_go\t1000000\tstatic\n'
-            for name in chdu_f chdu_main $(sed -n 's/^static .* void \(chd_attempt_[0-9]*_chdu_go\)(.* {$/\1/p' "$source"); do
+            for name in chdu_f0 chdu_f1 chdu_f2 chdu_f3 chdu_f4 chdu_f5 chdu_f6 chdu_f7 chdu_main $(sed -n 's/^static .* void \(chd_attempt_[0-9]*_chdu_go\)(.* {$/\1/p' "$source"); do
                 printf 'program.c:1:%s\t16\tstatic\n' "$name"
             done
         } > "$2.su"
@@ -1175,4 +1179,274 @@ fn main() {
     }
 }
 `, "3\n", 0)
+}
+
+// 34.9, 11.3 and 11.8. At the limit the exact and split reports
+// fit once, and one byte more must fail the enclosing function.
+func TestSharedAttemptReports(t *testing.T) {
+	code, frames := translateStackSource(t, `fn f() -> i64 {
+    return 1
+}
+
+fn main() {
+    arena a(0) {
+        let x = attempt(mut a, f())
+        let y = attempt(mut a, f())
+    }
+}
+`)
+	const cost = 256 + 24 + 8 + 2*(16+16+16+8+512)
+	if frames.Costs["chdu_main"] != cost || len(frames.Attempts) != 1 ||
+		strings.Count(code, "static const chd_attempt_site ") != 2 ||
+		strings.Count(code, "_setjmp(here)") != 1 {
+		t.Fatalf("costs %v, attempts %v", frames.Costs, frames.Attempts)
+	}
+	for name, owner := range frames.Attempts {
+		if owner != "chdu_main" || strings.Count(code, name+"(") != 3 || strings.Count(code, name+"_stop(") != 1 {
+			t.Fatal(name, owner)
+		}
+		for extra := range 2 {
+			report := fmt.Sprintf("a.c:1:chdu_main\t128\tstatic\na.c:2:chdu_f\t16\tstatic\na.c:3:%s\t128\tstatic\na.c:4:%s.cold\t%d\tstatic\n",
+				name, name, 4*cost-256-3*16+extra)
+			file := testFile(t, filepath.Join(t.TempDir(), "usage.su"), report, 0600)
+			failures, err := checkStackReports(frames, "a.c", file)
+			if err != nil || len(failures) != extra || extra == 1 && failures[0].name != owner {
+				t.Fatalf("extra %d: %v %v", extra, failures, err)
+			}
+		}
+	}
+}
+
+// 34.9 and 24.9. Each pair here has exactly one source attempt.
+func TestSeparateAttemptPairs(t *testing.T) {
+	const f = `fn f() -> i64 {
+    return 1
+}
+
+`
+	for _, tc := range []struct{ name, defs, calls string }{
+		{"targets", f + "fn g() -> i64 {\n    return 2\n}\n\n", "let x = attempt(mut a, f())\n        let y = attempt(mut a, g())"},
+		{"owners", f + "fn run(a: mut Arena) {\n    let x = attempt(mut a, f())\n}\n\n", "run(mut a)\n        let y = attempt(mut a, f())"},
+		{"target uses", "fn g[T](v: T) -> i64 {\n    return 1\n}\n\n", "let x = attempt(mut a, g(1))\n        let y = attempt(mut a, g(true))"},
+		{"owner uses", f + "fn run[T](a: mut Arena, v: T) {\n    let x = attempt(mut a, f())\n}\n\n", "run(mut a, 1)\n        run(mut a, true)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, frames := translateStackSource(t, tc.defs+"fn main() {\n    arena a(0) {\n        "+tc.calls+"\n    }\n}\n")
+			if len(frames.Attempts) != 2 || strings.Count(code, "_setjmp(here)") != 2 || strings.Contains(code, "chd_attempt_site") {
+				t.Fatal(frames.Attempts)
+			}
+			for name := range frames.Attempts {
+				if strings.Count(code, name+"(") != 2 {
+					t.Fatal(name)
+				}
+			}
+		})
+	}
+}
+
+// 34.9, 21.9 and 11.8. A copied call is still one source attempt.
+func TestSharedAttemptLoops(t *testing.T) {
+	const source = `struct P {
+    x: i64
+    y: i64
+}
+
+fn inc(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn fill(ps: mut soa []P, n: i64) {
+    arena a(8) {
+        var count = 0
+        for i in 0..n {
+            ps[i].x = i
+            let x = attempt(mut a, inc(mut count))
+            let y = attempt(mut a, inc(mut count))
+        }
+        print(count)
+    }
+}
+
+fn main() {
+    var ps: soa [2]P = zeroed()
+    fill(mut ps, 2)
+}
+`
+	versions, exit, output := buildThirdTime(t, source, []string{"chdu_fill"})
+	if exit != 0 || output != "4\n" {
+		t.Fatal(exit, output)
+	}
+	for i, code := range versions {
+		copies := []int{2, 2, 1}[i]
+		mark := ""
+		if i == 2 {
+			mark = "CHD_STACK_UNOPTIMIZED "
+		}
+		if loopCopies(t, code, "chdu_fill") != copies || strings.Count(code, "_setjmp(here)") != 1 ||
+			strings.Count(code, "\n"+mark+"static __attribute__((used)) __attribute__((noinline)) void chd_attempt_") != 1 ||
+			strings.Count(code, "static const chd_attempt_site ") != 2*copies {
+			t.Errorf("compilation %d: wrong loops, sites or helper marks", i+1)
+		}
+	}
+	single, frames := translateStackSource(t, strings.Replace(source, "            let y = attempt(mut a, inc(mut count))\n", "", 1))
+	if loopCopies(t, single, "chdu_fill") != 2 || len(frames.Attempts) != 1 || strings.Contains(single, "chd_attempt_site") {
+		t.Fatal(frames.Attempts)
+	}
+	for name := range frames.Attempts {
+		if strings.Count(single, name+"(") != 3 {
+			t.Fatal(name)
+		}
+	}
+}
+
+// 34.3, 34.4 and 34.9. Two frames fit. The third call either fails
+// reservation outside its handler or exceeds the budget inside it.
+func TestSharedAttemptReentry(t *testing.T) {
+	t.Chdir(t.TempDir())
+	testFile(t, "nested.chi", `fn code(r: Result[i64, Stop]) -> i64 {
+    match r {
+        Ok(v) {
+            return v
+        }
+        Err(s) {
+            return s.code
+        }
+    }
+}
+
+pub fn dive(n: mut i64, room: i64, second: bool) -> i64 {
+    let pad: [12000000]u8 = zeroed()
+    n += 1
+    arena a(select(n == 1, 8, room)) {
+        if n == 1 or second {
+            let r = attempt(mut a, dive(mut n, room, second))
+            return code(r)
+        }
+        let first_site = attempt(
+            mut a,
+            dive(mut n, room, second),
+        )
+        return code(first_site)
+    }
+}
+`, 0600)
+	testFile(t, "main.chi", `import nested
+
+fn main() {
+    for i in 7..9 {
+        var n = 0
+        print(nested.dive(mut n, i, false))
+        print(n)
+        n = 0
+        print(nested.dive(mut n, i, true))
+        print(n)
+    }
+}
+`, 0600)
+	var diag bytes.Buffer
+	if exit := run([]string{"build", "--no-cache", "main.chi", "-o", "out", "--emit-c", "out.c"}, &diag); exit != 0 {
+		t.Fatal(exit, diag.String())
+	}
+	code, err := os.ReadFile("out.c")
+	if err != nil || bytes.Count(code, []byte("_setjmp(here)")) != 1 {
+		t.Fatal("expected one recursive helper", err)
+	}
+	cmd := exec.Command("./out")
+	cmd.Stderr = &diag
+	out, err := cmd.Output()
+	const want = `stop[R0503] nested.chi:20:26: allocation needs 8 bytes, 7 bytes remain
+stop[R0503] nested.chi:17:21: allocation needs 8 bytes, 7 bytes remain
+stop[R0401] nested.chi:22:13: stack budget exceeded
+stop[R0401] nested.chi:17:36: stack budget exceeded
+`
+	if err != nil || string(out) != "503\n1\n503\n1\n401\n2\n401\n2\n" || diag.String() != want {
+		t.Fatalf("%v stdout %q stderr %s", err, out, &diag)
+	}
+}
+
+// 34.9. Qualified names distinguish two otherwise identical signatures.
+func TestSeparateAttemptModules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for i, name := range []string{"left", "right"} {
+		testFile(t, name+".chi", fmt.Sprintf("pub fn f() -> i64 {\n    print(%d)\n    return 0\n}\n", i), 0600)
+	}
+	testFile(t, "main.chi", `import left
+import right
+
+fn main() {
+    arena a(0) {
+        let x = attempt(mut a, left.f())
+        let y = attempt(mut a, right.f())
+    }
+}
+`, 0600)
+	var diag bytes.Buffer
+	if exit := run([]string{"build", "--no-cache", "main.chi", "-o", "out", "--emit-c", "out.c"}, &diag); exit != 0 {
+		t.Fatal(exit, diag.String())
+	}
+	code, err := os.ReadFile("out.c")
+	if err != nil || bytes.Count(code, []byte("_setjmp(here)")) != 2 {
+		t.Fatal("expected two module helpers", err)
+	}
+	if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "0\n1\n" {
+		t.Fatal(err, string(out))
+	}
+}
+
+// 34.3, 34.9 and 35.8. After the first attempt returns, a failed
+// reservation for the second goes through the export. It can be called again.
+func TestSharedAttemptExport(t *testing.T) {
+	bin := testCLI(t)
+	t.Chdir(t.TempDir())
+	testFile(t, "lib.chi", `export "demo_start"
+
+fn inc(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+export "demo_call" fn run(room: i64) -> i64 {
+    var n = 0
+    arena a(8) {
+        let x = attempt(mut a, inc(mut n))
+    }
+    arena b(room) {
+        let y = attempt(mut b, inc(mut n))
+    }
+    return n
+}
+`, 0600)
+	var diag bytes.Buffer
+	if exit := run([]string{"build", "--library", "--no-cache", "lib.chi", "--emit-c", "lib.c"}, &diag); exit != 0 {
+		t.Fatal(exit, diag.String())
+	}
+	code, err := os.ReadFile("lib.c")
+	if err != nil || bytes.Count(code, []byte("_setjmp(here)")) != 1 {
+		t.Fatal("expected one export helper", err)
+	}
+	header, err := testCommand(t, bin, "check", "--c-header", "lib.chi").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFile(t, "lib.h", string(header), 0600)
+	testFile(t, "host.c", `#include "lib.h"
+#include <assert.h>
+#include <stddef.h>
+
+int main(void) {
+    _Alignas(16) unsigned char work[128];
+    int64_t result = -1;
+    assert(demo_start(work, sizeof work, 1048576) == 0);
+    assert(demo_call(7, &result) == 503 && result == -1);
+    assert(demo_call(8, &result) == 0 && result == 2);
+    return 0;
+}
+`, 0600)
+	if out, err := exec.Command("clang", "-std=c11", "host.c", "lib.o", "-lm", "-o", "host").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if out, err := exec.Command("./host").CombinedOutput(); err != nil || string(out) != "stop[R0503] lib.chi:14:17: allocation needs 8 bytes, 7 bytes remain\n" {
+		t.Fatal(err, string(out))
+	}
 }

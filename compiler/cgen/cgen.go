@@ -270,6 +270,8 @@ type generator struct {
 	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
 	worlds        map[check.Type]bool
 	owner         string
+	attempts      map[attemptPair]*attemptHelper
+	sharedSites   bool
 	program       check.Program
 	tree          *ast.Program
 	body          *check.Body
