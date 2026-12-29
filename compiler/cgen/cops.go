@@ -335,7 +335,10 @@ descend:
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
 				place.wrapper = ""
 			case check.StringKind, check.SliceKind, check.ListKind:
-				if baseInfo.Place == check.RowsPlace {
+				if h := g.listHeader(n.Base); h.length != "" {
+					designator.Reset()
+					designator.WriteString(h.length)
+				} else if baseInfo.Place == check.RowsPlace {
 					_, length := place.rowsView()
 					designator.Reset()
 					designator.WriteString(length)
@@ -448,7 +451,12 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 			length = designator.String() + ".len"
 		}
 		elements = ".p["
-		if baseInfo.Place == check.RowsPlace {
+		if h := g.listHeader(n.Base); h.data != "" {
+			length = h.length
+			designator.Reset()
+			designator.WriteString(h.data)
+			elements = "["
+		} else if baseInfo.Place == check.RowsPlace {
 			data, _ := place.rowsView()
 			designator.Reset()
 			designator.WriteString(data)
@@ -886,6 +894,9 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want check.Type) string 
 		}
 		return g.viewHeader(at, want, p, strconv.FormatInt(info.Type.Length(), 10))
 	case want.Kind() == check.SliceKind && info.Type.Kind() == check.ListKind:
+		if h := g.listHeader(e); h.data != "" {
+			return g.viewHeader(at, want, h.data, h.length)
+		}
 		return g.viewHeader(at, want, base.member("p").load(), base.member("len").load())
 	default:
 		if info.Place.IsPlace() {

@@ -135,6 +135,7 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sl
 	// that captured its length, even if it is borrowed as a slice.
 	if _, named := ungroup(node).(*ast.Name); named && place.local != nil && place.typ.kind == listKind {
 		place.local.mutUses++
+		c.proofs.columnLoop.listUse(place.local, node, true)
 	}
 	return place
 }
@@ -245,6 +246,10 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 	}
 	if want.kind == sliceKind && e.place() &&
 		(e.typ.array() && e.typ.columns == want.columns || e.typ.kind == listKind && !want.columns) {
+		if e.typ.kind == listKind {
+			// Forming a slice reads the list's length and element pointer.
+			c.proofs.columnLoop.listUse(e.local, node, false)
+		}
 		match := c.matchTypes(e.typ.elem, want.elem)
 		if match == matching && e.typ.array() && e.typ.length < 0 {
 			match = undetermined

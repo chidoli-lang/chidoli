@@ -221,6 +221,9 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 	_, literal := ungroup(node).(*ast.ArrayLiteral)
 	if param.kind == sliceKind && e.typ.array() && e.typ.columns == param.columns && (e.place() || literal && rows && !mutable) ||
 		rows && e.place() && e.typ.kind == listKind {
+		if e.typ.kind == listKind {
+			c.proofs.columnLoop.listUse(e.local, node, false)
+		}
 		if incompleteArguments(e.typ) {
 			return invalid()
 		}
