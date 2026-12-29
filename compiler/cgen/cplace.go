@@ -66,11 +66,9 @@ func (g *generator) elementAddress(t check.Type, p cPlace, readOnly bool) string
 }
 
 func (p cPlace) copyFrom(src cPlace) string {
-	if p.wrapper != "" {
-		p = cLvalue("(*(" + p.wrapper + " *)" + p.address() + ")")
-	}
-	if src.wrapper != "" {
-		src = cLvalue("(*(const " + src.wrapper + " *)" + src.address() + ")")
+	if p.wrapper != "" || src.wrapper != "" {
+		dst, from := p.array(), src.array()
+		return "__builtin_memmove(" + dst.address() + ", " + from.address() + ", sizeof " + dst.lvalue() + ");"
 	}
 	return p.store(src.load())
 }

@@ -159,6 +159,42 @@ func (a cABI) collectExternal(e *ast.Extern, emit func(check.Type)) {
 	a.collect(a.program.Resolve(e.Result), emit)
 }
 
+func (a cABI) collectExport(fn *ast.Function, emit func(check.Type)) {
+	body := a.program.Body(fn)
+	for _, p := range fn.Params {
+		t := body.Resolve(p.Type)
+		if t.Kind() != check.ArenaKind {
+			a.collect(t, emit)
+		}
+	}
+	a.collect(body.Resolve(fn.Result), emit)
+}
+
+func (a cABI) exportParameters(fn *ast.Function) string {
+	body := a.program.Body(fn)
+	params := make([]string, 0, len(fn.Params)+1)
+	for _, p := range fn.Params {
+		t, name := body.Resolve(p.Type), p.Name.Text
+		if t.Kind() == check.ArenaKind {
+			params = append(params, "void *"+abiName(name)+", int64_t "+name+"_len_")
+		} else {
+			params = append(params, a.parameter(t, name, p.Mode.Kind))
+		}
+	}
+	if fn.Result != nil {
+		t := body.Resolve(fn.Result)
+		name := "result_"
+		if t.IsPoolStruct() {
+			name = "*" + name
+		}
+		params = append(params, a.declaration(t, name, true, false))
+	}
+	if len(params) == 0 {
+		return "void"
+	}
+	return strings.Join(params, ", ")
+}
+
 // Visit each named type after its dependencies, in first-use order.
 func (a cABI) collect(t check.Type, emit func(check.Type)) {
 	if t == (check.Type{}) || a.seen[t] {
@@ -172,9 +208,11 @@ func (a cABI) collect(t check.Type, emit func(check.Type)) {
 	case check.ResourceKind:
 		emit(t)
 	case check.StructKind:
-		for i := range a.program.FieldCount(t) {
-			_, field := a.program.Field(t, i)
-			a.collect(field, emit)
+		if !t.IsPoolStruct() {
+			for i := range a.program.FieldCount(t) {
+				_, field := a.program.Field(t, i)
+				a.collect(field, emit)
+			}
 		}
 		emit(t)
 	case check.StringKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.DistinctKind:
@@ -185,7 +223,7 @@ func (a cABI) collect(t check.Type, emit func(check.Type)) {
 
 func (a cABI) emitType(out io.Writer, t check.Type) {
 	tag := a.tag(t)
-	if t.Kind() == check.ResourceKind {
+	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
 		fmt.Fprintf(out, "struct %s;\n", tag)
 		return
 	}
@@ -200,7 +238,7 @@ func (a cABI) emitType(out io.Writer, t check.Type) {
 func (g *generator) emitABIType(t check.Type) {
 	out := &g.resources
 	g.abi.emitType(out, t)
-	if t.Kind() == check.ResourceKind {
+	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
 		return
 	}
 	tag := g.abi.tag(t)
@@ -229,6 +267,11 @@ func (g *generator) prepareABI() {
 	}
 	for _, e := range g.program.Externals() {
 		g.abi.collectExternal(e, g.emitABIType)
+	}
+	for _, d := range g.tree.Decls {
+		if fn, ok := d.(*ast.Function); ok && fn.Export != nil {
+			g.abi.collectExport(fn, g.emitABIType)
+		}
 	}
 }
 

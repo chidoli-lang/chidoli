@@ -16,8 +16,12 @@ func (g *generator) emitMapType(t check.Type, name string) {
 	} else if key.Size() <= 4 {
 		home = "chd_map_short_home"
 	}
+	copyElement := "__builtin_memcpy"
+	if arrayStorage(elem) {
+		copyElement = "__builtin_memmove"
+	}
 	g.emitRuntimeMacro("CHD_DEFINE_MAP",
-		name, g.typeNames[key], g.elementType(elem), home, equal)
+		name, g.typeNames[key], g.elementType(elem), home, equal, copyElement)
 }
 
 func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {

@@ -44,7 +44,7 @@ fn main() {
 		text            string
 	}{
 		{exports, "check", 0, ""},
-		{exports, "check --c-header", 0, "#ifndef CHIDOLI_HEADER"},
+		{exports, "check --c-header", 0, "#ifndef CHIDOLI_HEADER_game_start\n"},
 		{exports, "build", 1, "error[E3006]"},
 		{exports, "run", 1, "error[E3006]"},
 		{exports, "build --library", 2, "usage error: build --library is not yet implemented\n"},
