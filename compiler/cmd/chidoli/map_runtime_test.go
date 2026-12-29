@@ -144,14 +144,14 @@ static unsigned probes;
 #define COUNT_EQUAL(a, b) (++probes, (a) == (b))
 #define COUNT_HANDLE(a, b) (++probes, chd_handle_equal(a, b))
 
-CHD_DEFINE_MAP(signed_map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL)
-CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL)
-CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, CHD_MAP_HANDLE_HOME, COUNT_HANDLE)
-CHD_DEFINE_MAP(boolean_map, bool, int64_t, chd_map_short_home, COUNT_EQUAL)
-CHD_DEFINE_MAP(short_map, uint32_t, int64_t, chd_map_short_home, COUNT_EQUAL)
+CHD_DEFINE_MAP(signed_map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL, __builtin_memcpy)
+CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL, __builtin_memcpy)
+CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, CHD_MAP_HANDLE_HOME, COUNT_HANDLE, __builtin_memcpy)
+CHD_DEFINE_MAP(boolean_map, bool, int64_t, chd_map_short_home, COUNT_EQUAL, __builtin_memcpy)
+CHD_DEFINE_MAP(short_map, uint32_t, int64_t, chd_map_short_home, COUNT_EQUAL, __builtin_memcpy)
 
 static uint32_t collision_home(uint8_t key, unsigned shift) { (void)key; (void)shift; return 7; }
-CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_home, CHD_MAP_EQUAL)
+CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_home, CHD_MAP_EQUAL, __builtin_memcpy)
 
 // Fill to half load, then count occupied places visited by successful
 // lookups. The random family uses a permutation so every input is distinct.

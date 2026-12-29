@@ -157,3 +157,41 @@ fn main() {}
 		})
 	}
 }
+
+// 14.16 and 21.8. Table-driven transfers still move arrays by their fixed size.
+func TestTableDrivenColumnArrayCopies(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("struct Row {\n    links: [3]u16\n")
+	for i := range 64 {
+		fmt.Fprintf(&source, "    f%d: u8\n", i)
+	}
+	source.WriteString(`}
+
+fn main() {
+    let initial: Row = zeroed()
+    var fixed: soa [3]Row = filled(copy(initial))
+    fixed[1] = copy(fixed[0])
+    arena a(1024) {
+        var dynamic: soa []Row = alloc_filled(mut a, 3, copy(initial))
+        dynamic[1] = copy(dynamic[0])
+    }
+}
+`)
+	code := translateConstantData(t, source.String())
+	arrayCase := regexp.MustCompile(`(?m)^case 0:\n(?:for [^\n]+\n)?__builtin_memmove\([^\n]+, 6\);\nbreak;\ndefault:\n(?:for [^\n]+\n)?__builtin_memcpy\(`)
+	for _, sequence := range []string{"soa", "cols"} {
+		for _, op := range []string{"fill", "read", "write"} {
+			t.Run(sequence+"/"+op, func(t *testing.T) {
+				pattern := fmt.Sprintf(`(?ms)^static [^\n]*void chd_%s_[0-9]+_%s\([^\n]*\) \{\n(.*?)^(?:static |#line |\z)`, sequence, op)
+				match := regexp.MustCompile(pattern).FindStringSubmatch(code)
+				if match == nil {
+					t.Fatal("missing table-driven helper")
+				}
+				body := match[1]
+				if !arrayCase.MatchString(body) || strings.Count(body, "__builtin_memcpy(") != 1 {
+					t.Errorf("want a six-byte memmove in the array case and memcpy only in default, got:\n%s", body)
+				}
+			})
+		}
+	}
+}

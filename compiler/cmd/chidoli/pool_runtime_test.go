@@ -27,7 +27,7 @@ func TestPoolRuntime(t *testing.T) {
 	}
 	const harness = `
 #undef main
-CHD_DEFINE_POOL(test_pool, uint8_t, uint8_t)
+CHD_DEFINE_POOL(test_pool, uint8_t, CHD_POOL_ASSIGN)
 
 static void test_reserve(chd_arena *arena) {
     chd_arena before = *arena;
