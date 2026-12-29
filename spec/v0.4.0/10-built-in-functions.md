@@ -12,7 +12,7 @@
 | `Some(x)`, `None`, `Ok(x)`, `Err(x)`, `ok_or(o, e)` | see 5.14 | The values of `Option` and `Result` |
 | `filled(v)` | expected type `[N]E` or `soa [N]E` (21.5), `v: E`; lanes and masks: 28.1 | Evaluates `v` once, also when `N` is 0, then returns an array whose every element, or lanes of which each, is `v` |
 | `alloc_zeroed(mut a, n)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
-| `alloc_filled(mut a, n, v)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
+| `alloc_filled(mut a, n, v)` | expected type `[]E` or `soa []E` (21.6), or none (10.2); `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
 | `alloc_list(mut a, n)` | expected type `List[E]`; `a: mut Arena`, `n: i64` | An empty list with the capacity `n` (10.5) |
 | `append(mut l, v)` | `l: mut List[E]`, `v: E` | Adds `v` after the last element of `l`; stops with **R0504** if the length of `l` is its capacity (10.6) |
 | `clear(mut l)` | `l: mut List[E]` | Sets the length of `l` to 0 (10.6) |
@@ -41,7 +41,7 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`, and a value of `append_bytes` whose type is a value type but no byte type is **E4020** (33.2). `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)`, `alloc_saves(...)` or `read_bytes(...)`
+unsigned integer is error **E4015**, as for `<<`, and a value of `append_bytes` whose type is a value type but no byte type is **E4020** (33.2). `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_list(...)`, `alloc_pool(...)`, `alloc_map(...)`, `alloc_saves(...)` or `read_bytes(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is neither an array, a column array (21.5) nor a lanes or mask type (28.1) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
 functions whose expected type is not the kind of view, pool, map or saves it gives, and `read_bytes` with one that is no `Option`. These are wrong
@@ -49,6 +49,12 @@ shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type, of type `Arena` or of a managed type among the operands of `select` is E6003 where its type fits
 (9.6), also when the other operand has an error: `select(true, nope, s)` with `s: ref []i64` has E3001 at `nope` and E6003 at `s`, of which one is reported (13.3). An operand that is no place has no error for its view type: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, "a", "b")`.
+
+`alloc_filled(mut a, n, v)` needs no expected type. With none, `v` is typed without one, as the initializer of a `let` without a type is, and the slice is a `[]E` with the type `E` of `v`: never a `soa []E`, whose type
+is always written. If `E` is no value type (5.9), that is error **E4020** at the name `alloc_filled`, and `v` has no E6003 then (as in 5.14). If `v` has an unknown type (13.3), so has the slice.
+
+Accepted, with `flag: u8`: `var xs = alloc_filled(mut a, 4, 0)` (a `[]i64`), `var ys = alloc_filled(mut a, 4, 0.0)` (a `[]f64`), `var zs = alloc_filled(mut a, 4, flag)` (a `[]u8`), `var rows = alloc_filled(mut a, 4, [0.0, 1.0])` (a `[][2]f64`).
+Rejected: `var xs = alloc_filled(mut a, 4, None)` (E4009 at `None`), `var xs = alloc_filled(mut a, 4, "x")` (E4020 at `alloc_filled`), and `total(xs)` with `fn total(xs: ref []f64) -> f64` after `var xs = alloc_filled(mut a, 4, 0)` (E4001 at `xs`; `total(alloc_filled(mut a, 4, 0.0))` is accepted, and `0` there is E4001 at the `0`).
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
 Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and

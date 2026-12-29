@@ -189,7 +189,8 @@ statement (7.9) or as the block of 35.3, and is passed on as `mut`.
 | Parameter with `mut` | Value types, slices, lists, maps, saves, `Arena` and managed types |
 
 Any other type written there is error **E4020**, reported at the first token of
-that type. An array literal whose type is not written is checked in 6.16.
+that type. An array literal whose type is not written is checked in 6.16, and
+a slice of `alloc_filled` in 10.2.
 
 Accepted: `fn total(scores: ref []i32) -> i32 {`, `fn load(a: mut Arena) {`,
 `fn heal(health: mut i32) {`, `var rows: [][3]f32 = alloc_zeroed(mut a, 8)`.

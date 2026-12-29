@@ -166,7 +166,7 @@ two `var`s of the type `soa []Tile`.
   (13.3), as in 6.16 for a type that is no array type, so no element is checked
   against `T`.
 - `alloc_zeroed` and `alloc_filled`, with `v: T`, take an expected type `soa []T`
-  (21.6). A list and a pool store whole elements one after the other, also those of a type
+  (21.6). Without one, `alloc_filled` gives a `[]T` (10.2). A list and a pool store whole elements one after the other, also those of a type
   `soa [N]T`, so `alloc_list` and `alloc_pool` with the expected type `soa []T` are E4001 (10.2).
 
 Accepted, prints `4` and `2.5`:
