@@ -172,7 +172,7 @@ if (_setjmp(here) == 0) {
 	fmt.Fprintf(out, `    out->%s = %s(%s);
     chd_used = used;
     out->tag = 0;
-`, payload, names.symbol, arg)
+`, payload, names.symbol, g.bodyArguments(fn, arg))
 	t := result.Elem()
 	if t.Kind() == check.OptionKind || t.Kind() == check.ResultKind {
 		success := 0

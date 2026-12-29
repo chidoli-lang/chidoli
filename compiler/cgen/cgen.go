@@ -1133,7 +1133,19 @@ const noinlinePrefix = functionPrefix + noinlineAttribute
 
 func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames, external bool) string {
 	params := "void"
-	if len(fn.Params) != 0 {
+	if g.library && fn.Export != nil {
+		body := g.program.Body(fn)
+		var list []string
+		for i, p := range fn.Params {
+			list = append(list, g.paramType(p.Mode.Kind, body.Resolve(p.Type))+" "+exportParam(i, p))
+		}
+		if g.worldReturn(result) {
+			list = append(list, g.cType(result)+" *chd_world_result")
+		}
+		if len(list) != 0 {
+			params = strings.Join(list, ", ")
+		}
+	} else if len(fn.Params) != 0 {
 		params = "const " + names.params + " *chd_args"
 	}
 	prefix := functionPrefix
@@ -1156,16 +1168,17 @@ func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) che
 		for _, p := range fn.Params {
 			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, resolve(p.Type)), user(p.Name.Text))
 		}
-		if result := resolve(fn.Result); g.worldReturn(result) {
-			fmt.Fprintf(&g.declarations, "%s *chd_world_result;\n", g.cType(result))
-		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", name)
 	}
 }
 
 func (g *generator) functionDecl(fn *ast.Function, body *check.Body, names functionNames) {
-	g.parameterStruct(fn, body.Resolve, names.params)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, body.Resolve(fn.Result), names, false))
+	// Chidoli callers still stage arguments in order. Only C can open a world.
+	result := body.Resolve(fn.Result)
+	if !g.worldReturn(result) {
+		g.parameterStruct(fn, body.Resolve, names.params)
+	}
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, result, names, false))
 }
 
 func (g *generator) externalDecl(e *ast.Extern, names functionNames) {
@@ -1275,6 +1288,20 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 func (g *generator) copyParams(fn *ast.Function) {
 	if g.paramAccess == nil {
 		g.paramAccess = make(map[lexer.Position]string)
+	}
+	if g.library && fn.Export != nil {
+		for i, p := range fn.Params {
+			name := exportParam(i, p)
+			g.emit(p.Position(), "(void)%s;", name)
+			if pointerParam(p.Mode.Kind, g.body.Resolve(p.Type)) {
+				name = "(*" + name + ")"
+			}
+			g.paramAccess[p.Name.Position] = name
+		}
+		if g.worldResult {
+			g.emit(fn.Position(), "(void)chd_world_result;")
+		}
+		return
 	}
 	copied := false
 	for _, p := range fn.Params {
