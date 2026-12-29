@@ -23,8 +23,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Write everything in English: code, comments, docs, commit messages, pull
   requests.
 - Do not name other programming languages in comparisons, benchmarks or
-  "inspired by" notes. Go, C, Clang and GCC may be named as implementation
-  facts.
+  "inspired by" notes, except in the comparison of #994, within the limits
+  of D22. Go, C, Clang and GCC may be named as implementation facts.
 - In prose, write the language's name as **Chidoli**. The command, the
   repository, URLs, paths, C identifiers and `.chi` stay lowercase.
 - Write code only in Go, shell, C and Chidoli. Use shell to connect commands

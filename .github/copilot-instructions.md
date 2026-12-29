@@ -27,7 +27,7 @@ Do not:
 
 - Suggest new language features or changes to decided syntax
   (`docs/decisions.md`).
-- Name other programming languages.
+- Name other programming languages, except about the comparison of #994 (D22).
 - Comment on things outside the diff and those two lines.
 - Repeat a point you already made.
 
