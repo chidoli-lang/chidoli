@@ -1288,9 +1288,9 @@ func TestMapsHashProbesPerKey(t *testing.T) {
 	}
 }
 
-// One bit flipped only when a record is written comes back right after an even
-// number of round trips; only the values tell. Flipped on both ways, only the
-// bytes tell.
+// TestBytesChecksumNoticesFaults: one bit flipped only when a record is written
+// comes back right after an even number of encodings, and only the values tell.
+// Flipped on both ways, only the bytes tell.
 func TestBytesChecksumNoticesFaults(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
