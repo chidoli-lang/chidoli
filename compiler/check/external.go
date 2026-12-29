@@ -10,6 +10,11 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	facts := c.typeFacts(node)
 	t := c.resolveIn(node, externalType)
 	if t == unknown {
+		if export && mode == "move" {
+			// No type is allowed after move in an export (35.2).
+			c.error(node.Position(), "E4020", "invalid C function type", "")
+			return
+		}
 		// A known declaration in this position rules out a primitive even
 		// when a diagnostic in the declaration hides its type.
 		if mode == "" && !(export && result) {
@@ -25,7 +30,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 				panic("unexpected external type syntax")
 			}
 			if decl := c.lookup(name); decl != nil && c.hidden(name) {
-				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false, export))
+				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false, fn))
 			}
 		}
 		return
@@ -39,8 +44,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 		allowed = !export && t.kind == resourceKind
 	case "ref", "mut":
 		if export && mode == "mut" && t == arenaType {
-			r := facts[fn.Result]
-			allowed = r != nil && (r == unknown || r.poolStruct)
+			allowed = c.mayOpenWorld(fn)
 			break
 		}
 		value := t
@@ -61,7 +65,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	}
 	at := node.Position()
 	if !allowed {
-		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits, export))
+		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits, fn))
 		facts[node] = unknown
 		return
 	}
@@ -148,14 +152,20 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 	}
 }
 
-func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits, export bool) string {
+func (c *checker) mayOpenWorld(fn *ast.Function) bool {
+	r := c.function.body.types[fn.Result]
+	return r != nil && (r == unknown || r.poolStruct)
+}
+
+func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool, fn *ast.Function) string {
 	const primitive = "A C function takes and returns only numbers and `bool`."
+	export := fn != nil
 	switch {
 	case t == nil:
 		return primitive
 	case t.columns:
 		return "C cannot use it. Pass each column as a slice of its own, with `ref` to read it or `mut` to write it. Convert fields that C cannot take."
-	case export && t.kind == arenaKind && !result:
+	case export && t.kind == arenaKind && !result && !c.mayOpenWorld(fn):
 		return "Use an `arena` statement: its memory comes from the work block."
 	case export && badBits:
 		return "C could have left a byte that is no `bool`. Pass numbers and compare them."

@@ -172,6 +172,28 @@ func TestExportReports(t *testing.T) {
 	}
 }
 
+// 35.2 and 17.2: rejecting move in an export needs no type information.
+func TestExportMoveUnknown(t *testing.T) {
+	const bad = "struct Bad {\n    x: Missing\n}\n\n"
+	checkDiagnostics(t, bad+gameStart+`export "a_f" fn f(b: move Bad) {}`, "E3001@2:8 E4020@6:27")
+	checkDiagnostics(t, bad+"extern \"a_f\" fn f(b: move Bad)\n\nfn main() {}", "E3001@2:8")
+	// 13.3: both errors are in one declaration. Keep the name error.
+	checkDiagnostics(t, gameStart+`export "a_f" fn f(b: move Missing) {}`, "E3001@2:27")
+}
+
+// 35.11: the work block advice applies only when the export opens no world.
+func TestExportArenaHelp(t *testing.T) {
+	const advice = "Use an `arena` statement: its memory comes from the work block."
+	for _, typ := range []string{"Arena", "ref Arena"} {
+		src := gameTypes + gameStart + strings.Replace(gameOpen, "shots: i64", "extra: "+typ+", shots: i64", 1)
+		_, ds := analyzeAll(parse(t, src))
+		if ds == nil || ds.Code != "E4020" || ds.Help == advice {
+			t.Errorf("opening with %s: got %+v", typ, ds)
+		}
+		frontCase(t, gameStart+"export \"a_f\" fn f(a: "+strings.Replace(typ, "Arena", "^Arena", 1)+") {}", "E4020", advice)
+	}
+}
+
 func TestExportTypes(t *testing.T) {
 	const prefix = gameTypes + "resource Font\n" + gameStart
 	const hit = "export \"game_hit\" fn hit(world: mut World, at: ref Vec2, power: i32) -> bool {\n    return true\n}"
