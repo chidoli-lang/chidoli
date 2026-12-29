@@ -100,7 +100,7 @@ while (window_is_open()) {
 
 ### A world between two calls
 
-A program has no global mutable state, so what lasts from one call to the next belongs to C. Plain numbers and structs can lie in the memory of C as they are.
+A program has no global mutable state, so what a program keeps from one call to the next belongs to C (the library itself keeps only what 35.6 names). Plain numbers and structs can lie in the memory of C as they are.
 A pool cannot: its bytes would be open to every mistake. So C gets a pointer to a struct that it cannot look into.
 
 - An exported function with a pool struct as its result opens a world. This is the one place where such a struct is returned: by `return` with its literal, made in place, so D4 gets an exception.
@@ -108,7 +108,7 @@ A pool cannot: its bytes would be open to every mistake. So C gets a pointer to 
 - A block comes from `malloc` or is as well aligned and without a type of its own; an array of bytes will not do. It has at most 1 GiB, the limit of arenas today, and belongs to one world alone; no block in use overlaps another or a work block, of any library.
   The world lives until C frees or reuses the block, also for an opening that stopped; from then on C does not use the old pointer. Nothing has to be called, as a world holds no resource. C neither moves nor copies the block.
 - As a net, not a promise: an opening that is not refused first marks a world that was in the block as closed; a refused one leaves it as it was. Each call checks that the world lies where it was opened.
-- Handles stay safe over all worlds of a library: the numbers of its pools go on through all calls, openings and repeated starts of a process, and none comes twice. When they run out, that is R0507.
+- Handles stay safe over all worlds of a library: the numbers of its pools go on through all calls, openings and repeated starts within one process, and none comes twice. When they run out, that is R0507.
 - A list or a map cannot be a field of a struct, so neither lasts from call to call yet. The game of v0.2.0 needs only its `World` for that; its order lists are made anew in each step.
 
 ### A stop

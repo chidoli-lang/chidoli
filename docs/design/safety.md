@@ -147,8 +147,8 @@ arena frame(65536) {
 Allocation mutates the arena, so the call site writes `mut`. The same applies
 to `set` on a pool.
 
-1. Arenas are created only by blocks; the one of an opening function is memory
-   of C (35.3). Copying, moving and returning them is
+1. Arenas come only from `arena` blocks or, in an opening function, from the
+   rest of the block that C gives (35.3). Copying, moving and returning them is
    forbidden; they are only passed downstream with `mut`.
 2. Each scope has an integer depth. A view allocated from an arena at depth D
    cannot be assigned to a variable in a scope shallower than D.
