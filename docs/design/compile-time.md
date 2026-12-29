@@ -16,6 +16,9 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
 - A third generator writes Lanes 1,000, with what v0.0.7 added: lanes,
   masks, columns as arguments and `@noalloc`. It is used for (3) and (4);
   its build time is recorded with no target.
+- AllocFilled 200 is a small program whose functions fill slices with
+  `alloc_filled` without a written type, which v0.4.0 added (10.2). It is used
+  for (3) and (4); its build time is recorded with no target.
 - SliceLoops 125 and 250 each have a worker function with that number of
   loops over a slice, one after the other. They are used for (3), but not
   in the smoke check of pull requests, and for (4), its size and its
@@ -33,7 +36,7 @@ pull request that adds the part it needs.
 | (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | The programs of 1,000 to 50,000 lines and the long functions, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
-| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000 and Lanes 1,000 |
+| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000, Lanes 1,000 and AllocFilled 200 |
 | (4) Generated C size: short relative file name, fixed part = the C of `fn main() {}` | C output | Every workload built | Every workload |
 | (5) Warm `go build`: build, change one line in a file of the largest compiler package, build again | The first compiler code | Yes | Yes, and a clean build recorded with no target |
 
