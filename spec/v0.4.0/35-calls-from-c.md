@@ -4,18 +4,19 @@ A C program can call functions of a Chidoli program that was built as a **librar
 
 **35.1** Declarations. `export "c_name" fn` declares an **exported** function: an ordinary function (6, 7), which C can call by the name in the string. The **start line**, `export "c_name"` alone on its line, names the function that C calls first (35.6).
 An exported function has no type parameters: a `[` after its name is E2001. `pub` and `@noalloc` (29) may stand before it, but not before the start line (E2001 by 3.1).
+In both, the string stands on the line of `export`; otherwise error **E2006**, at the string.
 Both are top-level declarations (16, 17). The start line declares no name in the program.
 
-- `export` in a module other than the main one is error **E3012**, at `export`, so that one file shows all that C can call. Nothing else of this section applies to it, and it counts nowhere else as an export.
+- `export` in a module other than the main one is error **E3012**, at `export`. Nothing else of this section applies to it, and it counts nowhere else as an export.
 - A main module with `export` has exactly one start line and at least one exported function. Otherwise error **E3013**: at the `export` of each start line after the first, and, if one of the two kinds is missing, at the first `export` of the other.
-- The string is a name in C as in 4.8. It also does not begin with `_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function of the program, in whatever module, also a later one,
+- The string is a name in C as in 4.8. It also does not begin with `_` or `CHIDOLI_HEADER_`, and is none of these, which the C of a library may call: `bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev`. It is not the name in C of any external function of the program, in whatever module, also a later one,
   nor of an earlier `export`. Otherwise error **E3007**, at the string.
 - An exported function named `main` is error **E3006**, at that name (4.7).
 - An exported function that uses resources (34.7) is error **E5019**, at its name, since a stop runs no `defer`.
 
-Another name of the C library is accepted, but as in every C program (C11 7.1.3) nothing is promised then.
+Another name of the C library is accepted, but nothing is promised then (C11 7.1.3).
 
-Accepted: 35.3, there also with `@noalloc` on the line before `export "game_step"`. Rejected: `export "a_load"` before the `fn load` of 34.7 (E5019 at `load`), `export "b_f" fn f() {}` in another module (E3012), `export fn f() {}` (E2001 at `fn`), `export "a_f" fn f[T](x: T) {}` (E2001 at `[`), `export "write" fn f() {}` and `export "_f" fn f() {}` (E3007), `export "a_main" fn main() {}` (E3006), and a file with `export "a_f" fn f() {}` and no start line (E3013 at that `export`).
+Accepted: 35.3, there also with `@noalloc` on the line before `export "game_step"`. Rejected: `export "a_load"` before the `fn load` of 34.7 (E5019 at `load`), `export "b_f" fn f() {}` in another module (E3012), `export` with `"a_start"` on the next line (E2006), `export fn f() {}` (E2001 at `fn`), `export "a_f" fn f[T](x: T) {}` (E2001 at `[`), `export "write" fn f() {}` and `export "_f" fn f() {}` (E3007), `export "a_main" fn main() {}` (E3006), and a file with `export "a_f" fn f() {}` and no start line (E3013 at that `export`).
 
 **35.2** Types. The types of an exported function are, with the C values of 27.1:
 
@@ -26,10 +27,10 @@ Accepted: 35.3, there also with `@noalloc` on the line before `export "game_step
 | Parameter with `mut` | A C value, `[]T` for such a `T`, a pool struct that is not generic, and in an opening function (35.3) `Arena` |
 | Result | Primitive types, a pool struct that is not generic |
 
-Any other type there, and every type after `move`, is error **E4020**, at its first token; a resource type in brackets has only the error of 26.1, as in 27.1. `bool` stands only without a mode and as a result: behind a pointer C could have left a byte that is no `bool`. An exported function has at most 127 parameters (12.6).
+Any other type there, slices by column (21) included, and every type after `move`, is error **E4020**, at its first token; a resource type in brackets has only the error of 26.1, as in 27.1. `bool` stands only without a mode and as a result: behind a pointer C could have left a byte that is no `bool`. An exported function has at most 127 parameters (12.6).
 
 Accepted: `export "game_hit" fn hit(world: mut World, at: ref Vec2, power: i32) -> bool {`.
-Rejected (E4020): `at: Vec2` there, `ref []bool`, `mut List[i64]`, `ref Pool[Shot]`, `Handle[Shot]`, `ref Font` with a `resource Font`, the result `Option[i64]`, and `mut Arena` with a result `i64`.
+Rejected (E4020): `at: Vec2` there, `ref []bool`, `ref soa []Vec2`, `mut List[i64]`, `ref Pool[Shot]`, `Handle[Shot]`, `ref Font` with a `resource Font`, the result `Option[i64]`, and `mut Arena` with a result `i64`.
 
 **35.3** Worlds. A pool struct that C holds from one call to the next is a **world**. An exported function whose result is a pool struct **opens** one:
 
@@ -79,7 +80,7 @@ Rejected there: `fn copy_of() -> World {` without `export` (E4020), `let w = ope
 External functions are not looked for: the object file names them, and linking the C program finds them.
 Seen from outside, the object file defines the names of its exports and nothing else, so one C program can link several libraries. It needs only the external functions, the names of the list in 35.1 and names that begin with `_`.
 
-4.7 asks for a `main` only when a file is built as a program. `check` asks for one only if the main module has no `export`. A missing one that nothing asks for is a name as in 4.5 (17.2). A `main` that is there follows 4.7 always; in a library, C cannot call it. In a program, an exported function is one like any other, with no name in C. So a file with both can be built both ways.
+4.7 asks for a `main` only when a file is built as a program. `check` asks for one only if the main module has no `export`. A missing one that nothing asks for is a name as in 4.5 (17.2). A `main` that is there follows 4.7 always; in a library, C cannot call it. In a program, an exported function is one like any other, with no name in C.
 
 Accepted: `chidoli build --library game.chi` with 35.3. Rejected: the same with only `fn main() {}` in the file (E3013 at line 1, column 1).
 
@@ -111,10 +112,10 @@ The texts of two libraries can declare the same struct, such as `struct Vec2`. A
 
 Otherwise it gives 0. A start that is refused changes nothing. A later one that is not refused replaces the block and the stack; worlds stay open.
 
-- **The stack.** `R` is 65,536, and if the program calls `append_bytes` or `read_bytes`, 4,096 × (`d` + 2) more, where `d` is the largest depth (5.6) of a type `T` that such a call writes or reads (33.1), also in functions that are never called, and in each use of a generic function (24.6). The stack budget of 11.3 is (`stack` - `R`) / 4, rounded down, and at most 64 MiB. In each call, `used` begins with the cost of the exported function. So R0401 comes before the stack of C ends,
+- **The stack.** `R` is 65,536, and if the program calls `append_bytes` or `read_bytes`, 4,096 × (`d` + 2) more, where `d` is the largest depth (5.6) of a type `T` that such a call writes or reads (33.1), also in functions that are never called, and in each use of a generic function (24.6), but not in one without uses. The stack budget of 11.3 is (`stack` - `R`) / 4, rounded down, and at most 64 MiB. In each call, `used` begins with the cost of the exported function. So R0401 comes before the stack of C ends,
   as in 11.8, and never at the exported function itself. What the external functions need comes on top, and C does not count it in `stack`.
-- **The arenas.** An `arena` statement in a library takes its memory from the work block, from its start in each call. The start of the arena is the end of the innermost open one, or 0, rounded up to a multiple of 8. If start + capacity is greater than the length of the block, that is R0502 (after R0501). The system is asked for no memory, so there is no exit with the code 104.
-- **What goes on.** Each library has its own number of pools made (10.10) and its own virtual clock (10.4). Both go on through all its calls and starts, also after a stop, as long as the process runs. So no handle of one world finds anything in another.
+- **The arenas.** An `arena` statement in a library takes its memory from the work block, from its start in each call. The start of the arena is the end of the innermost open one, or 0, rounded up to a multiple of 8. If start + capacity is greater than the length of the block, that is R0502 (after R0501): an arena of 1 byte in another of 1 byte fits in a block of 9 bytes, not of 8. There is no exit with the code 104.
+- **What goes on.** Each library has its own number of pools made (10.10) and its own virtual clock (10.4). Both go on through all its calls and starts, also after a stop.
 
 Accepted: with
 
@@ -149,7 +150,7 @@ The place of `result_` is written only with 0. These checks come first, in this 
    - **-3**: a pointer that is null, unless it is to 0 elements or bytes, or that is not a multiple of the alignment (5.5) of what it leads to, also with 0 elements: 16 for a block and a world, 1 for `str`, and for the place of a world as the result 8.
    - **-5**: a `str` that is not UTF-8 (5.12).
    - **-7**: a world whose head does not say that it is open, of this type, from this library and at this address.
-4. **-6**: memory of two of these that overlaps, in at least one byte, where at least one of the two is passed as `mut`, a block, the place of the result or the work block. A world counts as its whole block. So the work block overlaps nothing, not even what is passed as `ref`.
+4. **-6**: memory of two of these that overlaps, in at least one byte, where at least one of the two is passed as `mut`, a block, the place of the result or the work block. A world counts as its whole block.
 
 Then the function runs. If it opens a world, the head of the block is first marked as closed, whatever the block held; when the function has returned, the world is open, and the place of the result gets its address, which is that of the block. If the function stops or its output fails, no world is there.
 
@@ -161,31 +162,31 @@ Accepted, in C with the example of 35.3, where `block` and `other` come from `ma
 | `game_start(work, 1024, 1048576)` | 0 |
 | `game_open(block, 65536, 1, &w)`, `game_open(other, 65536, 1, &v)` | 0, 0 |
 | `game_step(w, true, &n)` | 0, and `n` is 1 |
-| `game_step(NULL, true, &n)`, `game_step(w, true, (int64_t *)w)` | -3, -6 |
+| `game_step(NULL, true, &n)`, `game_step(w, true, (int64_t *)w)` (35.9, at its end) | -3, -6 |
 | `game_step(w, true, &n)` | 506, and `n` is still 1 |
 | `game_step(w, false, &n)`, `game_step(v, false, &n)` | -7; 0, and `n` is 0 |
 | `game_open(block, 65536, -1, &w)` | 501 |
 | `game_open(block, 65536, 1, &w)`, `game_step(w, false, &n)` | 0; 0, and `n` is 0 |
 
-**35.8** A stop in a call. A stop that no attempt catches writes its line to standard error (13.2) and ends the call, not the process. No further code of the call runs, no `defer` either. Its arenas are closed. A line that cannot be written changes nothing else.
+**35.8** A stop in a call. A stop that no attempt catches writes its line to standard error (13.2) and ends the call, not the process. No further code of the call runs, and no `defer`. Its arenas are closed. A line that cannot be written changes nothing else.
 
-- Every world that was passed as `mut` is **closed**: each later call with it gives -7, until a function opens a world in its block. So nobody goes on with half a step. One passed as `ref` stays open.
+- Every world that was passed as `mut` is **closed**: each later call with it gives -7, until a function opens a world in its block. One passed as `ref` stays open.
 - What else was passed as `mut` stays as it is at that moment.
 - An attempt (34) works as in a program. What it catches is no stop of the call.
 
-Output that cannot be written ends the call too, also in an attempt, with -103 and all that is said here of a stop, but without a line. The next call can go on. Only an internal error, a bug of the compiler, ends the process (12.3).
+Output that cannot be written ends the call too, also in an attempt, with -103 and all that is said here of a stop, but without a line. The next call can go on. Only an internal error ends the process (12.3).
 
 A library leaves the signals alone. If C ignores neither `SIGPIPE` nor `SIGXFSZ`, a closed pipe or a file that gets too long can end the process. `print` writes past the buffers of C, so C calls `fflush` first where the order matters. What it writes does not depend on the locale that C has set.
 
 **35.9** What C promises. The guarantees hold in a library only as long as:
 
-- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, and may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The place of a result need hold no value before;
+- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, and may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The place of a result need hold no value before. By C11 (6.5.6), the pointer reaches all elements of a slice, all bytes of a `str` and the whole block, as in one array or one piece from `malloc`, but not from one row of an array to the next;
 - the work block and the blocks come from `malloc`, or are as well aligned and have no declared type (C11 6.5). A block belongs to one world of one library at a time, the work block to one library, and none of these overlaps another that is in use. C frees the work block only after the last call, or after a start with another one;
-- a pointer to a world was given by this library for this type, and its block has not been freed or used for something else since. When the block is opened again, also by an opening that stops, the old pointer is no longer used, unless it is given anew. The -7 is a net for mistakes, not a promise;
-- C does not read, write, copy or move a block with a world, or a part of it, nor pass on its address or that of a part, but as this world or to open the whole block again; nor that of a work block, but to start its library. It frees or reuses the block when it likes: a world holds nothing that must be ended;
+- a pointer to a world was given by this library for this type, and its block has not been freed or used for something else since. When the block is opened again, also by an opening that stops, the old pointer is no longer used, unless it is given anew;
+- C does not read, write, copy or move a block with a world, or a part of it, nor pass on its address or that of a part, but as this world or to open the whole block again; nor that of a work block, but to start its library. Between calls it may free the block;
 - during a call, nobody else, on whatever thread, changes what was passed, or uses what was passed as `mut`, the block, the place of the result or the work block; an external function does so only through what the call to it passes (27.3), also to what is C's own memory otherwise;
 - at each call, as many bytes of the stack are free as the start was told, and what external functions and signal handlers need on top;
-- an external function that is called from a library keeps 27.3, returns normally and never leaves by a jump. It may call other libraries; a call of this one is refused with -1;
+- an external function that is called from a library keeps 27.3, returns and never leaves by a jump. It may call other libraries; a call of this one is refused with -1;
 - during a call, the floating-point environment is the one with which a C program starts (C11 7.6): rounding to nearest, no traps, and subnormal numbers are kept.
 
 A call or a start that is refused (35.6, 35.7) needs of this only what the checks read up to the first that fails, of a world the 32 bytes of its head, and 48 KiB of the stack, with what signal handlers need on top.
@@ -199,7 +200,7 @@ Calls may come from different threads, one after the other: a call sees all that
 - **The stop.** The C function of an export keeps the place to come back to with `_setjmp`, as in 34.9. `chd_stop` goes there, and not to `_Exit`, if there is no attempt, and output that fails goes there past all attempts. No variable that is set between the two is read after coming back, unless it is `volatile`. The pointer to the innermost attempt is then none, and the counters of 14.7 and 14.13 begin anew in each call.
 - **The world.** The head is one C struct for all types of worlds and the same in every library, tag and members included, since each may read that of another (C11 6.2.7). It says that the world is open, its type and library, such as by the address of a `static` object, its address and the length of the block. Only when these are right is the struct of the program read, which begins at byte 32 and is built there from temporaries.
 - **Null pointers.** For a null work block, a `static` object aligned to 16 takes its place, with the length 0. No C adds to a null pointer, not even 0, or gives one to `memcpy` or `memset`, also for a slice with no elements.
-- **The frames.** The check of 11.8 is made. The start function, and each C function of an export with all that the compiler makes only for it, is one more kind of item 2 there, with at most 16 KiB. The functions of 19.2 have 16 KiB, and a function for columns, which never runs beside one of them, uses the same 16 KiB. The runtime and the functions of the C library that it calls take at most 32 KiB together. These three make the 65,536 of 35.6. Tests measure the 32 KiB (35.12).
+- **The frames.** The check of 11.8 is made. The start function, and each C function of an export with all that the compiler makes only for it, is one more kind of item 2 there, with at most 16 KiB. The functions of 19.2 have 16 KiB, and a function for columns, which never runs beside one of them, uses the same 16 KiB. The runtime and the functions of the C library that it calls take at most 32 KiB together. These three make the 65,536 of 35.6.
 - **Numbers.** `print` replaces what `snprintf` wrote as the decimal point of the locale by `.`.
 - **Flags.** Those of 14.9 without `-lm` and `-Wl,-stack_size`, with `-c` and `-fPIC`. The C of `--emit-c` compiles on its own with them to such an object file. There is no `--sanitize`: the development CI compiles this C with the sanitizers itself, and for AddressSanitizer calls it on a thread with the stack of 14.7.
 
