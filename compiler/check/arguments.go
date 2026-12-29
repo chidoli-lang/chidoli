@@ -263,7 +263,7 @@ func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, slic
 	elem := base.typ.elem
 	member, found := c.fieldIndex[elem.record][n.Name.Text]
 	if !found || !base.place() {
-		if !found && base.place() && next == nil && sliceArg == plainSliceArgument {
+		if !found && base.place() {
 			c.unknownField(n.Name, elem, "")
 		} else {
 			c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")

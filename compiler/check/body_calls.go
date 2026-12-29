@@ -94,7 +94,17 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if statement && !noResult {
-		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "Bind the result: `let old = "+n.Callee.Spelling()+"(...)`.")
+		arity := int(b.Arity)
+		if userFunction {
+			arity = len(fn.Params)
+		} else if conversion != nil {
+			arity = 1
+		}
+		help := ""
+		if len(n.Args) == arity && !c.stmt.inDefer && !b.NeedsResultType() {
+			help = c.bindResultHelp(n.Callee.File)
+		}
+		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", help)
 		return invalid()
 	}
 	if !statement && noResult {
@@ -206,7 +216,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		return expression{typ: primitives["i64"]}
 	case builtin.Select:
 		if want != nil && !selectType.allowsValue(want) {
-			c.typeError(n.Callee.Position, resourcePlacements[selectType].text, want, "")
+			c.contextTypeError(n.Callee.Position, want, "select requiring a value type")
 			c.uncheckedArguments(n)
 			return invalid()
 		}
@@ -234,7 +244,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Checked:
 		if want != nil && want != unknown {
 			if want.kind != optionKind {
-				c.typeError(n.Position(), "Option[T] for checked arithmetic", want, "")
+				c.contextTypeError(n.Position(), want, "an Option from "+n.Callee.Text)
 				c.uncheckedArguments(n)
 				return invalid()
 			}
@@ -294,7 +304,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			if want == nil {
 				c.error(n.Callee.Position, "E4009", "cannot determine read type", "Write the type: `let x: Option[T] = read_bytes(data, mut at)`.")
 			} else {
-				c.typeError(n.Callee.Position, "Option[T] for read_bytes", want, "")
+				c.contextTypeError(n.Callee.Position, want, "an Option from read_bytes")
 			}
 			c.uncheckedArguments(n)
 			return invalid()
@@ -391,7 +401,7 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 			c.untypedAllocation(n, b, kind)
 			return invalid()
 		} else {
-			c.typeError(n.Callee.Position, allocationTypeText(kind, nil)+" for "+n.Callee.Text, want, "")
+			c.contextTypeError(n.Callee.Position, want, allocationTypeText(kind, nil)+" from "+n.Callee.Text)
 		}
 		c.uncheckedArguments(n)
 		return invalid()

@@ -198,7 +198,11 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				if columnHelp := c.columnLengthHelp(arg.node, e.typ, arg.param); columnHelp != "" {
 					help = columnHelp
 				}
-				c.typeMismatch(anchor(arg.node), arg.param, e.typ, help)
+				want, found := inferenceTypeText(arg.param, settled), typeText(e.typ)
+				if want != "" && want == found {
+					want += " (callee parameter type)"
+				}
+				c.typeDiagnostic(anchor(arg.node), want, found, help)
 				e = invalid()
 			case resourcePlacements[inferredTypeArgument].code:
 				c.placementError(inferredTypeArgument, anchor(arg.node))
@@ -357,7 +361,7 @@ func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast
 		return want, nil
 	}
 	if want.generic == nil || want.generic.decl != g {
-		c.typeError(name.Position, name.Spelling()+" with type arguments", want, "")
+		c.contextTypeError(name.Position, want, name.Spelling()+" with type arguments")
 		return unknown, nil
 	}
 	if c.genericLimits.bodyLimited {

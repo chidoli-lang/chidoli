@@ -243,6 +243,7 @@ type proofState struct {
 // dependency pass for the program.
 type preparationState struct {
 	afterPrepare []func()
+	dependencies map[ast.Decl][]ast.Decl
 	preparing    bool
 	prepareStep  int
 }

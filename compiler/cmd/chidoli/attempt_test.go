@@ -610,8 +610,8 @@ func TestAttemptLimits(t *testing.T) {
 #undef main
 CHD_DEFINE_POOL(trial_pool, uint8_t, uint8_t)
 
-static _Noreturn void test_full_snapshot(const chd_snapshot *s) {
-    chd_arena_stop(&s->cursor, 2 * CHD_ARENA_BUDGET, 9, 5);
+static _Noreturn void test_full_snapshot(const chd_arena *arena, const void *args) {
+    chd_arena_stop(arena, 2 * CHD_ARENA_BUDGET, 9, 5);
 }
 
 static void check_limits(void) {
@@ -621,9 +621,9 @@ static void check_limits(void) {
     const chd_saved_pool desc = {0, 1};
     const chd_world w = {sizeof p, 1, &desc};
     a.used = chd_align_up(a.used, 8);
-    chd_snapshot outer = {a, a.used, NULL, NULL, CHD_COPY};
+    chd_snapshot outer = {a, &a, NULL, NULL, CHD_COPY};
     chd_snapshot_world(&outer, &p, &w);
-    chd_snapshot inner = {outer.cursor, outer.cursor.used, NULL, NULL, CHD_COPY};
+    chd_snapshot inner = {outer.cursor, &outer.cursor, NULL, NULL, CHD_COPY};
     chd_snapshot_world(&inner, &p, &w);
     p.low = UINT32_MAX - 1;
     uint8_t x = 9;
@@ -652,7 +652,7 @@ static void check_limits(void) {
 
     // The largest end of a part, 2^31, is no negative number.
     chd_arena exhausted = {a.base, CHD_ARENA_BUDGET, CHD_ARENA_BUDGET};
-    chd_snapshot full = {exhausted, exhausted.used, NULL, test_full_snapshot, CHD_COPY};
+    chd_snapshot full = {exhausted, &exhausted, NULL, test_full_snapshot, CHD_COPY};
     if (_setjmp(here) == 0) {
         chd_room(&full, CHD_ARENA_BUDGET);
         abort();

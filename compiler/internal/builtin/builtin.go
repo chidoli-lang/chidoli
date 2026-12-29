@@ -131,6 +131,17 @@ func (f Function) ForwardsResource() bool {
 	return f.Op == OptionOr || f.Op == Tagged && f.Arity != 0 && (f.Option || f.Tag == 0)
 }
 
+// NeedsResultType reports whether the call requires a type from its context.
+func (f Function) NeedsResultType() bool {
+	switch f.Op {
+	case Tagged:
+		return !f.Option || f.Arity == 0
+	case Zeroed, Filled, AllocateZeroed, AllocateFilled, AllocateList, AllocatePool, AllocateMap, AllocateSaves, ReadBytes:
+		return true
+	}
+	return false
+}
+
 var functions = map[string]Function{
 	"attempt":        {Allocation: TakesMemory, Op: Attempt, Arity: 2, Params: [3]Param{MutArena}},
 	SomeCase:         {Allocation: NoAllocation, Op: Tagged, Arity: 1, Constant: true, Option: true, Tag: 1},

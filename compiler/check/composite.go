@@ -143,11 +143,11 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			c.uncheckedArguments(n)
 			return invalid()
 		} else if b.Op == builtin.Filled && want != unknown && !want.array() && !want.lanes() {
-			c.typeError(n.Callee.Position, "an array, lane or mask type for filled", want, "")
+			c.contextTypeError(n.Callee.Position, want, "an array, lane or mask from filled")
 			c.uncheckedArguments(n)
 			return invalid()
 		} else if b.Op == builtin.Zeroed && !zeroedType.allowsValue(want) {
-			c.typeError(n.Callee.Position, resourcePlacements[zeroedType].text, want, "")
+			c.contextTypeError(n.Callee.Position, want, "zeroed() requiring a value type")
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
@@ -183,7 +183,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 		return invalid()
 	case want == nil:
 	case !want.array() || want.columns:
-		c.typeError(n.Position(), "an array type for the literal", want, "")
+		c.contextTypeError(n.Position(), want, "an array literal")
 		want, elem = unknown, unknown
 	case want.length >= 0 && want.length != length:
 		c.error(n.Position(), "E4018", "array literal length mismatch", "")
@@ -393,7 +393,11 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		c.error(name.Position, "E4009", "cannot determine constructor type", "")
 		want = unknown
 	} else if want != nil && want != unknown && want.kind != kind {
-		c.typeError(name.Position, typeConstructors[kind]+" for "+name.Spelling(), want, "")
+		actual := "an Option"
+		if kind == resultKind {
+			actual = "a Result"
+		}
+		c.contextTypeError(name.Position, want, actual+" from "+name.Spelling())
 		want = unknown
 	}
 	if want == unknown {

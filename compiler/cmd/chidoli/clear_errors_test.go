@@ -84,6 +84,26 @@ fn main() {
     }
 }
 `
+	const columns = `fn main() {
+    arena a(1) {
+        let first: []u8 = alloc_zeroed(mut a, 1)
+        let rows: soa []Vec3 = @alloc_zeroed(mut a, 5)
+    }
+}
+`
+	const alignedColumns = `struct Row {
+    a: u8
+    b: i64
+    c: u8
+}
+
+fn main() {
+    arena a(1) {
+        let first: []u8 = alloc_zeroed(mut a, 1)
+        let rows: soa []Row = @alloc_zeroed(mut a, 3)
+    }
+}
+`
 	for _, tc := range []struct {
 		name, source, message, stdout string
 		exit                          int
@@ -94,6 +114,10 @@ fn main() {
 		{"caught", caught, "allocation needs 100 bytes, 64 bytes remain", "503\n", 0},
 		{"snapshot total", snapshot, "allocation needs 16 bytes, 4 bytes remain", "", 101},
 		{"map total", mapRequest, "allocation needs 71 bytes, 63 bytes remain", "", 101},
+		{"column pre-check", columns, "allocation needs 63 bytes, 0 bytes remain", "", 101},
+		{"column full check", strings.Replace(columns, "a(1)", "a(9)", 1), "allocation needs 63 bytes, 8 bytes remain", "", 101},
+		{"column padding", alignedColumns, "allocation needs 47 bytes, 0 bytes remain", "", 101},
+		{"column overflow", strings.Replace(columns, "mut a, 5)", "mut a, 4611686018427387904)", 1), "allocation request does not fit in i64", "", 101},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before, after, _ := strings.Cut(tc.source, "@")

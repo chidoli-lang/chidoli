@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,28 +21,39 @@ var typeConstructors = map[typeKind]string{
 }
 
 func typeText(t *checkedType) string {
+	return inferenceTypeText(t, nil)
+}
+
+func inferenceTypeText(t *checkedType, settled []*checkedType) string {
+	const capacity = diagnosticTypeLimit + 1
 	var out strings.Builder
 	write := func(text string) {
-		out.WriteString(text[:min(len(text), diagnosticTypeLimit-out.Len())])
+		out.WriteString(text[:min(len(text), capacity-out.Len())])
 	}
-	var render func(*checkedType) bool
-	render = func(t *checkedType) bool {
+	var render func(*checkedType, []*checkedType) bool
+	render = func(t *checkedType, bindings []*checkedType) bool {
 		if t == nil || t == unknown || t.array() && t.length < 0 {
 			return false
 		}
-		if out.Len() == diagnosticTypeLimit {
+		if out.Len() == capacity {
 			return true
+		}
+		if bindings != nil && t.kind == parameterKind {
+			if bound := bindings[t.parameter]; bound != nil {
+				return render(bound, nil)
+			}
+			write("?")
 		}
 		if t.columns {
 			write("soa ")
 		}
 		if t.array() {
 			write("[" + strconv.FormatInt(t.length, 10) + "]")
-			return render(t.elem)
+			return render(t.elem, bindings)
 		}
 		if t.kind == sliceKind {
 			write("[]")
-			return render(t.elem)
+			return render(t.elem, bindings)
 		}
 		name := t.declaredName
 		if name == "" {
@@ -50,11 +62,11 @@ func typeText(t *checkedType) string {
 		write(name)
 		if count := t.argumentCount(); count != 0 {
 			write("[")
-			for i := 0; i < count && out.Len() < diagnosticTypeLimit; i++ {
+			for i := 0; i < count && out.Len() < capacity; i++ {
 				if i != 0 {
 					write(", ")
 				}
-				if !render(t.argument(i)) {
+				if !render(t.argument(i), bindings) {
 					return false
 				}
 			}
@@ -62,31 +74,38 @@ func typeText(t *checkedType) string {
 		}
 		return name != ""
 	}
-	if !render(t) {
+	if !render(t, settled) {
 		return ""
 	}
 	text := out.String()
 	const ellipsis = "..."
-	if len(text) == diagnosticTypeLimit {
+	if len(text) > diagnosticTypeLimit {
 		return text[:diagnosticTypeLimit-len(ellipsis)] + ellipsis
 	}
 	return text
 }
 
 func (c *checker) typeError(at lexer.Position, needed string, found *checkedType, help string) {
-	message := "expected " + needed
-	if actual := typeText(found); actual != "" {
-		message += ", found " + actual
-	}
-	c.error(at, "E4001", message, help)
+	c.typeDiagnostic(at, needed, typeText(found), help)
 }
 
 func (c *checker) typeMismatch(at lexer.Position, needed, found *checkedType, help string) {
-	want := typeText(needed)
-	if want == "" {
-		want = "a matching type"
+	c.typeDiagnostic(at, typeText(needed), typeText(found), help)
+}
+
+func (c *checker) contextTypeError(at lexer.Position, want *checkedType, actual string) {
+	c.typeDiagnostic(at, typeText(want), actual, "")
+}
+
+func (c *checker) typeDiagnostic(at lexer.Position, needed, found, help string) {
+	if needed == "" {
+		needed = "a matching type"
 	}
-	c.typeError(at, want, found, help)
+	message := "expected " + needed
+	if found != "" {
+		message += ", found " + found
+	}
+	c.error(at, "E4001", message, help)
 }
 
 func (c *checker) argumentCountError(at lexer.Position, needed, given int, detail string) {
@@ -200,7 +219,9 @@ func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int)
 				if !c.syntax.Public[decl] {
 					continue
 				}
-			} else if !decl.Position().Before(name.Position) {
+			}
+			if _, binding := decl.(*ast.Binding); binding && (decl == c.current ||
+				c.cyclic[decl] || slices.Contains(c.preparation.dependencies[decl], c.current)) {
 				continue
 			}
 			g := c.generics[decl]
@@ -291,6 +312,14 @@ func (c *checker) unknownField(name lexer.Token, t *checkedType, help string) {
 	c.error(name.Position, "E4005", "unknown field "+name.Text, help)
 }
 
+func (c *checker) bindResultHelp(file lexer.FileIndex) string {
+	name := "result"
+	for i := 2; c.function.locals[name] != nil || c.names[declarationKey{file: file, name: name}] != nil; i++ {
+		name = "result_" + strconv.Itoa(i)
+	}
+	return "Prefix the call with `let " + name + " =` to bind its result."
+}
+
 func (c *checker) allocationHelp(n *ast.Call, kind typeKind, elem *checkedType) string {
 	variable, keyword := "x", "var"
 	if binding := c.stmt.initializer; binding != nil && ungroup(binding.Value) == n {
@@ -300,7 +329,7 @@ func (c *checker) allocationHelp(n *ast.Call, kind typeKind, elem *checkedType) 
 }
 
 func allocationTypeText(kind typeKind, elem *checkedType) string {
-	if elem == nil || elem == unknown {
+	if typeText(elem) == "" {
 		elem = &checkedType{kind: parameterKind, declaredName: "T"}
 	}
 	t := &checkedType{kind: kind, elem: elem}
