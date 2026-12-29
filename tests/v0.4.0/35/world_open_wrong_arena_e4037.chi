@@ -1,0 +1,19 @@
+// rule: 35.3
+// expect: compile-error E4037 line 15 column 44
+struct Shot {
+    at: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    arena other(4096) {
+        return World{shots: alloc_pool(mut other, shots)}
+    }
+}
+
+fn main() {}

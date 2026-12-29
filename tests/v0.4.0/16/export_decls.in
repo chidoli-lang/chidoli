@@ -1,0 +1,13 @@
+struct World {
+    items: Pool[i64]
+}
+export"game_start"
+export   "game_open"fn  open ( storage : mut  Arena , cap : i64 , ) -> World {
+    return World{items: alloc_pool(mut storage, cap)}
+}
+@noalloc
+
+pub  export"game_step"fn  step ( world : mut  World , n : i64 ) -> i64 {
+    return n
+}
+export "game_nop"fn nop( ) { }

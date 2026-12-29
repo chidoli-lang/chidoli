@@ -1,0 +1,15 @@
+// rule: 35.2, 35.11
+// expect: compile-error E4020 line 13 column 26
+struct Shot {
+    at: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+}
+
+export "a_start"
+
+export "a_f" fn f(x: ref Saves[World]) {}
+
+fn main() {}

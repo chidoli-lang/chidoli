@@ -1,0 +1,17 @@
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+pub fn load(path: ref str) -> i64 {
+    match open_file(path) {
+        Some(file) {
+            close_file(move file)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}

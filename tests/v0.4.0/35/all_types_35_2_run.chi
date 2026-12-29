@@ -1,0 +1,149 @@
+// rule: 35.2, 35.4
+// expect: run
+// stdout:
+// -1
+// -2
+// -3
+// -4
+// 5
+// 6
+// 7
+// 8
+// 1.5
+// 2.5
+// true
+// 43
+// 11
+// 10
+// 30
+// end
+type Meters = distinct f32
+
+struct Box {
+    pos: Vec2
+    dist: Meters
+    tag: u16
+}
+
+struct World {
+    items: Pool[Box]
+    ticks: i64
+}
+
+export "types_start"
+
+export "types_open" fn open(storage: mut Arena, cap: i64) -> World {
+    return World{items: alloc_pool(mut storage, cap), ticks: 0}
+}
+
+export "types_i8" fn ret_i8(v: i8) -> i8 {
+    return v
+}
+
+export "types_i16" fn ret_i16(v: i16) -> i16 {
+    return v
+}
+
+export "types_i32" fn ret_i32(v: i32) -> i32 {
+    return v
+}
+
+export "types_i64" fn ret_i64(v: i64) -> i64 {
+    return v
+}
+
+export "types_u8" fn ret_u8(v: u8) -> u8 {
+    return v
+}
+
+export "types_u16" fn ret_u16(v: u16) -> u16 {
+    return v
+}
+
+export "types_u32" fn ret_u32(v: u32) -> u32 {
+    return v
+}
+
+export "types_u64" fn ret_u64(v: u64) -> u64 {
+    return v
+}
+
+export "types_f32" fn ret_f32(v: f32) -> f32 {
+    return v
+}
+
+export "types_f64" fn ret_f64(v: f64) -> f64 {
+    return v
+}
+
+export "types_bool" fn ret_bool(v: bool) -> bool {
+    return v
+}
+
+export "types_refs" fn use_refs(
+    n: ref i32,
+    v2: ref Vec2,
+    v3: ref Vec3,
+    v4: ref Vec4,
+    m: ref Meters,
+    arr: ref [2]i32,
+    b: ref Box,
+    xs: ref []i32,
+    bs: ref []Box,
+    s: ref str,
+    w: ref World,
+) -> i64 {
+    return i64(n) + i64(v2.x) + i64(v3.z) + i64(v4.w) + i64(f32(m)) + i64(arr[0] + arr[1]) + i64(b.tag) + i64(xs[0]) + bs.len + s.len + w.ticks
+}
+
+export "types_muts" fn use_muts(
+    n: mut i64,
+    v2: mut Vec2,
+    m: mut Meters,
+    arr: mut [2]i32,
+    b: mut Box,
+    xs: mut []i32,
+    bs: mut []Box,
+    w: mut World,
+) {
+    n += 1
+    v2.x += 2.0
+    m = Meters(f32(m) + 3.0)
+    arr[0] += 4
+    b.tag += 5
+    xs[0] += 6
+    bs[0].tag += 7
+    w.ticks += 10
+}
+
+fn main() {
+    print(ret_i8(-1))
+    print(ret_i16(-2))
+    print(ret_i32(-3))
+    print(ret_i64(-4))
+    print(ret_u8(5))
+    print(ret_u16(6))
+    print(ret_u32(7))
+    print(ret_u64(8))
+    print(ret_f32(1.5))
+    print(ret_f64(2.5))
+    print(ret_bool(true))
+    arena mem(4096) {
+        var world = World{items: alloc_pool(mut mem, 4), ticks: 20}
+        var n: i64 = 10
+        var v2 = Vec2{x: 1.0, y: 0.0}
+        let v3 = Vec3{x: 0.0, y: 0.0, z: 2.0}
+        let v4 = Vec4{x: 0.0, y: 0.0, z: 0.0, w: 3.0}
+        var m = Meters(4.0)
+        var arr: [2]i32 = [1, 2]
+        var b = Box{pos: v2, dist: m, tag: 5}
+        var xs: [1]i32 = [1]
+        var bs: [1]Box = [b]
+        let ref_n: i32 = 1
+        print(use_refs(ref_n, v2, v3, v4, m, arr, b, xs, bs, "ab", world))
+        use_muts(mut n, mut v2, mut m, mut arr, mut b, mut xs, mut bs, mut world)
+        print(n)
+        print(b.tag)
+        print(world.ticks)
+    }
+}

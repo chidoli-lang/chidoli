@@ -3560,3 +3560,9 @@ v0.4.0/34/stop_literal_only_run.chi
 v0.4.0/34/stop_struct_run.chi
 v0.4.0/34/stop_type_only_zeroed_run.chi
 v0.4.0/34/wide_elements_put_back_run.chi
+v0.4.0/35/all_types_35_2_run.chi
+v0.4.0/35/example_35_3_run.chi
+v0.4.0/35/export_stop_r0101.chi
+v0.4.0/35/export_uses_modules_run/main.chi
+v0.4.0/35/params_127_run.chi
+v0.4.0/35/world_open_two_pools_paren_run.chi

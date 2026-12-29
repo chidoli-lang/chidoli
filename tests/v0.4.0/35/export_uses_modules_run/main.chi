@@ -1,0 +1,29 @@
+// rule: 35.1, 35.2, 35.3, 23.1
+// expect: run
+// stdout:
+// 15
+// 1
+// end
+import math_helper
+import world_helper
+
+export "mod_start"
+
+export "mod_open" fn open(storage: mut Arena, cap: i64) -> world_helper.World {
+    return world_helper.World{scores: alloc_pool(mut storage, cap), total: 0}
+}
+
+export "mod_add" fn add_score(world: mut world_helper.World, a: i64, b: i64) -> i64 {
+    let s = math_helper.combine(a, b)
+    let h = insert(mut world.scores, s)
+    world.total += s
+    return world.total
+}
+
+fn main() {
+    arena mem(4096) {
+        var world = world_helper.World{scores: alloc_pool(mut mem, 4), total: 0}
+        print(add_score(mut world, 4, 5))
+        print(world.scores.rows.len)
+    }
+}

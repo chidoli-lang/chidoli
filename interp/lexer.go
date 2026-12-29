@@ -52,6 +52,7 @@ const (
 	TokMove
 	TokImport
 	TokPub
+	TokExport
 	TokAtNoalloc
 
 	// Operators and punctuation (2.9)
@@ -115,7 +116,7 @@ var keywords = map[string]TokenKind{
 	"match": TokMatch, "type": TokType, "distinct": TokDistinct, "defer": TokDefer,
 	"union": TokUnion, "extern": TokExtern, "soa": TokSoa,
 	"resource": TokResource, "move": TokMove,
-	"import": TokImport, "pub": TokPub,
+	"import": TokImport, "pub": TokPub, "export": TokExport,
 }
 
 var twoCharOps = map[string]TokenKind{
@@ -141,7 +142,7 @@ func insertsNL(k TokenKind) bool {
 		return true
 	case TokEOF, TokNL,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
-		TokRef, TokMut, TokArena, TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub,
+		TokRef, TokMut, TokArena, TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokExport,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq, TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq,

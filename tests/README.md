@@ -62,6 +62,10 @@ build say `--no-cache` themselves.
   game sample: header, C11/C23, `--sanitize`, replay, `@noalloc`, no screen, the
   pictures, the going-back limits and refused save bytes; it runs when a test of
   a `27/` section is listed, or under `CHIDOLI_ALL=1`.
+  `TestCompilerLibraryCommands` (`library_test.go`) checks section 35
+  (`tests/v0.4.0/35/`) command rules for `export` without `main` and
+  `build --library`; it runs when a test of a `35/` section is listed, or under
+  `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that

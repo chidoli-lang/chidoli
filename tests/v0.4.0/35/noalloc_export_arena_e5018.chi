@@ -1,0 +1,10 @@
+// rule: 35.1, 29.2
+// expect: compile-error E5018 line 7 column 5
+export "a_start"
+
+@noalloc
+export "a_work" fn work() {
+    arena tmp(64) {}
+}
+
+fn main() {}
