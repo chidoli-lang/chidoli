@@ -175,9 +175,18 @@ func (g *generator) snapshot(out, sizing *strings.Builder, t check.Type, p strin
 		fixed(p, t.Size())
 		data("p", t.Elem().Size())
 	case check.MapKind:
+		fmt.Fprintf(out, "{\nint64_t live_len = %s->len;\n", p)
 		fixed(p, t.Size())
 		slots := "4LL * chd_map_places(" + p + "->cap)"
-		part(p+"->table", slots, slots)
+		measure(slots)
+		// The header now has the original length in either phase. An empty
+		// map has a zeroed table, even after removing its last entry.
+		fmt.Fprintf(out, `int64_t table_bytes = %[2]s;
+chd_snapshot_part(&s, %[1]s->table, %[1]s->len ? table_bytes : 0, table_bytes);
+if (s.phase == CHD_DISCARD && %[1]s->len == 0 && live_len != 0)
+    __builtin_memset(%[1]s->table, 0, table_bytes);
+}
+`, p, slots)
 		data("keys", t.Key().Size())
 		data("values", t.Elem().Size())
 	case check.SavesKind:

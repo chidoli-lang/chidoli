@@ -74,6 +74,56 @@ int main(void) {
 	}
 	run(clang, capArgs...)
 	run(filepath.Join(dir, "cap"))
+	// 34.5 and 35.8. Catch a stop after populating an initially empty map.
+	const mapSource = `export "map_start"
+
+fn overfill(m: mut Map[i64, i64]) -> i64 {
+    let first = put(mut m, 1, 10)
+    let second = put(mut m, 2, 20)
+    return m.keys.len
+}
+
+export "map_test" fn map_test() -> i64 {
+    arena a(88) {
+        var m: Map[i64, i64] = alloc_map(mut a, 1)
+        match attempt(mut a, overfill(mut m)) {
+            Ok(n) {
+                return -1
+            }
+            Err(s) {
+                assert(s.code == 508 and m.keys.len == 0)
+            }
+        }
+        match put(mut m, 1, 30) {
+            Some(old) {
+                return -2
+            }
+            None {
+                return m.values[0]
+            }
+        }
+    }
+}
+`
+	mapLibrary := testFile(t, filepath.Join(dir, "map.chi"), mapSource, 0600)
+	testFile(t, filepath.Join(dir, "map.h"), run(bin, "check", "--c-header", mapLibrary), 0600)
+	run(bin, "build", "--library", "--no-cache", mapLibrary)
+	const mapHost = `#include "map.h"
+#include <assert.h>
+
+int main(void) {
+    _Alignas(16) unsigned char work[88];
+    int64_t result = 0;
+    assert(map_start(work, sizeof work, 1048576) == 0);
+    assert(map_test(&result) == 0 && result == 30);
+    return 0;
+}
+`
+	testFile(t, filepath.Join(dir, "map_host.c"), mapHost, 0600)
+	run(clang, slices.Concat(flags, []string{"map_host.c", "map.o", "-o", "map_host"})...)
+	if got := run(filepath.Join(dir, "map_host")); !strings.HasPrefix(got, "stop[R0508] ") {
+		t.Fatalf("35.8 map stop: %q", got)
+	}
 	down, err := os.ReadFile(filepath.Join(sources, "stack.chi"))
 	if err != nil {
 		t.Fatal(err)
