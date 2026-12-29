@@ -51,7 +51,7 @@ not measure a call that stops, opening a world, or two threads.
 | `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
 | `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | 1.05x | 1.50x |
-| `calls` | C host calling exported library functions across two worlds (32-element pools with hidden handles), mixing `mut`/`ref` worlds, 8-element `ref`/`mut` slices, and `mut` numbers (does not measure stops, opening a world, or two threads) | 32,000 | none | none |
+| `calls` | C host calling exported library functions across two worlds (32-element pools with hidden handles), mixing `mut`/`ref` worlds, 8-element `ref`/`mut` slices, and `mut` numbers (does not measure stops, opening a world, or two threads) | 32,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -62,7 +62,7 @@ cannot be compared across the v0.1.0 length-0 guard change, which changed its
 inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload that has a target (`calls` has no target yet and is recorded only). The figures against unchecked C (`1.10x` for float-heavy workloads,
+workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
@@ -113,7 +113,7 @@ source or section 30 changes, compare the two again:
 | `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
 | `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
-| `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (1) |
+| `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (6) |
 
 ## Differences between Chidoli and C baselines
 
@@ -126,11 +126,15 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; other workloads call no user function when timed, and
-  built-in helpers like `pool_get` check no budget. No C helper is marked
-  `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9), which lets the C compiler inline Chidoli functions
-  too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
-  inline a helper in the baselines only, which makes the targets harder to meet.
+  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; in
+  `calls`, Chidoli sets its stack counter in each call (35.6, 35.10) and the
+  checked C does not, while the remaining workloads call no user function when
+  timed, and built-in helpers like `pool_get` check no budget. No C helper is
+  marked `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9, and
+  the export bodies in `calls`, 35.10), which lets the C compiler inline Chidoli
+  functions too (14.7). Clang has a lower limit for that in Chidoli's C (14.9),
+  so it may inline a helper in the baselines only, which makes the targets
+  harder to meet.
 - The arena of each frame in `sprites` has the budget check of `arena`, but the C
   takes its memory from one buffer: a test and an addition less.
 - `chidoli build` compiles the file that `sprites` links with the flags of 14.9;

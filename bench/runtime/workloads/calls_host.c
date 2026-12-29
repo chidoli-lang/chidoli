@@ -1,5 +1,5 @@
-#include "calls.h"
 #include "common.h"
+#include "calls.h"
 
 #define COUNT 32000
 #define WARMUP_FRAMES 50

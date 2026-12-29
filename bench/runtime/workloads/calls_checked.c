@@ -7,10 +7,9 @@
 #include <string.h>
 
 #define CHD_MAX_BLOCK ((int64_t)1073741824)
-#define CHD_MAX_BUDGET ((int64_t)67108864)
 #define CHD_STACK_RESERVE ((int64_t)65536)
 /* Rule 11.3: open_world has the largest cost among exports. */
-#define CHD_MAX_EXPORT_COST ((int64_t)1440)
+#define CHD_MAX_EXPORT_COST ((int64_t)2024)
 #define SLOT_FREE_BIT ((uint32_t)0x80000000u)
 #define SLOT_NONE ((uint32_t)0xFFFFFFFFu)
 
@@ -78,7 +77,6 @@ static int chd_started = 0;
 static _Alignas(16) uint8_t chd_empty_work[16];
 static uintptr_t chd_work_base = 0;
 static int64_t chd_work_len = 0;
-static int64_t chd_budget = 0;
 static uint32_t chd_pool_count = 0;
 static const char chd_world_type_tag = 0;
 
@@ -323,9 +321,6 @@ int32_t calls_start(void *memory, int64_t memory_len_, int64_t stack) {
     } else {
         chd_work_base = (memory == NULL) ? (uintptr_t)chd_empty_work : a;
         chd_work_len = memory_len_;
-        int64_t b = (stack - CHD_STACK_RESERVE) / 4;
-        if (b > CHD_MAX_BUDGET) b = CHD_MAX_BUDGET;
-        chd_budget = b;
         chd_started = 1;
     }
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);

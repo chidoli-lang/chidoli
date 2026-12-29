@@ -4,6 +4,7 @@ import (
 	"debug/elf"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,8 +13,9 @@ import (
 )
 
 // TestCallsCheckedRefusals checks rules 35.6, 35.7, and 35.8 in calls_checked.c:
-// refusal codes (-1 to -8) in rule order, null/alignment/length/overlap/world
-// checks, and stop recovery closing only mut worlds.
+// refusal codes (-1 to -4, -6 to -8; no -5 since no function takes a str) in
+// rule order, null/alignment/length/overlap/world checks, and stop recovery
+// closing only mut worlds.
 func TestCallsCheckedRefusals(t *testing.T) {
 	checkedSrc, err := workloadFS.ReadFile("workloads/calls_checked.c")
 	if err != nil {
@@ -47,6 +49,7 @@ int main(void) {
     void *block1 = malloc(4096);
     void *moved = malloc(4096);
     if (!work || !block0 || !block1 || !moved) return 2;
+    memset(work, 0, 4096);
 
     struct World *w0 = NULL;
     struct World *w1 = NULL;
@@ -69,10 +72,12 @@ int main(void) {
     if (calls_start((void *)(UINTPTR_MAX - 7u), 8, 1048576) != -4) return 17;
     if (calls_start((char *)work + 8, 64, 0) != -3) return 18;
     if (calls_start(NULL, 64, 0) != -3) return 19;
-    if (calls_start(work, 4096, 65536) != -8) return 20;
+    if (calls_start(work, 4096, 73631) != -8) return 20;
     /* Refused starts must leave the library unstarted. */
     if (calls_open(block0, 4096, 32, &w0) != -2) return 21;
 
+    /* Exact minimum stack (65536 + 4*2024 = 73632) succeeds (11.3, 35.6). */
+    if (calls_start(work, 4096, 73632) != 0) return 57;
     /* Null work block with length 0 is accepted (35.6). */
     if (calls_start(NULL, 0, 1048576) != 0) return 22;
     /* Replace with real work block for overlap checks. */
@@ -92,7 +97,8 @@ int main(void) {
     if (calls_seed(w0, 5) != 0) return 32;
     if (calls_seed(w1, 9) != 0) return 33;
 
-    /* 5. World checks: -3 (null, align), -7 (moved, wrong type, closed), -6 (overlap). */
+    /* 5. World checks: -4 (wrap), -3 (null, align), -7 (moved, wrong type, closed), -6 (overlap). */
+    if (calls_step((struct World *)(UINTPTR_MAX - 7u), 1, 0) != -4) return 61;
     if (calls_step(NULL, 1, 0) != -3) return 34;
     if (calls_step((struct World *)((char *)block0 + 8), 1, 0) != -3) return 35;
     memcpy(moved, block0, 4096);
@@ -108,15 +114,19 @@ int main(void) {
     /* 6. Slice and mut-number checks in order. */
     int64_t a[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     int64_t b[8] = {0};
-    /* -4 on src before -3 on dst; misaligned 0-length slice still gives -3. */
+    /* -4 on src before -3 on dst; 1 GiB limit and 2^64 wrap on slice; misaligned 0-length slice still gives -3. */
     if (calls_mix(a, -1, NULL, 1, 1, &out) != -4) return 40;
+    if (calls_mix(a, (int64_t)134217729, b, 8, 1, &out) != -4) return 58;
+    if (calls_mix((const int64_t *)(UINTPTR_MAX - 7u), 1, b, 8, 1, NULL) != -4) return 59;
     if (calls_mix((const int64_t *)((char *)a + 4), 0, b, -1, 1, &out) != -3) return 41;
     if (calls_mix(NULL, 0, b, 8, 1, &out) != 0 || out != 0) return 42;
-    /* Overlap between src and dst, and between mut numbers a and b. */
+    /* Overlap between src and dst, src/dst/result_ and work, and between mut numbers a and b. */
     if (calls_mix(a, 8, a + 4, 4, 1, &out) != -6) return 43;
     if (calls_mix(a, 8, b, 8, 1, &b[3]) != -6) return 44;
+    if (calls_mix((const int64_t *)work, 8, b, 8, 1, &out) != -6) return 62;
     if (calls_mix(a, 8, (int64_t *)work, 8, 1, &out) != -6) return 45;
     int64_t x = 1, y = 2;
+    if (calls_accum((int64_t *)(UINTPTR_MAX - 7u), NULL, 1) != -4) return 60;
     if (calls_accum(&x, &x, 3) != -6) return 46;
     if (calls_accum(&x, (int64_t *)work, 3) != -6) return 47;
     if (calls_accum(&x, &y, 3) != 0 || x != 4 || y != 6) return 48;
@@ -156,6 +166,59 @@ int main(void) {
 				t.Fatalf("refusal driver exited %d, want 0", got)
 			}
 		})
+	}
+}
+
+// TestCallsLibraryStartStack checks rules 11.3 and 35.6 on the Chidoli library
+// of calls.chi: open_world has cost 2024, so calls_start refuses 73,631 (-8)
+// and accepts 73,632 (0).
+func TestCallsLibraryStartStack(t *testing.T) {
+	dir := t.TempDir()
+	repoRoot, err := benchutil.FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compilerBin, err := benchutil.BuildCompiler(repoRoot, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chiPath := filepath.Join(repoRoot, "bench", "runtime", "workloads", "calls.chi")
+	if _, err := writeLibraryHeader(compilerBin, dir, chiPath, "calls.h"); err != nil {
+		t.Fatal(err)
+	}
+	libObj := filepath.Join(dir, "calls_lib.o")
+	buildCmd := exec.Command(compilerBin, chidoliLibraryArgs(chiPath, libObj)...)
+	buildCmd.Dir = dir
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("build library calls.chi: %v\n%s", err, out)
+	}
+
+	driver := `#include "calls.h"
+#include <stdlib.h>
+
+int main(void) {
+    void *work = malloc(4096);
+    if (!work) return 2;
+    if (calls_start(work, 4096, 73631) != -8) return 10;
+    if (calls_start(work, 4096, 73632) != 0) return 11;
+    free(work);
+    return 0;
+}
+`
+	driverPath := filepath.Join(dir, "calls_stack_driver.c")
+	if err := os.WriteFile(driverPath, []byte(driver), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binPath := filepath.Join(dir, "calls_stack_driver")
+	args := append([]string{"-I", dir}, cFlags...)
+	args = append(args, "-o", binPath, driverPath, libObj)
+	ccCmd := exec.Command(benchutil.CCompiler(), args...)
+	ccCmd.Dir = dir
+	if out, err := ccCmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile stack driver: %v\n%s", err, out)
+	}
+	if got := runCExitCodeArgs(t, binPath); got != 0 {
+		t.Fatalf("Chidoli library stack driver exited %d, want 0", got)
 	}
 }
 
@@ -223,9 +286,11 @@ func TestCallsLibraryShifts(t *testing.T) {
 		name     string
 		dropPat  string
 		wantPart string
+		padStart string
+		padEnd   string
 	}{
-		{"drop host pad", "*/pad_*.h", "host"},
-		{"drop library pad", "*/lib_pad_*.h", "library"},
+		{"drop host pad", "*/pad_*.h", "host", padStartSymbol, padEndSymbol},
+		{"drop library pad", "*/lib_pad_*.h", "library", libPadStartSymbol, libPadEndSymbol},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			noPadDir := t.TempDir()
@@ -265,8 +330,12 @@ exec %s "$@"
 			if err == nil {
 				t.Fatalf("buildWorkload succeeded when %s was dropped", tc.name)
 			}
-			if !strings.Contains(err.Error(), tc.wantPart) {
-				t.Fatalf("error = %q, want mention of %q", err.Error(), tc.wantPart)
+			msg := err.Error()
+			if !strings.Contains(msg, tc.wantPart) ||
+				(!strings.Contains(msg, tc.padStart) && !strings.Contains(msg, tc.padEnd)) ||
+				!strings.Contains(msg, "not found") {
+				t.Fatalf("error = %q, want %q and missing pad symbol (%q or %q)",
+					msg, tc.wantPart, tc.padStart, tc.padEnd)
 			}
 		})
 	}

@@ -288,8 +288,8 @@ func evaluateAccept(specs []workloadSpec, runs []runRatios) (acceptResult, error
 			ratios:   chkRatios,
 			median:   chkMed,
 			target:   spec.targetChecked,
-			binding:  spec.targetChecked > 0,
-			met:      spec.targetChecked <= 0 || chkMed <= spec.targetChecked,
+			binding:  true,
+			met:      chkMed <= spec.targetChecked,
 		})
 
 		uncMed := medianFloat64(uncRatios[:])
@@ -300,7 +300,7 @@ func evaluateAccept(specs []workloadSpec, runs []runRatios) (acceptResult, error
 			median:   uncMed,
 			target:   spec.targetUnchecked,
 			binding:  false,
-			met:      spec.targetUnchecked <= 0 || uncMed <= spec.targetUnchecked,
+			met:      uncMed <= spec.targetUnchecked,
 		})
 
 		res.placeRatios = append(res.placeRatios,
@@ -375,7 +375,7 @@ func acceptExitCode(rows []acceptRow) int {
 }
 
 func fmtMedian(median, target float64) string {
-	if target <= 0 || median <= target {
+	if median <= target {
 		return fmt.Sprintf("%.3fx", median)
 	}
 	for prec := 3; prec <= 17; prec++ {
@@ -453,24 +453,19 @@ func writeAcceptReport(w io.Writer, cc string, res acceptResult) error {
 	var missedGoals []acceptRow
 	for _, r := range res.rows {
 		kind := "goal"
-		status := "missed"
-		if r.target <= 0 {
-			kind = "recorded"
-			status = "recorded"
-		} else {
-			if r.binding {
-				kind = "binding"
-			}
-			if r.met {
-				status = "met"
-			} else if !r.binding {
-				missedGoals = append(missedGoals, r)
-			}
+		if r.binding {
+			kind = "binding"
 		}
-		fmt.Fprintf(&buf, "| %s | %s | %.3fx | %.3fx | %.3fx | %.3fx | %.3fx | %s | %s | %s | %s |\n",
+		status := "missed"
+		if r.met {
+			status = "met"
+		} else if !r.binding {
+			missedGoals = append(missedGoals, r)
+		}
+		fmt.Fprintf(&buf, "| %s | %s | %.3fx | %.3fx | %.3fx | %.3fx | %.3fx | %s | %.2fx | %s | %s |\n",
 			r.workload, r.baseline,
 			r.ratios[0], r.ratios[1], r.ratios[2], r.ratios[3], r.ratios[4],
-			fmtMedian(r.median, r.target), fmtTarget(r.target), kind, status)
+			fmtMedian(r.median, r.target), r.target, kind, status)
 	}
 
 	if len(missedGoals) > 0 {

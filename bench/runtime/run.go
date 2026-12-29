@@ -53,7 +53,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
-	{name: "calls", count: 32000, warmup: 50, measured: 1000, hostFile: "calls_host.c", libSymbol: "calls_step"},
+	{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 }
 
 type versionStats struct {
