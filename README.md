@@ -23,8 +23,9 @@ input. Games and simulations are the first targets.
 > bytes and read back, with the same bytes on every machine. An
 > [attempt](spec/v0.3.0/34-attempts.md) calls a function and catches most stops
 > in it. After such a stop, or if the function returns an `Err` or a `None`,
-> what it was given to change is as it was before, except that handles it made
-> stay invalid for good, and the program goes on. Slices (column
+> what it was given to change is as it was before, except that pool generations
+> stay spent and handles it made stay invalid for good, and the program goes on.
+> Slices (column
 > slices included), lists, maps, strings and saved states cannot be stored in a
 > struct; neither they nor pools, nor structs that hold pools, can be returned
 > from a function. Resources cannot be stored in other types than `Option` and
