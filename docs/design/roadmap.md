@@ -17,22 +17,11 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
+| v0.4.0 | In this order (#1162): calling Chidoli functions from a C program; a sample to play on the screen; `sin` and `cos`, only if that sample needs them; `alloc_filled` without a written type, where the value gives the type of the elements | A C program that owns the window and the loop calls Chidoli for each step, and goes on after a stop in it |
 
-After it: calling Chidoli functions from a C program. An allocation that fails
-without a stop waits for a sample (D36). Parallelism and lanes of integers and `f64` come
+After it: an allocation that fails without a stop waits for a sample (D36), and errors
+as JSON for a tool that needs them (#1162). Parallelism and lanes of integers and `f64` come
 later, and a few small conveniences per version that meet D14.
-
-Reasons for the order:
-
-- Saving comes before recovery, since recovery can use it.
-- `Option` and `Result` come before handles, which need them to report a
-  failed lookup.
-- Moves wait for the same version as FFI. While arenas free in bulk, every
-  value type can be copied; moves are needed only once files and GPU
-  resources appear.
-- Built-in `Result`, slices and `Handle` are represented with type arguments
-  inside the type checker from the start, so nothing is rebuilt when generics
-  arrive.
 
 Generated read and write functions (level 3) come when data crosses versions.
 Later samples include audio effects.
@@ -51,6 +40,7 @@ Later samples include audio effects.
 | v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
 | v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
 | v0.3.0 | A small order book | Puts back a pool, a map and a list |
+| v0.4.0 | A game to play on the screen | The C program owns the window and the loop |
 
 ## Compiler architecture
 
