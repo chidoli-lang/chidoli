@@ -54,6 +54,9 @@ const (
 	sbCovNegZero
 	sbCovBool
 	sbCovDistinct
+	sbCovDInt
+	sbCovDFloat
+	sbCovDBool
 	sbCovStruct
 	sbCovUnion
 	sbCovArray
@@ -89,7 +92,7 @@ var sbCovNames = [sbCovCount]string{
 	"stop_R0510_save", "stop_R0510_restore", "stop_R0504",
 	"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
-	"bool", "distinct", "struct", "union", "array", "array_zero",
+	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
 	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
 	"f32x4", "f32x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
@@ -107,9 +110,19 @@ type sbProgram struct {
 }
 
 const (
-	sbStopPeriod    = 5
-	sbSanitizeEvery = 3
+	sbStopPeriod = 5
 )
+
+// sbSanitizeIndex reports whether program index idx runs under UBSan and ASan
+// in a default suite run. The 7 chosen indices per defaultRandomCount cover
+// every vector width, distinct type, lane width, integer type, and stop outcome.
+func sbSanitizeIndex(idx int) bool {
+	switch idx % defaultRandomCount {
+	case 0, 4, 6, 9, 11, 15, 18:
+		return true
+	}
+	return false
+}
 
 // --- Independent pool / saves model (section 32) ---
 
@@ -524,6 +537,14 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		return sbVal{typ: t, expr: "true", bytes: []byte{1}}
 	case sbTyDistinct:
 		g.cov[sbCovDistinct]++
+		switch t.name {
+		case "DInt":
+			g.cov[sbCovDInt]++
+		case "DFloat":
+			g.cov[sbCovDFloat]++
+		case "DBool":
+			g.cov[sbCovDBool]++
+		}
 		inner := g.genVal(*t.distinctOf)
 		return sbVal{typ: t, setup: inner.setup, expr: fmt.Sprintf("%s(%s)", t.name, inner.expr), bytes: inner.bytes}
 	case sbTyVec:
@@ -1773,11 +1794,15 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	t.Parallel()
 	const sampleN = 64
 	var tot [sbCovCount]int
+	var sanCov [sbCovCount]int
 	sanitizedStops := make(map[string]bool)
 	for i := 0; i < sampleN; i++ {
 		p := generateSavesBytesProgram(defaultRandomSeed, i)
-		if i < defaultRandomCount && i%sbSanitizeEvery == 0 {
+		if i < defaultRandomCount && sbSanitizeIndex(i) {
 			sanitizedStops[p.stopCode] = true
+			for k := sbCovKind(0); k < sbCovCount; k++ {
+				sanCov[k] += p.cov[k]
+			}
 		}
 		if i < 8 {
 			p2 := generateSavesBytesProgram(1, i)
@@ -1792,6 +1817,17 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	for _, code := range []string{"", "R0509", "R0510", "R0201", "R0504"} {
 		if !sanitizedStops[code] {
 			t.Errorf("default sanitizer sample never covered %q", code)
+		}
+	}
+	for _, k := range []sbCovKind{
+		sbCovVec2, sbCovVec3, sbCovVec4,
+		sbCovDInt, sbCovDFloat, sbCovDBool,
+		sbCovF32x4, sbCovF32x8, sbCovBoolx4, sbCovBoolx8,
+		sbCovI8, sbCovI16, sbCovI32, sbCovI64,
+		sbCovU8, sbCovU16, sbCovU32, sbCovU64,
+	} {
+		if sanCov[k] == 0 {
+			t.Errorf("default sanitizer sample never covered %s", sbCovNames[k])
 		}
 	}
 	p0 := generateSavesBytesProgram(1, 0)
@@ -1935,7 +1971,7 @@ func TestRandomSavesBytes(t *testing.T) {
 
 			// Run a deterministic subset under both UBSan (--sanitize) and ASan
 			// (-fsanitize=address) even on a default suite run.
-			if cfg.sanitize == sanitizeNone && idx%sbSanitizeEvery == 0 {
+			if cfg.sanitize == sanitizeNone && sbSanitizeIndex(idx) {
 				for _, sr := range []struct {
 					name   string
 					runner testRunner

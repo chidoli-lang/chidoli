@@ -416,6 +416,73 @@ func formatParam(p vParam, structs []genStruct) string {
 	}
 }
 
+// isExportableCValue reports whether t is a C value allowed behind ref/mut in
+// an exported function (rules 27.1 and 35.2: no bool, no empty arrays/structs).
+func isExportableCValue(t genType, structs []genStruct) bool {
+	switch t.kind {
+	case gkPrim:
+		return !t.isBool()
+	case gkVec:
+		return true
+	case gkArray:
+		return t.arrLen > 0 && isExportableCValue(*t.elem, structs)
+	case gkStruct:
+		st := structs[t.structIdx]
+		if len(st.fields) == 0 {
+			return false
+		}
+		for _, f := range st.fields {
+			if !isExportableCValue(f.typ, structs) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// isExportableViewFn reports whether fn's signature is allowed on an exported
+// function by rule 35.2.
+func isExportableViewFn(fn vFunc, structs []genStruct) bool {
+	if fn.hasRet && fn.retTyp.kind != gkPrim {
+		return false
+	}
+	for _, p := range fn.params {
+		switch p.mode {
+		case pmVal:
+			if p.typ.kind != gkPrim {
+				return false
+			}
+		case pmRef:
+			if p.typ.kind == gkStr {
+				continue
+			}
+			if p.typ.kind == gkSlice {
+				if !isExportableCValue(*p.typ.elem, structs) {
+					return false
+				}
+				continue
+			}
+			if !isExportableCValue(p.typ, structs) {
+				return false
+			}
+		case pmMut:
+			if p.typ.kind == gkSlice {
+				if !isExportableCValue(*p.typ.elem, structs) {
+					return false
+				}
+				continue
+			}
+			if !isExportableCValue(p.typ, structs) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (g *viewsGen) emitTopLevel() {
 	for _, st := range g.structs {
 		g.wf("struct %s {\n", st.name)
@@ -430,6 +497,21 @@ func (g *viewsGen) emitTopLevel() {
 	}
 	g.wf("\n")
 
+	wantExport := g.rng.chance(1, 2)
+	exportable := make([]bool, len(g.funcs))
+	anyExportable := false
+	if wantExport {
+		for i, fn := range g.funcs {
+			if isExportableViewFn(fn, g.structs) {
+				exportable[i] = true
+				anyExportable = true
+			}
+		}
+		if anyExportable {
+			g.wf("export \"chi_start\"\n\n")
+		}
+	}
+
 	for i, fn := range g.funcs {
 		g.curFn, g.varSeq, g.inLoop = i, 0, false
 		g.lockedLists = make(map[string]bool)
@@ -442,7 +524,11 @@ func (g *viewsGen) emitTopLevel() {
 		if fn.hasRet {
 			ret = " -> " + fn.retTyp.name(g.structs)
 		}
-		g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
+		if exportable[i] {
+			g.wf("export \"chi_%s\" fn %s(%s)%s {\n", fn.name, fn.name, strings.Join(ps, ", "), ret)
+		} else {
+			g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
+		}
 		scope := append([]vVar{}, g.globals...)
 		for _, p := range fn.params {
 			scope = append(scope, vVar{
@@ -595,6 +681,10 @@ func (g *viewsGen) emitMainBody() {
 		g.sb.borrowMut(placePath{root: outerA})
 		if g.rng.chance(1, 2) {
 			g.wf("        %s %s: []%s = alloc_zeroed(mut %s, %d)\n", kw, sn, et.name(g.structs), outerA, n)
+		} else if (et.kind != gkArray || et.arrLen > 0) && g.rng.chance(1, 2) {
+			// Rule 10.2: alloc_filled needs no expected type when the fill value has a type.
+			vExpr := g.genValExpr(aScope, et, 1, false).code
+			g.wf("        %s %s = alloc_filled(mut %s, %d, %s)\n", kw, sn, outerA, n, vExpr)
 		} else {
 			vExpr := g.genValExpr(aScope, et, 1, true).code
 			g.wf("        %s %s: []%s = alloc_filled(mut %s, %d, %s)\n", kw, sn, et.name(g.structs), outerA, n, vExpr)
@@ -840,6 +930,8 @@ func (g *viewsGen) emitArenaUse(scope []vVar, arenaName, ind string) []vVar {
 	g.sb.borrowMut(placePath{root: arenaName})
 	if g.rng.chance(1, 2) {
 		g.wf("%svar %s: []%s = alloc_zeroed(mut %s, %d)\n", ind, sn, et.name(g.structs), arenaName, n)
+	} else if (et.kind != gkArray || et.arrLen > 0) && g.rng.chance(1, 2) {
+		g.wf("%svar %s = alloc_filled(mut %s, %d, %s)\n", ind, sn, arenaName, n, g.genValExpr(scope, et, 1, false).code)
 	} else {
 		g.wf("%svar %s: []%s = alloc_filled(mut %s, %d, %s)\n", ind, sn, et.name(g.structs), arenaName, n, g.genValExpr(scope, et, 1, true).code)
 	}
@@ -868,7 +960,11 @@ func (g *viewsGen) emitLoopWithArena(scope []vVar, ind string) {
 	sn := g.freshVar()
 	g.resetStmt()
 	g.sb.borrowMut(placePath{root: an})
-	g.wf("%s        var %s: []%s = alloc_filled(mut %s, 2, %s)\n", ind, sn, et.name(g.structs), an, g.genValExpr(aScope, et, 0, true).code)
+	if g.rng.chance(1, 2) {
+		g.wf("%s        var %s = alloc_filled(mut %s, 2, %s)\n", ind, sn, an, g.genValExpr(aScope, et, 0, false).code)
+	} else {
+		g.wf("%s        var %s: []%s = alloc_filled(mut %s, 2, %s)\n", ind, sn, et.name(g.structs), an, g.genValExpr(aScope, et, 0, true).code)
+	}
 	g.wf("%s        if %s == 0 {\n%s            continue\n%s        }\n", ind, iv, ind, ind)
 	g.wf("%s        print(%s[0])\n", ind, sn)
 	g.wf("%s        if %s >= %d {\n%s            break\n%s        }\n", ind, iv, lim-1, ind, ind)
@@ -910,7 +1006,11 @@ func (g *viewsGen) emitViewsHazard(scope []vVar, arenaName, ind string) {
 		case 1:
 			g.wf("%slet %s_n: i64 = -2\n%slet %s: []i32 = alloc_zeroed(mut %s, %s_n)\n%sprint(%s.len)\n", ind, vn, ind, vn, arenaName, vn, ind, vn)
 		case 2:
-			g.wf("%slet %s_n: i64 = -1\n%slet %s: []i32 = alloc_filled(mut %s, %s_n, 7)\n%sprint(%s.len)\n", ind, vn, ind, vn, arenaName, vn, ind, vn)
+			if g.rng.chance(1, 2) {
+				g.wf("%slet %s_n: i64 = -1\n%slet %s = alloc_filled(mut %s, %s_n, i32(7))\n%sprint(%s.len)\n", ind, vn, ind, vn, arenaName, vn, ind, vn)
+			} else {
+				g.wf("%slet %s_n: i64 = -1\n%slet %s: []i32 = alloc_filled(mut %s, %s_n, 7)\n%sprint(%s.len)\n", ind, vn, ind, vn, arenaName, vn, ind, vn)
+			}
 		default:
 			g.wf("%slet %s_n: i64 = -3\n%svar %s: List[i32] = alloc_list(mut %s, %s_n)\n%sprint(%s.len)\n", ind, vn, ind, vn, arenaName, vn, ind, vn)
 		}
@@ -925,8 +1025,13 @@ func (g *viewsGen) emitViewsHazard(scope []vVar, arenaName, ind string) {
 		switch g.rng.intn(4) {
 		case 0:
 			// Tight alignment boundary (10.5: 3 bytes u8 + align to 8 + 8 bytes i64 = 16 > 15)
-			g.wf("%sarena %s(15) {\n%s    let %s_a: []u8 = alloc_zeroed(mut %s, 3)\n%s    let %s_b: []i64 = alloc_filled(mut %s, 1, 7)\n%s    print(%s_a.len + %s_b[0])\n%s}\n",
-				ind, vn, ind, vn, vn, ind, vn, vn, ind, vn, vn, ind)
+			if g.rng.chance(1, 2) {
+				g.wf("%sarena %s(15) {\n%s    let %s_a: []u8 = alloc_zeroed(mut %s, 3)\n%s    let %s_b = alloc_filled(mut %s, 1, 7)\n%s    print(%s_a.len + %s_b[0])\n%s}\n",
+					ind, vn, ind, vn, vn, ind, vn, vn, ind, vn, vn, ind)
+			} else {
+				g.wf("%sarena %s(15) {\n%s    let %s_a: []u8 = alloc_zeroed(mut %s, 3)\n%s    let %s_b: []i64 = alloc_filled(mut %s, 1, 7)\n%s    print(%s_a.len + %s_b[0])\n%s}\n",
+					ind, vn, ind, vn, vn, ind, vn, vn, ind, vn, vn, ind)
+			}
 		case 1:
 			// Huge count overflow check (10.5)
 			g.wf("%slet %s_big: i64 = 9223372036854775807\n%slet %s: []i32 = alloc_zeroed(mut %s, %s_big)\n%sprint(%s.len)\n",

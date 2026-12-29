@@ -76,25 +76,30 @@ var validStopCodes = func() map[string]bool {
 }()
 
 var (
-	stopPrefixRe    = regexp.MustCompile(`^stop\[(R[0-9]{4})\] `)
-	stopLocMsgRe    = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: .+$`)
-	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
-	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
-	mixedCallExprRe = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
-	posInfExprRe    = regexp.MustCompile(`(?:^|[^-0-9.])1\.0 / 0\.0(?:[^0-9eE.]|$)`)
-	filledCallRe    = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])filled\(`)
-	soaArrRe        = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
-	soaSliceRe      = regexp.MustCompile(`\bsoa \[\]`)
-	soaSliceAllocRe = regexp.MustCompile(`\bsoa \[\]([A-Za-z_][A-Za-z0-9_]*)\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*([0-9]+)`)
-	soaZeroLenRe    = regexp.MustCompile(`\bsoa \[0\]|:\s*soa \[\][A-Za-z0-9_]+\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*0\b`)
-	soaVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?soa \[)`)
-	u8PrefixAllocRe = regexp.MustCompile(`:\s*\[\]u8\s*=\s*alloc_zeroed\([^,]+,\s*([1-9][0-9]*)\)`)
-	vecVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\s*(?:[,)]|$))`)
-	dotCallRe       = regexp.MustCompile(`\bdot\(`)
-	crossCallRe     = regexp.MustCompile(`\bcross\(`)
-	sqrtCallRe      = regexp.MustCompile(`\bsqrt\(`)
-	swizzleSuffixRe = regexp.MustCompile(`\.([xyzw]{2,4})\b`)
-	stopLineColRe   = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):([1-9][0-9]*):`)
+	stopPrefixRe            = regexp.MustCompile(`^stop\[(R[0-9]{4})\] `)
+	stopLocMsgRe            = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: .+$`)
+	siblingCallRe           = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
+	mixedFnDeclRe           = regexp.MustCompile(`^(?:export "[^"]+" )?fn (fn[0-9]+)\(([^)]+)\)`)
+	mixedCallExprRe         = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
+	posInfExprRe            = regexp.MustCompile(`(?:^|[^-0-9.])1\.0 / 0\.0(?:[^0-9eE.]|$)`)
+	filledCallRe            = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])filled\(`)
+	soaArrRe                = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
+	soaSliceRe              = regexp.MustCompile(`\bsoa \[\]`)
+	soaSliceAllocRe         = regexp.MustCompile(`\bsoa \[\]([A-Za-z_][A-Za-z0-9_]*)\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*([0-9]+)`)
+	soaZeroLenRe            = regexp.MustCompile(`\bsoa \[0\]|:\s*soa \[\][A-Za-z0-9_]+\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*0\b`)
+	soaVarDeclRe            = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?soa \[)`)
+	u8PrefixAllocRe         = regexp.MustCompile(`:\s*\[\]u8\s*=\s*alloc_zeroed\([^,]+,\s*([1-9][0-9]*)\)`)
+	vecVarDeclRe            = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\s*(?:[,)]|$))`)
+	dotCallRe               = regexp.MustCompile(`\bdot\(`)
+	crossCallRe             = regexp.MustCompile(`\bcross\(`)
+	sqrtCallRe              = regexp.MustCompile(`\bsqrt\(`)
+	swizzleSuffixRe         = regexp.MustCompile(`\.([xyzw]{2,4})\b`)
+	stopLineColRe           = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):([1-9][0-9]*):`)
+	untypedAllocFilledLetRe = regexp.MustCompile(`(?:^|\n)[ \t]*let\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*alloc_filled\(`)
+	untypedAllocFilledVarRe = regexp.MustCompile(`(?:^|\n)[ \t]*var\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*alloc_filled\(`)
+	typedAllocFilledRe      = regexp.MustCompile(`(?:^|\n)[ \t]*(?:let|var)\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*\[\][^=\n]*=\s*alloc_filled\(`)
+	exportStartRe           = regexp.MustCompile(`(?m)^export "[^"]+"$`)
+	exportFnRe              = regexp.MustCompile(`(?m)^(?:pub )?export "[^"]+" fn ([A-Za-z_][A-Za-z0-9_]*)\(`)
 )
 
 // wholeNumberRe matches tok as a whole numeric token (or float expression of
@@ -462,6 +467,8 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	stats := make([]genStats, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
 	var siblingFieldCalls, mixedModeCalls int
+	var untypedAllocFilledLet, untypedAllocFilledVar, typedAllocFilled int
+	var exportStructProgs, exportViewsProgs, exportStructFns, exportViewsFns int
 	var totCov genCoverage
 	var totV005 emittedV005
 	minStmts, maxStmts := 1<<30, 0
@@ -489,6 +496,20 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		}
 		if hasMixedModeExprCall(progs[i]) {
 			mixedModeCalls++
+		}
+		untypedAllocFilledLet += len(untypedAllocFilledLetRe.FindAllStringIndex(progs[i], -1))
+		untypedAllocFilledVar += len(untypedAllocFilledVarRe.FindAllStringIndex(progs[i], -1))
+		typedAllocFilled += len(typedAllocFilledRe.FindAllStringIndex(progs[i], -1))
+		if exportStartRe.MatchString(progs[i]) {
+			if nExp := len(exportFnRe.FindAllStringSubmatch(progs[i], -1)); nExp > 0 {
+				if i%2 == 0 {
+					exportStructProgs++
+					exportStructFns += nExp
+				} else {
+					exportViewsProgs++
+					exportViewsFns += nExp
+				}
+			}
 		}
 		if i%8 != 0 {
 			structProgs++
@@ -541,6 +562,25 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	if mixedModeCalls == 0 {
 		t.Errorf("mixed mut/ref/value call with expression value argument never appeared in %d programs", sampleN)
+	}
+	t.Logf("ordinary alloc_filled declarations (10.2) over %d programs: untyped_let=%d, untyped_var=%d, typed=%d",
+		sampleN, untypedAllocFilledLet, untypedAllocFilledVar, typedAllocFilled)
+	if untypedAllocFilledLet == 0 {
+		t.Errorf("untyped let = alloc_filled(...) declaration (10.2) never appeared in %d programs", sampleN)
+	}
+	if untypedAllocFilledVar == 0 {
+		t.Errorf("untyped var = alloc_filled(...) declaration (10.2) never appeared in %d programs", sampleN)
+	}
+	if typedAllocFilled == 0 {
+		t.Errorf("typed let/var : []T = alloc_filled(...) declaration never appeared in %d programs", sampleN)
+	}
+	t.Logf("exported functions (35.1, 35.2) over %d programs: structured=%d (%d fns), views=%d (%d fns)",
+		sampleN, exportStructProgs, exportStructFns, exportViewsProgs, exportViewsFns)
+	if exportStructProgs == 0 || exportStructFns == 0 {
+		t.Errorf("no structured program exported functions (35.1, 35.2) in %d programs", sampleN)
+	}
+	if exportViewsProgs == 0 || exportViewsFns == 0 {
+		t.Errorf("no views program exported functions (35.1, 35.2) in %d programs", sampleN)
 	}
 	var covSummary []string
 	for k, name := range covNames {
@@ -712,7 +752,7 @@ func measureProgramVariety(src string) (stmts, funcs, structs, globals, maxNest 
 			structs++
 		case strings.HasPrefix(line, "let "):
 			globals++
-		case strings.HasPrefix(line, "fn "):
+		case func() bool { _, ok := parseFnDeclHeader(line); return ok }():
 			funcs++
 			inFn = true
 		case line == "}":
@@ -812,7 +852,7 @@ func hasMixedModeExprCall(src string) bool {
 	}
 	for _, line := range lines {
 		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "fn ") {
+		if _, ok := parseFnDeclHeader(trim); ok {
 			continue
 		}
 		for fn, valPositions := range mixedFns {
@@ -1279,7 +1319,7 @@ func soaVarsAtLine(lines []string, lineNum int) map[string]bool {
 			addMatchedVars(out, soaVarDeclRe, l)
 			continue
 		}
-		if strings.HasPrefix(l, "fn ") {
+		if _, ok := parseFnDeclHeader(l); ok {
 			inFn = true
 			curFn = map[string]bool{}
 			curHasTarget = (ln == lineNum)
@@ -1534,12 +1574,11 @@ func countEmittedV005(src string) emittedV005 {
 			addMatchedVars(globalVec, vecVarDeclRe, line)
 			continue
 		}
-		if strings.HasPrefix(line, "fn ") {
+		if fnName, ok := parseFnDeclHeader(line); ok {
 			inFn = true
-			inVecFixed = strings.HasPrefix(line, "fn vec_ops_check(")
+			inVecFixed = fnName == "vec_ops_check"
 			inArena = false
-			if openIdx := strings.IndexByte(line, '('); openIdx > 3 {
-				fnName := line[3:openIdx]
+			if openIdx := strings.IndexByte(line, '('); openIdx > 0 {
 				if fnName != "main" && !strings.HasPrefix(fnName, "soa_") {
 					if closeIdx := strings.IndexByte(line[openIdx+1:], ')'); closeIdx >= 0 {
 						params := line[openIdx+1 : openIdx+1+closeIdx]
@@ -2233,56 +2272,17 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 // clearMatchArms empties the arm bodies of statement target if it is a MatchStmt.
 func clearMatchArms(p *interp.Program, target int) bool {
 	cleared := false
-	n := 0
-	var walk func(b *interp.Block) bool
-	walk = func(b *interp.Block) bool {
-		if b == nil {
-			return false
-		}
-		for _, s := range b.Stmts {
-			if n == target {
-				if ms, ok := s.(*interp.MatchStmt); ok {
-					for _, arm := range ms.Arms {
-						arm.Body = &interp.Block{}
-					}
-					cleared = true
+	walkStmts(p, func(n int, s interp.Stmt, _ string) bool {
+		if n == target {
+			if ms, ok := s.(*interp.MatchStmt); ok {
+				for _, arm := range ms.Arms {
+					arm.Body = &interp.Block{}
 				}
-				return true
-			}
-			n++
-			var inner []*interp.Block
-			switch st := s.(type) {
-			case *interp.MatchStmt:
-				for _, a := range st.Arms {
-					inner = append(inner, a.Body)
-				}
-			case *interp.IfStmt:
-				inner = append(inner, st.Then)
-				if st.Else != nil {
-					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
-				}
-			case *interp.Block:
-				inner = append(inner, st)
-			case *interp.ForRangeStmt:
-				inner = append(inner, st.Body)
-			case *interp.ForCondStmt:
-				inner = append(inner, st.Body)
-			case *interp.ArenaStmt:
-				inner = append(inner, st.Body)
-			}
-			for _, in := range inner {
-				if walk(in) {
-					return true
-				}
+				cleared = true
 			}
 		}
 		return false
-	}
-	for _, fn := range p.Funcs {
-		if walk(fn.Body) {
-			return cleared
-		}
-	}
+	})
 	return cleared
 }
 
@@ -2429,7 +2429,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 			baseWant := want
 			if isMatch[i] {
 				_, baseWant = runObserved(t, src, func(base *interp.Program) {
-					clearMatchArms(base, w)
+					if !clearMatchArms(base, w) {
+						t.Fatalf("program %d: clearMatchArms missed statement %d (%s)", idx, w, kinds[i])
+					}
 				})
 				if baseWant == "rejected" {
 					t.Fatalf("program %d with cleared match arms %d (%s) is rejected", idx, w, kinds[i])
