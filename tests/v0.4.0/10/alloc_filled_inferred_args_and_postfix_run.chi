@@ -1,0 +1,60 @@
+// rule: 10.2, 6.20
+// expect: run
+// stdout:
+// 2
+// 6
+// 15
+// 5
+// 42
+// 11
+// 0
+// 1
+// 2
+// end
+struct Pair {
+    x: i64
+    y: i64
+}
+
+fn total_f32(xs: ref []f32) -> f32 {
+    var sum: f32 = 0.0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn total_f64(xs: ref []f64) -> f64 {
+    var sum: f64 = 0.0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn bump(xs: mut []i64) {
+    xs[0] += 5
+}
+
+fn main() {
+    arena a(512) {
+        print(total_f32(alloc_filled(mut a, 4, 0.5)))
+        print(total_f64(alloc_filled(mut a, 4, 1.5)))
+
+        var xs = alloc_filled(mut a, 4, 10)
+        bump(mut xs)
+        print(xs[0])
+
+        print(alloc_filled(mut a, 5, 0).len)
+        print(alloc_filled(mut a, 3, 42)[1])
+        print(alloc_filled(mut a, 2, Pair{x: 11, y: 22})[0].x)
+
+        for i in 0..alloc_filled(mut a, 3, 7).len {
+            print(i)
+        }
+
+        for alloc_filled(mut a, 1, false)[0] {
+            print(999)
+        }
+    }
+}

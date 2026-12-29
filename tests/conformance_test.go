@@ -21,8 +21,8 @@ import (
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []string{
-	"v0.2.0",
 	"v0.3.0",
+	"v0.4.0",
 }
 
 // currentVersion is the newest version in suiteVersions. The compiler may still
@@ -1145,9 +1145,6 @@ func declaresExtern(src []byte) bool {
 }
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
-	if len(hdr.caught) > 0 && versionOf(relPath) == "v0.2.0" {
-		return fmt.Errorf("%s: caught header is not allowed in v0.2.0 (15.2)", relPath)
-	}
 	baseName, err := stageTestProgram(workDir, relPath, raw)
 	if err != nil {
 		return err

@@ -1,0 +1,31 @@
+// rule: 34.5
+// expect: run
+// stdout:
+// 20
+// end
+
+fn drop_one(p: mut Pool[i64], h: Handle[i64]) -> Option[i64] {
+    let old = remove(mut p, h)
+    return None
+}
+
+fn main() {
+    arena mem(4096) {
+        var p: Pool[i64] = alloc_pool(mut mem, 3)
+        let h0 = insert(mut p, 10)
+        let h1 = insert(mut p, 20)
+        let h2 = insert(mut p, 30)
+        let r = attempt(mut mem, drop_one(mut p, h1))
+        let r2 = remove(mut p, h2)
+        let r0 = remove(mut p, h0)
+        let h3 = insert(mut p, 40)
+        match get(p, h1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}

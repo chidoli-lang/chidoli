@@ -233,7 +233,7 @@ func TestExtractWarningFlag(t *testing.T) {
 func TestCheckCCWarnings(t *testing.T) {
 	t.Parallel()
 	const (
-		prog      = "v0.3.0/06/oob.chi"
+		prog      = "v0.4.0/06/oob.chi"
 		shiftWarn = "oob.c:12:5: warning: shift count >= width of type [-Wshift-count-overflow]\n    int x = 1 << 40;\n"
 		clangOOB  = "oob.c:20:5: warning: array index 5 is past the end of the array [-Warray-bounds]\n"
 		gccOOB    = "oob.c:20:5: warning: array subscript 5 is above array bounds of 'int64_t[3]' [-Warray-bounds=]\n"
@@ -244,10 +244,10 @@ func TestCheckCCWarnings(t *testing.T) {
 	)
 
 	known := map[string][]expectedCCWarning{
-		"v0.3.0/06/clang_only.chi": {{compilers: ccMaskClang, warning: "-Warray-bounds"}},
-		"v0.3.0/06/gcc_only.chi":   {{compilers: ccMaskGCC, warning: "-Warray-bounds"}},
-		"v0.3.0/06/both.chi":       {{compilers: ccMaskBoth, warning: "-Warray-bounds"}},
-		"v0.3.0/06/split.chi": {
+		"v0.4.0/06/clang_only.chi": {{compilers: ccMaskClang, warning: "-Warray-bounds"}},
+		"v0.4.0/06/gcc_only.chi":   {{compilers: ccMaskGCC, warning: "-Warray-bounds"}},
+		"v0.4.0/06/both.chi":       {{compilers: ccMaskBoth, warning: "-Warray-bounds"}},
+		"v0.4.0/06/split.chi": {
 			{compilers: ccMaskClang, warning: "-Warray-bounds"},
 			{compilers: ccMaskGCC, warning: "-Wdiv-by-zero"},
 		},
@@ -267,24 +267,24 @@ func TestCheckCCWarnings(t *testing.T) {
 		{"unlisted_ld_in_text", prog, ccClang, ownFile, "world.c"},
 		{"unlisted_unnamed_warning", prog, ccClang, unnamed, "something unexpected"},
 
-		{"clang_only_on_clang_warns", "v0.3.0/06/clang_only.chi", ccClang, clangOOB, ""},
-		{"clang_only_on_clang_stale", "v0.3.0/06/clang_only.chi", ccClang, "", "did not emit"},
-		{"clang_only_on_clang_extra", "v0.3.0/06/clang_only.chi", ccClang, clangOOB + shiftWarn, "-Wshift-count-overflow"},
-		{"clang_only_on_gcc_clean", "v0.3.0/06/clang_only.chi", ccGCC, "", ""},
-		{"clang_only_on_gcc_warns", "v0.3.0/06/clang_only.chi", ccGCC, gccOOB, "unexpected warning"},
+		{"clang_only_on_clang_warns", "v0.4.0/06/clang_only.chi", ccClang, clangOOB, ""},
+		{"clang_only_on_clang_stale", "v0.4.0/06/clang_only.chi", ccClang, "", "did not emit"},
+		{"clang_only_on_clang_extra", "v0.4.0/06/clang_only.chi", ccClang, clangOOB + shiftWarn, "-Wshift-count-overflow"},
+		{"clang_only_on_gcc_clean", "v0.4.0/06/clang_only.chi", ccGCC, "", ""},
+		{"clang_only_on_gcc_warns", "v0.4.0/06/clang_only.chi", ccGCC, gccOOB, "unexpected warning"},
 
-		{"gcc_only_on_gcc_warns", "v0.3.0/06/gcc_only.chi", ccGCC, gccOOB, ""},
-		{"gcc_only_on_gcc_stale", "v0.3.0/06/gcc_only.chi", ccGCC, "", "did not emit"},
-		{"gcc_only_on_clang_clean", "v0.3.0/06/gcc_only.chi", ccClang, "", ""},
-		{"gcc_only_on_clang_warns", "v0.3.0/06/gcc_only.chi", ccClang, clangOOB, "unexpected warning"},
+		{"gcc_only_on_gcc_warns", "v0.4.0/06/gcc_only.chi", ccGCC, gccOOB, ""},
+		{"gcc_only_on_gcc_stale", "v0.4.0/06/gcc_only.chi", ccGCC, "", "did not emit"},
+		{"gcc_only_on_clang_clean", "v0.4.0/06/gcc_only.chi", ccClang, "", ""},
+		{"gcc_only_on_clang_warns", "v0.4.0/06/gcc_only.chi", ccClang, clangOOB, "unexpected warning"},
 
-		{"both_on_clang", "v0.3.0/06/both.chi", ccClang, clangOOB, ""},
-		{"both_on_gcc", "v0.3.0/06/both.chi", ccGCC, gccOOB, ""},
-		{"both_on_gcc_stale", "v0.3.0/06/both.chi", ccGCC, "", "did not emit"},
+		{"both_on_clang", "v0.4.0/06/both.chi", ccClang, clangOOB, ""},
+		{"both_on_gcc", "v0.4.0/06/both.chi", ccGCC, gccOOB, ""},
+		{"both_on_gcc_stale", "v0.4.0/06/both.chi", ccGCC, "", "did not emit"},
 
-		{"split_on_clang", "v0.3.0/06/split.chi", ccClang, clangOOB, ""},
-		{"split_on_gcc", "v0.3.0/06/split.chi", ccGCC, gccDiv, ""},
-		{"split_wrong_compiler_warning", "v0.3.0/06/split.chi", ccClang, gccDiv, "-Wdiv-by-zero"},
+		{"split_on_clang", "v0.4.0/06/split.chi", ccClang, clangOOB, ""},
+		{"split_on_gcc", "v0.4.0/06/split.chi", ccGCC, gccDiv, ""},
+		{"split_wrong_compiler_warning", "v0.4.0/06/split.chi", ccClang, gccDiv, "-Wdiv-by-zero"},
 	}
 
 	for _, tc := range cases {
@@ -461,7 +461,7 @@ exit $rc
 	if len(issues) > 0 {
 		t.Fatalf("parseTestHeader: %v", issues)
 	}
-	const relPath = "v0.3.0/02/warn_probe.chi"
+	const relPath = "v0.4.0/02/warn_probe.chi"
 
 	baseRunner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 	kind, err := baseRunner.detectCCKind(t.TempDir(), realCC)

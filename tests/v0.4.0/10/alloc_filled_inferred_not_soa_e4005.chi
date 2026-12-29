@@ -1,0 +1,13 @@
+// rule: 10.2, 21.6
+// expect: compile-error E4005 line 11 column 18
+struct Pair {
+    x: i64
+    y: i64
+}
+
+fn main() {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 2, Pair{x: 1, y: 2})
+        print(xs.x.len)
+    }
+}

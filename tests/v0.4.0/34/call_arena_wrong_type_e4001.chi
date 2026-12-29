@@ -1,0 +1,11 @@
+// rule: 34.2
+// expect: compile-error E4001 line 10 column 25
+
+fn f() -> i64 {
+    return 1
+}
+
+fn main() {
+    var n: i64 = 0
+    let x = attempt(mut n, f())
+}

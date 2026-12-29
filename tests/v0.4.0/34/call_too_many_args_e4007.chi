@@ -1,0 +1,8 @@
+// rule: 34.2
+// expect: compile-error E4007 line 6 column 17
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, 1, 0)
+    }
+}

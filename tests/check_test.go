@@ -119,6 +119,8 @@ var knownCopySizes = map[string][]int{
 	"09/copy_independence_runtime_valid.chi":                     {8, 8, 8, 8},
 	"09/explicit_copy_array_and_struct_valid.chi":                {8, 8, 8, 8, 8, 8, 8, 8},
 	"09/non_places_without_copy_valid.chi":                       {8},
+	"10/alloc_filled_inferred_generic_arg_run.chi":               {8},
+	"10/alloc_filled_inferred_generic_run.chi":                   {16, 16},
 	"10/pool_explicit_copy_remove_moves_valid.chi":               {32, 32},
 	"10/select_types_valid.chi":                                  {8, 8},
 	"11/stack_copy_as_len_receiver_cost_stop.chi":                {80},

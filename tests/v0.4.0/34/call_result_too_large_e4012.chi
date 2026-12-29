@@ -1,0 +1,12 @@
+// rule: 34.2, 5.6
+// expect: compile-error E4012 line 10 column 17
+
+fn large() -> [16777216]u8 {
+    return zeroed()
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, large())
+    }
+}

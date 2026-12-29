@@ -1,0 +1,62 @@
+// rule: 34.1, 33.1
+// expect: run
+// stdout:
+// 7
+// 7
+// 101
+// 101
+// -42
+// -42
+// 16
+// 101
+// end
+
+fn wrap(n: i64) -> Result[i64, Stop] {
+    if n < 0 {
+        return Err(Stop{code: -n})
+    }
+    return Ok(n)
+}
+
+fn main() {
+    let s = Stop{code: 7}
+    let s2 = s
+    print(s.code)
+    print(s2.code)
+    match wrap(-101) {
+        Ok(v) {
+            print(v)
+        }
+        Err(stop) {
+            print(stop.code)
+            arena mem(16) {
+                var buf: List[u8] = alloc_list(mut mem, 16)
+                let neg = Stop{code: -42}
+                append_bytes(mut buf, stop)
+                append_bytes(mut buf, neg)
+                var at: i64 = 0
+                let back: Option[Stop] = read_bytes(buf, mut at)
+                match back {
+                    Some(v) {
+                        print(v.code)
+                    }
+                    None {
+                        print(-1)
+                    }
+                }
+                print(neg.code)
+                let back_neg: Option[Stop] = read_bytes(buf, mut at)
+                match back_neg {
+                    Some(v) {
+                        print(v.code)
+                    }
+                    None {
+                        print(-1)
+                    }
+                }
+                print(at)
+            }
+            print(stop.code)
+        }
+    }
+}

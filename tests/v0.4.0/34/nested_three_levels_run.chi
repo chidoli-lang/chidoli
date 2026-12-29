@@ -1,0 +1,65 @@
+// rule: 34.4, 34.5, 34.11
+// expect: run
+// caught: stop R0301 line 16 column 9
+// caught: stop R0301 line 28 column 9
+// caught: stop R0301 line 40 column 9
+// stdout:
+// 111
+// 11
+// 1
+// 0
+// end
+
+fn level3(x: mut i64, fail: bool) -> i64 {
+    x += 100
+    if fail {
+        assert(false)
+    }
+    return x
+}
+
+fn level2(a3: mut Arena, x: mut i64, fail2: bool, fail3: bool) -> i64 {
+    x += 10
+    match attempt(mut a3, level3(mut x, fail3)) {
+        Ok(v) {}
+        Err(stop) {}
+    }
+    if fail2 {
+        assert(false)
+    }
+    return x
+}
+
+fn level1(a2: mut Arena, a3: mut Arena, x: mut i64, fail1: bool, fail2: bool, fail3: bool) -> i64 {
+    x += 1
+    match attempt(mut a2, level2(mut a3, mut x, fail2, fail3)) {
+        Ok(v) {}
+        Err(stop) {}
+    }
+    if fail1 {
+        assert(false)
+    }
+    return x
+}
+
+fn run3(fail1: bool, fail2: bool, fail3: bool) -> i64 {
+    var x: i64 = 0
+    arena a1(64) {
+        arena a2(64) {
+            arena a3(64) {
+                match attempt(mut a1, level1(mut a2, mut a3, mut x, fail1, fail2, fail3)) {
+                    Ok(v) {}
+                    Err(stop) {}
+                }
+            }
+        }
+    }
+    return x
+}
+
+fn main() {
+    print(run3(false, false, false))
+    print(run3(false, false, true))
+    print(run3(false, true, false))
+    print(run3(true, false, false))
+}

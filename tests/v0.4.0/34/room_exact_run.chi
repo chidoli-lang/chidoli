@@ -1,0 +1,369 @@
+// rule: 34.3, 34.11
+// expect: run
+// caught: stop R0503 line 36 column 11
+// caught: stop R0503 line 52 column 11
+// caught: stop R0503 line 68 column 11
+// caught: stop R0503 line 83 column 11
+// caught: stop R0503 line 98 column 11
+// caught: stop R0503 line 113 column 11
+// caught: stop R0503 line 128 column 11
+// caught: stop R0503 line 143 column 11
+// caught: stop R0503 line 158 column 11
+// caught: stop R0503 line 158 column 11
+// caught: stop R0503 line 173 column 11
+// caught: stop R0503 line 173 column 11
+// caught: stop R0503 line 173 column 11
+// caught: stop R0503 line 188 column 11
+// stdout:
+// ok
+// end
+
+struct P {
+    x: i32
+    y: u8
+}
+
+struct W {
+    ps: Pool[u8]
+    tag: i64
+}
+
+fn f_none() -> i64 {
+    return 1
+}
+
+fn try_none(a: mut Arena) -> i64 {
+    match attempt(mut a, f_none()) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_u8(x: mut u8) -> i64 {
+    x = 2
+    return 1
+}
+
+fn try_u8(a: mut Arena, x: mut u8) -> i64 {
+    match attempt(mut a, f_u8(mut x)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_arr9(x: mut [9]u8) -> i64 {
+    x[0] = 1
+    return 1
+}
+
+fn try_arr9(a: mut Arena, x: mut [9]u8) -> i64 {
+    match attempt(mut a, f_arr9(mut x)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_slice(xs: mut []u8) -> i64 {
+    return xs.len
+}
+
+fn try_slice(a: mut Arena, xs: mut []u8) -> i64 {
+    match attempt(mut a, f_slice(mut xs)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_soa(xs: mut soa []P) -> i64 {
+    return xs.len
+}
+
+fn try_soa(a: mut Arena, xs: mut soa []P) -> i64 {
+    match attempt(mut a, f_soa(mut xs)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_list(l: mut List[u8]) -> i64 {
+    return l.len
+}
+
+fn try_list(a: mut Arena, l: mut List[u8]) -> i64 {
+    match attempt(mut a, f_list(mut l)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_pool(p: mut Pool[u8]) -> i64 {
+    return p.rows.len
+}
+
+fn try_pool(a: mut Arena, p: mut Pool[u8]) -> i64 {
+    match attempt(mut a, f_pool(mut p)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_world(w: mut W) -> i64 {
+    return w.tag
+}
+
+fn try_world(a: mut Arena, w: mut W) -> i64 {
+    match attempt(mut a, f_world(mut w)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_map(m: mut Map[i64, u8]) -> i64 {
+    return m.keys.len
+}
+
+fn try_map(a: mut Arena, m: mut Map[i64, u8]) -> i64 {
+    match attempt(mut a, f_map(mut m)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_saves(s: mut Saves[Pool[u8]]) -> i64 {
+    return 1
+}
+
+fn try_saves(a: mut Arena, s: mut Saves[Pool[u8]]) -> i64 {
+    match attempt(mut a, f_saves(mut s)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn f_arena(a: mut Arena) -> i64 {
+    return 1
+}
+
+fn try_arena(a: mut Arena, b: mut Arena) -> i64 {
+    match attempt(mut a, f_arena(mut b)) {
+        Ok(v) {
+            return v
+        }
+        Err(stop) {
+            return -stop.code
+        }
+    }
+}
+
+fn expect_r0503(r: Result[i64, Stop]) {
+    match r {
+        Ok(v) {
+            assert(false)
+        }
+        Err(stop) {
+            assert(stop.code == 503)
+        }
+    }
+}
+
+fn expect_ok(r: Result[i64, Stop]) {
+    match r {
+        Ok(v) {}
+        Err(stop) {
+            assert(false)
+        }
+    }
+}
+
+fn main() {
+    arena outer(1024) {
+        arena store(2048) {
+            // 1. No mut args (room 0): used=0 in cap=0 fits; used=1 in cap=8 fits; used=1 in cap=7 stops R0503.
+            arena a0(0) {
+                expect_ok(attempt(mut a0, f_none()))
+            }
+            arena a8(8) {
+                let b: []u8 = alloc_zeroed(mut a8, 1)
+                expect_ok(attempt(mut a8, f_none()))
+            }
+            arena a7(7) {
+                let b: []u8 = alloc_zeroed(mut a7, 1)
+                expect_r0503(attempt(mut outer, try_none(mut a7)))
+            }
+
+            // 2. Value type u8 (size 1 -> 8), [9]u8 (size 9 -> 16).
+            var u: u8 = 1
+            arena au8(8) {
+                expect_ok(attempt(mut au8, f_u8(mut u)))
+                // Reusing the same arena after a kept attempt still fits.
+                expect_ok(attempt(mut au8, f_u8(mut u)))
+            }
+            arena au7(7) {
+                expect_r0503(attempt(mut outer, try_u8(mut au7, mut u)))
+            }
+            var arr9: [9]u8 = zeroed()
+            arena aa16(16) {
+                expect_ok(attempt(mut aa16, f_arr9(mut arr9)))
+            }
+            arena aa15(15) {
+                expect_r0503(attempt(mut outer, try_arr9(mut aa15, mut arr9)))
+            }
+
+            // 3. Slice []u8: len 0 -> 0 bytes; len 3 -> 8 bytes.
+            var s0: []u8 = alloc_zeroed(mut store, 0)
+            arena as0(0) {
+                expect_ok(attempt(mut as0, f_slice(mut s0)))
+            }
+            var s3: []u8 = alloc_zeroed(mut store, 3)
+            arena as8(8) {
+                expect_ok(attempt(mut as8, f_slice(mut s3)))
+            }
+            arena as7(7) {
+                expect_r0503(attempt(mut outer, try_slice(mut as7, mut s3)))
+            }
+
+            // 4. Column slice soa []P (P has i32 + u8): len 0 -> 0; len 3 -> 3*4 + 3*1 = 15 -> 16.
+            var soa0: soa []P = alloc_zeroed(mut store, 0)
+            arena asoa0(0) {
+                expect_ok(attempt(mut asoa0, f_soa(mut soa0)))
+            }
+            var soa3: soa []P = alloc_zeroed(mut store, 3)
+            arena asoa16(16) {
+                expect_ok(attempt(mut asoa16, f_soa(mut soa3)))
+            }
+            arena asoa15(15) {
+                expect_r0503(attempt(mut outer, try_soa(mut asoa15, mut soa3)))
+            }
+
+            // 5. List[u8] cap 3: 24 + roundUp(3, 8) = 32 (both empty and full).
+            var l3: List[u8] = alloc_list(mut store, 3)
+            arena al32(32) {
+                expect_ok(attempt(mut al32, f_list(mut l3)))
+                append(mut l3, 1)
+                append(mut l3, 2)
+                append(mut l3, 3)
+                expect_ok(attempt(mut al32, f_list(mut l3)))
+            }
+            arena al31(31) {
+                expect_r0503(attempt(mut outer, try_list(mut al31, mut l3)))
+            }
+
+            // 6. Pool[u8] cap 3: 40 + roundUp(36, 8) + roundUp(3, 8) = 40 + 40 + 8 = 88 (empty and full).
+            var p3: Pool[u8] = alloc_pool(mut store, 3)
+            arena ap88(88) {
+                expect_ok(attempt(mut ap88, f_pool(mut p3)))
+                let h1 = insert(mut p3, 1)
+                let h2 = insert(mut p3, 2)
+                let h3 = insert(mut p3, 3)
+                expect_ok(attempt(mut ap88, f_pool(mut p3)))
+            }
+            arena ap87(87) {
+                expect_r0503(attempt(mut outer, try_pool(mut ap87, mut p3)))
+            }
+
+            // 7. Pool struct W (size 48) with Pool[u8] cap 3: 48 + 40 + 8 = 96.
+            var w = W{ps: alloc_pool(mut store, 3), tag: 7}
+            arena aw96(96) {
+                expect_ok(attempt(mut aw96, f_world(mut w)))
+            }
+            arena aw95(95) {
+                expect_r0503(attempt(mut outer, try_world(mut aw95, mut w)))
+            }
+
+            // 8. Map[i64, u8]: cap 0 -> 40; cap 3 -> 40 + 32 (b=8) + 24 + 8 = 104 (empty and full).
+            var m0: Map[i64, u8] = alloc_map(mut store, 0)
+            arena am40(40) {
+                expect_ok(attempt(mut am40, f_map(mut m0)))
+            }
+            arena am39(39) {
+                expect_r0503(attempt(mut outer, try_map(mut am39, mut m0)))
+            }
+            var m3: Map[i64, u8] = alloc_map(mut store, 3)
+            arena am104(104) {
+                expect_ok(attempt(mut am104, f_map(mut m3)))
+                let o1 = put(mut m3, 1, 10)
+                let o2 = put(mut m3, 2, 20)
+                let o3 = put(mut m3, 3, 30)
+                expect_ok(attempt(mut am104, f_map(mut m3)))
+            }
+            arena am103(103) {
+                expect_r0503(attempt(mut outer, try_map(mut am103, mut m3)))
+            }
+
+            // 9. Saves[Pool[u8]] (placeSize 88): count 0 -> 32; count 2 -> 32 + 176 = 208 (empty and full).
+            var sv0: Saves[Pool[u8]] = alloc_saves(mut store, p3, 0)
+            arena asv32(32) {
+                expect_ok(attempt(mut asv32, f_saves(mut sv0)))
+            }
+            arena asv31(31) {
+                expect_r0503(attempt(mut outer, try_saves(mut asv31, mut sv0)))
+            }
+            var sv2: Saves[Pool[u8]] = alloc_saves(mut store, p3, 2)
+            arena asv208(208) {
+                expect_ok(attempt(mut asv208, f_saves(mut sv2)))
+            }
+            arena asv207_empty(207) {
+                expect_r0503(attempt(mut outer, try_saves(mut asv207_empty, mut sv2)))
+            }
+            save(mut sv2, 0, p3)
+            save(mut sv2, 1, p3)
+            arena asv208_full(208) {
+                expect_ok(attempt(mut asv208_full, f_saves(mut sv2)))
+            }
+            arena asv207(207) {
+                expect_r0503(attempt(mut outer, try_saves(mut asv207, mut sv2)))
+            }
+
+            // 10. Arena: 8 bytes.
+            arena target(16) {
+                arena aar8(8) {
+                    expect_ok(attempt(mut aar8, f_arena(mut target)))
+                }
+                arena aar7(7) {
+                    expect_r0503(attempt(mut outer, try_arena(mut aar7, mut target)))
+                }
+            }
+        }
+    }
+    print("ok")
+}

@@ -1,0 +1,30 @@
+// rule: 34.5
+// expect: run
+// caught: stop R0102 line 11 column 14
+// stdout:
+// 2
+// 1
+// end
+
+fn stops(m: mut Map[i64, i64], z: i64) -> i64 {
+    let a = put(mut m, 3, 30)
+    return 1 / z
+}
+
+fn outer(m: mut Map[i64, i64], a: mut Arena) -> Option[i64] {
+    let b = put(mut m, 2, 20)
+    let r = attempt(mut a, stops(mut m, 0))
+    print(m.keys.len)
+    return None
+}
+
+fn main() {
+    arena mem(4096) {
+        arena room(4096) {
+            var m: Map[i64, i64] = alloc_map(mut mem, 4)
+            let a = put(mut m, 1, 10)
+            let r = attempt(mut mem, outer(mut m, mut room))
+            print(m.keys.len)
+        }
+    }
+}

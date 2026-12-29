@@ -1,0 +1,45 @@
+// rule: 34.5
+// expect: run
+// stdout:
+// 0
+// 0
+// -1
+// 0
+// end
+
+fn list_change(p: mut List[i64]) -> Option[i64] {
+    append(mut p, 5)
+    return None
+}
+
+fn map_change(p: mut Map[i64, i64]) -> Option[i64] {
+    let a = put(mut p, 1, 2)
+    return None
+}
+
+fn pool_change(p: mut Pool[i64]) -> Option[i64] {
+    let a = insert(mut p, 2)
+    return None
+}
+
+fn main() {
+    arena mem(4096) {
+        var l: List[i64] = alloc_list(mut mem, 2)
+        let r0 = attempt(mut mem, list_change(mut l))
+        print(l.len)
+        var m: Map[i64, i64] = alloc_map(mut mem, 2)
+        let r1 = attempt(mut mem, map_change(mut m))
+        print(m.keys.len)
+        match get(m, 1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        var p: Pool[i64] = alloc_pool(mut mem, 2)
+        let r2 = attempt(mut mem, pool_change(mut p))
+        print(p.rows.len)
+    }
+}

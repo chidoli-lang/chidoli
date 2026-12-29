@@ -1,0 +1,46 @@
+// rule: 34.7
+// expect: run
+// stdout:
+// 1
+// end
+
+resource File
+
+// Ends a file without C: no path leaves it (26.5). Not called in this run.
+fn drop_file(file: move File) {
+    for {}
+}
+
+fn inspect(file: ref File) -> i64 {
+    return 20
+}
+
+fn measure(file: ref File) -> i64 {
+    return inspect(file) + inspect((file)) + 2
+}
+
+fn use_it(opt: move Option[File]) -> i64 {
+    match move opt {
+        Some(file) {
+            defer drop_file(move file)
+            arena mem(8) {
+                match attempt(mut mem, measure(file)) {
+                    Ok(n) {
+                        return n
+                    }
+                    Err(stop) {
+                        return stop.code
+                    }
+                }
+            }
+        }
+        None {
+            return 1
+        }
+    }
+}
+
+fn main() {
+    let none: Option[File] = None
+    print(use_it(move none))
+}

@@ -1,0 +1,55 @@
+// rule: 34.3, 34.5, 34.11
+// expect: run
+// caught: stop R0401 line 20 column 34
+// caught: stop R0401 line 36 column 12
+// stdout:
+// 401
+// 401
+// 7
+// end
+
+fn huge() -> i64 {
+    let pad: [4194304]u8 = zeroed()
+    return 1 + i64(pad[0])
+}
+
+fn climb(a: mut Arena, depth: i64, call_huge: bool) -> i64 {
+    let pad: [4194304]u8 = zeroed()
+    if depth == 0 {
+        if call_huge {
+            match attempt(mut a, huge()) {
+                Ok(v) {
+                    assert(false)
+                }
+                Err(stop) {
+                    return stop.code
+                }
+            }
+        }
+        return 7 + i64(pad[0])
+    }
+    return climb(mut a, depth - 1, call_huge)
+}
+
+fn recurse_forever() -> i64 {
+    let pad: [2097152]u8 = zeroed()
+    return recurse_forever() + i64(pad[0])
+}
+
+fn main() {
+    arena a(64) {
+        // 7 frames of climb (~8 MiB each) + main leaves < 8 MiB, so huge() itself stops with R0401.
+        print(climb(mut a, 6, true))
+        // Deep recursion R0401 inside attempt.
+        match attempt(mut a, recurse_forever()) {
+            Ok(v) {
+                assert(false)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        // Same depth reached again after both R0401 stops proves stack budget was restored.
+        print(climb(mut a, 6, false))
+    }
+}

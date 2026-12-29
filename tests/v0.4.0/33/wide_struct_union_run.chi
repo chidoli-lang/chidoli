@@ -1,0 +1,333 @@
+// rule: 33.2, 33.3, 33.6
+// expect: run
+// stdout:
+// 131
+// 9
+// true
+// 131
+// 136
+// 129
+// 1
+// 136
+// none
+// 131
+// end
+
+struct Row {
+    x0: bool
+    x1: bool
+    x2: bool
+    x3: bool
+    x4: bool
+    x5: bool
+    x6: bool
+    x7: bool
+    x8: bool
+    x9: bool
+    x10: bool
+    x11: bool
+    x12: bool
+    x13: bool
+    x14: bool
+    x15: bool
+    x16: bool
+    x17: bool
+    x18: bool
+    x19: bool
+    x20: bool
+    x21: bool
+    x22: bool
+    x23: bool
+    x24: bool
+    x25: bool
+    x26: bool
+    x27: bool
+    x28: bool
+    x29: bool
+    x30: bool
+    x31: bool
+    x32: bool
+    x33: bool
+    x34: bool
+    x35: bool
+    x36: bool
+    x37: bool
+    x38: bool
+    x39: bool
+    x40: bool
+    x41: bool
+    x42: bool
+    x43: bool
+    x44: bool
+    x45: bool
+    x46: bool
+    x47: bool
+    x48: bool
+    x49: bool
+    x50: bool
+    x51: bool
+    x52: bool
+    x53: bool
+    x54: bool
+    x55: bool
+    x56: bool
+    x57: bool
+    x58: bool
+    x59: bool
+    x60: bool
+    x61: bool
+    x62: bool
+    x63: bool
+    x64: bool
+    x65: bool
+    x66: bool
+    x67: bool
+    x68: bool
+    x69: bool
+    x70: bool
+    x71: bool
+    x72: bool
+    x73: bool
+    x74: bool
+    x75: bool
+    x76: bool
+    x77: bool
+    x78: bool
+    x79: bool
+    x80: bool
+    x81: bool
+    x82: bool
+    x83: bool
+    x84: bool
+    x85: bool
+    x86: bool
+    x87: bool
+    x88: bool
+    x89: bool
+    x90: bool
+    x91: bool
+    x92: bool
+    x93: bool
+    x94: bool
+    x95: bool
+    x96: bool
+    x97: bool
+    x98: bool
+    x99: bool
+    x100: bool
+    x101: bool
+    x102: bool
+    x103: bool
+    x104: bool
+    x105: bool
+    x106: bool
+    x107: bool
+    x108: bool
+    x109: bool
+    x110: bool
+    x111: bool
+    x112: bool
+    x113: bool
+    x114: bool
+    x115: bool
+    x116: bool
+    x117: bool
+    x118: bool
+    x119: bool
+    x120: bool
+    x121: bool
+    x122: bool
+    x123: bool
+    x124: bool
+    x125: bool
+    x126: bool
+    x127: bool
+    x128: bool
+    x129: bool
+}
+
+struct Pair {
+    row: Row
+    last: u8
+}
+
+union Value {
+    C0(bool)
+    C1(bool)
+    C2(bool)
+    C3(bool)
+    C4(bool)
+    C5(bool)
+    C6(bool)
+    C7(bool)
+    C8(bool)
+    C9(bool)
+    C10(bool)
+    C11(bool)
+    C12(bool)
+    C13(bool)
+    C14(bool)
+    C15(bool)
+    C16(bool)
+    C17(bool)
+    C18(bool)
+    C19(bool)
+    C20(bool)
+    C21(bool)
+    C22(bool)
+    C23(bool)
+    C24(bool)
+    C25(bool)
+    C26(bool)
+    C27(bool)
+    C28(bool)
+    C29(bool)
+    C30(bool)
+    C31(bool)
+    C32(bool)
+    C33(bool)
+    C34(bool)
+    C35(bool)
+    C36(bool)
+    C37(bool)
+    C38(bool)
+    C39(bool)
+    C40(bool)
+    C41(bool)
+    C42(bool)
+    C43(bool)
+    C44(bool)
+    C45(bool)
+    C46(bool)
+    C47(bool)
+    C48(bool)
+    C49(bool)
+    C50(bool)
+    C51(bool)
+    C52(bool)
+    C53(bool)
+    C54(bool)
+    C55(bool)
+    C56(bool)
+    C57(bool)
+    C58(bool)
+    C59(bool)
+    C60(bool)
+    C61(bool)
+    C62(bool)
+    C63(bool)
+    C64(bool)
+    C65(bool)
+    C66(bool)
+    C67(bool)
+    C68(bool)
+    C69(bool)
+    C70(bool)
+    C71(bool)
+    C72(bool)
+    C73(bool)
+    C74(bool)
+    C75(bool)
+    C76(bool)
+    C77(bool)
+    C78(bool)
+    C79(bool)
+    C80(bool)
+    C81(bool)
+    C82(bool)
+    C83(bool)
+    C84(bool)
+    C85(bool)
+    C86(bool)
+    C87(bool)
+    C88(bool)
+    C89(bool)
+    C90(bool)
+    C91(bool)
+    C92(bool)
+    C93(bool)
+    C94(bool)
+    C95(bool)
+    C96(bool)
+    C97(bool)
+    C98(bool)
+    C99(bool)
+    C100(bool)
+    C101(bool)
+    C102(bool)
+    C103(bool)
+    C104(bool)
+    C105(bool)
+    C106(bool)
+    C107(bool)
+    C108(bool)
+    C109(bool)
+    C110(bool)
+    C111(bool)
+    C112(bool)
+    C113(bool)
+    C114(bool)
+    C115(bool)
+    C116(bool)
+    C117(bool)
+    C118(bool)
+    C119(bool)
+    C120(bool)
+    C121(bool)
+    C122(bool)
+    C123(bool)
+    C124(bool)
+    C125(bool)
+    C126(bool)
+    C127(bool)
+    C128(bool)
+    C129(bool)
+}
+
+fn main() {
+    arena a(1024) {
+        var out: List[u8] = alloc_list(mut a, 512)
+        var row: Row = zeroed()
+        row.x129 = true
+        append_bytes(mut out, Pair{row: row, last: 9})
+        print(out.len)
+        var at: i64 = 0
+        let pair: Option[Pair] = read_bytes(out, mut at)
+        match pair {
+            Some(v) {
+                print(v.last)
+                print(v.row.x129 and not v.row.x128)
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+        append_bytes(mut out, Value.C129(true))
+        print(out.len)
+        let value: Option[Value] = read_bytes(out, mut at)
+        match value {
+            Some(v) {
+                append_bytes(mut out, v)
+                print(out[out.len - 5])
+                print(out[out.len - 1])
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+        out[131] = 130
+        at = 131
+        let bad: Option[Value] = read_bytes(out, mut at)
+        match bad {
+            Some(v) {
+                print("some")
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+    }
+}

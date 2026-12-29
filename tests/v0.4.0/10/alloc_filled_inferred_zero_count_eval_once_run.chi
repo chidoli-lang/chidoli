@@ -1,0 +1,17 @@
+// rule: 10.1, 10.2, 10.5
+// expect: run
+// stdout:
+// 9
+// 0
+// end
+fn make_val() -> i64 {
+    print(9)
+    return 9
+}
+
+fn main() {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 0, make_val())
+        print(xs.len)
+    }
+}

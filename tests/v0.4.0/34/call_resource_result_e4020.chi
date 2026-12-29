@@ -1,0 +1,16 @@
+// rule: 34.2, 34.7
+// expect: compile-error E4020 line 14 column 38
+
+resource File
+
+extern "open_it" fn c_open(path: ref str) -> Option[File]
+
+fn open_it(path: ref str) -> Option[File] {
+    return c_open(path)
+}
+
+fn main() {
+    arena storage(64) {
+        let x = attempt(mut storage, open_it("a.txt"))
+    }
+}

@@ -1,0 +1,8 @@
+// rule: 10.2, 13.3
+// expect: compile-error E3001 line 5 column 41
+fn main() {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 4, missing)
+        print(xs.len)
+    }
+}
