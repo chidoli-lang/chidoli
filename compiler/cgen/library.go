@@ -131,7 +131,12 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 					fmt.Fprintf(out, "    if (!chd_is_utf8(%s, %s)) return chd_unlock(-5);\n", param, length)
 					element = "const " + element
 				}
-				arg = fmt.Sprintf("{(%s *)(%s != NULL ? %s : (void *)chd_empty), %s}", element, param, param, length)
+				fallback := element
+				if readOnly && t.Kind() == check.SliceKind {
+					fallback = "const " + fallback
+				}
+				// Match the ABI pointer in the conditional, including for C11 arrays.
+				arg = fmt.Sprintf("{(%s *)(%s != NULL ? %s : (%s *)chd_empty), %s}", element, param, param, fallback, length)
 			case t.IsPoolStruct():
 				slot := rangeCheck(param, "1", 32+t.Size(), 0, 16, !readOnly)
 				fmt.Fprintf(out, "    if (!chd_check_world(%s, (const struct chd_world_head *)%s, &%s_type)) return chd_unlock(-7);\n",
