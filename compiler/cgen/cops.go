@@ -620,9 +620,9 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		if body == nil {
 			body = g.program.Body(d)
 		}
-		return g.userCall(g.functionNames(d.Name, body.UseNumber()), d.Params, body.Resolve, t, n, false)
+		return g.userCall(g.functionNames(d.Name, body.UseNumber()), d, body.Resolve, t, n, false)
 	case *ast.Extern:
-		return g.userCall(g.functionNames(d.Name, 0), d.Params, g.program.Resolve, t, n, true)
+		return g.userCall(g.functionNames(d.Name, 0), d.Head(), g.program.Resolve, t, n, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
@@ -963,9 +963,22 @@ func (g *generator) callArguments(names functionNames, parameters []ast.Member, 
 	return arg, shared
 }
 
-func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) check.Type, t check.Type, source *ast.Call, external bool) string {
+// Expand only after all arguments have been evaluated. Attempt helpers
+// also need the original pointer for snapshots and restoration.
+func (g *generator) bodyArguments(fn *ast.Function, arg string) string {
+	if arg == "" || !g.directParams(fn) {
+		return arg
+	}
+	fields := make([]string, len(fn.Params))
+	for i, p := range fn.Params {
+		fields[i] = "(" + arg + ")->" + user(p.Name.Text)
+	}
+	return strings.Join(fields, ", ")
+}
+
+func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func(ast.Type) check.Type, t check.Type, source *ast.Call, external bool) string {
 	at := source.Callee.Position
-	arg, shared := g.callArguments(names, parameters, resolve, source)
+	arg, shared := g.callArguments(names, fn.Params, resolve, source)
 	cost := names.cost
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", g.stopLine(at), at.Column)
@@ -982,7 +995,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		}
 		chargeCall(at, counter, cost, g.stopLine(at), at.Column, g.emit)
 	}
-	call := fmt.Sprintf("%s(%s)", names.symbol, arg)
+	call := fmt.Sprintf("%s(%s)", names.symbol, g.bodyArguments(fn, arg))
 	var r string
 	if t == (check.Type{}) {
 		g.emit(at, "%s;", call)

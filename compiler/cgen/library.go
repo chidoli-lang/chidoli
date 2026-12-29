@@ -92,7 +92,15 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
     if (!chd_started) return chd_unlock(-2);
 `)
 	var count int
-	var init, close strings.Builder
+	var close strings.Builder
+	var values []string
+	direct := g.directParams(fn)
+	addArgument := func(field, value string) {
+		if !direct {
+			value = "." + field + " = " + value
+		}
+		values = append(values, value)
+	}
 	var block string
 	ranges := 1 // Work block.
 	for _, p := range fn.Params {
@@ -136,7 +144,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 					fallback = "const " + fallback
 				}
 				// Match the ABI pointer in the conditional, including for C11 arrays.
-				arg = fmt.Sprintf("{(%s *)(%s != NULL ? %s : (%s *)chd_empty), %s}", element, param, param, fallback, length)
+				arg = fmt.Sprintf("(%s){(%s *)(%s != NULL ? %s : (%s *)chd_empty), %s}", g.cType(t), element, param, param, fallback, length)
 			case t.IsPoolStruct():
 				slot := rangeCheck(param, "1", 32+t.Size(), 0, 16, !readOnly)
 				fmt.Fprintf(out, "    if (!chd_check_world(%s, (const struct chd_world_head *)%s, &%s_type)) return chd_unlock(-7);\n",
@@ -151,7 +159,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 				rangeCheck(param, "1", t.Size(), 0, t.Align(), !readOnly)
 			}
 		}
-		fmt.Fprintf(&init, "        .%s = %s,\n", user(p.Name.Text), arg)
+		addArgument(user(p.Name.Text), arg)
 	}
 	if fn.Result != nil {
 		size, align := result.Size(), result.Align()
@@ -173,11 +181,13 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 		fmt.Fprintf(out, "    %s *world = (void *)((unsigned char *)%s + 32);\n", g.cType(result), block)
 		fmt.Fprintf(out, "    chd_arena chd_storage = {(uint8_t *)%s + %d, %s_len_ - %d, 0};\n",
 			block, 32+result.Size(), block, 32+result.Size())
-		init.WriteString("        .chd_world_result = world,\n")
+		addArgument("chd_world_result", "world")
 	}
-	args := ""
-	if len(fn.Params) != 0 {
-		fmt.Fprintf(out, "    const %s args = {\n%s    };\n", names.params, init.String())
+	var args string
+	if direct {
+		args = strings.Join(values, ", ")
+	} else {
+		fmt.Fprintf(out, "    const %s args = {\n        %s,\n    };\n", names.params, strings.Join(values, ",\n        "))
 		args = "&args"
 	}
 	switch {

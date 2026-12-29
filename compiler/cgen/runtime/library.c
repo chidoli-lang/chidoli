@@ -4,7 +4,8 @@ static bool chd_started;
 static alignas(16) unsigned char chd_empty[16];
 static uint8_t *chd_work;
 static int64_t chd_work_size;
-static jmp_buf chd_export_jump;
+// Keep _setjmp performance independent of the surrounding globals' layout.
+static alignas(128) jmp_buf chd_export_jump;
 static int32_t chd_export_status;
 
 static _Noreturn void chd_abort_export(int32_t status) {
@@ -32,7 +33,9 @@ _Static_assert(sizeof(struct chd_world_head) == 32, "world head layout");
 
 typedef struct { uintptr_t start, end; bool writable; } chd_range;
 
-static int32_t chd_check_range(chd_range *out, const void *p, int64_t count,
+// Inline even at the low library threshold so the checks see constant bounds.
+static inline __attribute__((always_inline)) int32_t chd_check_range(
+        chd_range *out, const void *p, int64_t count,
         uintptr_t size, uintptr_t minimum, uintptr_t alignment, bool writable) {
     uintptr_t start = (uintptr_t)p;
     if (count < 0 || (uint64_t)count > CHD_ARENA_BUDGET / size)
@@ -46,7 +49,9 @@ static int32_t chd_check_range(chd_range *out, const void *p, int64_t count,
     return 0;
 }
 
-static bool chd_check_world(chd_range *range, const struct chd_world_head *head,
+__attribute__((unused))
+static inline __attribute__((always_inline)) bool chd_check_world(
+        chd_range *range, const struct chd_world_head *head,
         const void *type) {
     if (head->open != 1 || head->type != (uintptr_t)type || head->address != range->start)
         return false;
@@ -58,7 +63,8 @@ static bool chd_check_world(chd_range *range, const struct chd_world_head *head,
     return true;
 }
 
-static bool chd_disjoint(const chd_range *ranges, size_t count) {
+__attribute__((unused))
+static inline __attribute__((always_inline)) bool chd_disjoint(const chd_range *ranges, size_t count) {
     for (size_t i = 0; i < count; ++i) {
         chd_range a = ranges[i];
         if (a.start == a.end) continue;
