@@ -212,6 +212,12 @@ type stackUsage struct {
 	err         error
 }
 
+const (
+	libraryStart      = "chd_library_start"
+	globalInit        = "chd_init_globals"
+	startAndFillLimit = 48 << 10
+)
+
 func checkStackReports(frames cgen.StackFrames, source string, paths ...string) ([]stackFrameFailure, error) {
 	usage := make(map[string]stackUsage)
 	for _, path := range paths {
@@ -241,6 +247,11 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	for name := range frames.HelperFrames {
 		add(name, false)
 	}
+	if frames.Library {
+		if err := checkConstantFrames(frames.Fillers, usage); err != nil {
+			failures = append(failures, stackFrameFailure{libraryStart, err, false})
+		}
+	}
 	slices.SortFunc(failures, func(a, b stackFrameFailure) int {
 		if a.name == b.name {
 			return strings.Compare(a.err.Error(), b.err.Error())
@@ -250,12 +261,39 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	return failures, nil
 }
 
+// 35.10. Definitions follow their callees. A missing report contributes
+// zero but still passes on the longest chain below it. The start also
+// has its separate 16 KiB check through ExportFrames.
+func checkConstantFrames(fillers []cgen.ConstantFiller, usage map[string]stackUsage) error {
+	longest := make(map[string]int64, len(fillers))
+	for _, f := range fillers {
+		u := usage[f.Name]
+		if u.err != nil {
+			return u.err
+		}
+		var below int64
+		for _, name := range f.Calls {
+			below = max(below, longest[name])
+		}
+		longest[f.Name] = u.total + below
+	}
+	start, fills := usage[libraryStart].total, longest[globalInit]
+	if start+fills > startAndFillLimit {
+		return fmt.Errorf("C stack frames for %s and constant fillers exceed their limit (%d + %d bytes, limit %d)", libraryStart, start, fills, startAndFillLimit)
+	}
+	return nil
+}
+
 func checkStackReport(path, source string, frames cgen.StackFrames, usage map[string]stackUsage) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	fillers := make(map[string]bool, len(frames.Fillers))
+	for _, f := range frames.Fillers {
+		fillers[f.Name] = true
+	}
 	lines := bufio.NewScanner(file)
 	if strings.ContainsAny(source, "\t\n") {
 		lines.Split(stackReportLines(source))
@@ -285,7 +323,8 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		if copy && suffix == "" || !checked && !helper && !frames.Runtime[name] {
 			return fmt.Errorf("unknown C stack usage symbol %s", symbol)
 		}
-		if !checked && !helper {
+		filler := fillers[name]
+		if !filler && !checked && !helper {
 			continue
 		}
 		if len(fields) != 3 {
@@ -300,6 +339,8 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		u.seen = true
 		limit := 4 * cost
 		switch {
+		case filler:
+			limit = startAndFillLimit
 		case helper:
 			limit = 4 << 10
 			if frames.Library && frames.ColumnFrames[name] {
@@ -311,7 +352,7 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if cost > 0 || helper || frames.ExportFrames[name] {
+			if cost > 0 || helper || frames.ExportFrames[name] || filler {
 				// Compare before adding so oversized reports cannot overflow.
 				if size > limit-u.total-16 {
 					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)
