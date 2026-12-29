@@ -742,12 +742,14 @@ int main(void) {
     int32_t d2 = ty_div(10, 2, &q);
     printf("%d %" PRId64 " %d %" PRId64 "\n", (int)d1, q_after_stop, (int)d2, q);
 
-    // Print f64 and real clock_ns without --virtual-clock (35.4, 35.8).
+    // Print f64 and real clock_ns without --virtual-clock (35.4, 35.8, 10.4).
     fflush(stdout);
     rc1 = ty_print_f64(1.5);
-    int64_t now = -1;
-    rc2 = ty_clock(&now);
-    printf("%d %d %d\n", (int)rc1, (int)rc2, now >= 0);
+    int64_t t1 = 0, t2 = 0;
+    rc2 = ty_clock(&t1);
+    rc3 = ty_clock(&t2);
+    printf("%d %d %d %d\n", (int)rc1, (int)rc2, (int)rc3,
+           t2 >= t1 && !(t1 == 0 && t2 == 1000));
 
     free(b2);
     free(b1);
@@ -766,7 +768,7 @@ int main(void) {
 			"0 690880\n" +
 			"102 777 0 5\n" +
 			"1.5\n" +
-			"0 0 1\n",
+			"0 0 0 1\n",
 		wantStops: []expectedError{
 			{code: "R0102", line: 101, column: 14},
 		},
@@ -893,7 +895,7 @@ int32_t ext_reenter(int32_t mode) {
 
 int main(void) {
     // 16-aligned buffers.
-    void *work_buf = malloc(128);
+    void *work_buf = calloc(1, 128);
     void *blk = malloc(256);
     void *zero_blk = calloc(1, 256);
     if (!work_buf || !blk || !zero_blk) {
@@ -1184,7 +1186,7 @@ int main(void) {
 				wantDefined: []string{
 					"ar_start", "ar_zero_pool", "ar_single", "ar_nested",
 					"ar_seq", "ar_tick", "ar_open", "ar_insert",
-					"ar_has_other_handle",
+					"ar_has_other_handle", "ar_touch",
 				},
 				chiSrc: `struct Box {
     items: Pool[i64]
@@ -1243,6 +1245,12 @@ export "ar_has_other_handle" fn has_other_handle(target: ref Box, source: ref Bo
         }
     }
 }
+
+export "ar_touch" fn touch(buf: mut []u8) {
+    if buf.len > 0 {
+        buf[0] = 1
+    }
+}
 `,
 				handHeader: `#ifndef CHIDOLI_HEADER_ar_start
 #define CHIDOLI_HEADER_ar_start
@@ -1258,6 +1266,7 @@ int32_t ar_tick(int64_t *result_);
 int32_t ar_open(void *mem, int64_t mem_len_, int64_t cap, struct Box **result_);
 int32_t ar_insert(struct Box *b, int64_t v, int64_t *result_);
 int32_t ar_has_other_handle(const struct Box *target, const struct Box *source, int64_t *result_);
+int32_t ar_touch(uint8_t *buf, int64_t buf_len_);
 #endif
 `,
 			},
@@ -1268,8 +1277,8 @@ int32_t ar_has_other_handle(const struct Box *target, const struct Box *source, 
 #include <stdlib.h>
 
 int main(void) {
-    void *work1 = malloc(64);
-    void *work2 = malloc(64);
+    void *work1 = calloc(1, 64);
+    void *work2 = calloc(1, 64);
     void *b1 = malloc(256);
     void *b2 = malloc(256);
     void *b3 = malloc(256);
@@ -1318,13 +1327,16 @@ int main(void) {
     printf("refused_start: %d %d %d\n", (int)a[0], (int)a[1], (int)a[2]);
     printf("box1_val: %" PRId64 "\n", r);
 
-    // Second start replaces work block; box1 stays open; clock and pool ids go on.
+    // Second start replaces work block (address and length); box1 stays open; clock and pool ids go on.
     a[0] = ar_start(work2, 64, 1048576);
     a[1] = ar_single(64, &r);
-    a[2] = ar_tick(&t1);
-    printf("start2: %d %d %d %" PRId64 "\n", (int)a[0], (int)a[1], (int)a[2], t1);
+    a[2] = ar_touch((uint8_t *)work2, 1);
+    a[3] = ar_touch((uint8_t *)work1, 1);
+    a[4] = ar_tick(&t1);
+    printf("start2: %d %d %d %d %d %" PRId64 "\n",
+           (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], t1);
 
-    int64_t match12 = -1, own2 = -1, match13 = -1, own3 = -1;
+    int64_t match12 = -1, own2 = -1, match13 = -1, match23 = -1, own3 = -1;
     a[0] = ar_open(b2, 256, 2, &box2);
     a[1] = ar_insert(box2, 84, &r);
     a[2] = ar_has_other_handle(box2, box1, &match12);
@@ -1338,10 +1350,11 @@ int main(void) {
     a[2] = ar_open(b3, 256, 2, &box3);
     a[3] = ar_insert(box3, 96, &r);
     a[4] = ar_has_other_handle(box3, box1, &match13);
-    a[5] = ar_has_other_handle(box3, box3, &own3);
-    printf("after_stop: %d %d %" PRId64 " %d %d %d %" PRId64 " %d %" PRId64 "\n",
+    a[5] = ar_has_other_handle(box3, box2, &match23);
+    a[6] = ar_has_other_handle(box3, box3, &own3);
+    printf("after_stop: %d %d %" PRId64 " %d %d %d %" PRId64 " %d %" PRId64 " %d %" PRId64 "\n",
            (int)a[0], (int)a[1], t2, (int)a[2], (int)a[3],
-           (int)a[4], match13, (int)a[5], own3);
+           (int)a[4], match13, (int)a[5], match23, (int)a[6], own3);
 
     free(b3);
     free(b2);
@@ -1358,9 +1371,9 @@ int main(void) {
 			"open1: 0 1 0 0 0\n" +
 			"refused_start: -8 502 0\n" +
 			"box1_val: 42\n" +
-			"start2: 0 0 0 1000\n" +
+			"start2: 0 0 -6 0 0 1000\n" +
 			"pool_ids: 0 0 0 0 0 84\n" +
-			"after_stop: 502 0 2000 0 0 0 0 0 96\n",
+			"after_stop: 502 0 2000 0 0 0 0 0 0 0 96\n",
 		wantStops: []expectedError{
 			{code: "R0502", line: 16, column: 5},
 			{code: "R0502", line: 16, column: 5},
@@ -1869,7 +1882,7 @@ int main(void) {
 				buildArgs:      []string{"--virtual-clock"},
 				wantDefined:    []string{"liba_start", "liba_open", "liba_tick", "liba_read", "liba_call_ext"},
 				allowedExterns: []string{"bridge_cb"},
-				chiSrc: `struct WorldA {
+				chiSrc: `struct World {
     p: Pool[i64]
     val: i64
 }
@@ -1882,15 +1895,15 @@ fn helper(x: i64) -> i64 {
 
 export "liba_start"
 
-export "liba_open" fn open_a(mem: mut Arena, cap: i64, val: i64) -> WorldA {
-    return WorldA{p: alloc_pool(mut mem, cap), val: helper(val)}
+export "liba_open" fn open_a(mem: mut Arena, cap: i64, val: i64) -> World {
+    return World{p: alloc_pool(mut mem, cap), val: helper(val)}
 }
 
 export "liba_tick" fn tick_a() -> i64 {
     return clock_ns()
 }
 
-export "liba_read" fn read_a(w: ref WorldA) -> i64 {
+export "liba_read" fn read_a(w: ref World) -> i64 {
     return w.val
 }
 
@@ -1902,12 +1915,12 @@ export "liba_call_ext" fn call_ext() -> i32 {
 #define CHIDOLI_HEADER_liba_start
 #include <stdbool.h>
 #include <stdint.h>
-struct WorldA;
+struct World;
 int32_t bridge_cb(void);
 int32_t liba_start(void *memory, int64_t memory_len_, int64_t stack);
-int32_t liba_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, struct WorldA **result_);
+int32_t liba_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, struct World **result_);
 int32_t liba_tick(int64_t *result_);
-int32_t liba_read(const struct WorldA *w, int64_t *result_);
+int32_t liba_read(const struct World *w, int64_t *result_);
 int32_t liba_call_ext(int32_t *result_);
 #endif
 `,
@@ -1917,7 +1930,7 @@ int32_t liba_call_ext(int32_t *result_);
 				headerName:  "libb.h",
 				buildArgs:   []string{"--virtual-clock"},
 				wantDefined: []string{"libb_start", "libb_open", "libb_tick", "libb_read", "libb_stop"},
-				chiSrc: `struct WorldB {
+				chiSrc: `struct World {
     p: Pool[i64]
     val: i64
 }
@@ -1928,19 +1941,19 @@ fn helper(x: i64) -> i64 {
 
 export "libb_start"
 
-export "libb_open" fn open_b(mem: mut Arena, cap: i64, val: i64) -> WorldB {
-    return WorldB{p: alloc_pool(mut mem, cap), val: helper(val)}
+export "libb_open" fn open_b(mem: mut Arena, cap: i64, val: i64) -> World {
+    return World{p: alloc_pool(mut mem, cap), val: helper(val)}
 }
 
 export "libb_tick" fn tick_b() -> i64 {
     return clock_ns()
 }
 
-export "libb_read" fn read_b(w: ref WorldB) -> i64 {
+export "libb_read" fn read_b(w: ref World) -> i64 {
     return w.val
 }
 
-export "libb_stop" fn stop_b(w: mut WorldB) -> i64 {
+export "libb_stop" fn stop_b(w: mut World) -> i64 {
     assert(false)
     return w.val
 }
@@ -1949,12 +1962,12 @@ export "libb_stop" fn stop_b(w: mut WorldB) -> i64 {
 #define CHIDOLI_HEADER_libb_start
 #include <stdbool.h>
 #include <stdint.h>
-struct WorldB;
+struct World;
 int32_t libb_start(void *memory, int64_t memory_len_, int64_t stack);
-int32_t libb_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, struct WorldB **result_);
+int32_t libb_open(void *mem, int64_t mem_len_, int64_t cap, int64_t val, struct World **result_);
 int32_t libb_tick(int64_t *result_);
-int32_t libb_read(const struct WorldB *w, int64_t *result_);
-int32_t libb_stop(struct WorldB *w, int64_t *result_);
+int32_t libb_read(const struct World *w, int64_t *result_);
+int32_t libb_stop(struct World *w, int64_t *result_);
 #endif
 `,
 			},
@@ -1995,8 +2008,8 @@ int main(void) {
     r[2] = libb_start(NULL, 0, 1048576);
     printf("starts: %d %d %d\n", (int)r[0], (int)r[1], (int)r[2]);
 
-    struct WorldA *wa = NULL;
-    struct WorldB *wb = NULL;
+    struct World *wa = NULL;
+    struct World *wb = NULL;
     int64_t va = 0, vb = 0;
     r[0] = liba_open(ba, 256, 1, 10, &wa);
     r[1] = libb_open(bb, 256, 1, 20, &wb);
@@ -2005,9 +2018,9 @@ int main(void) {
     printf("open: %d %d %d %" PRId64 " %d %" PRId64 "\n",
            (int)r[0], (int)r[1], (int)r[2], va, (int)r[3], vb);
 
-    // World of another library -> -7 (35.7).
-    r[0] = liba_read((const struct WorldA *)wb, &va);
-    r[1] = libb_read((const struct WorldB *)wa, &vb);
+    // World of another library with the same type name and fields -> -7 (35.7, 35.10).
+    r[0] = liba_read(wb, &va);
+    r[1] = libb_read(wa, &vb);
     printf("cross_world: %d %d\n", (int)r[0], (int)r[1]);
 
     // Independent virtual clocks (35.6).
