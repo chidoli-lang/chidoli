@@ -120,7 +120,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Repetitions per place: %d (%d code places: +0, +16, +32, +48 bytes; %d runs per version, the first rotating across places)\n",
 		runs, numPlaces, runs*numPlaces)
-	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, particles_lanes, sprites, maps, saves, bytes, and attempts use arenas (strings are not yet measured)\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, particles_lanes, sprites, maps, saves, bytes, attempts, and calls use arenas or blocks (strings are not yet measured)\n")
 }
 
 func printReport(w io.Writer, cc string, runs int, results []workloadResult) error {
@@ -162,10 +162,10 @@ func printReport(w io.Writer, cc string, runs int, results []workloadResult) err
 		chiFig := r.stats[0].figure
 		rChk := chiFig / r.stats[1].figure
 		rUnc := chiFig / r.stats[2].figure
-		fmt.Fprintf(&buf, "| %s | %s | %.2fx | %s | %s | %.2fx | %s |\n",
+		fmt.Fprintf(&buf, "| %s | %s | %s | %s | %s | %s | %s |\n",
 			r.spec.name,
-			fmtMedian(rChk, r.spec.targetChecked), r.spec.targetChecked, ratioStatus(rChk, r.spec.targetChecked),
-			fmtMedian(rUnc, r.spec.targetUnchecked), r.spec.targetUnchecked, ratioStatus(rUnc, r.spec.targetUnchecked))
+			fmtMedian(rChk, r.spec.targetChecked), fmtTarget(r.spec.targetChecked), ratioStatus(rChk, r.spec.targetChecked),
+			fmtMedian(rUnc, r.spec.targetUnchecked), fmtTarget(r.spec.targetUnchecked), ratioStatus(rUnc, r.spec.targetUnchecked))
 	}
 	fmt.Fprintln(&buf, "\nSingle-run status is informational only; run with `-accept` for the binding D19 five-run median decision.")
 	_, err := buf.WriteTo(w)
@@ -188,7 +188,17 @@ func fmtPlaceSpread(m [numPlaces]float64) string {
 	return fmt.Sprintf("%.3fx", maxM/minM)
 }
 
+func fmtTarget(target float64) string {
+	if target <= 0 {
+		return "none"
+	}
+	return fmt.Sprintf("%.2fx", target)
+}
+
 func ratioStatus(ratio, target float64) string {
+	if target <= 0 {
+		return "recorded"
+	}
 	if ratio <= target {
 		return "met"
 	}

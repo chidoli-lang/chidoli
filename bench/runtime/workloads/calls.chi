@@ -1,0 +1,127 @@
+struct Unit {
+    id: i64
+    value: i64
+    weight: i64
+}
+
+struct World {
+    units: Pool[Unit]
+    handles: [32]Option[Handle[Unit]]
+    total: i64
+    tick: i64
+}
+
+export "calls_start"
+
+export "calls_open" fn open_world(storage: mut Arena, cap: i64) -> World {
+    return World{
+        units: alloc_pool(mut storage, cap),
+        handles: filled(None),
+        total: 0,
+        tick: 0,
+    }
+}
+
+export "calls_seed" fn seed_world(world: mut World, seed: i64) {
+    for i in 0..32 {
+        let u = Unit{
+            id: i,
+            value: wrapping_add(seed, i * 7 + 3),
+            weight: (i & 7) + 1,
+        }
+        let h = insert(mut world.units, u)
+        world.handles[i] = Some(h)
+    }
+    world.total = seed
+    world.tick = 0
+}
+
+export "calls_step" fn step_world(world: mut World, delta: i64, idx: i64) {
+    let i0 = idx & 31
+    let i1 = wrapping_add(idx, 7) & 31
+    var added: i64 = 0
+    match world.handles[i0] {
+        Some(h) {
+            match get(world.units, h) {
+                Some(u) {
+                    let nv = wrapping_add(u.value, delta)
+                    let ok = set(mut world.units, h, Unit{id: u.id, value: nv, weight: u.weight})
+                    added = wrapping_add(added, nv)
+                }
+                None {}
+            }
+        }
+        None {}
+    }
+    match world.handles[i1] {
+        Some(h) {
+            match get(world.units, h) {
+                Some(u) {
+                    let nv = wrapping_add(u.value, u.weight)
+                    let ok = set(mut world.units, h, Unit{id: u.id, value: nv, weight: u.weight})
+                    added = wrapping_add(added, nv)
+                }
+                None {}
+            }
+        }
+        None {}
+    }
+    world.total = wrapping_add(world.total, added)
+    world.tick += 1
+}
+
+export "calls_read" fn read_world(world: ref World, idx: i64) -> i64 {
+    let i0 = idx & 31
+    var v: i64 = world.total
+    match world.handles[i0] {
+        Some(h) {
+            match get(world.units, h) {
+                Some(u) {
+                    v = wrapping_add(v, u.value)
+                }
+                None {}
+            }
+        }
+        None {}
+    }
+    return wrapping_add(v, world.tick)
+}
+
+export "calls_mix" fn mix_slices(src: ref []i64, dst: mut []i64, factor: i64) -> i64 {
+    var n = src.len
+    if dst.len < n {
+        n = dst.len
+    }
+    var sum: i64 = 0
+    for i in 0..n {
+        let v = wrapping_add(dst[i], wrapping_mul(src[i], factor))
+        dst[i] = v
+        sum = wrapping_add(sum, v)
+    }
+    return sum
+}
+
+export "calls_accum" fn accum_nums(a: mut i64, b: mut i64, delta: i64) {
+    a = wrapping_add(a, delta)
+    b = wrapping_add(b, a)
+}
+
+export "calls_digest" fn digest_world(world: ref World) -> i64 {
+    var h: i64 = wrapping_add(world.total, world.tick)
+    for i in 0..32 {
+        match world.handles[i] {
+            Some(handle) {
+                match get(world.units, handle) {
+                    Some(u) {
+                        h = wrapping_mul(wrapping_add(h, u.id), 6364136223846793005)
+                        h = wrapping_mul(wrapping_add(h, u.value), 6364136223846793005)
+                        h = wrapping_mul(wrapping_add(h, u.weight), 6364136223846793005)
+                    }
+                    None {}
+                }
+            }
+            None {}
+        }
+    }
+    return h
+}

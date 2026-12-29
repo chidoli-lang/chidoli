@@ -447,6 +447,7 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 		{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 		{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 		{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "calls", count: 32000, warmup: 50, measured: 1000, hostFile: "calls_host.c", libSymbol: "calls_step"},
 	}
 	if len(defaultWorkloads) != len(want) {
 		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))
@@ -459,6 +460,21 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 			if _, err := workloadFS.ReadFile("workloads/" + w.linkFile); err != nil {
 				t.Errorf("%s: read linkFile %s: %v", w.name, w.linkFile, err)
 			}
+		}
+		if w.hostFile != "" {
+			raw, err := workloadFS.ReadFile("workloads/" + w.hostFile)
+			if err != nil {
+				t.Errorf("%s: read hostFile %s: %v", w.name, w.hostFile, err)
+			} else if _, err := patchSource(raw, true, 64, 2, 5); err != nil {
+				t.Errorf("patchSource(%s): %v", w.hostFile, err)
+			}
+			for _, suffix := range []string{".chi", "_checked.c", "_unchecked.c"} {
+				path := "workloads/" + w.name + suffix
+				if _, err := workloadFS.ReadFile(path); err != nil {
+					t.Errorf("read %s: %v", path, err)
+				}
+			}
+			continue
 		}
 		for _, f := range []struct {
 			suffix string

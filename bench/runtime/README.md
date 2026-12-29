@@ -26,7 +26,12 @@ and 96–104 used shot slots (12 bytes each), and 44–52 live enemy rows
 (32 bytes each) and 88–104 live shot rows (40 bytes each). The default run
 copies 6,912–7,808 bytes per save. A restore copies back the used slots and
 live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists and a
-360,000-byte buffer across ten encode and decode passes per frame.
+360,000-byte buffer across ten encode and decode passes per frame. `calls` measures
+v0.4.0 calls from C into a library (`chidoli build --library`): a shared C host
+holds two worlds (each with a 32-element pool and handles that C never sees) and
+calls exported functions in turn (6 calls per step: `mut` world and numbers, `ref`
+world with result, 8-element `ref` and `mut` slices, and `mut` numbers). It does
+not measure a call that stops, opening a world, or two threads.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -46,6 +51,7 @@ live rows, and restores the world fields. `bytes` reuses two 400,000-byte lists 
 | `saves` | Steps over a two-pool `World` (capacity 64 enemies and 128 shots) with random insert and remove counts, a save per step, periodic restores and lookups of handles kept across them | 800 | 1.05x | 1.50x |
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
 | `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | 1.05x | 1.50x |
+| `calls` | C host calling exported library functions across two worlds (32-element pools with hidden handles), mixing `mut`/`ref` worlds, 8-element `ref`/`mut` slices, and `mut` numbers (does not measure stops, opening a world, or two threads) | 32,000 | none | none |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -56,7 +62,7 @@ cannot be compared across the v0.1.0 length-0 guard change, which changed its
 inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
+workload that has a target (`calls` has no target yet and is recorded only). The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
@@ -69,7 +75,8 @@ version is built at four shifts (+0, +16, +32, +48 bytes) via a `-include`
 assembly pad (directly for C, via a `CC` wrapper for `chidoli build`). The
 symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
-fails (exit `2`). On ELF, the first function after the pad is checked instead
+fails (exit `2`). For `calls`, both the host object (`calls_host.c`, `bench_main`)
+and the library object (`calls_step`) get separate pads and both are checked. On ELF, the first function after the pad is checked instead
 (GCC aligns loops itself so they keep the same place). `-runs N` sets
 repetitions per place (default `1`, 1 to 1000; `-accept` uses `3`, so that one disturbed
 run does not move a median); each visits all four places and rotates which
@@ -106,6 +113,7 @@ source or section 30 changes, compare the two again:
 | `saves` | `save` and `restore` index (R0201) and pool-id (R0510) checks, plus the empty-place check (R0509) on `restore`; `insert` generation and capacity checks (R0506); handle tests and bounds of `handle_at` and row access; zero checks of remainders by live row counts; overflow of updates to `score`, `frame`, `hp`, `mood`, `life`, `kept`, `ops`, and of `world.frame - back`; `f32` → `i64` checks in the restore digest | `% 60`, `% 3`, `% 16`, `% 35`, `/ 16` (2, 3); churn counts, bounded row index arithmetic and conversions (1, 5); constant shifts and `r >> u32(k)` (4) |
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
 | `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
+| `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (1) |
 
 ## Differences between Chidoli and C baselines
 
@@ -138,4 +146,9 @@ sections 14.7 and 14.9 not replicated in C:
   with `_setjmp` in a `noinline` function (34.9). The step opens no arena, so
   `chd_open` and `chd_top` are not kept; none stops when timed, so a caught
   stop has no number and no line.
+- In `calls`, all three versions link the same `calls_host.c` (including the
+  header from `chidoli check --c-header`) with a separately compiled library
+  object (`chidoli build --library` or `-c`), so the compiler sees no body
+  across the call. Checked C does the 35.7 checks and `_setjmp` in each export
+  and keeps each body `noinline` (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
