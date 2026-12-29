@@ -10,21 +10,21 @@ fixed before implementation.
 | --- | --- | --- | --- | --- |
 | Value types | Primitives, value structs, fixed-size arrays, `Handle` | Implicit if it contains no array, explicit (`copy`) if it does | Yes | Yes |
 | View types | Slices, lists, maps (v0.0.6), saves (v0.2.0), string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
-| Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | Only to C (v0.4.0) |
+| Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | Only a struct with pools, to C (v0.4.0) |
 | Resource types (v0.0.6) | `resource File`, `Option[File]`, `Result[File, E]` | No, only moved | No | Yes |
 
 There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
 
-Managed types are created where they are declared and never returned to a
-Chidoli function. In v0.0.3 the only one is `Arena`, created with its size by an
+Managed types are created where they are declared and never returned from a
+function, but for the opening functions below. In v0.0.3 the only one is `Arena`, created with its size by an
 `arena` block. A function gets an arena only through a `mut` parameter, which
 lets it change a value the caller has already initialized: a call never
 initializes its argument (8.1 of v0.0.3). From v0.0.4 a function gets a pool,
 or a struct that holds one, as `ref` or `mut`.
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
 itself a managed type: made only as the whole initializer of a declaration (or,
-since v0.4.0, in the `return` of an exported function, which only C calls and
+since v0.4.0, in the `return` of an opening function, which only C can call and
 which makes it in memory that C gives: 35.3, D37), by
 a struct literal whose pool fields are `alloc_pool` calls, and never assigned
 afterwards, as a pool is not. Neither is ever an element, a payload of a union,
@@ -147,7 +147,8 @@ arena frame(65536) {
 Allocation mutates the arena, so the call site writes `mut`. The same applies
 to `set` on a pool.
 
-1. Arenas are created only by blocks. Copying, moving and returning them is
+1. Arenas are created only by blocks; the one of an opening function is memory
+   of C (35.3). Copying, moving and returning them is
    forbidden; they are only passed downstream with `mut`.
 2. Each scope has an integer depth. A view allocated from an arena at depth D
    cannot be assigned to a variable in a scope shallower than D.
@@ -157,10 +158,11 @@ to `set` on a pool.
    The relative lifetimes of parameters are unknown, so moving a view derived
    from one parameter into another parameter is rejected.
 4. An `arena` block is a statement and has no value. The return value of a
-   function must be a value type or, from v0.0.6, a resource type.
+   function must be a value type or, from v0.0.6, a resource type; that of an
+   opening function is a struct with pools (35.3).
 5. Early arenas have fixed capacity and never relocate allocated data. Manual
    reset is not exposed.
-6. Running out of capacity stops the program. If the allocation size
+6. Running out of capacity is a stop ([runtime.md](runtime.md)). If the allocation size
    computation overflows, it fails before allocating.
 7. There is no allocation function that returns uninitialized memory. Slices
    come only from `alloc_zeroed` and `alloc_filled` (with an initial value);
@@ -178,7 +180,7 @@ fix it.
 
 There is a built-in list that elements can be appended to. Its capacity is
 fixed at allocation and only its length changes. Appending beyond capacity
-stops the program. Since it never relocates, it follows the same rules as
+is a stop. Since it never relocates, it follows the same rules as
 views. It is meant for this frame's collision list, command buffers and
 similar.
 
@@ -209,7 +211,7 @@ a sample starts its design, and D2 what form it takes.
 Integer arithmetic checks for overflow by default. Wrapping, saturating and
 checked arithmetic are explicit functions.
 
-The program stops on: out-of-range addition, subtraction, multiplication and
+A stop is raised by: out-of-range addition, subtraction, multiplication and
 negation; division by zero; division and remainder of the minimum value by
 -1; shifts by the bit width or more; out-of-range integer conversions; and
 conversion of NaN, infinity or out-of-range floating-point values to

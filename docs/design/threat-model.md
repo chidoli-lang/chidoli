@@ -36,7 +36,7 @@ assuming that everything in 1.2 is correct:
   passed as `mut` or given away with `move` is used nowhere else in the same
   statement, nor any place that overlaps it, its own indices included (8.7,
   26.4; [safety.md](safety.md)). The one exception: the `alloc_pool` calls of a
-  declaration that makes a struct of pools may name the same arena.
+  declaration, or a `return` of 35.3, that makes a struct of pools may name the same arena.
 - **No value is read before it has one** (section 8).
 - **A handle finds its own element or none.** `get`, `set` and `remove` check its
   pool and slot, that the slot holds an element, and its generation, and give
@@ -130,12 +130,18 @@ second implementation that the tests compare the compiler with.
 
 ### 1.4 Libraries that C calls
 
-For a library (35), 1.1 holds in each call if the C program keeps to 35.9. Each call checks
-what it can (35.7: lengths, alignment, text, overlaps, whether a world is open and is
-of this library) and refuses with a number, before anything changes. A stop that no
-attempt catches ends the call, not the process, and closes the worlds passed as `mut`
-(35.8). Nothing checks that the memory is valid and long enough, that no other thread
-uses it meanwhile, or that the stack is as large as C said.
+While C keeps to 35.9, 1.1 holds in a call too, but as 35 says: the start sets the stack
+budget (35.6), the blocks of worlds are outside the 1 GiB of the arenas (35.3), and
+the interpreter is not called from C. A call checks what it can (35.7) and refuses
+before anything changes. An uncaught stop, or output that fails, also in an attempt,
+ends the call, not the process, and closes the worlds passed as `mut`. Other `mut`
+arguments keep what was written; signals can still end the process (35.8).
+
+Nothing checks the rest of 35.9: that memory is valid, large enough and of its type;
+that a block is used by its world alone and never copied; that during a call nobody
+else changes what is `ref` or uses what is `mut`, a block or the result; that the stack is as large
+as C said, with room for callbacks and handlers; that callbacks return; and the
+floating-point environment.
 
 ## 2. The compiler and its tools
 
@@ -149,7 +155,7 @@ uses it meanwhile, or that the stack is as large as C said.
   `run` has built the program, it exits as the program does, which may run
   forever, or with code 2 if the file of `--record` cannot be created or
   emptied after the build (18.1) or the program cannot be started.
-- **Files are written only where the user said:** the executable (`-o`, or
+- **Files are written only where the user said:** the executable or object file (35.4) (`-o`, or
   the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`,
   never the modules it imports; the file of `--record`; a temporary directory of
   `run`, and the copy of a record that a replay reads (18.1); and the results

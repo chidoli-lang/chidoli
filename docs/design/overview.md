@@ -88,7 +88,7 @@ the attempted function itself returns `Err` or `None`, or the attempt catches a
 stop, what the function got as `mut` is put back and the program goes on (34.4;
 34.5 says what stays, such as output). And the core must be callable from the system around it: since
 v0.4.0 a C program can call the functions that a library of Chidoli exports,
-and keeps its state from call to call (section 35).
+and can keep a world between calls while it is open (section 35).
 
 ## Further reading
 

@@ -8,7 +8,8 @@ bounds, overflow, out of capacity, failed assertions) are stops. A stop
 ends the program (11.1). Since v0.3.0, one that can be caught ends the
 innermost active attempt instead, if there is one (34.3–34.6). Since v0.4.0, one
 that no attempt catches in a call from C ends that call and not the process: C
-gets its number, and every world passed as `mut` is closed (35.7, 35.8, D37).
+gets its number, and every world passed as `mut` is closed. Output that fails does
+the same, also in an attempt. Other `mut` arguments keep what was written (35.8, D37).
 
 ### Typing of `?`
 
@@ -97,14 +98,15 @@ A handle is a pool id, index and generation, 32 bits each, 12 bytes in
 total. The pool id prevents silently returning an element of a different pool
 of the same type (for example idle enemies and active enemies). Compressing to
 8 bytes is asked again when D34 says so. Pool ids are issued by an
-internal runtime counter and never reused; this counter is the one exception
-to the ban on global mutable state.
+internal runtime counter and never reused in the program, or in one library in a
+process. The program sees no global mutable state; the runtime keeps this counter
+and, in a library, the virtual clock and what the start set (35.6).
 
 Pool ids start at 1, and 0 is always invalid. An all-zero handle always fails
 to resolve, so types containing handles can be zero-initialized. For the same
 reason, the "none" case of `Option` uses tag 0.
 
-Running out of pool ids stops the program instead of wrapping.
+Running out of pool ids is a stop (R0507) instead of wrapping.
 
 Elements are accessed in exactly three ways. No function returns a
 reference.
