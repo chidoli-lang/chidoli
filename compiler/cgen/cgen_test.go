@@ -413,7 +413,7 @@ fn main() {}
 		{"chd_arr_0", 1, 1, "typedef struct { char unused; } chd_arr_0;"},
 		{"chd_opt_0", 8, 4, "} chd_opt_0;"},
 		{"chd_res_1", 12, 4, "} chd_res_1;"},
-		{"chd_pool_0", 40, 8, "CHD_DEFINE_POOL(chd_pool_0, chdu_Row, chdu_Row)"},
+		{"chd_pool_0", 40, 8, "CHD_DEFINE_POOL(chd_pool_0, chdu_Row, CHD_POOL_ASSIGN)"},
 		{"chd_slice_0", 16, 8, "} chd_slice_0;"},
 		{"chd_list_1", 24, 8, "} chd_list_1;"},
 		{"chd_cols_0", 16, 8, "} chd_cols_0;"},

@@ -185,10 +185,15 @@ func TestExportMoveUnknown(t *testing.T) {
 func TestExportArenaHelp(t *testing.T) {
 	const advice = "Use an `arena` statement: its memory comes from the work block."
 	for _, typ := range []string{"Arena", "ref Arena"} {
-		src := gameTypes + gameStart + strings.Replace(gameOpen, "shots: i64", "extra: "+typ+", shots: i64", 1)
-		_, ds := analyzeAll(parse(t, src))
-		if ds == nil || ds.Code != "E4020" || ds.Help == advice {
-			t.Errorf("opening with %s: got %+v", typ, ds)
+		for _, params := range []string{"storage: ^TYPE", "storage: mut Arena, extra: ^TYPE"} {
+			markedType := strings.Replace(typ, "Arena", "^Arena", 1)
+			params = strings.Replace(params, "^TYPE", markedType, 1)
+			src := gameTypes + gameStart + strings.Replace(gameOpen, "storage: mut Arena", params, 1)
+			frontCase(t, src, "E4020", "")
+			_, ds := analyzeAll(parse(t, strings.Replace(src, "^", "", 1)))
+			if ds.Help != "" {
+				t.Errorf("opening with %s: unexpected help %q", params, ds.Help)
+			}
 		}
 		frontCase(t, gameStart+"export \"a_f\" fn f(a: "+strings.Replace(typ, "Arena", "^Arena", 1)+") {}", "E4020", advice)
 	}

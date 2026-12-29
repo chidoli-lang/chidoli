@@ -221,7 +221,7 @@ func TestSavesGenerations(t *testing.T) {
 	}
 	const harness = `
 #undef main
-CHD_DEFINE_POOL(test_pool, uint8_t, uint8_t)
+CHD_DEFINE_POOL(test_pool, uint8_t, CHD_POOL_ASSIGN)
 
 int main(int argc, char **argv) {
     if (argc != 2) abort();

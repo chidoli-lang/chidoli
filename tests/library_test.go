@@ -20,6 +20,16 @@ export "lib_call" fn call_it() {
 }
 `
 
+// needsLibrary skips tests that require `build --library` while the compiler
+// is still one of v0.3.0. compilerVersion takes the version from the tests of
+// section 18; the version of the compiler and those tests change together.
+func needsLibrary(t *testing.T) {
+	t.Helper()
+	if v := compilerVersion(t); v == "v0.3.0" {
+		t.Skipf("the compiler is still one of %s, without `build --library`", v)
+	}
+}
+
 // TestCompilerLibraryCommands checks rules 35.4, 15.7, 12.2, 17.1, 17.2 and
 // 35.11 for `check`, `build`, `run` and `build --library` on files with
 // `export` and no `main`, and on files without `export`. It runs when
@@ -27,14 +37,6 @@ export "lib_call" fn call_it() {
 // the parts that need `build --library` run once the compiler is one of v0.4.0.
 func TestCompilerLibraryCommands(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
-	// compilerVersion takes the version from the tests of section 18;
-	// the version of the compiler and those tests change together.
-	needsLibrary := func(t *testing.T) {
-		t.Helper()
-		if v := compilerVersion(t); v == "v0.3.0" {
-			t.Skipf("the compiler is still one of %s, without `build --library`", v)
-		}
-	}
 
 	t.Run("check_accepts_export_without_main", func(t *testing.T) {
 		t.Parallel()

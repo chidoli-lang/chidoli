@@ -360,8 +360,8 @@ func TestRuntimeSymbols(t *testing.T) {
 		checkSymbols(t, cABIEnd+"static void chd_init_globals(void) {\n")
 	})
 	t.Run("static inline functions", func(t *testing.T) {
-		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t, int64_t)\n" +
-			"CHD_DEFINE_MAP(map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, CHD_MAP_EQUAL)\n"
+		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t, CHD_POOL_ASSIGN)\n" +
+			"CHD_DEFINE_MAP(map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, CHD_MAP_EQUAL, __builtin_memcpy)\n"
 		checkSymbols(t, part, "chd_clock_ns", "chd_pool_take", "pool_insert", "map_get", "map_clear")
 	})
 }

@@ -434,15 +434,36 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	}
 	member := valueBytes + " + " + table + "[f].row"
 	element := base + " + " + offset + " + i * size"
+	dst, src := element, member
+	prefix := ""
 	switch h.op {
 	case columnRead:
-		fmt.Fprintf(g.code, "__builtin_memcpy(%s, %s, (uint64_t)size);\n", member, element)
+		dst, src = member, element
 	case columnWrite:
-		fmt.Fprintf(g.code, "__builtin_memcpy(%s, %s, (uint64_t)size);\n", element, member)
 	case columnFill:
-		fmt.Fprintf(g.code, "for (int64_t i = 0; i < %s; ++i)\n__builtin_memcpy(%s, %s, (uint64_t)size);\n", length, element, member)
+		prefix = fmt.Sprintf("for (int64_t i = 0; i < %s; ++i)\n", length)
 	default:
 		panic("unexpected column operation")
+	}
+	// Keep array copy sizes constant even in a table-driven transfer.
+	hasArrays := false
+	for f := range count {
+		_, ft := g.program.Field(t.Elem(), f)
+		if !arrayStorage(ft) {
+			continue
+		}
+		if !hasArrays {
+			fmt.Fprintln(g.code, "switch (f) {")
+			hasArrays = true
+		}
+		fmt.Fprintf(g.code, "case %d:\n%s__builtin_memmove(%s, %s, %d);\nbreak;\n", f, prefix, dst, src, ft.Size())
+	}
+	if hasArrays {
+		fmt.Fprintln(g.code, "default:")
+	}
+	fmt.Fprintf(g.code, "%s__builtin_memcpy(%s, %s, (uint64_t)size);\n", prefix, dst, src)
+	if hasArrays {
+		fmt.Fprintln(g.code, "}")
 	}
 	if slice {
 		fmt.Fprintln(g.code, "offset += base->len * size;")

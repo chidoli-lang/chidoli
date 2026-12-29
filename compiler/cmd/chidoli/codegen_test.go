@@ -50,6 +50,21 @@ func runProgram(t *testing.T, source, stdout, stop string, flags ...string) {
 	}
 }
 
+// 14.16. Copy between different native arrays and copy one onto itself.
+func TestArrayStorageCopies(t *testing.T) {
+	for _, tc := range []struct{ name, setup, dst, src string }{
+		{"field", "    var a = Row{cells: [1, 2]}\n    let b = Row{cells: [7, 9]}\n", "a.cells", "b.cells"},
+		{"element", "    var rows: [2][2]i64 = [[1, 2], [7, 9]]\n", "rows[0]", "rows[1]"},
+		{"column", "    var rows: soa [2]Row = filled(Row{cells: [1, 2]})\n    rows[1].cells = [7, 9]\n", "rows[0].cells", "rows[1].cells"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "struct Row {\n    cells: [2]i64\n}\n\nfn main() {\n" + tc.setup +
+				fmt.Sprintf("    %[1]s = copy(%[2]s)\n    print(%[1]s[0])\n    %[1]s = copy(%[1]s)\n    print(%[1]s[1])\n}\n", tc.dst, tc.src)
+			runProgram(t, source, "7\n9\n", "", "--sanitize")
+		})
+	}
+}
+
 func TestIntegerCodegenLimits(t *testing.T) {
 	for _, width := range []int{8, 16, 32, 64} {
 		for _, signed := range []bool{true, false} {

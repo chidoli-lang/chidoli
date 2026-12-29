@@ -49,6 +49,30 @@ func TestCPlaceOperations(t *testing.T) {
 	}
 }
 
+// 14.16. Moving an array uses the native storage on both sides.
+func TestCArrayCopyForms(t *testing.T) {
+	wrapped := cLvalue("value")
+	field := cPlace{kind: check.OrdinaryPlace, designator: "row.field", wrapper: "chd_arr_0"}
+	element := cPlace{kind: check.OrdinaryPlace, designator: "rows[i]", wrapper: "chd_arr_0"}
+	for _, tc := range []struct {
+		name     string
+		dst, src cPlace
+		want     string
+	}{
+		{"assignment", wrapped, cLvalue("other"), "value = other;"},
+		{"read", wrapped, field, "__builtin_memmove(&value.e, &row.field, sizeof value.e);"},
+		{"write", element, wrapped, "__builtin_memmove(&rows[i], &value.e, sizeof rows[i]);"},
+		{"native", field, element, "__builtin_memmove(&row.field, &rows[i], sizeof row.field);"},
+		{"self", element, element, "__builtin_memmove(&rows[i], &rows[i], sizeof rows[i]);"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.dst.copyFrom(tc.src); got != tc.want {
+				t.Errorf("copy = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCColumnSlicePlaces(t *testing.T) {
 	code := translateConstantData(t, `struct Tile {
     kind: u8
@@ -78,8 +102,8 @@ fn main() {
 		"chdu_links[3];",
 		"chdu_links) == 4",
 		"(unsigned char *)(void *)&chdu_fixed",
-		".chdu_links) = (*(const chd_arr_0 *)&" + links + "[(int64_t)INT64_C(0)]);",
-		"(*(chd_arr_0 *)&" + links + "[(int64_t)INT64_C(1)]) = (*(const chd_arr_0 *)&chdt_",
+		".chdu_links, &" + links + "[(int64_t)INT64_C(0)], sizeof ",
+		"__builtin_memmove(&" + links + "[(int64_t)INT64_C(1)], &chdt_",
 		"chd_mut[0] = &" + links,
 	} {
 		if !strings.Contains(code, want) {
@@ -91,7 +115,7 @@ fn main() {
 	}
 }
 
-// A row of more than 16 bytes goes through a helper, arrays in it as wrappers.
+// A row of more than 16 bytes goes through a helper that copies native arrays.
 func TestCColumnHelperArrays(t *testing.T) {
 	code := translateConstantData(t, `struct Tile {
     kind: u8
@@ -109,9 +133,9 @@ fn main() {
 `)
 	for _, want := range []string{
 		"inline void chd_cols_0_read(",
-		"(*(chd_arr_0 *)&value->chdu_links) = (*(const chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]);",
+		"__builtin_memmove(&value->chdu_links, &((chd_arr_0_data *)(void *)(columns.p + offset))[i], sizeof value->chdu_links);",
 		"inline void chd_cols_0_write(",
-		"(*(chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]) = (*(const chd_arr_0 *)&value->chdu_links);",
+		"__builtin_memmove(&((chd_arr_0_data *)(void *)(columns.p + offset))[i], &value->chdu_links, sizeof ((chd_arr_0_data *)(void *)(columns.p + offset))[i]);",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("missing generated C %q", want)
