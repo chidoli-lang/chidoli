@@ -27,10 +27,16 @@ type librarySource struct {
 	allowedExterns []string
 }
 
+type cSource struct {
+	fileName string
+	src      string
+}
+
 type libraryCallCase struct {
 	name       string
 	libs       []librarySource
 	cSrc       string
+	extraC     []cSource
 	wantStdout string
 	wantStops  []expectedError
 	stopBase   string // base filename for checkStopDiagnostics when wantStops is non-empty
@@ -205,6 +211,10 @@ func runLibraryCallCase(t *testing.T, r testRunner, listed bool, cc detectedCC, 
 		ccArgs = append(ccArgs, "-pthread")
 	}
 	ccArgs = append(ccArgs, "main.c")
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+		ccArgs = append(ccArgs, ec.fileName)
+	}
 	ccArgs = append(ccArgs, objPaths...)
 	ccArgs = append(ccArgs, "-lm", "-o", "prog")
 	ccRes := r.execCmd(dir, cc.path, ccArgs...)
@@ -357,12 +367,30 @@ func runLibraryCallCaseSanitized(t *testing.T, r testRunner, listed bool, cc det
 		failListed(t, listed, r.checkBuildOK(mainRes, cc.name+" sanitize main.c", "main.c"))
 		return
 	}
+	extraObjs := make([]string, 0, len(tc.extraC))
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+		ecObj := strings.TrimSuffix(ec.fileName, ".c") + ".san.o"
+		ecArgs := []string{
+			"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+			"-fsanitize=address,undefined,float-cast-overflow",
+			"-fno-sanitize-recover=all",
+			"-DCHIDOLI_SANITIZED=1",
+			"-c", ec.fileName, "-o", ecObj,
+		}
+		if ecRes := r.execCmd(dir, cc.path, ecArgs...); r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName) != nil {
+			failListed(t, listed, r.checkBuildOK(ecRes, cc.name+" sanitize "+ec.fileName, ec.fileName))
+			return
+		}
+		extraObjs = append(extraObjs, ecObj)
+	}
 	ccArgs := []string{
 		"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
 		"-fsanitize=address,undefined,float-cast-overflow",
 		"-fno-sanitize-recover=all",
 		"san_runner.c", "main.san.o",
 	}
+	ccArgs = append(ccArgs, extraObjs...)
 	ccArgs = append(ccArgs, objPaths...)
 	ccArgs = append(ccArgs, "-lm", "-o", "prog")
 	ccRes := r.execCmd(dir, cc.path, ccArgs...)
@@ -2151,10 +2179,13 @@ int main(void) {
     int32_t rc_ar2 = st_arena_ok(&ar2);
     printf("arena_free: %d %d %" PRId64 "\n", (int)rc_ar1, (int)rc_ar2, ar2);
 
-    // Output failure (-103) directly, in an opening, in an attempt, and in
-    // nested attempts (35.8, 35.12, 12.4).
+    // Output failure (-103) directly, in an opening (over an already open
+    // world so closing its head is observable), in an attempt, and in nested
+    // attempts (35.7, 35.8, 35.12, 12.4).
     struct State *st = NULL;
     int32_t rc_open = st_open(blk, 256, 1, &st);
+    struct State *st2_prev = NULL;
+    int32_t rc_open2 = st_open(blk2, 256, 1, &st2_prev);
     fflush(stdout);
     int saved_out = dup(1);
     if (saved_out < 0) {
@@ -2171,19 +2202,19 @@ int main(void) {
     }
     close(pfd[1]);
 
-    int64_t px = 11, pres = 888, ares = 777;
+    int64_t px = 11, pres = 888, ares1 = 771;
     int32_t rc_p1 = st_print_world(st, &px, &pres);
-    int32_t rc_ping = st_ping(st, &ares);
+    int32_t rc_ping = st_ping(st, &ares1);
 
     struct State *sentinel = (struct State *)work;
     struct State *st2 = sentinel;
-    int64_t opx = 12;
+    int64_t opx = 12, ares2 = 772;
     int32_t rc_op = st_open_print(blk2, 256, 1, &opx, &st2);
-    int32_t rc_op_ping = st_ping((const struct State *)blk2, &ares);
+    int32_t rc_op_ping = st_ping(st2_prev, &ares2);
     int op_keep = (st2 == sentinel);
 
-    int64_t ax = 13, ares2 = 777;
-    int32_t rc_p2 = st_print_attempt(&ax, &ares2);
+    int64_t ax = 13, atres = 777;
+    int32_t rc_p2 = st_print_attempt(&ax, &atres);
 
     int64_t nx = 14, nres = 666;
     int32_t rc_p3 = st_print_nested(&nx, &nres);
@@ -2199,10 +2230,10 @@ int main(void) {
     int32_t rc_ar_ok = st_arena_ok(&ar_ok);
     int32_t rc_ar_st = st_arena_stop(&ar_st);
     int32_t rc_after = st_after(&after);
-    printf("out_fail: %d %d %" PRId64 " %" PRId64 " %d %d %" PRId64 " %d %d %d %" PRId64 " %" PRId64 " %d %" PRId64 " %" PRId64 " %d %" PRId64 " %d %d %" PRId64 "\n",
-           (int)rc_open, (int)rc_p1, px, pres, (int)rc_ping,
-           (int)rc_op, opx, op_keep, (int)rc_op_ping,
-           (int)rc_p2, ax, ares2,
+    printf("out_fail: %d %d %d %" PRId64 " %" PRId64 " %d %" PRId64 " %d %" PRId64 " %d %d %" PRId64 " %d %" PRId64 " %" PRId64 " %d %" PRId64 " %" PRId64 " %d %" PRId64 " %d %d %" PRId64 "\n",
+           (int)rc_open, (int)rc_open2, (int)rc_p1, px, pres, (int)rc_ping, ares1,
+           (int)rc_op, opx, op_keep, (int)rc_op_ping, ares2,
+           (int)rc_p2, ax, atres,
            (int)rc_p3, nx, nres,
            (int)rc_ar_ok, ar_ok, (int)rc_ar_st,
            (int)rc_after, after);
@@ -2219,14 +2250,14 @@ int main(void) {
 			"mut_kept: 77 88 999\n" +
 			"caught: 0 5 102\n" +
 			"arena_free: 301 0 1\n" +
-			"out_fail: 0 -103 55 888 -7 -103 66 1 -7 -103 44 777 -103 99 666 0 1 301 0 42\n",
+			"out_fail: 0 0 -103 55 888 -7 771 -103 66 1 -7 772 -103 44 777 -103 99 666 0 1 301 0 42\n",
 		sanWantStdout: "" +
 			"start: 0\n" +
 			"codes: 101 102 103 104 201 301 501 502 503 504 505 506 508 509 510\n" +
 			"mut_kept: 77 88 999\n" +
 			"caught: 0 5 102\n" +
 			"arena_free: 301 0 1\n" +
-			"out_fail: 0 -103 55 888 -7 -103 66 1 -7 -103 44 777 -103 99 666 0 1 301 0 42\n",
+			"out_fail: 0 0 -103 55 888 -7 771 -103 66 1 -7 772 -103 44 777 -103 99 666 0 1 301 0 42\n",
 		wantStops: []expectedError{
 			{code: "R0101", line: 55, column: 19},
 			{code: "R0102", line: 59, column: 18},
@@ -2543,6 +2574,9 @@ func checkLibraryCallCaseCompiles(t *testing.T, runner testRunner, listed bool, 
 	}
 	cPath := filepath.Join(dir, "main.c")
 	writeCLIFile(t, cPath, tc.cSrc)
+	for _, ec := range tc.extraC {
+		writeCLIFile(t, filepath.Join(dir, ec.fileName), ec.src)
+	}
 	for _, cc := range ccs {
 		objPath := filepath.Join(dir, cc.name+"_main.o")
 		ccArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
@@ -2557,6 +2591,23 @@ func checkLibraryCallCaseCompiles(t *testing.T, runner testRunner, listed bool, 
 			sanArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-DCHIDOLI_SANITIZED=1", "-Dmain=chidoli_test_main", "-c", cPath, "-o", sanObjPath}
 			sanRes := runner.execCmd(dir, cc.path, sanArgs...)
 			failListed(t, listed, runner.checkBuildOK(sanRes, cc.name+" -std=c11 -DCHIDOLI_SANITIZED=1", "main.c"))
+		}
+		for _, ec := range tc.extraC {
+			ecPath := filepath.Join(dir, ec.fileName)
+			ecObjPath := filepath.Join(dir, cc.name+"_"+strings.TrimSuffix(ec.fileName, ".c")+".o")
+			ecArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror"}
+			if tc.needsPthread {
+				ecArgs = append(ecArgs, "-pthread")
+			}
+			ecArgs = append(ecArgs, "-c", ecPath, "-o", ecObjPath)
+			ecRes := runner.execCmd(dir, cc.path, ecArgs...)
+			failListed(t, listed, runner.checkBuildOK(ecRes, cc.name+" -std=c11", ec.fileName))
+			if !tc.noSanitize {
+				sanEcObjPath := filepath.Join(dir, cc.name+"_"+strings.TrimSuffix(ec.fileName, ".c")+"_san.o")
+				sanEcArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-DCHIDOLI_SANITIZED=1", "-c", ecPath, "-o", sanEcObjPath}
+				sanEcRes := runner.execCmd(dir, cc.path, sanEcArgs...)
+				failListed(t, listed, runner.checkBuildOK(sanEcRes, cc.name+" -std=c11 -DCHIDOLI_SANITIZED=1", ec.fileName))
+			}
 		}
 	}
 }
