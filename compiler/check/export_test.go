@@ -132,7 +132,7 @@ export "pair" fn pair(mem: mut Arena) -> Pair {
 	for _, stmt := range []string{"let w = ^open(mut a, 4)", "^open(mut a, 4)", "defer ^open(mut a, 4)", "let w = attempt(mut a, ^open(mut a, 4))"} {
 		frontCase(t, game+"fn main() {\n    arena a(4096) {\n        "+stmt+"\n    }\n}", "E4038", callHelp)
 	}
-	for _, s := range strings.Fields("write _f CHIDOLI_HEADER_a game_start main chd_x bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf writev") {
+	for _, s := range strings.Fields("write _f CHIDOLI_HEADER_a game_start main chd_x bcmp bzero clock_gettime memchr memcmp memcpy memmove memset memset_pattern16 snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf writev") {
 		frontCase(t, gameStart+"export ^\""+s+"\" fn f() {}", "E3007", "")
 	}
 }

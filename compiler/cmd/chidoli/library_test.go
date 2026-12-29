@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,9 +52,28 @@ func TestLibraryC(t *testing.T) {
 	var stderr bytes.Buffer
 	deep := testCommand(t, filepath.Join(dir, "deep"))
 	deep.Stderr = &stderr
-	if err := deep.Run(); err != nil || strings.Count(stderr.String(), "stop[R0401] ") != 2 {
+	if err := deep.Run(); err != nil || strings.Count(stderr.String(), "stop[R0401] ") != 3 {
 		t.Fatalf("35.6 stack: %v, stderr %s", err, &stderr)
 	}
+	generatedFlags := generatedCFlags(cCompilerFlags(false, clangCompiler, runtime.GOARCH), clangCompiler)
+	// Check the budget directly so the test needs no large stack or deep recursion.
+	const capHost = `#include "stack.generated.c"
+#include <assert.h>
+
+int main(void) {
+    const int64_t limit = INT64_C(64) << 20;
+    assert(chd_library_start(NULL, 0, 65536 + 4 * (limit + 1)) == 0);
+    assert(chd_budget == (uint64_t)limit);
+    return 0;
+}
+`
+	testFile(t, filepath.Join(dir, "cap.c"), capHost, 0600)
+	capArgs := slices.Concat(generatedFlags, []string{"cap.c", "-o", "cap"})
+	if runtime.GOOS == "linux" {
+		capArgs = append(capArgs, "-lm")
+	}
+	run(clang, capArgs...)
+	run(filepath.Join(dir, "cap"))
 	down, err := os.ReadFile(filepath.Join(sources, "stack.chi"))
 	if err != nil {
 		t.Fatal(err)
@@ -76,10 +97,14 @@ fn unused(data: ref []u8) {
 	run(bin, "build", "--library", "--no-cache", byteLibrary)
 	host("stack", "bytes", "-DCHD_TEST_BYTE_RESERVE", "bytes.o")
 	run(filepath.Join(dir, "bytes"))
-	checkRun := func(image string) {
+	var localePath string
+	checkRun := func(image string) bool {
 		t.Helper()
 		var diagnostics bytes.Buffer
 		cmd := testCommand(t, filepath.Join(dir, image))
+		if localePath != "" {
+			cmd.Env = append(cmd.Environ(), "LOCPATH="+localePath)
+		}
 		cmd.Stderr = &diagnostics
 		out, err := cmd.Output()
 		const want = "1.25\n-2.5\n3.0517578125e-05\n1e+20\n"
@@ -91,21 +116,37 @@ fn unused(data: ref []u8) {
 				t.Errorf("%s: R%s count %d, want %d\n%s", image, code, got, count, &diagnostics)
 			}
 		}
-		if strings.Contains(diagnostics.String(), "decimal comma tested") {
-			t.Log("35.10 decimal-comma locale exercised")
-		}
+		return strings.Contains(diagnostics.String(), "decimal comma tested")
 	}
 	host("game", "linked", "game.o", "other.o")
-	checkRun("linked")
-	allowed := strings.Fields("bcmp bzero clock_gettime memchr memcmp memcpy memmove memset snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev")
+	comma := checkRun("linked")
+	if _, ci := os.LookupEnv("CI"); !comma && ci && runtime.GOOS == "linux" {
+		path := t.TempDir()
+		cmd := testCommand(t, "localedef", "-i", "de_DE", "-f", "UTF-8", filepath.Join(path, "de_DE.UTF-8"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Logf("35.10 localedef could not create a decimal-comma locale: %v\n%s", err, out)
+		} else {
+			localePath = path
+			comma = checkRun("linked")
+		}
+	}
+	if comma {
+		t.Log("35.10 decimal-comma locale exercised")
+	} else {
+		t.Log("35.10 no usable decimal-comma locale found")
+	}
+	run(bin, "build", "--library", "--no-cache", filepath.Join(sources, "pattern.chi"))
+	allowed := strings.Fields("bcmp bzero clock_gettime memchr memcmp memcpy memmove memset memset_pattern16 snprintf sprintf sqrt sqrtf strcpy strlen trunc truncf write writev")
 	for _, library := range []struct {
 		name, external, exports string
 	}{
-		{"game", "host_call", "game_big game_big_check game_border game_clock game_frame game_host game_inspect game_oops game_open game_other game_output game_print game_room game_start game_step game_try game_twice"},
+		{"game", "host_call host_empty", "game_big game_big_check game_border game_clock game_empty game_frame game_host game_inspect game_oops game_open game_other game_output game_print game_room game_start game_step game_try game_twice"},
 		{"other", "", "EOF other_open other_start"},
+		{"pattern", "", "pattern_fill pattern_read pattern_start"},
 		{"stack", "", "demo_down demo_start"},
 	} {
 		symbols := run("nm", "-g", "-P", library.name+".o")
+		externals := strings.Fields(library.external)
 		var defined, undefined []string
 		for _, line := range strings.Split(strings.TrimSpace(symbols), "\n") {
 			fields := strings.Fields(line)
@@ -118,7 +159,7 @@ fn unused(data: ref []u8) {
 			}
 			if fields[1] == "U" {
 				undefined = append(undefined, name)
-				if !strings.HasPrefix(name, "_") && name != library.external && !slices.Contains(allowed, name) {
+				if !strings.HasPrefix(name, "_") && !slices.Contains(externals, name) && !slices.Contains(allowed, name) {
 					t.Errorf("35.4 %s needs %s", library.name, name)
 				}
 			} else {
@@ -126,13 +167,17 @@ fn unused(data: ref []u8) {
 			}
 		}
 		slices.Sort(defined)
-		if strings.Join(defined, " ") != library.exports || library.external != "" && !slices.Contains(undefined, library.external) {
+		if strings.Join(defined, " ") != library.exports {
 			t.Errorf("35.4 %s symbols:\n%s", library.name, symbols)
+		}
+		for _, name := range externals {
+			if !slices.Contains(undefined, name) {
+				t.Errorf("35.4 %s is missing external symbol %s", library.name, name)
+			}
 		}
 		t.Logf("%s undefined symbols on %s: %v", library.name, runtime.GOOS, undefined)
 	}
 
-	generatedFlags := generatedCFlags(cCompilerFlags(false, clangCompiler, runtime.GOARCH), clangCompiler)
 	for _, variant := range []struct {
 		name  string
 		flags []string
@@ -146,6 +191,61 @@ fn unused(data: ref []u8) {
 		run(clang, slices.Concat(args, []string{"other.generated.c", "-o", other})...)
 		host("game", variant.name, slices.Concat(variant.flags, []string{game, other})...)
 		checkRun(variant.name)
+	}
+}
+
+// Rules 35.10 and 11.8. Each frame is charged 16 bytes beyond its reported size.
+func TestLibraryStackReport(t *testing.T) {
+	const source = `struct Row {
+    n: i64
+}
+
+export "rows_start"
+
+export "rows_get" fn read_row(i: i64) -> i64 {
+    var rows: soa [2]Row = filled(Row{n: 1})
+    return rows[i].n
+}
+`
+	opts := options{source: "rows.chi", library: true}
+	program, diagnostic, err := loadProgram(opts.source, []byte(source), nil)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("load: %v, %v", diagnostic, err)
+	}
+	frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	if len(frames.HelperFrames) != 1 {
+		t.Fatalf("expected one column helper, got %v", frames.HelperFrames)
+	}
+	var column string
+	for name := range frames.HelperFrames {
+		column = name
+	}
+	for _, tc := range []struct{ kind, symbol string }{
+		{"export", "rows_get"},
+		{"column", column},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			report := filepath.Join(t.TempDir(), "rows.su")
+			for _, size := range []int{16*1024 - 16, 16*1024 - 15} {
+				testFile(t, report, fmt.Sprintf("rows.c:1:1:%s\t%d\tstatic\n", tc.symbol, size), 0600)
+				usage := make(map[string]stackUsage)
+				if err := checkStackReport(report, "rows.c", frames, usage); err != nil {
+					t.Fatal(err)
+				}
+				name := tc.symbol
+				if export := frames.ExportLabels[name]; export != "" {
+					name = export
+				}
+				got := usage[name]
+				wantOK := size+16 <= 16*1024
+				if !got.exact || (got.err == nil) != wantOK {
+					t.Errorf("%s at %d reported bytes: exact=%t, error=%v, want accepted=%t", name, size, got.exact, got.err, wantOK)
+				}
+			}
+		})
 	}
 }
 

@@ -17,6 +17,8 @@ static void *calls(void *ignored) {
     assert(demo_start(NULL, 0, 66916) == 0);
     assert(demo_down(0, &n) == 0 && n == 0);
     assert(demo_down(1, &n) == 401 && n == 0);
+    assert(demo_start(NULL, 0, 65536 + 4 * 690 - 1) == 0);
+    assert(demo_down(1, &n) == 401 && n == 0);
     assert(demo_start(NULL, 0, 1048576) == 0);
     assert(demo_down(711, &n) == 0 && n == 711);
     assert(demo_down(712, &n) == 401 && n == 711);

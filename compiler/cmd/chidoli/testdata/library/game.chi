@@ -21,6 +21,8 @@ struct Big {
 
 extern "host_call" fn host_call() -> i64
 
+extern "host_empty" fn host_empty(text: ref str, numbers: mut []i64)
+
 export "game_start"
 
 export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
@@ -69,6 +71,10 @@ export "game_border" fn border(text: ref str, numbers: mut []i64, pair: ref [2]i
         numbers[0] += 1
     }
     return text.len + numbers.len + pair[1]
+}
+
+export "game_empty" fn empty(text: ref str, numbers: mut []i64) {
+    host_empty(text, mut numbers)
 }
 
 export "game_twice" fn twice(first: ref i64, second: ref i64) -> i64 {

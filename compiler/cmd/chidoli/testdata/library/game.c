@@ -30,6 +30,11 @@ int64_t host_call(void) {
     return 23;
 }
 
+void host_empty(const uint8_t *text, int64_t text_len, int64_t *numbers, int64_t numbers_len) {
+    assert(text != NULL && text_len == 0);
+    assert(numbers != NULL && numbers_len == 0);
+}
+
 static void *call_host(void *unused) {
     (void)unused;
     int64_t n = -1;
@@ -127,6 +132,7 @@ static void *calls(void *unused) {
     assert(game_border(NULL, 0, NULL, 0, &pair, work) == -6);
     assert(game_border(valid, 2, &one, 1, &pair, &n) == 0 && n == 10 && one == 4);
     assert(game_border(NULL, 0, NULL, 0, &pair, &n) == 0 && n == 7);
+    assert(game_empty(NULL, 0, NULL, 0) == 0);
     assert(game_twice(&one, &one, &n) == 0 && n == 8);
 
     assert(game_room(-1, -1, &n) == 501 && n == 8);
