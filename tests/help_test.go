@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -2331,7 +2332,11 @@ func checkExportArenaHelp(help string) error {
 	if !hasAnyHelpWord(help, "statement", "block", "work") {
 		return fmt.Errorf("help text %q must explain using an arena statement or work block (13.5, 35.11)", help)
 	}
-	if hasAnyHelpWord(help, "not", "never", "no", "don't", "avoid") || !hasAnyHelpWord(help, "use", "open", "declare", "write", "inside", "comes") {
+	lower := strings.ToLower(help)
+	against := slices.ContainsFunc([]string{"not use", "never use", "don't use", "avoid"}, func(s string) bool {
+		return strings.Contains(lower, s)
+	})
+	if against || !hasAnyHelpWord(help, "use", "open", "declare", "write", "inside", "comes") {
 		return fmt.Errorf("help text %q must suggest using an arena statement (13.5, 35.11)", help)
 	}
 	return nil
@@ -2380,6 +2385,9 @@ func TestCheckHelpContent(t *testing.T) {
 	}
 	if err := checkExportArenaHelp("Open an arena block inside the function; it takes memory from the work block."); err != nil {
 		t.Fatalf("checkExportArenaHelp failed on alternative wording: %v", err)
+	}
+	if err := checkExportArenaHelp("This function opens no world: use an `arena` statement, its memory comes from the work block."); err != nil {
+		t.Fatalf("checkExportArenaHelp failed on a wording with \"no\": %v", err)
 	}
 	checkErrSubstr(t, checkExportArenaHelp("ignore arena"), "must explain using an arena statement")
 	checkErrSubstr(t, checkExportArenaHelp("Do not use an arena block."), "must suggest using an arena statement")
