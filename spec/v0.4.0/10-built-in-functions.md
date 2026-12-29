@@ -220,8 +220,8 @@ The declaration stands for a C function with these types, in the order of the pa
 | No result type | `void` |
 | Parameters with a mode, resources | See 27.2 |
 
-Every external function that the program declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
-C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3). For a library, that is so when the C program is linked, which may bring them too (35.4).
+In a program that is built as an executable, every external function declared, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
+C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3). For a library, each must be found when the C program is linked, in that program or in what is linked with it (35.4).
 The linker looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 

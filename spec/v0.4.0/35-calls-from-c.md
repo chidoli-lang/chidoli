@@ -14,7 +14,7 @@ Both are top-level declarations (16, 17). The start line declares no name in the
 - An exported function named `main` is error **E3006**, at that name (4.7).
 - An exported function that uses resources (34.7) is error **E5019**, at its name, since a stop runs no `defer`.
 
-For another name of the C library nothing is promised (C11 7.1.3).
+Another name of the C library is accepted, but nothing is promised then (C11 7.1.3).
 
 Accepted: 35.3, there also with `@noalloc` on the line before `export "game_step"`. Rejected: `export "a_load"` before the `fn load` of 34.7 (E5019 at `load`), `export "b_f" fn f() {}` in another module (E3012), `export` with `"a_start"` on the next line (E2006), `export fn f() {}` (E2001 at `fn`), `export "a_f" fn f[T](x: T) {}` (E2001 at `[`), `export "write" fn f() {}` and `export "_f" fn f() {}` (E3007), `export "a_main" fn main() {}` (E3006), and a file with `export "a_f" fn f() {}` and no start line (E3013 at that `export`).
 
@@ -180,7 +180,7 @@ A library leaves the signals alone. If C ignores neither `SIGPIPE` nor `SIGXFSZ`
 
 **35.9** What C promises. The guarantees hold in a library only as long as:
 
-- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The work block, a block and a result need hold no value before. C11 (6.5.6) permits pointer arithmetic and access throughout each slice, `str` and block, with the slice's own element type or in bytes for the others. Each value that C gives the call to read has a defined value. A write that the call may make leaves unchanged every value that the call may read or has written in disjoint memory, also within one argument and under the rules of C11 (6.2.6.1) for padding and unions;
+- the memory behind each pointer is there, different addresses are different memory, also behind different pointers and in all blocks, it holds values of the type in the header, may be used with these types (27.3), and written where the parameter is `mut`, a block or the place of the result. The work block, a block and a result need hold no value before. C11 (6.5.6) permits pointer arithmetic and access throughout each slice, `str` and block, with the slice's own element type or in bytes for the others. What the call reads has a defined value. Each of its writes preserves every value in disjoint memory that is passed, in the place of the result, or read or written by the call, also within one argument and by C11 (6.2.6.1) for padding and unions;
 - the work block and the blocks come from `malloc`, or are as well aligned and have no declared type (C11 6.5). A block belongs to one world of one library at a time, the work block to one library, and none of these overlaps another that is in use. C frees the work block only after the last call, or after a start with another one;
 - a pointer to a world was given by this library for this type, and its block has not been freed or used for something else since. When the block is opened again, also by an opening that stops, the old pointer is no longer used, unless it is given anew;
 - C does not read, write, copy or move a block with a world, or a part of it, nor pass on its address or that of a part, but as this world or to open the whole block again; nor that of a work block, but to start its library. Between calls C may free or reuse the block of a world;
