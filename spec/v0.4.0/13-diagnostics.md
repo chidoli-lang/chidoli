@@ -7,7 +7,7 @@ exits with code 1. The first line of each is:
 error[<code>] <path>:<line>:<column>: <message>
 ```
 
-It may be followed by one line `help: <text>`. `<path>` is that given on
+One line `help: <text>` may follow it. `<path>` is that given on
 the command line; a `<file.chi>` path with a byte below 0x20 is a usage error (12.3) for every
 command, before the file is read. For another module, `<path>` is that of 23.1. Lines and columns start at 1; columns count bytes.
 The same file, command line and options always give the same diagnostics in the
