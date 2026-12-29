@@ -142,7 +142,7 @@ func (c *checker) lookup(name ast.Reference) ast.Decl {
 }
 
 // available checks a pair before its role or the parts that depend on it.
-func (c *checker) available(name ast.Reference) bool {
+func (c *checker) available(name ast.Reference, role nameRole, arity ...int) bool {
 	if c.hidden(name) {
 		return false
 	}
@@ -152,7 +152,7 @@ func (c *checker) available(name ast.Reference) bool {
 		}
 		decl := c.lookup(name)
 		if decl == nil {
-			c.wrongName(name)
+			c.wrongName(name, role, arity...)
 			return false
 		}
 		if !c.syntax.Public[decl] {

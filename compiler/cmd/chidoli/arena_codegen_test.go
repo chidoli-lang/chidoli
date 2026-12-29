@@ -141,7 +141,7 @@ func TestAllocationCodegen(t *testing.T) {
 			exit, stopped := err.(*exec.ExitError)
 			code, message := "R0501", "negative allocation count"
 			if !strings.HasPrefix(tc.count, "-") {
-				code, message = "R0503", "allocation exceeds arena capacity"
+				code, message = "R0503", "allocation request does not fit in i64"
 			}
 			want := fmt.Sprintf("stop[%s] %s:%d:%d: %s\n",
 				code, path, strings.Count(prefix, "\n")+1, strings.Index(line, "alloc_")+1, message)

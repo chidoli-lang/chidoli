@@ -107,7 +107,7 @@ func (c *checker) checkByteType(n *ast.Call, t *checkedType, writing bool) bool 
 			if t.kind == stringKind || t.kind == sliceKind || t.kind == listKind {
 				help = "Write its length first, then its elements in a loop."
 			}
-			c.error(anchor(n.Args[1].Value), "E4001", "expected a value type", help)
+			c.typeError(anchor(n.Args[1].Value), "a value type", t, help)
 			return false
 		}
 	default:

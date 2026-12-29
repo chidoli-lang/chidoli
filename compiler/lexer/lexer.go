@@ -194,7 +194,11 @@ func (s *scanner) scanToken() *Diagnostic {
 		word := text[:width]
 		kind = Identifier
 		if c == '_' {
-			s.fail("E1001", "identifier starts with an underscore", "")
+			help := ""
+			if s.first == nil && word == "_" && matchPlaceholder(s.tokens) {
+				help = "Chidoli has no `_`. Write out each case and give each value a name."
+			}
+			s.fail("E1001", "identifier starts with an underscore", help)
 		} else if entry, ok := words[word]; ok {
 			kind = entry.kind
 			if kind == Identifier {

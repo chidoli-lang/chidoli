@@ -188,7 +188,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 			if t.kind == distinctKind {
 				help += " or a distinct type of one"
 			}
-			c.error(at, "E4001", "integer literal requires an integer type", help+".")
+			c.error(at, "E4001", "expected "+typeText(t)+", found an integer literal", help+".")
 			return expression{typ: t, bad: true}
 		}
 		bits = magnitude
@@ -203,7 +203,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		}
 	case lexer.Float:
 		if base.kind != floatKind {
-			c.error(at, "E4001", "float literal requires a float type", "")
+			c.error(at, "E4001", "expected "+typeText(t)+", found a float literal", "")
 			return expression{typ: t, bad: true}
 		}
 		f := floatLiteralValue(token.Text, base.bits)

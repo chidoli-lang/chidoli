@@ -9,6 +9,8 @@ typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 static uint64_t chd_used;
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
+static _Noreturn void chd_arena_stop(const chd_arena *, uint64_t, int, int);
+static uint64_t chd_request_end(uint64_t, uint64_t, uint64_t, uint64_t);
 
 static inline __attribute__((always_inline)) int64_t chd_align_up(int64_t chd_offset, int64_t chd_align) {
     return (chd_offset + chd_align - 1) & -chd_align;

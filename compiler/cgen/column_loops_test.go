@@ -22,17 +22,17 @@ func TestColumnAllocationCapacityGuard(t *testing.T) {
 }
 `)
 	body := generatedFunction(t, code, "main")
-	pattern := regexp.MustCompile(`(?s)\bchd_arena (\w+) = \*(\w+);.*?` +
-		`\bchd_alloc\(&(\w+), (\w+), 1, .*?` +
+	pattern := regexp.MustCompile(`(?s)\bif \((\w+) < 0\) chd_stop\("R0501", .*?` +
+		`\bif \((\w+) > \((\w+)\)->cap - chd_align_up\(\((\w+)\)->used, .*?\) (\w+)_stop\((\w+), (\w+), .*?` +
 		`\bint64_t (\w+) = \w+_offset\((\w+)\);.*?` +
 		`\bchd_alloc\((\w+), (\w+), 1, `)
 	match := pattern.FindStringSubmatch(body)
 	if match == nil {
-		t.Fatalf("expected an arena copy, a lower-bound allocation, byte sizing, and a full allocation in order:\n%s", body)
+		t.Fatalf("expected a count check, a capacity check, byte sizing, and a full allocation in order:\n%s", body)
 	}
-	arenaCopy, arena, checkedArena, count := match[1], match[2], match[3], match[4]
-	bytes, sizedCount, allocatedArena, allocatedBytes := match[5], match[6], match[7], match[8]
-	if checkedArena != arenaCopy || sizedCount != count || allocatedArena != arena || allocatedBytes != bytes {
+	count, arena, bytes := match[1], match[3], match[8]
+	if match[2] != count || match[4] != arena || match[6] != arena || match[7] != count ||
+		match[9] != count || match[10] != arena || match[11] != bytes {
 		t.Fatalf("column capacity check, sizing, and allocation use inconsistent operands:\n%s", body)
 	}
 

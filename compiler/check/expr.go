@@ -126,7 +126,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.CaseValue:
 		return c.caseValue(n, want)
 	case *ast.Name:
-		if !c.available(n.Ref) {
+		if !c.available(n.Ref, valueName) {
 			return invalid()
 		}
 		if n.Ref.Unqualified() == builtin.NoneCase {
@@ -145,7 +145,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			}
 			result = rootedExpression(t, nil, d)
 		} else {
-			c.wrongName(n.Ref)
+			c.wrongName(n.Ref, valueName)
 			return invalid()
 		}
 		if n.Move.Line != 0 && result.known() {
@@ -216,7 +216,7 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 			if want == selectConditionType {
 				return e
 			}
-			c.error(anchor(node), "E4001", "type mismatch", maskConditionHelp)
+			c.typeMismatch(anchor(node), primitives["bool"], e.typ, maskConditionHelp)
 			return invalid()
 		}
 		want = primitives["bool"]
@@ -240,7 +240,7 @@ func (c *checker) requireMatch(node ast.Expr, e expression, match int, want *che
 		if differentSequenceLayouts(e.typ, want) && c.matchTypes(e.typ.elem, want.elem) == matching {
 			help = sequenceLayoutHelp
 		}
-		c.error(anchor(node), "E4001", "type mismatch", help)
+		c.typeMismatch(anchor(node), want, e.typ, help)
 		if c.literalKind(node) != nonLiteral {
 			e.bad = true
 			return e

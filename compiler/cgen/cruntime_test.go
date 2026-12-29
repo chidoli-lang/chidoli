@@ -223,7 +223,7 @@ func TestRuntimeMarkerPanics(t *testing.T) {
 }
 
 func TestRuntimePrototypes(t *testing.T) {
-	const signature = `^static (?:inline )?([^();{}\n]+?)\b(chd_\w+)\(([^();{}]*)\)\s*`
+	const signature = `^static (?:inline |__attribute__\(\([a-z_]+\)\) )*([^();{}\n]+?)\b(chd_\w+)\(([^();{}]*)\)\s*`
 	prototype := regexp.MustCompile(`(?m)` + signature + `;`)
 	definition := regexp.MustCompile(`(?m)` + signature + `\{\n(?:[ \t][^\n]*\n|\n)*}\n`)
 	other := regexp.MustCompile(`(?m)^(?://.*|static uint32_t chd_pools_made;)\n`)

@@ -8,6 +8,7 @@ import (
 func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
 	dependencies := make(map[ast.Decl][]ast.Decl)
+	c.preparation.dependencies = dependencies
 	var nodes []ast.Decl
 	stored := c.genericDependencies(decls)
 	for _, decl := range decls {

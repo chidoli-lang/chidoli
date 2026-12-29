@@ -16,7 +16,19 @@ static inline uint32_t chd_map_places(int64_t cap) {
 
 static void chd_map_alloc(chd_arena *, int64_t, int64_t, int64_t, int64_t, int64_t,
                           uint32_t **, void **, void **, int, int);
+static _Noreturn void chd_map_stop(const chd_arena *, uint64_t, int64_t, int64_t, int64_t, int64_t, int, int);
 /* CHD_MAP_DEFINITIONS */
+static __attribute__((cold)) __attribute__((noinline)) _Noreturn void chd_map_stop(const chd_arena *arena, uint64_t n,
+        int64_t key_size, int64_t key_align, int64_t value_size, int64_t value_align,
+        int line, int column) {
+    if (n > INT64_MAX / 8)
+        chd_arena_stop(arena, UINT64_MAX, line, column);
+    uint64_t places = n == 0 ? 0 : UINT64_C(1) << (64 - __builtin_clzll(2 * n - 1));
+    uint64_t end = chd_request_end(arena->used, places, 4, 4);
+    end = chd_request_end(end, n, key_size, key_align);
+    end = chd_request_end(end, n, value_size, value_align);
+    chd_arena_stop(arena, end, line, column);
+}
 static void chd_map_alloc(chd_arena *arena, int64_t n,
                           int64_t key_size, int64_t key_align,
                           int64_t value_size, int64_t value_align,
@@ -24,13 +36,14 @@ static void chd_map_alloc(chd_arena *arena, int64_t n,
                           int line, int column) {
     if (n < 0)
         chd_stop("R0501", line, column, "negative allocation count");
-    if (n > arena->cap / 8)
-        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
     // Reserve in a copy until all three aligned ranges fit, even for zero entries.
     chd_arena next = *arena;
-    chd_allocation slots = chd_reserve(&next, chd_map_places(n), 4, 4, line, column);
-    chd_allocation k = chd_reserve(&next, n, key_size, key_align, line, column);
-    chd_allocation v = chd_reserve(&next, n, value_size, value_align, line, column);
+    chd_allocation slots, k, v;
+    if (n > arena->cap / 8 ||
+        !chd_try_reserve(&next, chd_map_places(n), 4, 4, &slots) ||
+        !chd_try_reserve(&next, n, key_size, key_align, &k) ||
+        !chd_try_reserve(&next, n, value_size, value_align, &v))
+        chd_map_stop(arena, n, key_size, key_align, value_size, value_align, line, column);
     arena->used = next.used;
     *table = NULL;
     *keys = *values = NULL;

@@ -228,7 +228,7 @@ type statementState struct {
 	transfers    transfers
 	shortCircuit bool
 	inDefer      bool
-	initializer  ast.Expr // Whole local initializer (20.2).
+	initializer  *ast.Binding // Whole local initializer (20.2).
 }
 
 // proofState holds range facts for one function and the current loop.
@@ -243,6 +243,7 @@ type proofState struct {
 // dependency pass for the program.
 type preparationState struct {
 	afterPrepare []func()
+	dependencies map[ast.Decl][]ast.Decl
 	preparing    bool
 	prepareStep  int
 }
@@ -799,7 +800,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	t := unknown
 	// A doubtful bracketed name supplies no type, even in primitive-only
 	// positions. Its arguments still have their own checks (17.2).
-	if n, ok := node.(*ast.AppliedType); ok && !c.available(n.Name) {
+	if n, ok := node.(*ast.AppliedType); ok && !c.available(n.Name, appliedName, len(n.Args)) {
 		if position == distinctBase {
 			// Records and constants are not ready during declaration.
 			decl := c.current
@@ -825,13 +826,13 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 				if decl == nil {
 					return unknown
 				}
-			} else if n.Name.Qualifier != "" && !c.available(n.Name) {
+			} else if n.Name.Qualifier != "" && !c.available(n.Name, primitiveName) {
 				return unknown
 			} else if p := primitives[name]; p != nil {
 				facts[node] = p
 				return p
 			} else if _, distinct := decl.(*ast.Distinct); !distinct && namedBuiltinTypes[name] == nil && c.records[decl] == nil {
-				c.wrongName(n.Name)
+				c.wrongName(n.Name, primitiveName)
 				return unknown
 			}
 		}
@@ -840,7 +841,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	switch n := node.(type) {
 	case *ast.NamedType:
-		if !c.available(n.Name) {
+		if !c.available(n.Name, typeName) {
 			return unknown
 		}
 		name := n.Name.Unqualified()
@@ -860,7 +861,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 				t = named
 			}
 		} else {
-			c.wrongName(n.Name)
+			c.wrongName(n.Name, typeName)
 		}
 	case *ast.ArrayType:
 		elem := c.resolveIn(n.Elem, elementContext(n.SoA))
@@ -1026,7 +1027,7 @@ func (c *checker) checkLength(node ast.Expr) int64 {
 	return -1
 }
 
-func (c *checker) wrongName(name ast.Reference) {
+func (c *checker) wrongName(name ast.Reference, role nameRole, arity ...int) {
 	if c.hidden(name) {
 		return
 	}
@@ -1034,7 +1035,11 @@ func (c *checker) wrongName(name ast.Reference) {
 	if predeclared(bare) || c.lookup(name) != nil || c.function.locals[bare] != nil || c.typeParameter(bare) != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Spelling(), "")
 	} else {
-		c.error(name.Position, "E3001", "undefined name "+name.Spelling(), "")
+		help := ""
+		if _, reported := c.diagnostic.problems[c.current]; !reported {
+			help = c.nearbyName(name, role, arity)
+		}
+		c.error(name.Position, "E3001", "undefined name "+name.Spelling(), help)
 	}
 }
 
