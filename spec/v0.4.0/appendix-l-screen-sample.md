@@ -10,7 +10,7 @@ The v0.4.0 sample: the game of [Appendix H](appendix-h-game-sample.md) as a libr
 
 **Without a window.** `chidoli build play.chi` makes a program whose `main` plays 1,200 frames with a fixed input, so that the compiler and the interpreter can be compared. It prints `1200` (the frames), `960` (the score), `11` (the health), `24` (the enemies) and `3664240265`, a number made from all rectangles of all frames.
 `chidoli build --library play.chi` makes `play.o`. A C compiler must compile `test.c` with it and `-lm`. That program prints the same five lines from the same input, and then `301` (the stop), `1` (status and result are as before it), `-7` (the world is closed), `0` (a new one is open), `0` and `1` (its first frame).
-It ends with exit code 0, and writes `stop[R0301] play.chi:107:5: assertion failed` to standard error.
+It ends with exit code 0, and writes a line that begins with `stop[R0301] play.chi:107:5: ` to standard error.
 
 `play.chi`:
 
@@ -231,9 +231,10 @@ int main(void) {
 
     // A stop closes the world. The status and the result stay as they were, and the block can be opened again.
     const struct game_Input still = {0, 0, 0, 0};
+    const struct Status old = status;
     const int64_t before = count;
     printf("%d\n", (int)play_step(world, &still, true, rects, RECTS, &status, &count));
-    printf("%d\n", status.frame == 1200 && count == before);
+    printf("%d\n", status.frame == old.frame && status.score == old.score && status.health == old.health && status.enemies == old.enemies && count == before);
     printf("%d\n", (int)play_step(world, &still, false, rects, RECTS, &status, &count));
     world = NULL;
     int32_t code = play_open(block, BLOCK, &world);

@@ -176,7 +176,7 @@ void font_close(struct Font *font);
 #endif
 ```
 
-**27.7** Codes and help texts, beside 13.4 and 13.5. A row of the second table goes before those of 13.5.
+**27.7** Codes and help texts, beside 13.4 and 13.5. The first row of the second table goes before its other rows, and each of them before those of 13.5.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -184,6 +184,7 @@ void font_close(struct Font *font);
 
 | Trigger | Code | Help |
 | --- | --- | --- |
+| A slice or an array by column (21) as a parameter, with any mode or none, or as the result of an external or exported function | E4020 | C cannot use it. Pass each column as a slice of its own, with `ref` to read it or `mut` to write it. Convert fields that C cannot take. |
 | A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
 | A `mut` parameter of an external function, not of a pool struct, whose type is `bool`, a distinct type of `bool`, a union, `Option`, `Result` or a handle, or has one of these at any depth, reached only through elements of arrays and slices and fields of structs | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
 | A list, a map, saves, a pool, a pool struct or an arena in an external function, as a parameter with any mode or none, or as the result | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |

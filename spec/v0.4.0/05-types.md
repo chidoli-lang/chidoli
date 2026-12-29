@@ -150,7 +150,7 @@ the same types in the brackets. There are no implicit conversions between any tw
 **5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), lanes and mask types (28.1), `Handle[T]`, and `Option[T]` and `Result[T, E]` with value types in the brackets, are **value
 types**. Slices, lists, maps, saves and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
-a call, in an array (6.20).
+a call, in an array (6.20) or in memory of C (35.2).
 
 - `[]T` is a slice: a fixed number of elements of type `T`.
 - `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
