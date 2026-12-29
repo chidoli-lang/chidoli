@@ -16,15 +16,17 @@ func TestSharedListHeaders(t *testing.T) {
 
 fn view(xs: ref []i64) {}
 
-fn step(ps: ref soa []Vec2, xs: mut List[i64], ys: ref List[i64], n: i64) {
+fn total[T](xs: ref []T) {}
+
+fn step(ps: ref soa []Vec2, xs: mut List[i64], ys: ref List[i64], ws: ref List[i64], n: i64) {
     arena a(256) {
         var zs: List[i64] = alloc_list(mut a, 2)
         for i in 0..n {
             print(ps[i].x)
             print((xs)[i])
             bump(mut xs[i])
-            print(ys.len)
             view(ys)
+            total(ws)
             print(zs.len)
             let inner: List[i64] = alloc_list(mut a, 1)
             print(inner.len)
@@ -39,7 +41,7 @@ fn main() {}
 	if !ok || strings.Count(after, "for (") != 2 || strings.Count(after, "chdu_inner.len") != 2 {
 		t.Fatal(body)
 	}
-	for _, base := range []string{"(*chdu_xs)", "(*chdu_ys)", "chdu_zs"} {
+	for _, base := range []string{"(*chdu_xs)", "(*chdu_ys)", "(*chdu_ws)", "chdu_zs"} {
 		for _, field := range []string{".len", ".p"} {
 			if strings.Count(before, base+field) != 1 || strings.Contains(after, base+field) {
 				t.Fatal(body)

@@ -83,6 +83,30 @@ func TestColumnListMutations(t *testing.T) {
 	runProgram(t, source.String(), want.String(), "", "--sanitize")
 }
 
+// 21.9. After the loop, the list is read again: it can grow there.
+func TestColumnListAfterLoop(t *testing.T) {
+	runProgram(t, `fn step(ps: ref soa []Vec2, xs: mut List[i64]) {
+    for i in 0..1 {
+        print(ps[i].x)
+        print(xs[i])
+        print(xs.len)
+    }
+    append(mut xs, 8)
+    print(xs.len)
+    print(xs[1])
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 7)
+        let ps: soa [2]Vec2 = zeroed()
+        step(ps, mut xs)
+    }
+}
+`, "0\n7\n1\n2\n8\n", "", "--sanitize")
+}
+
 // 21.9, 14.5. The failing list index precedes any failing column index.
 func TestColumnListStop(t *testing.T) {
 	for _, n := range []string{"2", "3"} {
