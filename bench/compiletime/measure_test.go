@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,7 +54,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, appK, mod10k, lanes1k, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, appK, appL, mod10k, lanes1k, alloc200, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -76,10 +77,14 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appHToJ = w
 		case "Appendix K":
 			appK = w
+		case "Appendix L":
+			appL = w
 		case "Modules 10,000":
 			mod10k = w
 		case "Lanes 1,000":
 			lanes1k = w
+		case "AllocFilled 200":
+			alloc200 = w
 		case "LateError 10,000":
 			late = w
 		}
@@ -97,8 +102,10 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix G", appG},
 		{"Appendices H to J", appHToJ},
 		{"Appendix K", appK},
+		{"Appendix L", appL},
 		{"Modules 10,000", mod10k},
 		{"Lanes 1,000", lanes1k},
+		{"AllocFilled 200", alloc200},
 	} {
 		if tc.w == nil {
 			t.Fatalf("%s workload missing", tc.name)
@@ -117,7 +124,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
-	// Appendix F, Appendices H to J, and Modules 10,000 sum source bytes across all module files.
+	// Appendix F, Appendices H to J, Appendix L, and Modules 10,000 sum source bytes across all module files.
 	for _, tc := range []struct {
 		name  string
 		w     *workload
@@ -125,6 +132,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	}{
 		{"Appendix F", appF, gen.AppendixF()},
 		{"Appendices H to J", appHToJ, gen.AppendixHToJ()},
+		{"Appendix L", appL, gen.AppendixL()},
 		{"Modules 10,000", mod10k, gen.Modules(10000)},
 	} {
 		wantBytes := 0
@@ -153,6 +161,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appH.netC = appH.srcBytes()
 	appHToJ.netC = appHToJ.srcBytes()
 	appK.netC = appK.srcBytes()
+	appL.netC = appL.srcBytes()
+	alloc200.netC = alloc200.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
 	lanes1k.netC = lanes1k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
@@ -819,50 +829,40 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 	}
 }
 
-// latestSpecVersion returns the highest vMAJOR.MINOR.PATCH version directory
-// under spec/.
-func latestSpecVersion(t *testing.T) string {
+// builtSpecVersion returns the newest specification version that the compiler
+// builds: the highest vMAJOR.MINOR.PATCH that heads a program in
+// compiler/conformance.txt. A newer directory under spec/ can be a draft
+// without its sample.
+func builtSpecVersion(t *testing.T) string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join("..", "..", "spec"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "compiler", "conformance.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	reVer := regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 	var best string
 	var bestNums [3]int
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		m := reVer.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
-		}
+	for _, m := range regexp.MustCompile(`(?m)^v(\d+)\.(\d+)\.(\d+)/`).FindAllStringSubmatch(string(data), -1) {
 		var nums [3]int
-		for i := 0; i < 3; i++ {
-			nums[i], err = strconv.Atoi(m[i+1])
-			if err != nil {
+		for i := range nums {
+			if nums[i], err = strconv.Atoi(m[i+1]); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if best == "" ||
-			nums[0] > bestNums[0] ||
-			(nums[0] == bestNums[0] && nums[1] > bestNums[1]) ||
-			(nums[0] == bestNums[0] && nums[1] == bestNums[1] && nums[2] > bestNums[2]) {
-			best = e.Name()
+		if best == "" || slices.Compare(nums[:], bestNums[:]) > 0 {
+			best = strings.TrimSuffix(m[0], "/")
 			bestNums = nums
 		}
 	}
 	if best == "" {
-		t.Fatal("no version directory found under spec/")
+		t.Fatal("no version found in compiler/conformance.txt")
 	}
 	return best
 }
 
-// TestSampleTargetMatchesLatestSpec checks that the 300 ms sample target
-// (D26, 3) is on the sample of the latest specification version under spec/.
-func TestSampleTargetMatchesLatestSpec(t *testing.T) {
-	version := latestSpecVersion(t)
+// TestSampleTargetMatchesBuiltSpec checks that the 300 ms sample target
+// (D26, 3) is on the sample of the newest specification version the compiler builds.
+func TestSampleTargetMatchesBuiltSpec(t *testing.T) {
+	version := builtSpecVersion(t)
 
 	var sample *workload
 	for _, w := range buildWorkloads() {

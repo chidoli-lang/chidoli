@@ -153,7 +153,7 @@ int main(void) {
     if (calls_accum((int64_t *)((uintptr_t)&x + 4u), &y, 1) != -3) return 98;
     if (calls_accum(&x, (int64_t *)(UINTPTR_MAX - 3u), 1) != -4) return 99;
     if (calls_accum(&x, NULL, 1) != -3) return 100;
-    if (calls_accum(&x, (int64_t *)((uintptr_t)&y + 4u), 1) != -3) return 101;
+    if (calls_accum(&x, (int64_t *)((uintptr_t)&y + 4u), 1) != -3) return 102;
     if (calls_accum(&x, &x, 3) != -6) return 46;
     if (calls_accum(&x, (int64_t *)work, 3) != -6) return 47;
     if (calls_accum(&x, &y, 3) != 0 || x != 4 || y != 6) return 48;
