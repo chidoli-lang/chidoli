@@ -107,3 +107,28 @@ fn main() {}
 		})
 	}
 }
+
+// 21.9 and 7.12. Return from either copy of the column loop runs the
+// surrounding defers, where the list header must be read again.
+func TestDeferredListHeaderAfterColumnLoop(t *testing.T) {
+	const source = `fn step(ps: ref soa []Vec2, xs: mut List[i64], n: i64) {
+    defer print(xs.len)
+    defer clear(mut xs)
+    for i in 0..n {
+        print(ps[i].x)
+        print(xs[i])
+        return
+    }
+}
+
+fn main() {}
+`
+	body := generatedFunction(t, translateConstantData(t, source), "step")
+	if strings.Count(body, "for (") != 2 {
+		t.Fatal(body)
+	}
+	_, after, ok := strings.Cut(body, "->len = 0;")
+	if !ok || strings.Count(after, "(*chdu_xs).len") != 1 {
+		t.Fatal(body)
+	}
+}

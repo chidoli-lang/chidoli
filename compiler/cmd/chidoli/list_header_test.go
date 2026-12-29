@@ -156,3 +156,29 @@ fn main() {
 }
 `, "0\n7\n0\n8\n0\n7\n0\n8\n9\n", 0, "R0201:7")
 }
+
+// 21.9 and 7.12. Try each copy of the loop and read the list after
+// the first defer clears it during return.
+func TestColumnListDeferredReturn(t *testing.T) {
+	runProgram(t, `fn step(ps: ref soa []Vec2, xs: mut List[i64], n: i64) {
+    defer print(xs.len)
+    defer clear(mut xs)
+    for i in 0..n {
+        print(ps[i].x)
+        print(xs[i])
+        return
+    }
+}
+
+fn main() {
+    arena a(32) {
+        var xs: List[i64] = alloc_list(mut a, 2)
+        let ps: soa [1]Vec2 = zeroed()
+        append(mut xs, 7)
+        step(ps, mut xs, 1)
+        append(mut xs, 8)
+        step(ps, mut xs, 2)
+    }
+}
+`, "0\n7\n0\n0\n8\n0\n", "", "--sanitize")
+}

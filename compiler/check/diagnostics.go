@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"strings"
 
@@ -42,22 +43,59 @@ func (ds *Diagnostics) Format(path string) string {
 	return out.String()
 }
 
+func (c *checker) errorWithLazyHelp(at lexer.Position, code, message string, help func() string) {
+	if _, reported := c.diagnostic.problems[c.current]; !reported {
+		if c.diagnostic.help == nil {
+			c.diagnostic.help = make(map[ast.Decl]func() string)
+		}
+		c.diagnostic.help[c.current] = help
+	}
+	c.error(at, code, message, "")
+}
+
+// Locals are removed on scope exit. Only the first error in a function
+// can need this snapshot, so the copies cost at most one pass over its locals.
+func (c *checker) diagnosticLocals() map[string]*local {
+	if _, reported := c.diagnostic.problems[c.current]; reported {
+		return nil
+	}
+	return maps.Clone(c.function.locals)
+}
+
+func (c *checker) orderedDiagnostics(p *ast.Program) iter.Seq2[ast.Decl, lexer.Diagnostic] {
+	return func(yield func(ast.Decl, lexer.Diagnostic) bool) {
+		// Missing main precedes every declaration.
+		if d, ok := c.diagnostic.problems[nil]; ok && !yield(nil, d) {
+			return
+		}
+		for _, decl := range p.Decls {
+			if d, ok := c.diagnostic.problems[decl]; ok && !yield(decl, d) {
+				return
+			}
+		}
+	}
+}
+
+func resolveHelp(d *lexer.Diagnostic, help func() string) {
+	if help != nil && d.Help == "" {
+		d.Help = help()
+	}
+}
+
 func (c *checker) diagnostics(p *ast.Program) *Diagnostics {
 	if len(c.diagnostic.problems) == 0 {
 		return nil
 	}
 	ds := &Diagnostics{More: max(0, len(c.diagnostic.problems)-maxDiagnostics)}
-	ds.Diagnostic = c.diagnostic.problems[nil] // Missing main precedes every declaration.
-	for _, decl := range p.Decls {
-		if d, ok := c.diagnostic.problems[decl]; ok {
-			if ds.Code == "" {
-				ds.Diagnostic = d
-			} else {
-				ds.Rest = append(ds.Rest, d)
-			}
-			if len(ds.Rest) == maxDiagnostics-1 {
-				break
-			}
+	for decl, d := range c.orderedDiagnostics(p) {
+		resolveHelp(&d, c.diagnostic.help[decl])
+		if ds.Code == "" {
+			ds.Diagnostic = d
+		} else {
+			ds.Rest = append(ds.Rest, d)
+		}
+		if len(ds.Rest) == maxDiagnostics-1 {
+			break
 		}
 	}
 	return ds
@@ -138,10 +176,10 @@ func analyzeMode(p *ast.Program, mode analysisMode) (_ *checker, diagnostic *Dia
 	doubtful := make(map[declarationKey]bool)
 	var neededStops []*ast.Binding
 	var fallback *Diagnostics
+	var fallbackHelp func() string
 	for {
 		c := newChecker(p, nil)
 		c.mode = mode
-		c.diagnostic.limitHelp = maxDiagnostics
 		if fallback != nil {
 			c.doubtful = doubtful
 		}
@@ -173,11 +211,16 @@ func analyzeMode(p *ast.Program, mode analysisMode) (_ *checker, diagnostic *Dia
 			for decl := range c.cyclic {
 				doubtful[c.declared[decl]] = true
 			}
-			fallback = &Diagnostics{Diagnostic: c.diagnostics(p).Diagnostic}
+			for decl, d := range c.orderedDiagnostics(p) {
+				fallback = &Diagnostics{Diagnostic: d}
+				fallbackHelp = c.diagnostic.help[decl]
+				break
+			}
 			continue
 		}
 		if len(c.diagnostic.problems) == 0 {
 			if fallback != nil {
+				resolveHelp(&fallback.Diagnostic, fallbackHelp)
 				return c, fallback
 			}
 			c.literals = nil

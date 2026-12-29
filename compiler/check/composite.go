@@ -146,7 +146,7 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			c.contextTypeError(n.Callee.Position, want, "an array, lane or mask from filled")
 			c.uncheckedArguments(n)
 			return invalid()
-		} else if b.Op == builtin.Zeroed && !zeroedType.allowsValue(want) {
+		} else if b.Op == builtin.Zeroed && !want.valueOrUnknown() {
 			c.contextTypeError(n.Callee.Position, want, "zeroed() requiring a value type")
 			want = unknown
 		}
@@ -288,7 +288,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			if call, ok := ungroup(field.Value).(*ast.Call); ok && call.Callee.Unqualified() == "alloc_pool" {
 				arg := call.Args[0].Value
 				b := c.function.body
-				if b.expression(ungroup(arg)).token != b.blockParam {
+				if b.expression(arg).token != b.blockParam {
 					c.error(arg.Position(), "E4037", "allocate world pools in the block parameter", "")
 				}
 			}

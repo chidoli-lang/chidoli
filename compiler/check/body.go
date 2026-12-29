@@ -53,11 +53,6 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.checkNamedUses(firstUse)
 		c.function.body.layoutSeen = nil
 		c.function.body.givenLayouts = nil
-		if d := c.diagnostic.problems[fn]; d.Code == "E4026" && c.diagnostic.limitHelp > 0 {
-			d.Help = c.function.missingHelp()
-			c.diagnostic.problems[fn] = d
-			c.diagnostic.limitHelp--
-		}
 		c.function.body.bindingCount = c.function.nextBindingID
 		c.function = functionContext{}
 	}
