@@ -51,7 +51,7 @@ errors.
 | Constraints on type parameters | reconsidered when a sample needs them |
 | Values as type parameters, type arguments at a call | not scheduled |
 | Resources in structs, unions, arrays, slices, lists, pools and maps | not scheduled |
-| Several calls from C at once; resources, lists, maps and unions in functions that C calls; the text of a stop for C; shared libraries | not scheduled |
+| Several calls from C at once; resources in functions that C calls, and lists, maps and unions as their parameters and results; the text of a stop for C; shared libraries | not scheduled |
 | Structs by value, unions, callbacks and pointers inside structs in C functions | not scheduled |
 | An arm of `match` for all other cases, conditions in arms, patterns inside patterns | not scheduled |
 | A `Result` that carries no value on success | not scheduled |

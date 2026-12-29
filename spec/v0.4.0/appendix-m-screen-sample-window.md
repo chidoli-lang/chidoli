@@ -2,7 +2,7 @@
 
 One more C program for the library of [Appendix L](appendix-l-screen-sample.md), to play the game. It needs SDL3, a library for windows that is not part of Chidoli, and is linked with it, with `play.o` and with `-lm`. The tests do not compile it, and 15.5 does not ask for it: it is compiled and played by hand before this version is accepted.
 
-After a stop, or when the health is 0, the last picture stays with a line of text, and R opens the block again. `play_open` may do that whether the old world is open or closed; its old pointer is given up first (35.9).
+After a stop, or when the health is 0, the last picture stays with a line of text (or parts of two, had the game stopped while it drew), and R opens the block again. `play_open` may do that whether the old world is open or closed; its old pointer is given up first (35.9).
 
 `window.c`:
 

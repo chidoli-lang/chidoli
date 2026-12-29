@@ -214,7 +214,7 @@ are not such cases.
 | E2003 | 3.3 | `else` or what follows it on a new line |
 | E2004 | 3.4 | Missing block |
 | E2005 | 3.5 | Chained comparison |
-| E2006 | 3.10, 3.23 | Block layout: `{`, `}`, statements or fields on the wrong line |
+| E2006 | 3.10, 3.23, 35.1 | Block layout: `{`, `}`, statements or fields on the wrong line |
 | E2007 | 2.12, 3.10, 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |
