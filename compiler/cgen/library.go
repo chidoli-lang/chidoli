@@ -94,6 +94,13 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 	var count int
 	var close strings.Builder
 	var values []string
+	direct := g.directParams(fn)
+	addArgument := func(field, value string) {
+		if !direct {
+			value = "." + field + " = " + value
+		}
+		values = append(values, value)
+	}
 	var block string
 	ranges := 1 // Work block.
 	for _, p := range fn.Params {
@@ -152,7 +159,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 				rangeCheck(param, "1", t.Size(), 0, t.Align(), !readOnly)
 			}
 		}
-		values = append(values, arg)
+		addArgument(user(p.Name.Text), arg)
 	}
 	if fn.Result != nil {
 		size, align := result.Size(), result.Align()
@@ -174,9 +181,15 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 		fmt.Fprintf(out, "    %s *world = (void *)((unsigned char *)%s + 32);\n", g.cType(result), block)
 		fmt.Fprintf(out, "    chd_arena chd_storage = {(uint8_t *)%s + %d, %s_len_ - %d, 0};\n",
 			block, 32+result.Size(), block, 32+result.Size())
-		values = append(values, "world")
+		addArgument("chd_world_result", "world")
 	}
-	args := strings.Join(values, ", ")
+	var args string
+	if direct {
+		args = strings.Join(values, ", ")
+	} else {
+		fmt.Fprintf(out, "    const %s args = {\n        %s,\n    };\n", names.params, strings.Join(values, ",\n        "))
+		args = "&args"
+	}
 	switch {
 	case opening:
 		fmt.Fprintf(out, "    %s(%s);\n", names.symbol, args)

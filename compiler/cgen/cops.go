@@ -966,7 +966,7 @@ func (g *generator) callArguments(names functionNames, parameters []ast.Member, 
 // Expand only after all arguments have been evaluated. Attempt helpers
 // also need the original pointer for snapshots and restoration.
 func (g *generator) bodyArguments(fn *ast.Function, arg string) string {
-	if !g.library || fn.Export == nil || arg == "" {
+	if arg == "" || !g.directParams(fn) {
 		return arg
 	}
 	fields := make([]string, len(fn.Params))

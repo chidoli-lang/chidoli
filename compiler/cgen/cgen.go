@@ -346,7 +346,7 @@ type bodyState struct {
 	matchExits               map[matchCopy]matchExit
 	nextMatchExit            int
 	destination, returnValue string
-	worldResult              bool
+	worldResult              string
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
 	listHeaders              map[lexer.Position]listHeader
@@ -1131,9 +1131,28 @@ const functionPrefix = "static __attribute__((used)) "
 const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
 
+// 35.10. Keep larger calls out of the C stack argument area (14.7).
+func (g *generator) directParams(fn *ast.Function) bool {
+	if !g.library || fn.Export == nil {
+		return false
+	}
+	body := g.program.Body(fn)
+	words := len(fn.Params)
+	for _, p := range fn.Params {
+		k := body.Resolve(p.Type).Kind()
+		if k == check.SliceKind || k == check.StringKind {
+			words++
+		}
+	}
+	if g.worldReturn(body.Resolve(fn.Result)) {
+		words++
+	}
+	return words <= 6
+}
+
 func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames, external bool) string {
 	params := "void"
-	if g.library && fn.Export != nil {
+	if g.directParams(fn) {
 		body := g.program.Body(fn)
 		var list []string
 		for i, p := range fn.Params {
@@ -1164,21 +1183,25 @@ func (g *generator) worldReturn(result check.Type) bool {
 
 func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
 	if len(fn.Params) != 0 {
+		// Only C can open a world. All other calls still stage arguments.
+		result := resolve(fn.Result)
+		if g.worldReturn(result) && g.directParams(fn) {
+			return
+		}
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
 			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, resolve(p.Type)), user(p.Name.Text))
+		}
+		if g.worldReturn(result) {
+			fmt.Fprintf(&g.declarations, "%s *chd_world_result;\n", g.cType(result))
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", name)
 	}
 }
 
 func (g *generator) functionDecl(fn *ast.Function, body *check.Body, names functionNames) {
-	// Chidoli callers still stage arguments in order. Only C can open a world.
-	result := body.Resolve(fn.Result)
-	if !g.worldReturn(result) {
-		g.parameterStruct(fn, body.Resolve, names.params)
-	}
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, result, names, false))
+	g.parameterStruct(fn, body.Resolve, names.params)
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, body.Resolve(fn.Result), names, false))
 }
 
 func (g *generator) externalDecl(e *ast.Extern, names functionNames) {
@@ -1256,7 +1279,6 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
 		loopNumber: g.lastLoopNumber,
 	}
-	g.worldResult = g.worldReturn(g.body.Resolve(fn.Result))
 	if code != program.code {
 		// Helpers precede their enclosing function and are emitted only
 		// while buffering its body, even if that body must be streamed later.
@@ -1289,7 +1311,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 	if g.paramAccess == nil {
 		g.paramAccess = make(map[lexer.Position]string)
 	}
-	if g.library && fn.Export != nil {
+	if g.directParams(fn) {
 		for i, p := range fn.Params {
 			name := exportParam(i, p)
 			g.emit(p.Position(), "(void)%s;", name)
@@ -1298,10 +1320,14 @@ func (g *generator) copyParams(fn *ast.Function) {
 			}
 			g.paramAccess[p.Name.Position] = name
 		}
-		if g.worldResult {
+		if g.worldReturn(g.body.Resolve(fn.Result)) {
+			g.worldResult = "chd_world_result"
 			g.emit(fn.Position(), "(void)chd_world_result;")
 		}
 		return
+	}
+	if g.worldReturn(g.body.Resolve(fn.Result)) {
+		g.worldResult = "chd_args->chd_world_result"
 	}
 	copied := false
 	for _, p := range fn.Params {

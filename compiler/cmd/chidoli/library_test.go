@@ -13,6 +13,159 @@ import (
 	"testing"
 )
 
+// 34.3-5, 35.7-8 and 35.10. Cross the six-word boundary on each call path.
+func TestLibraryExportArguments(t *testing.T) {
+	bin := testCLI(t)
+	t.Chdir(t.TempDir())
+	var source strings.Builder
+	source.WriteString(`struct World {
+    items: Pool[i64]
+}
+
+export "lib_start"
+
+export "lib_open" fn open(a: mut Arena, b: i64, c: i64, d: i64, e: i64, f: i64) -> World {
+    return World{items: alloc_pool(mut a, b + c + d + e + f)}
+}
+
+export "lib_count" fn count(w: ref World) -> i64 {
+    return w.items.rows.len
+}
+`)
+	// The seventh word controls the second number, including in recursion.
+	for _, form := range []struct{ name, param, step, arg string }{
+		{"six", "", "2", ""},
+		{"seven", ", step: i64", "step", ", 2"},
+	} {
+		fmt.Fprintf(&source, `
+export "lib_%[1]s" fn %[1]s(
+    w: mut World, x: mut i64, y: mut i64, s: mut []i64, depth: i64%[2]s,
+) -> i64 {
+    if depth > 0 {
+        return %[1]s(mut w, mut x, mut y, mut s, depth - 1%[4]s) + 10
+    }
+    x += 1
+    y += %[3]s
+    s[0] += 3
+    s[1] += 4
+    let h = insert(mut w.items, x)
+    if depth < 0 {
+        w.items.rows[0] = 99
+        assert(false)
+    }
+    return w.items.rows.len
+}
+
+export "run_%[1]s" fn run_%[1]s(w: mut World, x: mut i64, y: mut i64, s: mut []i64) -> i64 {
+    let n = %[1]s(mut w, mut x, mut y, mut s, 1%[4]s)
+    assert(n == 12)
+    arena a(4096) {
+        match attempt(mut a, %[1]s(mut w, mut x, mut y, mut s, -1%[4]s)) {
+            Ok(v) {
+                return -1
+            }
+            Err(stop) {
+                assert(stop.code == 301)
+            }
+        }
+        assert(x == 2 and y == 4 and s[0] == 6 and s[1] == 8)
+        assert(w.items.rows.len == 2 and w.items.rows[0] == 1 and w.items.rows[1] == 2)
+        match attempt(mut a, %[1]s(mut w, mut x, mut y, mut s, 0%[4]s)) {
+            Ok(v) {
+                assert(w.items.rows[2] == 3)
+                return v
+            }
+            Err(stop) {
+                return -2
+            }
+        }
+    }
+}
+`, form.name, form.param, form.step, form.arg)
+	}
+	var params, args, checks []string
+	for i := 1; i <= 127; i++ {
+		params = append(params, fmt.Sprintf("p%d: i64", i))
+		args = append(args, fmt.Sprint(i))
+		checks = append(checks, fmt.Sprintf("    assert(p%d == %d)", i, i))
+	}
+	fmt.Fprintf(&source, `
+export "lib_many" fn many(
+    %s,
+) -> i64 {
+%s
+    return p127
+}
+
+export "run_many" fn run_many() -> i64 {
+    let n = many(%s)
+    arena a(0) {
+        match attempt(mut a, many(%[3]s)) {
+            Ok(v) {
+                return n + v
+            }
+            Err(stop) {
+                return -1
+            }
+        }
+    }
+}
+`, strings.Join(params, ",\n    "), strings.Join(checks, "\n"), strings.Join(args, ", "))
+	testFile(t, "lib.chi", source.String(), 0600)
+	run := func(tool string, args ...string) string {
+		t.Helper()
+		out, err := testCommand(t, tool, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", tool, args, err, out)
+		}
+		return string(out)
+	}
+	testFile(t, "lib.h", run(bin, "check", "--c-header", "lib.chi"), 0600)
+	run(bin, "build", "--library", "--no-cache", "lib.chi")
+	testFile(t, "host.c", `#include "lib.h"
+#include <assert.h>
+#include <stdlib.h>
+
+int main(void) {
+    void *work = malloc(4096), *block = malloc(4096);
+    assert(work && block && lib_start(work, 4096, 1048576) == 0);
+    int64_t r = 0;
+    assert(run_many(&r) == 0 && r == 254);
+    for (int words = 6; words <= 7; ++words) {
+        struct World *w;
+        assert(lib_open(block, 4096, 1, 1, 1, 1, 1, &w) == 0);
+        int64_t x = 0, y = 0, s[2] = {0};
+        if (words == 6) {
+            assert(lib_six(w, &x, &x, s, 2, 0, &r) == -6);
+            assert(lib_six(w, &x, &y, s, 2, 0, &r) == 0 && r == 1);
+            assert(run_six(w, &x, &y, s, 2, &r) == 0 && r == 3);
+        } else {
+            assert(lib_seven(w, &x, &x, s, 2, 0, 2, &r) == -6);
+            assert(lib_seven(w, &x, &y, s, 2, 0, 2, &r) == 0 && r == 1);
+            assert(run_seven(w, &x, &y, s, 2, &r) == 0 && r == 3);
+        }
+        assert(x == 3 && y == 6 && s[0] == 9 && s[1] == 12);
+        assert(lib_count(w, &r) == 0 && r == 3);
+        // An uncaught stop leaves the writes in place and closes the world.
+        if (words == 6) {
+            assert(lib_six(w, &x, &y, s, 2, -1, &r) == 301);
+        } else {
+            assert(lib_seven(w, &x, &y, s, 2, -1, 2, &r) == 301);
+        }
+        assert(r == 3 && x == 4 && y == 8 && s[0] == 12 && s[1] == 16);
+        assert(lib_count(w, &r) == -7);
+    }
+    free(block);
+    free(work);
+    return 0;
+}
+`, 0600)
+	run("clang", "-std=c11", "host.c", "lib.o", "-lm", "-o", "host")
+	if got := run("./host"); strings.Count(got, "stop[R0301] ") != 4 {
+		t.Fatalf("caught and uncaught stops: %q", got)
+	}
+}
+
 func TestLibraryC(t *testing.T) {
 	bin := testCLI(t)
 	clang, err := exec.LookPath("clang")

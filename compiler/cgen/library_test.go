@@ -19,6 +19,22 @@ export "lib_start"
 
 export "lib_ping" fn ping() {}
 
+export "lib_six" fn six(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) {}
+
+export "lib_seven" fn seven(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64) {}
+
+export "lib_mix" fn mix(a: mut []i64, b: ref str, c: i64, d: i64) {}
+
+export "lib_more" fn more(a: mut []i64, b: ref str, c: i64, d: i64, e: i64) {}
+
+export "lib_small" fn small(a: mut Arena, b: i64, c: i64, d: i64, e: i64) -> World {
+    return World{shots: alloc_pool(mut a, e)}
+}
+
+export "lib_large" fn large(a: mut Arena, b: i64, c: i64, d: i64, e: i64, f: i64) -> World {
+    return World{shots: alloc_pool(mut a, f)}
+}
+
 export "lib_open" fn open(storage: mut Arena, n: i64) -> World {
     return World{shots: alloc_pool(mut storage, n)}
 }
@@ -51,13 +67,39 @@ export "lib_run" fn run(n: i64) -> i64 {
 		"*chd_result = chdu_add(chd_p0, chd_p1);",
 		"chdu_add((args)->chdu_x, (args)->chdu_y)",
 		"chdu_add((&chdt_",
+		// 35.10. Six words including both halves of slices and strings,
+		// or the final pointer for the world result.
+		"void chdu_six(int64_t chd_p0, int64_t chd_p1, int64_t chd_p2, int64_t chd_p3, int64_t chd_p4, int64_t chd_p5) {",
+		"chdu_six(chd_p0, chd_p1, chd_p2, chd_p3, chd_p4, chd_p5);",
+		"chdu_mix(chd_slice_0 chd_p0, chd_str chd_p1, int64_t chd_p2, int64_t chd_p3) {",
+		"chdu_mix((chd_slice_0){",
+		"chdu_small(chd_arena * chd_p0, int64_t chd_p1, int64_t chd_p2, int64_t chd_p3, int64_t chd_p4, chdu_World *chd_world_result) {",
+		"chdu_small(&chd_storage, chd_p1, chd_p2, chd_p3, chd_p4, world);",
+		"*chd_world_result = ",
+		"chdu_World *chd_world_result;\n} chd_params_large;",
+		".chd_world_result = world,",
+		"*chd_args->chd_world_result = ",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("generated C is missing %q", want)
 		}
 	}
+	for _, name := range []string{"seven", "more", "large"} {
+		for _, want := range []string{
+			"chdu_" + name + "(const chd_params_" + name + " *chd_args) {",
+			"const chd_params_" + name + " args = {",
+			"chdu_" + name + "(&args);",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("generated C is missing %q", want)
+			}
+		}
+	}
 	if strings.Contains(out.String(), "const chd_params_add args =") {
 		t.Error("export wrapper packs arguments into a struct")
+	}
+	if strings.Contains(out.String(), "chd_params_small") {
+		t.Error("six-word opener declares an unused parameter struct")
 	}
 }
 
