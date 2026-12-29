@@ -52,6 +52,23 @@ func (ev *evaluator) popArg() localSlot {
 	return s
 }
 
+// forEachParam visits each parameter of fn in declaration order, passing its
+// declaration, resolved type, whether it is passed on the scalar operand stack
+// (rather than in callArgs), and its index within that stack.
+func (fn *FnDecl) forEachParam(yield func(p Param, pt *Type, isScalar bool, idx int)) {
+	scalarIdx, slotIdx := 0, 0
+	for i, p := range fn.Params {
+		pt := fn.ParamTypes[i]
+		if (p.Mode == ModeNone || p.Mode == ModeMove) && pt.storage() == storeScalar {
+			yield(p, pt, true, scalarIdx)
+			scalarIdx++
+		} else {
+			yield(p, pt, false, slotIdx)
+			slotIdx++
+		}
+	}
+}
+
 func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
 	var scalars, bytesMem *memObj
 	var locals []localSlot
@@ -60,13 +77,11 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
 			scalars = newScalarMem(fn.NumScalars)
 			if fn.NumScalarParams > 0 {
 				argStart := len(ev.operands) - fn.NumScalarParams
-				idx := 0
-				for i, p := range fn.Params {
-					if (p.Mode == ModeNone || p.Mode == ModeMove) && fn.ParamTypes[i].storage() == storeScalar {
-						scalars.setScalar(idx, fn.ParamTypes[i], ev.operands[argStart+idx])
-						idx++
+				fn.forEachParam(func(_ Param, pt *Type, isScalar bool, idx int) {
+					if isScalar {
+						scalars.setScalar(idx, pt, ev.operands[argStart+idx])
 					}
-				}
+				})
 				clear(ev.operands[argStart:])
 				ev.operands = ev.operands[:argStart]
 			}

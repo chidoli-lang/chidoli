@@ -28,7 +28,7 @@ Section and rule numbers below refer to the
 | `maps.go` | Map allocation, lookups, updates, and full-map stops (§§11, 25) |
 | `memory.go` | Frame/heap memory, init and move states, views, and place checks (§§5.8, 8, 20.1, 21, 25.2, 26) |
 | `parser.go` | Recursive-descent parser for declarations, types, statements, and expressions (§§3, 6.3, 23, 24, 26, 29) |
-| `pools.go` | Pool allocation, handles, insert/remove/lookup, lowest generation, and pool stops (§§5.17, 10.10, 11, 20, 32.4) |
+| `pools.go` | Pool allocation, handles, insert/remove/lookup, lowest generation, state save/restore, and pool stops (§§5.17, 10.10, 11, 20, 32.4, 34.5) |
 | `print.go` | `print` formatting for integers, booleans, and floats (§12.4) |
 | `record.go` | Record validation, copying, program hashing, and call replay (§§4.8, 12.6, 18.1, 18.2, 18.4, 23.3, 23.14, 27.4) |
 | `saves.go` | Saves allocation, place layout, save/restore, and stops (§§5.11, 11, 32) |

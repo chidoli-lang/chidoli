@@ -787,3 +787,138 @@ fn main() {
 		t.Fatalf("caught = %+v, want one R0301", caught)
 	}
 }
+
+// TestAttemptRoomOverflowAndCheckOrder checks 34.3: exact room arithmetic
+// (overflow in multiplication or sum across arguments still stops with R0503
+// without advancing arena used or activating mut Arena snapshots) and that
+// invalid-object watches fire before R0503.
+func TestAttemptRoomOverflowAndCheckOrder(t *testing.T) {
+	t.Parallel()
+
+	pos := Pos{Line: 9, Col: 5}
+	resTyp := NewResultType(TypeI64, TypeStop)
+	sliceI64 := NewSliceType(TypeI64)
+	poolI64 := NewPoolType(TypeI64)
+
+	t.Run("mul_overflow_and_arena_not_activated", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		ar := newTestArena(1024)
+		targetAr := newTestArena(128)
+		targetMemBefore := targetAr.mem
+		// length * elemSize overflows uint64 if multiplied naively:
+		// (1<<61) * 8 = 1<<64 (wraps to 0 in uint64).
+		hugeSlice := &sliceView{
+			mem:      &memObj{arena: newTestArena(64), buf: make([]byte, 64)},
+			elemType: TypeI64,
+			length:   1 << 61,
+		}
+		fn := &FnDecl{
+			Params:        []Param{{Mode: ModeMut}, {Mode: ModeMut}},
+			ParamTypes:    []*Type{TypeArena, sliceI64},
+			NumSlotParams: 2,
+			NumSlots:      2,
+			FrameCost:     64,
+			ReturnType:    TypeI64,
+		}
+		ev.callArgs = []localSlot{{ref: ar}, {ref: targetAr}, {ref: hugeSlice}}
+		usedBefore := ar.used
+
+		got := catchStop(func() {
+			ev.startAttempt(instr{typ: resTyp, extra: &instrExtra{fn: fn, pos: pos}})
+		})
+		if got == nil || got.IsInternal || got.Code != "R0503" || got.Pos != pos {
+			t.Fatalf("got stop=%+v, want R0503 at %v", got, pos)
+		}
+		if ar.used != usedBefore {
+			t.Fatalf("ar.used = %d, want %d", ar.used, usedBefore)
+		}
+		if targetAr.attemptDepth != 0 || targetAr.mem != targetMemBefore {
+			t.Fatalf("targetAr activated on R0503: depth=%d memChanged=%v",
+				targetAr.attemptDepth, targetAr.mem != targetMemBefore)
+		}
+	})
+
+	t.Run("sum_overflow_across_args", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		ar := newTestArena(1024)
+		// Each slice has room 1<<63 (fits uint64), sum is 1<<64 (wraps to 0 in uint64).
+		half := func() *sliceView {
+			return &sliceView{
+				mem:      &memObj{arena: newTestArena(64), buf: make([]byte, 64)},
+				elemType: TypeI64,
+				length:   1 << 60,
+			}
+		}
+		fn := &FnDecl{
+			Params:        []Param{{Mode: ModeMut}, {Mode: ModeMut}},
+			ParamTypes:    []*Type{sliceI64, sliceI64},
+			NumSlotParams: 2,
+			NumSlots:      2,
+			FrameCost:     64,
+			ReturnType:    TypeI64,
+		}
+		ev.callArgs = []localSlot{{ref: ar}, {ref: half()}, {ref: half()}}
+
+		got := catchStop(func() {
+			ev.startAttempt(instr{typ: resTyp, extra: &instrExtra{fn: fn, pos: pos}})
+		})
+		if got == nil || got.IsInternal || got.Code != "R0503" || got.Pos != pos {
+			t.Fatalf("got stop=%+v, want R0503 at %v", got, pos)
+		}
+	})
+
+	t.Run("invalid_pool_before_r0503", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		// Attempt arena is too small for the pool (room >= 40), and pool's arena is closed.
+		ar := newTestArena(16)
+		poolAr := newTestArena(256)
+		p := ev.allocPool(poolAr, 2, TypeI64, pos)
+		poolAr.closed = true
+		fn := &FnDecl{
+			Params:        []Param{{Mode: ModeMut}},
+			ParamTypes:    []*Type{poolI64},
+			NumSlotParams: 1,
+			NumSlots:      1,
+			FrameCost:     64,
+			ReturnType:    TypeI64,
+		}
+		ev.callArgs = []localSlot{{ref: ar}, {ref: p}}
+
+		got := catchStop(func() {
+			ev.startAttempt(instr{typ: resTyp, extra: &instrExtra{fn: fn, pos: pos}})
+		})
+		if got == nil || !got.IsInternal || got.Msg != "access through closed arena" {
+			t.Fatalf("got stop=%+v, want internal closed-arena error before R0503", got)
+		}
+	})
+}
+
+// 34.3. A room that does not fit in 64 bits stays too large.
+func TestRoomSumOverflow(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name     string
+		add      func(*roomSum)
+		total    uint64
+		overflow bool
+	}{
+		{"rounds_each_part", func(r *roomSum) { r.addPart(1); r.addMul(3, 3) }, 24, false},
+		{"largest_part", func(r *roomSum) { r.addPart(math.MaxUint64 - 7) }, math.MaxUint64 - 7, false},
+		{"rounding", func(r *roomSum) { r.addPart(math.MaxUint64 - 6) }, 0, true},
+		{"product", func(r *roomSum) { r.addMul(1<<61, 8) }, 0, true},
+		{"parts", func(r *roomSum) { r.addPart(1 << 63); r.addPart(1 << 63) }, 0, true},
+		{"stays", func(r *roomSum) { r.addMul(1<<61, 8); r.addPart(8) }, 0, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var r roomSum
+			test.add(&r)
+			if r.overflow != test.overflow || !test.overflow && r.total != test.total {
+				t.Fatalf("got %+v, want total %d, overflow %v", r, test.total, test.overflow)
+			}
+		})
+	}
+}
