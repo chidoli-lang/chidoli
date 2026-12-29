@@ -106,7 +106,10 @@ type sbProgram struct {
 	cov      [sbCovCount]int
 }
 
-const sbSanitizeEvery = 5
+const (
+	sbStopPeriod    = 5
+	sbSanitizeEvery = 3
+)
 
 // --- Independent pool / saves model (section 32) ---
 
@@ -1666,16 +1669,17 @@ func generateSavesBytesProgram(seed uint64, index int) sbProgram {
 	twoPools := g.rng.intn(2) == 1
 	useMap := g.rng.intn(2) == 1
 	poolSaves := g.rng.intn(2) == 1
-	// The first of each five runs under both sanitizers. Each group also
+	// Every third program runs under both sanitizers, stepping across the
+	// period-5 stop schedule so the sample includes exit-0 runs. Each group also
 	// tests save and restore with the wrong world at one of four places.
-	stops := [...][sbSanitizeEvery]int{
+	stops := [...][sbStopPeriod]int{
 		{5, 6, 7, 1, 0},
 		{7, 6, 7, 2, 0},
 		{3, 6, 7, 4, 0},
 		{8, 6, 7, 0, 0},
 	}
-	group := (index / sbSanitizeEvery) % len(stops)
-	stopKind := stops[group][index%sbSanitizeEvery]
+	group := (index / sbStopPeriod) % len(stops)
+	stopKind := stops[group][index%sbStopPeriod]
 
 	byteDecls, soaIdx, bStructIdx, bUnionIdx, dIntT, dFloatT, dBoolT := g.buildByteDecls()
 	byteLines := g.emitBytesSection(soaIdx, bStructIdx, bUnionIdx, dIntT, dFloatT, dBoolT)
@@ -1785,9 +1789,9 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 			tot[k] += p.cov[k]
 		}
 	}
-	for _, code := range []string{"R0509", "R0510", "R0201", "R0504"} {
+	for _, code := range []string{"", "R0509", "R0510", "R0201", "R0504"} {
 		if !sanitizedStops[code] {
-			t.Errorf("default sanitizer sample never covered %s", code)
+			t.Errorf("default sanitizer sample never covered %q", code)
 		}
 	}
 	p0 := generateSavesBytesProgram(1, 0)
