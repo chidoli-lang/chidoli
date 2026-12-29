@@ -33,6 +33,7 @@ Section numbers refer to the [v0.3.0 specification](../spec/v0.3.0/README.md).
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
 | `check/composite.go` | Constant calls, conversions, and aggregate literals (§§5.13–5.15, 6.14–6.19, 10, 21.5) |
 | `check/dependencies.go` | Type and constant dependency ordering and cycles (§§5.4, 6.10, 24.6) |
+| `check/diagnostic_text.go` | Type names, argument counts, and suggestions (§13) |
 | `check/diagnostics.go` | Checker phase order and diagnostic selection and recovery (§§13.3, 17) |
 | `check/eval.go` | Constant evaluation and stops (§§6.9–6.10, 11) |
 | `check/expr.go` | Expression typing, operators, constant contexts, and copy checks (§§6, 9) |

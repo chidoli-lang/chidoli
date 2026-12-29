@@ -130,7 +130,7 @@ func TestCheckerPhases(t *testing.T) {
 			}{
 				{"fn main() {\n    print(1 / 0)\n}", success, stop},
 				{"fn main() {\n    print(missing)\n}", 1, "error[E3001] " + path + ":2:11:"},
-				{"let x: f32 = 1\nfn main() {}", 1, "error[E4001] " + path + ":1:14: integer literal requires an integer type\nhelp: Write `1.0` for a float.\n"},
+				{"let x: f32 = 1\nfn main() {}", 1, "error[E4001] " + path + ":1:14: expected f32, found an integer literal\nhelp: Write `1.0` for a float.\n"},
 				{"let x = ;\nfn main() {}", 1, "error[E1005] " + path + ":1:9:"},
 				{"let x = \n", 1, "error[E2001] " + path + ":2:1:"},
 			} {

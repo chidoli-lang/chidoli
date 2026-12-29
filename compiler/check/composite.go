@@ -18,7 +18,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		return e
 	}
 	if name == builtin.NoneCase {
-		c.wrongName(n.Callee)
+		c.wrongName(n.Callee, callName)
 		return invalid()
 	}
 	if n.Callee.Qualifier != "" {
@@ -32,7 +32,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		if _, distinct := c.lookup(n.Callee).(*ast.Distinct); !distinct {
 			return c.forbidden(n.Callee.Position)
 		}
-		if !c.available(n.Callee) {
+		if !c.available(n.Callee, callName) {
 			return invalid()
 		}
 	}
@@ -58,7 +58,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	if len(n.Args) == count {
 		return true
 	}
-	c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
+	c.argumentCountError(n.Callee.Position, count, len(n.Args), "")
 	c.uncheckedArguments(n)
 	return false
 }
@@ -143,11 +143,11 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			c.uncheckedArguments(n)
 			return invalid()
 		} else if b.Op == builtin.Filled && want != unknown && !want.array() && !want.lanes() {
-			c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
+			c.typeError(n.Callee.Position, "an array, lane or mask type for filled", want, "")
 			c.uncheckedArguments(n)
 			return invalid()
 		} else if b.Op == builtin.Zeroed && !zeroedType.allowsValue(want) {
-			c.placementError(zeroedType, n.Callee.Position)
+			c.typeError(n.Callee.Position, resourcePlacements[zeroedType].text, want, "")
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
@@ -183,7 +183,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 		return invalid()
 	case want == nil:
 	case !want.array() || want.columns:
-		c.error(n.Position(), "E4001", "array literal requires an array type", "")
+		c.typeError(n.Position(), "an array type for the literal", want, "")
 		want, elem = unknown, unknown
 	case want.length >= 0 && want.length != length:
 		c.error(n.Position(), "E4018", "array literal length mismatch", "")
@@ -225,7 +225,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	var inspection *checkedType
 	var fields []*ast.Member
 	var record *ast.Struct
-	if c.available(n.Name) {
+	if c.available(n.Name, structName) {
 		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared != nil && predeclared.record != nil {
 			if predeclared == stopType {
 				c.useStop()
@@ -234,12 +234,12 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		} else if declared, ok := c.lookup(n.Name).(*ast.Struct); ok {
 			record, t = declared, c.records[declared]
 		} else {
-			c.wrongName(n.Name)
+			c.wrongName(n.Name, structName)
 		}
 	}
 	if record != nil {
 		fields = c.fields[record]
-		if t.poolStruct && n != c.stmt.initializer {
+		if t.poolStruct && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
 			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
 		}
 		match := len(fields) == len(n.Fields)
@@ -297,10 +297,10 @@ func composite(t *checkedType, args []expression) expression {
 func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression {
 	var u *ast.Union
 	var ok bool
-	if c.available(n.Union) {
+	if c.available(n.Union, unionName) {
 		u, ok = c.lookup(n.Union).(*ast.Union)
 		if !ok {
-			c.wrongName(n.Union)
+			c.wrongName(n.Union, unionName)
 		}
 	}
 	t := unknown
@@ -316,7 +316,11 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 		} else {
 			p := t.cases[tag].Payload
 			if p == nil && n.Open.Line != 0 || p != nil && len(n.Args) != 1 {
-				c.error(n.Case.Position, "E4007", "wrong case payload", "")
+				detail := ""
+				if p == nil && len(n.Args) == 0 {
+					detail = " with parentheses (omit the parentheses)"
+				}
+				c.argumentCountError(n.Case.Position, boolNumber(p != nil), len(n.Args), detail)
 				t = unknown
 			} else if c.lengthLiteral == nil {
 				if g := c.generics[u]; g != nil {
@@ -389,7 +393,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		c.error(name.Position, "E4009", "cannot determine constructor type", "")
 		want = unknown
 	} else if want != nil && want != unknown && want.kind != kind {
-		c.error(name.Position, "E4001", "constructor does not match expected type", "")
+		c.typeError(name.Position, typeConstructors[kind]+" for "+name.Spelling(), want, "")
 		want = unknown
 	}
 	if want == unknown {
@@ -430,7 +434,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 	if b.Op == builtin.OptionOr {
 		o := first(nil, false)
 		if o.known() && o.typ.kind != optionKind {
-			c.error(anchor(args[0].Value), "E4001", "expected an Option", "")
+			c.typeError(anchor(args[0].Value), "Option[T]", o.typ, "")
 		} else if c.checkCopy(args[0].Value, o, nil).known() {
 			elem = o.typ.elem
 		}

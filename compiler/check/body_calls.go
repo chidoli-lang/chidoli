@@ -40,7 +40,11 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 
 func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted bool) expression {
 	name := n.Callee.Unqualified()
-	if !c.available(n.Callee) {
+	role := callName
+	if attempted {
+		role = attemptedName
+	}
+	if !c.available(n.Callee, role) {
 		c.uncheckedArguments(n)
 		return invalid()
 	}
@@ -57,7 +61,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 		} else if t.lanes() {
 			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, laneCallHelp(t))
 		} else {
-			c.wrongName(n.Callee)
+			c.wrongName(n.Callee, role)
 		}
 		c.uncheckedArguments(n)
 		return invalid()
@@ -90,7 +94,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if statement && !noResult {
-		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "")
+		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "Bind the result: `let old = "+n.Callee.Spelling()+"(...)`.")
 		return invalid()
 	}
 	if !statement && noResult {
@@ -155,7 +159,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			if a.typ.vector() {
 				return expression{typ: primitives["f32"]}
 			}
-			c.error(anchor(n.Args[0].Value), "E4001", "dot requires vectors", "")
+			c.typeError(anchor(n.Args[0].Value), "Vec2, Vec3 or Vec4 operands for dot", a.typ, "")
 		}
 	case builtin.Cross:
 		t := vectors[3]
@@ -170,14 +174,14 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			if arg.typ.kind == floatKind || arg.typ.lanes() && !arg.typ.mask() {
 				return expression{typ: arg.typ}
 			}
-			c.error(anchor(n.Args[0].Value), "E4001", "sqrt requires f32, f64 or floating-point lanes", "")
+			c.typeError(anchor(n.Args[0].Value), "f32, f64, f32x4 or f32x8 for sqrt", arg.typ, "")
 		}
 	case builtin.OptionOr:
 		return c.constructor(n.Callee, n.Args, entry, want)
 	case builtin.Print:
 		arg := c.builtinArgument(n, entry, 0, nil, false)
 		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
-			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", typeParameterHelp(arg.typ))
+			c.typeError(anchor(n.Args[0].Value), "a primitive type or str for print", arg.typ, typeParameterHelp(arg.typ))
 		}
 	case builtin.Assert:
 		c.builtinArgument(n, entry, 0, assertConditionType, false)
@@ -191,7 +195,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			return invalid()
 		}
 		if arg.known() && !arg.typ.mask() {
-			c.error(anchor(n.Args[0].Value), "E4001", "expected a mask", "")
+			c.typeError(anchor(n.Args[0].Value), "boolx4 or boolx8", arg.typ, "")
 			return invalid()
 		}
 		if entry.Operator == "+" {
@@ -202,7 +206,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		return expression{typ: primitives["i64"]}
 	case builtin.Select:
 		if want != nil && !selectType.allowsValue(want) {
-			c.placementError(selectType, n.Callee.Position)
+			c.typeError(n.Callee.Position, resourcePlacements[selectType].text, want, "")
 			c.uncheckedArguments(n)
 			return invalid()
 		}
@@ -210,7 +214,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && !selectType.allowsValue(a.typ) {
-			c.placementError(selectType, anchor(n.Args[1].Value))
+			c.typeError(anchor(n.Args[1].Value), resourcePlacements[selectType].text, a.typ, "")
 			return invalid()
 		}
 		if a.known() && b.known() && cond.known() && cond.typ.mask() &&
@@ -219,7 +223,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			if c.literalKind(first) != nonLiteral && c.literalKind(n.Args[2].Value) == nonLiteral {
 				first = n.Args[2].Value
 			}
-			c.error(anchor(first), "E4001", "expected lanes or a mask of the same width", "")
+			c.typeError(anchor(first), "lanes or a mask of the same width as "+typeText(cond.typ), a.typ, "")
 			return invalid()
 		}
 		if c.diagnostic.errorCount == before && a.known() && b.known() {
@@ -230,7 +234,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Checked:
 		if want != nil && want != unknown {
 			if want.kind != optionKind {
-				c.error(n.Position(), "E4001", "checked arithmetic requires an Option result", "")
+				c.typeError(n.Position(), "Option[T] for checked arithmetic", want, "")
 				c.uncheckedArguments(n)
 				return invalid()
 			}
@@ -275,7 +279,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.AppendBytes:
 		list := c.builtinArgument(n, entry, 0, nil, false)
 		if list.known() && list.typ.elem != primitives["u8"] && list.typ.elem != unknown {
-			c.error(anchor(n.Args[0].Value), "E4001", "expected List[u8]", "")
+			c.typeError(anchor(n.Args[0].Value), "List[u8]", list.typ, "")
 		}
 		arg := n.Args[1]
 		if c.argumentMode(arg, false) {
@@ -290,7 +294,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			if want == nil {
 				c.error(n.Callee.Position, "E4009", "cannot determine read type", "Write the type: `let x: Option[T] = read_bytes(data, mut at)`.")
 			} else {
-				c.error(n.Callee.Position, "E4001", "read_bytes requires an Option result", "")
+				c.typeError(n.Callee.Position, "Option[T] for read_bytes", want, "")
 			}
 			c.uncheckedArguments(n)
 			return invalid()
@@ -384,9 +388,10 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	}
 	if want == nil || want != unknown && want.kind != kind {
 		if want == nil {
-			c.error(n.Callee.Position, "E4009", "cannot determine allocation type", "")
+			c.untypedAllocation(n, b, kind)
+			return invalid()
 		} else {
-			c.error(n.Callee.Position, "E4001", "allocation requires a matching type", "")
+			c.typeError(n.Callee.Position, allocationTypeText(kind, nil)+" for "+n.Callee.Text, want, "")
 		}
 		c.uncheckedArguments(n)
 		return invalid()
@@ -421,6 +426,41 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	return expression{typ: want}
 }
 
+// Keep the allocation diagnostic ahead of argument errors. The unchecked
+// argument walk can still reveal the type to put in the help.
+func (c *checker) untypedAllocation(n *ast.Call, b builtin.Function, kind typeKind) {
+	at := n.Callee.Position
+	c.error(at, "E4009", "cannot determine allocation type", "")
+	d, reported := c.diagnostic.problems[c.current]
+	reported = reported && d.Position == at && d.Code == "E4009"
+	var elem *checkedType
+	for i, arg := range n.Args {
+		e := c.uncheckedArgument(arg)
+		if !reported {
+			continue
+		}
+		if b.Op == builtin.AllocateSaves && i == 1 && e.known() && e.typ.managed() {
+			elem = e.typ
+		}
+		if b.Op == builtin.AllocateFilled && i == 2 {
+			if e.known() && e.typ.valueOrUnknown() {
+				elem = e.typ
+			} else if !e.bad {
+				switch c.literalKind(arg.Value) {
+				case integerLiteral:
+					elem = primitives["i64"]
+				case floatLiteral:
+					elem = primitives["f64"]
+				}
+			}
+		}
+	}
+	if reported {
+		d.Help = c.allocationHelp(n, kind, elem)
+		c.diagnostic.problems[c.current] = d
+	}
+}
+
 func (c *checker) integerPair(n *ast.Call, want *checkedType) expression {
 	a, b := c.argumentPair(n.Args[0], n.Args[1], want, false)
 	if !b.known() {
@@ -434,7 +474,7 @@ func (c *checker) integerArgument(node ast.Expr, e expression) expression {
 		return invalid()
 	}
 	if !e.typ.underlying().integer() {
-		c.error(anchor(node), "E4001", "argument must have an integer type", "")
+		c.typeError(anchor(node), "an integer type", e.typ, "")
 		return invalid()
 	}
 	return expression{typ: e.typ}

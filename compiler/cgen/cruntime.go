@@ -69,7 +69,7 @@ var cPool string
 var cPoolHead, cPoolFunctions = cutRuntimeMarker(cPool, "CHD_POOL_DECLARATIONS")
 var cABIPool, cPoolDefinitions = cutRuntimeMarker(cPoolFunctions, "CHD_POOL_DEFINITIONS")
 var cPoolBody, cPoolTyped = cutRuntimeMarker(cPoolDefinitions, "CHD_POOL_TYPED")
-var cPoolRuntime = fillRuntimePlaceholder(cPoolBody, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
+var cPoolRuntime = fillRuntimePlaceholder(cPoolBody, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 4)
 
 //go:embed runtime/saves.c
 var cSaves string

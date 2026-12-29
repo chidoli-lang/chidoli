@@ -63,11 +63,11 @@ func TestMapBuiltinArgumentKinds(t *testing.T) {
 `
 	for _, tc := range []struct{ body, message string }{
 		{"clear(mut @p)", ""},
-		{"let h = insert(mut @m, 1)", "expected a pool"},
-		{"let old = set(mut @m, 1, 1)", "expected a pool"},
-		{"let h = handle_at(@m, 1)", "expected a pool"},
-		{"let value = get(@n, 1)", "expected a pool or a map"},
-		{"let old = remove(mut @n, 1)", "expected a pool or a map"},
+		{"let h = insert(mut @m, 1)", "expected Pool[T], found Map[u8, i64]"},
+		{"let old = set(mut @m, 1, 1)", "expected Pool[T], found Map[u8, i64]"},
+		{"let h = handle_at(@m, 1)", "expected Pool[T], found Map[u8, i64]"},
+		{"let value = get(@n, 1)", "expected Pool[T] or Map[K, V], found i64"},
+		{"let old = remove(mut @n, 1)", "expected Pool[T] or Map[K, V], found i64"},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
 			source, at := marked(t, prefix+"    "+tc.body+"\n}\n\nfn main() {}\n")

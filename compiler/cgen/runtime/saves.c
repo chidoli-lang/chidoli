@@ -5,6 +5,7 @@ _Static_assert(sizeof(chd_saves) == 32 && _Alignof(chd_saves) == 8, "layout of c
 typedef struct { int64_t offset, size; } chd_saved_pool;
 typedef struct { int64_t size, count; const chd_saved_pool *pools; } chd_world;
 
+static inline __attribute__((always_inline)) int64_t chd_world_room(const void *, const chd_world *);
 static chd_saves chd_alloc_saves(chd_arena *, const void *, int64_t, const chd_world *, int, int);
 static void chd_save(chd_saves *, uint64_t, const void *, const chd_world *, int, int);
 static void chd_restore(void *, const chd_saves *, uint64_t, const chd_world *, int, int);
@@ -25,10 +26,7 @@ static int64_t chd_saved_bytes(uint32_t cap, int64_t size) {
     return chd_align_up(cap * size, 8);
 }
 
-static chd_saves chd_alloc_saves(chd_arena *a, const void *world, int64_t n,
-                                 const chd_world *w, int line, int column) {
-    if (n < 0)
-        chd_stop("R0501", line, column, "negative allocation count");
+static inline __attribute__((always_inline)) int64_t chd_world_room(const void *world, const chd_world *w) {
     const uint8_t *src = world;
     int64_t stride = chd_align_up(w->size, 8);
     // Each term fits in an arena and there are at most 65536 pools.
@@ -36,11 +34,19 @@ static chd_saves chd_alloc_saves(chd_arena *a, const void *world, int64_t n,
         uint32_t cap = chd_pool_word(src + w->pools[j].offset, CHD_MEMBER(cap));
         stride += chd_saved_bytes(cap, sizeof(chd_slot)) + chd_saved_bytes(cap, w->pools[j].size);
     }
+    return stride;
+}
+
+static chd_saves chd_alloc_saves(chd_arena *a, const void *world, int64_t n,
+                                 const chd_world *w, int line, int column) {
+    if (n < 0)
+        chd_stop("R0501", line, column, "negative allocation count");
+    int64_t stride = chd_world_room(world, w);
     uint8_t *base = chd_reserve(a, n, stride, 8, line, column).p;
     int64_t marker = w->pools[0].offset + CHD_MEMBER(id);
     for (int64_t i = 0; i < n; ++i)
         memset(base + i * stride + marker, 0, sizeof(uint32_t));
-    return (chd_saves){base, stride, n, chd_pool_word(src, marker)};
+    return (chd_saves){base, stride, n, chd_pool_word(world, marker)};
 }
 
 static uint8_t *chd_place(const chd_saves *s, uint64_t i, const uint8_t *world,

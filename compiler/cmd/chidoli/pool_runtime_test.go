@@ -137,8 +137,8 @@ int main(int argc, char **argv) {
 	for _, tc := range []struct{ mode, stop, message string }{
 		{"lazy", "", ""}, {"retire", "", ""}, {"reuse", "", ""}, {"exact", "", ""}, {"reserve", "", ""},
 		{"negative", "R0501", "negative allocation count"},
-		{"slots", "R0503", "allocation exceeds arena capacity"},
-		{"rows", "R0503", "allocation exceeds arena capacity"},
+		{"slots", "R0503", "allocation needs 78 bytes, 56 bytes remain"},
+		{"rows", "R0503", "allocation needs 24 bytes, 23 bytes remain"},
 		{"id", "R0507", "no pool id left"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {

@@ -78,10 +78,10 @@ func (g *generator) emitAttempt(n *ast.Call) {
 		params = "const " + names.params + " *args, "
 		arg = "args"
 	}
-	var parts strings.Builder
+	var parts, sizing strings.Builder
 	for _, p := range fn.Params {
 		if p.Mode.Kind == "mut" {
-			g.snapshot(&parts, b.Resolve(p.Type), "args->"+user(p.Name.Text))
+			g.snapshot(&parts, &sizing, b.Resolve(p.Type), "args->"+user(p.Name.Text))
 		}
 	}
 	walk := parts.String()
@@ -91,20 +91,32 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	g.emitColumnHelpers()
 	at := n.Callee.Position
 	out := g.code
+	stop := attemptName(g.owner, n) + "_stop"
+	g.runtimeSymbols[stop] = true
+	fmt.Fprintf(out, "static _Noreturn __attribute__((cold)) __attribute__((noinline)) void %s(const chd_snapshot *s) {\n", stop)
+	fmt.Fprintln(out, "chd_arena arena = s->cursor;\narena.used = s->start;")
+	if sizing.Len() != 0 {
+		fmt.Fprintf(out, "const %s *args = s->args;\n", names.params)
+	}
+	fmt.Fprintf(out, "uint64_t end = chd_align_up(arena.used, 8);\n%schd_arena_stop(&arena, end, %d, %d);\n}\n", sizing.String(), g.stopLine(at), at.Column)
 	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out) {\n", attemptName(g.owner, n), params, g.cType(result))
-	fmt.Fprintf(out, `chd_snapshot s = {*a, %d, %d, CHD_COPY};
-int64_t start = a->used, opened = chd_open, top = chd_top;
+	snapshotArgs := arg
+	if snapshotArgs == "" {
+		snapshotArgs = "0"
+	}
+	fmt.Fprintf(out, `chd_snapshot s = {*a, a->used, %s, %s, CHD_COPY};
+int64_t opened = chd_open, top = chd_top;
 uint64_t used = chd_used;
 jmp_buf here;
 jmp_buf *outer = chd_handler;
 for (;;) {
-s.cursor.used = chd_align_up(start, 8);
+s.cursor.used = chd_align_up(s.start, 8);
 %sif (s.phase == CHD_DISCARD) break;
 a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
-`, g.stopLine(at), at.Column, walk)
+`, snapshotArgs, stop, walk)
 	g.chargeCall(call.Callee.Position, "chd_used", names.cost, func(_ lexer.Position, format string, args ...any) {
 		fmt.Fprint(out, "    ")
 		fmt.Fprintf(out, format, args...)
@@ -135,14 +147,18 @@ if (_setjmp(here) == 0) {
 s.phase = CHD_DISCARD;
 }
 chd_handler = outer;
-a->used = start;
+a->used = s.start;
 }
 `, g.taggedPayload(result, 1).access(), user("code"))
 	g.sourceLine = 0
 }
 
-func (g *generator) snapshot(out *strings.Builder, t check.Type, p string) {
+func (g *generator) snapshot(out, sizing *strings.Builder, t check.Type, p string) {
+	measure := func(room string) {
+		fmt.Fprintf(sizing, "end += chd_align_up(%s, 8);\n", room)
+	}
 	part := func(ptr, bytes, room string) {
+		measure(room)
 		fmt.Fprintf(out, "chd_snapshot_part(&s, %s, %s, %s);\n", ptr, bytes, room)
 	}
 	fixed := func(ptr string, size int64) { part(ptr, fmt.Sprint(size), fmt.Sprint(size)) }
@@ -151,6 +167,7 @@ func (g *generator) snapshot(out *strings.Builder, t check.Type, p string) {
 	}
 	if t.Kind() == check.PoolKind || t.IsPoolStruct() {
 		fmt.Fprintf(out, "chd_snapshot_world(&s, %s, &chd_world_%s);\n", p, g.cType(t))
+		measure(fmt.Sprintf("chd_world_room(%s, &chd_world_%s)", p, g.cType(t)))
 		return
 	}
 	// exhaustiveness: omit UnknownKind ResourceKind StringKind PoolKind parameterKind
@@ -166,6 +183,7 @@ func (g *generator) snapshot(out *strings.Builder, t check.Type, p string) {
 		data("values", t.Elem().Size())
 	case check.SavesKind:
 		fmt.Fprintf(out, "chd_snapshot_saves(&s, %s, &chd_world_%s);\n", p, g.cType(t.Elem()))
+		measure("sizeof(chd_saves) + " + p + "->count * " + p + "->stride")
 	case check.SliceKind:
 		bytes := fmt.Sprintf("%s.len * %d", p, t.Elem().Size())
 		if t.Columns() {

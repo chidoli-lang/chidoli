@@ -71,7 +71,7 @@ func TestExpressionChains(t *testing.T) {
 		{name: "bad first operand", source: local + "    print(@missing" + strings.Repeat(" / a", n) + end,
 			code: "E3001", message: "undefined name missing"},
 		{name: "bad middle operand", source: local + "    print(a" + strings.Repeat(" / a", n/2) + " / @false" +
-			strings.Repeat(" / a", n/2-1) + end, code: "E4001", message: "type mismatch"},
+			strings.Repeat(" / a", n/2-1) + end, code: "E4001", message: "expected i64, found bool"},
 		{name: "bad last literal", source: main + "    print(1" + literal + " + @9223372036854775808" + end,
 			code: "E4004", message: "literal out of range"},
 		{name: "bad field", source: local + "    print(a.@x" + strings.Repeat(".x", n-1) + end,
