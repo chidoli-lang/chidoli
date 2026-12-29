@@ -64,7 +64,7 @@ func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Gen
 	g.fn, _ = decl.(*ast.Function)
 	c.generics[decl] = g
 	for i, name := range syntax.TypeParams {
-		t := &checkedType{kind: parameterKind, parameter: i, open: true, storesParam: true, interned: true}
+		t := &checkedType{kind: parameterKind, parameter: i, declaredName: name.Text, open: true, storesParam: true, interned: true}
 		g.params = append(g.params, t)
 		if predeclared(name.Text) || c.names[keyFor(name)] != nil || g.names[name.Text] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
@@ -103,7 +103,7 @@ func (c *checker) appliedType(node *ast.AppliedType, position typePosition) *che
 		c.typeArity(node.Name)
 		g = nil
 	default:
-		c.wrongName(node.Name)
+		c.wrongName(node.Name, appliedName, len(node.Args))
 	}
 	args := make([]*checkedType, len(node.Args))
 	valid := g != nil

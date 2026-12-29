@@ -242,13 +242,12 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 	a, n := args[0], args[1]
 	r := g.viewHeader(at, t, "0", n)
 	g.emit(at, "if (%s != 0) {", n)
-	next := g.temp()
 	align := "_Alignof(" + g.cType(t.Elem()) + ")"
 	line, column := g.stopLine(at), at.Column
-	g.emit(at, "chd_arena %s = *%s;", next, a)
-	// Check the count and a lower bound of one byte per row on the copy
-	// before sizing the columns. Reserve the full size on the original arena.
-	g.emit(at, "(void)chd_alloc(&%s, %s, 1, %s, %d, %d);", next, n, align, line, column)
+	// Check a lower bound of one byte per row before using signed offsets.
+	g.emit(at, "if (%s < 0) chd_stop(\"R0501\", %d, %d, \"negative allocation count\");", n, line, column)
+	g.emit(at, "if (%s > (%s)->cap - chd_align_up((%s)->used, %s)) %s(%s, %s, %d, %d);",
+		n, a, a, align, g.useColumnHelper(t, columnStop), a, n, line, column)
 	bytes := g.temp()
 	g.emit(at, "int64_t %s = %s(%s);", bytes, g.useColumnHelper(t, columnOffset), n)
 	g.emit(at, "%s.p = chd_alloc(%s, %s, 1, %s, %d, %d);", r, a, bytes, align, line, column)
@@ -268,6 +267,7 @@ const (
 	columnWrite   columnOperation = "write"
 	columnFill    columnOperation = "fill"
 	columnOffset  columnOperation = "offset"
+	columnStop    columnOperation = "stop"
 	columnPadding columnOperation = "padding"
 )
 
@@ -336,9 +336,13 @@ func (g *generator) emitColumnHelpers() {
 			g.columnTables[t] = true
 			g.emitColumnTable(t, table)
 		}
-		// Like pools, column helpers use the runtime stack reserve and
-		// pass large values by address. Check their fixed frames too.
-		g.helperFrames[symbol] = true
+		if helper.op == columnStop {
+			g.runtimeSymbols[symbol] = true
+		} else {
+			// Like pools, column helpers use the runtime stack reserve and
+			// pass large values by address. Check their fixed frames too.
+			g.helperFrames[symbol] = true
+		}
 		g.emitColumnHelper(helper, symbol, table)
 	}
 	g.pendingColumns = g.pendingColumns[:0]
@@ -371,6 +375,13 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	t := h.sequence
 	sequence, row := g.cType(t), g.cType(t.Elem())
 	count := g.program.FieldCount(t.Elem())
+	if h.op == columnStop {
+		fmt.Fprintf(g.code, "static _Noreturn __attribute__((cold)) __attribute__((noinline)) void %s(const chd_arena *a, uint64_t n, int line, int column) {\n", symbol)
+		fmt.Fprintf(g.code, "uint64_t end = chd_align_up(a->used, _Alignof(%s));\n", row)
+		fmt.Fprintf(g.code, "for (int f = 0; f < %d; ++f) {\nend = chd_request_end(end, n, %s[f].size, %s[f].align);\n}\n", count, table, table)
+		fmt.Fprintf(g.code, "chd_arena_stop(a, chd_request_end(end, 0, 1, _Alignof(%s)), line, column);\n}\n", row)
+		return
+	}
 	if h.op == columnOffset {
 		// Allocation walks the fields once to compute the full size.
 		fmt.Fprintf(g.code, noinlinePrefix+"int64_t %s(int64_t len) {\n", symbol)

@@ -433,7 +433,8 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 
 // TestLateErrorRejectsEarlyLine checks 13.1, 13.3, and E3-10: the late-error
 // measurement requires the injected error's line and column, rejecting both an
-// early E4001 and a wrong column on the right line.
+// early E4001 and a wrong column on the right line. The error stands near the
+// end of the file (D26 (2)).
 func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	var late *workload
 	for _, w := range buildWorkloads() {
@@ -445,9 +446,10 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	if late == nil {
 		t.Fatal("LateError 10,000 workload missing")
 	}
+	totalLines := bytes.Count(late.files[0].Src, []byte("\n"))
 	wantLine := gen.LateErrorLine(late.files[0].Src)
-	if wantLine <= 1 {
-		t.Fatalf("LateErrorLine = %d, want > 1", wantLine)
+	if wantLine*10 <= totalLines*9 {
+		t.Fatalf("LateErrorLine = %d of %d, want in last tenth", wantLine, totalLines)
 	}
 	if want := fmt.Sprintf("error[E4001] late10k.chi:%d:24:", wantLine); late.wantErr != want {
 		t.Fatalf("wantErr = %q, want %q", late.wantErr, want)

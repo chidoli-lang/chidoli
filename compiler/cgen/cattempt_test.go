@@ -72,7 +72,7 @@ fn main() {
 			t.Errorf("stack retry did not use the owner in StackFrames.Attempts: %v, %v", missing, err)
 		}
 	}
-	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop"} {
+	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop", "s->failed(s->arena, s->args);"} {
 		if !strings.Contains(out.String(), fragment) {
 			t.Error(fragment)
 		}

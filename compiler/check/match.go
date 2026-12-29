@@ -33,11 +33,11 @@ func (c *checker) match(n *ast.Match) {
 		var qualified *ast.Union
 		validName := true
 		if name := arm.Union; name.Qualifier != "" {
-			validName = c.available(name)
+			validName = c.available(name, unionName)
 			if validName {
 				qualified, validName = c.lookup(name).(*ast.Union)
 				if !validName {
-					c.wrongName(name)
+					c.wrongName(name, unionName)
 				}
 			}
 		}
@@ -54,7 +54,7 @@ func (c *checker) match(n *ast.Match) {
 				}
 				seen[arm.Case.Text] = true
 				if (payload != nil) != (arm.Binding.Text != "") {
-					c.error(arm.Case.Position, "E4007", "wrong case payload", "")
+					c.argumentCountError(arm.Case.Position, boolNumber(payload != nil), boolNumber(arm.Binding.Text != ""), "")
 					payload = unknown
 				}
 			}

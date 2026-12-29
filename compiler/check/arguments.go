@@ -38,12 +38,11 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 	}
 }
 
-func (c *checker) uncheckedArgument(arg ast.Argument) {
+func (c *checker) uncheckedArgument(arg ast.Argument) expression {
 	if arg.Mut.Line != 0 {
-		c.mutArgumentPlace(arg.Value, unknown, unknownSliceArgument)
-	} else {
-		c.expr(arg.Value, unknown)
+		return c.mutArgumentPlace(arg.Value, unknown, unknownSliceArgument)
 	}
+	return c.expr(arg.Value, unknown)
 }
 
 func (c *checker) unexpectedMode(arg ast.Argument) {
@@ -169,7 +168,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		e = c.exprType(node, want)
 	}
 	if utf8Bytes && e.known() && e.typ.kind == stringKind {
-		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take what fits `ref []u8`.")
+		c.typeMismatch(anchor(node), want, e.typ, "A string is always valid UTF-8. These take what fits `ref []u8`.")
 		e = invalid()
 	} else {
 		e = c.borrowType(node, e, want)
@@ -206,35 +205,42 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 	}
 	if want == anyPool || want == anyPoolOrMap {
 		if e.typ.kind != poolKind && !(want == anyPoolOrMap && e.typ.kind == mapKind) {
-			message := "expected a pool"
+			message := "Pool[T]"
 			if want == anyPoolOrMap {
-				message = "expected a pool or a map"
+				message = "Pool[T] or Map[K, V]"
 			}
-			c.error(anchor(node), "E4001", message, "")
+			c.typeError(anchor(node), message, e.typ, "")
 			return invalid()
 		}
 		return e
 	}
-	if want == anyList && e.typ.kind == listKind ||
-		want == anyListOrMap && (e.typ.kind == listKind || e.typ.kind == mapKind) {
-		return e
+	if want == anyList || want == anyListOrMap {
+		if e.typ.kind == listKind || want == anyListOrMap && e.typ.kind == mapKind {
+			return e
+		}
+		needed := "List[T]"
+		if want == anyListOrMap {
+			needed += " or Map[K, V]"
+		}
+		c.typeError(anchor(node), needed, e.typ, "")
+		return invalid()
 	}
 	if want == anyWorld || want == anySaves {
 		if want == anyWorld && e.typ.managed() || want == anySaves && e.typ.kind == savesKind {
 			return e
 		}
-		message := "expected a pool or a pool struct"
+		message := "Pool[T] or a pool struct"
 		if want == anySaves {
-			message = "expected saves"
+			message = "Saves[T]"
 		}
-		c.error(anchor(node), "E4001", message, "")
+		c.typeError(anchor(node), message, e.typ, "")
 		return invalid()
 	}
 	if want == anyMap {
 		if e.typ.kind == mapKind {
 			return e
 		}
-		c.error(anchor(node), "E4001", "expected a map", "")
+		c.typeError(anchor(node), "Map[K, V]", e.typ, "")
 		return invalid()
 	}
 	if want.kind == sliceKind && e.place() &&
@@ -246,7 +252,7 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		return c.requireMatch(node, e, match, want)
 	}
 	if help := c.columnLengthHelp(node, e.typ, want); help != "" {
-		c.error(anchor(node), "E4001", "type mismatch", help)
+		c.typeMismatch(anchor(node), want, e.typ, help)
 		return invalid()
 	}
 	return c.require(node, e, want)
@@ -257,7 +263,11 @@ func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, slic
 	elem := base.typ.elem
 	member, found := c.fieldIndex[elem.record][n.Name.Text]
 	if !found || !base.place() {
-		c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
+		if !found && base.place() {
+			c.unknownField(n.Name, elem, "")
+		} else {
+			c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
+		}
 		return invalid()
 	}
 	if next == nil {

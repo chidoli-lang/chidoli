@@ -15,7 +15,11 @@ import (
 // 24 (generic functions and types) and 25 (maps). Each program is a directory
 // of two files, main.chi and <mod>.chi, deterministic from seed and index.
 
-const mapRowWriteMarker = "map_row_write"
+const (
+	mapRowWriteBefore = "map_row_write_before"
+	mapRowWriteAfter  = "map_row_write_after"
+	mapRowWriteEnd    = "map_row_write_end"
+)
 
 type (
 	modProgram struct {
@@ -93,7 +97,7 @@ type (
 	}
 	mapModel struct {
 		cap                                    int
-		rows                                   []int
+		rows, rowVal                           []int
 		pos                                    map[int]int
 		hitFull, roomAgain, movedRow, wroteRow bool
 	}
@@ -110,7 +114,6 @@ type (
 		modName                       string
 		index, kLim, stopKind, seq    int
 		samePairIsUnion               bool
-		hasRowWriteMark               bool
 		samePairMain                  int
 		distincts                     []mDistinctDecl
 		structs, genStructs           []mStructDecl
@@ -1349,16 +1352,6 @@ func (g *modGen) mapHelperDecls(pub bool, suf, kName string) []string {
 	}
 }
 
-func (g *modGen) ensureRowWriteMark() {
-	if g.hasRowWriteMark {
-		return
-	}
-	g.hasRowWriteMark = true
-	g.mapHelpD = append(g.mapHelpD,
-		fmt.Sprintf("fn mark_row_write[V](v: V) -> V {\n    print(%q)\n    return copy(v)\n}", mapRowWriteMarker),
-	)
-}
-
 func (g *modGen) ensureMainMapHelpers(ki mapKeyInfo) (string, string) {
 	if ki.distinct && ki.mod {
 		return g.modName + ".map_get_mod", g.modName + ".map_put_mod"
@@ -1488,6 +1481,15 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		nOps = 10 + r.intn(11)
 	}
 
+	const valPoolN = 4
+	vLits := make([]string, valPoolN)
+	for i := range vLits {
+		vLits[i] = g.emitValue(valTyp, true)
+		for tries := 0; i > 0 && vLits[i] == vLits[i-1] && tries < 8; tries++ {
+			vLits[i] = g.emitValue(valTyp, true)
+		}
+	}
+
 	// Model the map by rule 25 (row order + swap-remove); never trigger R0508 here.
 	mm := &mapModel{cap: capN, pos: map[int]int{}}
 	opStrs, argStrs := make([]string, nOps), make([]string, nOps)
@@ -1511,8 +1513,11 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 			if len(mm.rows) >= mm.cap {
 				arg = mm.rows[r.intn(len(mm.rows))]
 			}
-			if _, ok := mm.pos[arg]; !ok {
-				mm.pos[arg], mm.rows = len(mm.rows), append(mm.rows, arg)
+			valIdx := step % valPoolN
+			if row, ok := mm.pos[arg]; ok {
+				mm.rowVal[row] = valIdx
+			} else {
+				mm.pos[arg], mm.rows, mm.rowVal = len(mm.rows), append(mm.rows, arg), append(mm.rowVal, valIdx)
 				mm.hitFull = mm.hitFull || len(mm.rows) == mm.cap
 			}
 		case 1, 6:
@@ -1527,16 +1532,21 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 			if row, ok := mm.pos[arg]; ok {
 				last := len(mm.rows) - 1
 				if row < last {
-					mm.movedRow, mm.rows[row], mm.pos[mm.rows[last]] = true, mm.rows[last], row
+					mm.movedRow, mm.rows[row], mm.rowVal[row], mm.pos[mm.rows[last]] = true, mm.rows[last], mm.rowVal[last], row
 				}
-				mm.rows = mm.rows[:last]
+				mm.rows, mm.rowVal = mm.rows[:last], mm.rowVal[:last]
 				delete(mm.pos, arg)
 				mm.roomAgain = mm.roomAgain || (mm.hitFull && len(mm.rows) < mm.cap)
 			}
 		case 3:
-			arg, mm.wroteRow = r.intn(len(mm.rows)), true
+			arg = r.intn(len(mm.rows))
+			newVal := (step + 1) % valPoolN
+			if vLits[mm.rowVal[arg]] != vLits[newVal] {
+				mm.wroteRow = true
+			}
+			mm.rowVal[arg] = newVal
 		case 4:
-			mm.rows, mm.pos, mm.roomAgain = mm.rows[:0], map[int]int{}, mm.roomAgain || mm.hitFull
+			mm.rows, mm.rowVal, mm.pos, mm.roomAgain = mm.rows[:0], mm.rowVal[:0], map[int]int{}, mm.roomAgain || mm.hitFull
 		}
 		opStrs[step], argStrs[step] = strconv.Itoa(op), strconv.Itoa(arg)
 	}
@@ -1550,14 +1560,8 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		fmt.Sprintf("let %s: [%d]u8 = [%s]", opsName, nOps, strings.Join(opStrs, ", ")),
 		fmt.Sprintf("let %s: [%d]i64 = [%s]", argName, nOps, strings.Join(argStrs, ", ")),
 	}
-	const valPoolN = 4
-	vLits := make([]string, valPoolN)
-	for i := range vLits {
-		vLits[i] = g.emitValue(valTyp, true)
-	}
 	mpName, vName := fmt.Sprintf("mp%d", mi), valTyp.name(g, true)
 	getFn, putFn := g.ensureMainMapHelpers(ki)
-	g.ensureRowWriteMark()
 	optValT := mType{kind: mkOption, elem: mPtr(valTyp)}
 	keyPrint := func(expr string) string {
 		if ki.distinct {
@@ -1570,11 +1574,12 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 	}
 	valAt := func(idx string) string { return valTyp.place(g, fmt.Sprintf("m%d_vals[%s]", mi, idx)) }
 
+	rowPrint := g.emitPrintCall(valTyp, fmt.Sprintf("%s.values[ak]", mpName), true)
 	loopBody := keysDecl + "\n" + fmt.Sprintf(
 		"let m%d_vals: [%d]%s = [%s]\nvar %s: Map[%s, %s] = alloc_map(mut ar, %d)\n"+
 			"for st%d in 0..%d {\n    let op = %s[st%d]\n    let ak = %s[st%d]\n"+
 			"    if op == 0 {\n        %s\n    } else if op == 1 {\n        %s\n    } else if op == 2 {\n        %s\n"+
-			"    } else if op == 3 {\n        %s.values[ak] = mark_row_write(%s)\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
+			"    } else if op == 3 {\n        print(%q)\n        %s\n        %s.values[ak] = %s\n        print(%q)\n        %s\n        print(%q)\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
 			"    } else if op == 5 {\n        for ri in 0..%s.keys.len {\n            %s\n        }\n"+
 			"    } else if op == 6 {\n        let gv = %s(%s, m%d_keys[ak], %s)\n        %s\n    } else {\n        %s\n    }\n}\n"+
 			"print(%s.keys.len)\nfor ef%d in 0..%s.keys.len {\n    %s\n    %s\n}",
@@ -1584,7 +1589,7 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		g.emitPrintCall(optValT, fmt.Sprintf("put(mut %s, m%d_keys[ak], %s)", mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("get(%s, m%d_keys[ak])", mpName, mi), true),
 		g.emitPrintCall(optValT, fmt.Sprintf("remove(mut %s, m%d_keys[ak])", mpName, mi), true),
-		mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)),
+		mapRowWriteBefore, rowPrint, mpName, valAt(fmt.Sprintf("(st%d + 1) %% %d", mi, valPoolN)), mapRowWriteAfter, rowPrint, mapRowWriteEnd,
 		mpName, mpName, mpName, keyPrint(fmt.Sprintf("%s.keys[ri]", mpName)),
 		getFn, mpName, mi, valAt("0"), g.emitPrintCall(valTyp, "gv", true),
 		g.emitPrintCall(optValT, fmt.Sprintf("%s(mut %s, m%d_keys[ak], %s)", putFn, mpName, mi, valAt(fmt.Sprintf("st%d %% %d", mi, valPoolN))), true),
@@ -1807,7 +1812,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		return func(p modProgram) bool { return re.MatchString(p.mainSrc) }
 	}
 	reGenArr, reGenSlice, reGenPool := regexp.MustCompile(`\[[0-9]+\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`\[\][a-z_]+\.Box[0-9]+\[`), regexp.MustCompile(`Pool\[([a-z_]+\.)?(Box|Choice|LBox|LChoice)[0-9]+\[`)
-	reMapRowWrite := regexp.MustCompile(`\bmp[0-9]+\.values\[[^\]]+\]\s*=\s*mark_row_write\(`)
+	reMapRowWrite := regexp.MustCompile(`\bmp[0-9]+\.values\[[^\]]+\]\s*=`)
 	checks := []struct {
 		name  string
 		min   int
@@ -1947,10 +1952,10 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 				if err != nil {
 					t.Fatalf("seed=1 index=%d: %v", idx, err)
 				}
-				if strings.Contains("\n"+res.stdout, "\n"+mapRowWriteMarker+"\n") {
+				if hasChangedMapRowWrite(res.stdout) {
 					mapRowWriteRan.Add(1)
 				} else if p.stats.mapRowWrite {
-					t.Fatalf("seed=1 index=%d: model marked mapRowWrite but branch never printed %q", idx, mapRowWriteMarker)
+					t.Fatalf("seed=1 index=%d: model marked mapRowWrite but no row write changed the read value", idx)
 				}
 				if code != p.stats.stopWantCode {
 					t.Fatalf("seed=1 index=%d: stop kind %d got code=%q (%q), want %q", idx, p.stats.stopKind, code, firstLine(res.stderr), p.stats.stopWantCode)
@@ -2016,4 +2021,26 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	}
 	t.Logf("module generator stops over %d programs: %s (k5: R0501=%d tiny=%d exact_bad=%d, mapRowWriteRan=%d)",
 		sampleN, strings.Join(kSummary, " "), k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load(), mapRowWriteRan.Load())
+}
+
+func hasChangedMapRowWrite(stdout string) bool {
+	s := "\n" + stdout
+	for {
+		_, rest, ok := strings.Cut(s, "\n"+mapRowWriteBefore+"\n")
+		if !ok {
+			return false
+		}
+		before, rest, ok := strings.Cut(rest, "\n"+mapRowWriteAfter+"\n")
+		if !ok {
+			return false
+		}
+		after, rest, ok := strings.Cut(rest, "\n"+mapRowWriteEnd+"\n")
+		if !ok {
+			return false
+		}
+		if before != after {
+			return true
+		}
+		s = "\n" + rest
+	}
 }

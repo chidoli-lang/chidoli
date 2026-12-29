@@ -111,7 +111,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType).valueContext()
 		if n.Value != nil {
-			c.stmt.initializer = ungroup(n.Value)
+			c.stmt.initializer = n
 			initializer := c.useValue(n.Value, t)
 			c.stmt.initializer = nil
 			if t == nil {
@@ -170,7 +170,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 				if start.typ.integer() {
 					t = start.typ
 				} else {
-					c.error(anchor(n.Start), "E4001", "range bounds must be integers", "")
+					c.typeError(anchor(n.Start), "integer range bounds", start.typ, "")
 				}
 			}
 			proof = c.declareRangeCounter(n, t)
@@ -358,7 +358,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	if base.typ.kind == mapKind && n.Name.Text == "len" {
 		help = "The number of entries is `m.keys.len`."
 	}
-	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, help)
+	c.unknownField(n.Name, base.typ, help)
 	return invalid()
 }
 

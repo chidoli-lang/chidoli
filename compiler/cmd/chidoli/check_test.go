@@ -71,7 +71,7 @@ func TestCheckReport(t *testing.T) {
 		source := "fn main() {\n    print(missing)\n}\n\nlet x: f32 = 1\n"
 		code := checkSource(opts, []byte(source), &stdout, &stderr)
 		want := "error[E3001] a.chi:2:11: undefined name missing\n" +
-			"error[E4001] a.chi:5:14: integer literal requires an integer type\n" +
+			"error[E4001] a.chi:5:14: expected f32, found an integer literal\n" +
 			"help: Write `1.0` for a float.\n"
 		if code != 1 || stdout.Len() != 0 || stderr.String() != want {
 			t.Fatalf("exit %d, stdout %q, stderr %q; want exit 1 and stderr %q", code, &stdout, &stderr, want)

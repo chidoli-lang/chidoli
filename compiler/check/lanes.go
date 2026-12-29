@@ -72,7 +72,7 @@ func (c *checker) indexArgument(arg ast.Argument) expression {
 	}
 	i := c.defaultExpr(arg.Value, primitives["i64"])
 	if i.known() && !i.typ.integer() {
-		c.error(anchor(arg.Value), "E4001", "expected an integer index", "")
+		c.typeError(anchor(arg.Value), "an integer index", i.typ, "")
 		return invalid()
 	}
 	return i

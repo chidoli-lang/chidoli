@@ -112,11 +112,38 @@ static inline __attribute__((always_inline)) bool chd_try_reserve(chd_arena *a, 
     return true;
 }
 
+// Saturate the end on overflow. Subtracting the initial arena offset
+// from UINT64_MAX still leaves more than INT64_MAX bytes.
+static uint64_t chd_request_end(uint64_t used, uint64_t count, uint64_t size, uint64_t align) {
+    if (used > UINT64_MAX - (align - 1))
+        return UINT64_MAX;
+    uint64_t start = (used + align - 1) & ~(align - 1);
+    if (count > (UINT64_MAX - start) / size)
+        return UINT64_MAX;
+    return start + count * size;
+}
+
+static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_arena_stop(const chd_arena *a,
+        uint64_t end, int line, int column) {
+    uint64_t needed = end - (uint64_t)a->used;
+    char text[128];
+    if (needed > INT64_MAX)
+        chd_stop("R0503", line, column, "allocation request does not fit in i64");
+    snprintf(text, sizeof text, "allocation needs %" PRIu64 " bytes, %" PRId64 " bytes remain",
+             needed, a->cap - a->used);
+    chd_stop("R0503", line, column, text);
+}
+
+static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_reserve_stop(const chd_arena *a,
+        uint64_t n, int64_t size, int64_t align, int line, int column) {
+    chd_arena_stop(a, chd_request_end(a->used, n, size, align), line, column);
+}
+
 static inline __attribute__((always_inline)) chd_allocation chd_reserve(chd_arena *a, uint64_t n,
         int64_t size, int64_t align, int line, int column) {
     chd_allocation block;
     if (!chd_try_reserve(a, n, size, align, &block))
-        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
+        chd_reserve_stop(a, n, size, align, line, column);
     return block;
 }
 

@@ -39,8 +39,8 @@ var resourcePlacements = [...]placementRule{
 	arrayLiteralElement:   {false, false, "E4020", "array elements must have a value type"}, // 6.16, 26.1–26.2
 	somePayload:           {true, false, "E4020", "payload must have a value type"},         // 5.14, 26.2–26.3
 	okOrError:             {false, false, "E4020", "payload must have a value type"},        // 5.14, 26.3
-	zeroedType:            {false, false, "E4001", "zeroed requires a value type"},          // 10.1, 13.3, 26.1, 26.3
-	selectType:            {false, false, "E4001", "select requires a value type"},          // 10.2, 26.2–26.3
+	zeroedType:            {false, false, "E4001", "a value type for zeroed"},               // 10.1, 13.3, 26.1, 26.3
+	selectType:            {false, false, "E4001", "a value type for select"},               // 10.2, 26.2–26.3
 	inferredTypeArgument:  {false, false, "E4020", "type argument must be a value type"},    // 24.4–24.5, 26.1–26.2
 }
 
