@@ -34,12 +34,10 @@ func (ev *evaluator) startAttempt(ins instr) {
 	// 34.3 step 2: compute exact room and start.
 	start := roundUp(ar.used, 8)
 	var room roomSum
-	mutCount := 0
 	fn.forEachParam(func(p Param, pt *Type, isScalar bool, slotIdx int) {
 		if isScalar || p.Mode != ModeMut {
 			return
 		}
-		mutCount++
 		room.addRoom(ev.attemptArgRoom(pt, slotArgs[slotIdx]))
 	})
 
@@ -52,15 +50,12 @@ func (ev *evaluator) startAttempt(ins instr) {
 	oldUsed := ar.used
 	ar.used = start + int64(room.total)
 	var snaps []attemptSnapshot
-	if mutCount > 0 {
-		snaps = make([]attemptSnapshot, 0, mutCount)
-		fn.forEachParam(func(p Param, pt *Type, isScalar bool, slotIdx int) {
-			if isScalar || p.Mode != ModeMut {
-				return
-			}
-			snaps = append(snaps, snapshotAttemptArg(pt, slotArgs[slotIdx]))
-		})
-	}
+	fn.forEachParam(func(p Param, pt *Type, isScalar bool, slotIdx int) {
+		if isScalar || p.Mode != ModeMut {
+			return
+		}
+		snaps = append(snaps, snapshotAttemptArg(pt, slotArgs[slotIdx]))
+	})
 
 	// Remove the attempt's arena slot from ev.callArgs while keeping f's slot args on top.
 	copy(ev.callArgs[arenaSlotIdx:], ev.callArgs[slotBase:])

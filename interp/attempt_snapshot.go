@@ -1,7 +1,6 @@
 package interp
 
 import (
-	"fmt"
 	"math"
 	"math/bits"
 )
@@ -110,7 +109,7 @@ func snapshotAttemptArg(pt *Type, slot localSlot) attemptSnapshot {
 	case TyList:
 		return snapshotListArg(slot)
 	case TyPool:
-		return snapshotPoolArg(pt, slot)
+		return snapshotPoolArg(slot)
 	case TyMap:
 		return snapshotMapArg(slot)
 	case TySaves:
@@ -119,7 +118,7 @@ func snapshotAttemptArg(pt *Type, slot localSlot) attemptSnapshot {
 		return snapshotArenaArg(slot)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			return snapshotPoolArg(pt, slot)
+			return snapshotPoolStructArg(slot)
 		}
 		return snapshotValueArg(pt, slot)
 	default:
@@ -244,34 +243,31 @@ func (ev *evaluator) poolArgRoom(pt *Type, slot localSlot) roomSum {
 	return r
 }
 
-func snapshotPoolArg(pt *Type, slot localSlot) attemptSnapshot {
-	switch pt.Kind {
-	case TyPool:
-		po := slot.ref.(*poolObj)
-		var state savedPoolMeta
-		state.save(po, nil)
-		return &poolSnap{
-			pools:     []*poolObj{po},
-			poolSnaps: []savedPoolMeta{state},
-		}
-	case TyStruct:
-		ps := slot.ref.(*poolStructObj)
-		n := ps.poolCount()
-		pools := make([]*poolObj, n)
-		poolSnaps := make([]savedPoolMeta, n)
-		for j := range n {
-			po := ps.poolAt(j)
-			pools[j] = po
-			poolSnaps[j].save(po, nil)
-		}
-		return &poolSnap{
-			ps:        ps,
-			pools:     pools,
-			poolSnaps: poolSnaps,
-			bytes:     copyBytes(ps.mem.buf),
-		}
-	default:
-		panic(fmt.Sprintf("unexpected pool attempt arg kind %d", pt.Kind))
+func snapshotPoolArg(slot localSlot) attemptSnapshot {
+	po := slot.ref.(*poolObj)
+	var state savedPoolMeta
+	state.save(po, nil)
+	return &poolSnap{
+		pools:     []*poolObj{po},
+		poolSnaps: []savedPoolMeta{state},
+	}
+}
+
+func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
+	ps := slot.ref.(*poolStructObj)
+	n := ps.poolCount()
+	pools := make([]*poolObj, n)
+	poolSnaps := make([]savedPoolMeta, n)
+	for j := range n {
+		po := ps.poolAt(j)
+		pools[j] = po
+		poolSnaps[j].save(po, nil)
+	}
+	return &poolSnap{
+		ps:        ps,
+		pools:     pools,
+		poolSnaps: poolSnaps,
+		bytes:     copyBytes(ps.mem.buf),
 	}
 }
 
