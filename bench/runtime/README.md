@@ -48,7 +48,21 @@ behavior and return the same refusal codes, and kind 4 keeps only the index chec
 standard error, using `_setjmp`, taking the atomic busy flag, validating UTF-8,
 or checking work-block overlaps and full world headers; the ratio against
 unchecked C therefore measures the cost of the full FFI safety boundary and stop
-reporting while keeping identical host control flow and checksums.
+reporting while keeping identical host control flow and checksums. `picture`
+measures v0.5.0 integer (`u32x8`) and `f64x4` lanes in `@noalloc` functions
+over an arena-allocated `1,025 × 259` picture (`u32`) and `f64` slice in the
+forms of Appendix N: (1) pasting a `19 × 16` ring sprite with clear color `0`
+via `u32x8` mask and `select` (2,400 sprites/frame, positions depending on
+`frame` and `bias`), (2) darkening the lower three quarters of the rows via
+`>> 1 & 0x7f7f7f7f` (5 passes/frame), (3) summing the lowest bytes with
+checked `u32x8` `+` that stops on overflow (4 passes/frame), (4) computing a
+wrapping `u32x8` FNV-1a checksum (3 passes/frame), and (5) computing `f64x4`
+mean and spread (1 pass/frame). Row width (259), sprite width (19), and row
+count (1,025) are not multiples of 8 or 4, so every part runs a scalar rest.
+The per-frame repetitions (2,400, 5, 4, 3, 1) balance the five parts so each
+takes roughly 13%–24% (at least a tenth) of Chidoli's frame time (~1.1 ms).
+The final `u64` checksum mixes the accumulated and final light sums, pixel
+checksums, and the IEEE-754 bytes of the accumulated mean and spread.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -70,6 +84,7 @@ reporting while keeping identical host control flow and checksums.
 | `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | 1.05x | 1.50x |
 | `calls` | C host calling exported library functions across two worlds (32-element pools with hidden handles), mixing `mut`/`ref` worlds, 8-element `ref`/`mut` slices, and `mut` numbers (does not measure stops, opening a world, or two threads) | 32,000 | 1.05x | 1.50x |
 | `calls_rare` | C host exercising rarer FFI paths each step: `ref str` with non-ASCII UTF-8, >6-word parameters (slices + numbers), refused calls (`-3`, `-6`), stop (`R0201`) closing a world + closed-world refusal (`-7`), and reopening a world in the same block | 32 | 1.05x | 1.50x |
+| `picture` | Appendix N picture operations with `u32x8` and `f64x4` lanes and scalar rests in `@noalloc` functions: sprite paste (`select`), row darken (`>>`, `&`), overflow-checked `u32x8` sum, wrapping checksum, and `f64x4` mean and spread | 1,025 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the

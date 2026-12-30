@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.4.0. Targets:
+Chidoli v0.5.0. Targets:
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (D19).
 
@@ -10,7 +10,7 @@ Chidoli v0.4.0. Targets:
 - `bench/benchutil`: Shared helpers for repo root, compiler build, and host info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `SliceLoops`, `LateError`, `LateErrorLine`,
-  `Modules`, `ModulesLink`, `Lanes`, `AllocFilled`, `AppendixA`–`AppendixH`, `AppendixHToJ`, `AppendixK`, `AppendixL`, `AppendixCLink`,
+  `Modules`, `ModulesLink`, `Lanes`, `AllocFilled`, `AppendixA`–`AppendixH`, `AppendixHToJ`, `AppendixK`, `AppendixL`, `AppendixN`, `AppendixCLink`,
   `AppendixFLink`, `AppendixHLink`, `AppendixHToJLink`, `Measure`, `MeasureFiles`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report (`-short` skips `smoke_test.go`).
@@ -18,7 +18,7 @@ Chidoli v0.4.0. Targets:
   unchecked C) at four code shifts, checks shifts and checksums, and prints a
   Markdown report; `-accept` runs five processes for D19 medians. Tests:
   `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
-  `align_test.go`, `attempts_test.go`, `calls_test.go`, `calls_rare_test.go`.
+  `align_test.go`, `attempts_test.go`, `calls_test.go`, `calls_rare_test.go`, `picture_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   linked C (`sprites_draw.c`), library hosts (`calls_host.c`, `calls_rare_host.c`), and `common.h`.
 
@@ -124,8 +124,8 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error, without invoking `CC` | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its `E4001` error at the exact line and column and without invoking `CC` | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendices A to G (C and F with `--link`), Appendices H and I (v0.1.0, four modules with `--link`), Appendices H to J (v0.2.0, five modules with `--link`), Appendix K (v0.3.0), Appendix L (v0.4.0, three modules built with `--library`), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, SliceLoops 125 and 250, Modules 10,000 (three modules with `--link`), Lanes 1,000, and AllocFilled 200 | Appendix L 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across Appendices A to G, Appendices H to J (v0.2.0), Appendix K (v0.3.0), Appendix L (v0.4.0), 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, SliceLoops 125 and 250, Modules 10,000, Lanes 1,000, and AllocFilled 200 | 25x |
+| 3 | Full `chidoli build` (including C compilation) of Appendices A to G (C and F with `--link`), Appendices H and I (v0.1.0, four modules with `--link`), Appendices H to J (v0.2.0, five modules with `--link`), Appendix K (v0.3.0), Appendix L (v0.4.0, three modules built with `--library`), Appendix N (v0.5.0), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, SliceLoops 125 and 250, Modules 10,000 (three modules with `--link`), Lanes 1,000, and AllocFilled 200 | Appendix N 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across Appendices A to G, Appendices H to J (v0.2.0), Appendix K (v0.3.0), Appendix L (v0.4.0), Appendix N (v0.5.0), 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, SliceLoops 125 and 250, Modules 10,000, Lanes 1,000, and AllocFilled 200 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |

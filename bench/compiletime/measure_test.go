@@ -52,7 +52,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, appK, appL, mod10k, lanes1k, alloc200, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, appH, appHToJ, appK, appL, appN, mod10k, lanes1k, alloc200, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -77,6 +77,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appK = w
 		case "Appendix L":
 			appL = w
+		case "Appendix N":
+			appN = w
 		case "Modules 10,000":
 			mod10k = w
 		case "Lanes 1,000":
@@ -101,6 +103,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendices H to J", appHToJ},
 		{"Appendix K", appK},
 		{"Appendix L", appL},
+		{"Appendix N", appN},
 		{"Modules 10,000", mod10k},
 		{"Lanes 1,000", lanes1k},
 		{"AllocFilled 200", alloc200},
@@ -160,6 +163,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appHToJ.netC = appHToJ.srcBytes()
 	appK.netC = appK.srcBytes()
 	appL.netC = appL.srcBytes()
+	appN.netC = appN.srcBytes()
 	alloc200.netC = alloc200.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
 	lanes1k.netC = lanes1k.srcBytes()
@@ -221,7 +225,7 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 	}
 	want := []string{
 		"Appendix A", "Appendix B", "Appendix C", "Appendix D",
-		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J", "Appendix K", "Appendix L",
+		"Appendix E", "Appendix F", "Appendix G", "Appendices H to J", "Appendix K", "Appendix L", "Appendix N",
 		"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000",
 		"LongFunction 300", "LongFunction 3,000",
 		"SliceLoops 125", "SliceLoops 250",
@@ -645,7 +649,8 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"Appendices H and I": {"3: Build Appendices H and I", 0, 0, "", true, "screen.c", false, 4},
 		"Appendices H to J":  {"3: Build Appendices H to J", 0, 0, "", true, "screen.c", false, 5},
 		"Appendix K":         {"3: Build Appendix K", 0, 0, "", false, "", false, 1},
-		"Appendix L":         {"3: Build Appendix L", 300 * time.Millisecond, 0, "", false, "", true, 3},
+		"Appendix L":         {"3: Build Appendix L", 0, 0, "", false, "", true, 3},
+		"Appendix N":         {"3: Build Appendix N", 300 * time.Millisecond, 0, "", false, "", false, 1},
 		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", false, 1},
 		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", false, 1},
 		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", false, 1},
@@ -681,7 +686,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K", "Appendix L",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K", "Appendix L", "Appendix N",
 		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000", "AllocFilled 200",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -695,7 +700,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		byName[w.name] = w
 	}
 	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "AllocFilled 200", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -710,7 +715,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want = []string{"Program 10,000", "SliceLoops 250", "AllocFilled 200", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -942,6 +947,8 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 					wantChi[pendingName] = append([]byte(nil), buf.Bytes()...)
 				} else if strings.HasSuffix(pendingName, ".c") {
 					wantC[pendingName] = append([]byte(nil), buf.Bytes()...)
+				} else if pendingName == "" && len(sample.files) == 1 && len(wantChi) == 0 {
+					wantChi[sample.files[0].Name] = append([]byte(nil), buf.Bytes()...)
 				}
 				pendingName = ""
 				continue

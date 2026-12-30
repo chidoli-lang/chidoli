@@ -102,6 +102,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 	for _, f := range AppendixL() {
 		checkCanonicalLayout(t, "AppendixL/"+f.Name, f.Src)
 	}
+	checkCanonicalLayout(t, "AppendixN", AppendixN())
 
 	for _, n := range []int{200, 1000} {
 		src := AllocFilled(n)
@@ -459,6 +460,19 @@ func TestAppendixLMatchesSpec(t *testing.T) {
 		if !bytes.Equal(byName[tc.name], tc.block) {
 			t.Fatalf("AppendixL() %s differs from %s", tc.name, tc.spec)
 		}
+	}
+}
+
+// TestAppendixNMatchesSpec checks that the sample of v0.5.0 is the code block
+// of Appendix N.
+func TestAppendixNMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.5.0", "appendix-n-picture-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 1 {
+		t.Fatalf("%s: %d code blocks, want 1", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixN(), blocks[0]) {
+		t.Fatalf("AppendixN() differs from first code block in %s", specPath)
 	}
 }
 
@@ -1059,6 +1073,33 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		want := "1200\n960\n11\n24\n3664240265\n"
 		if string(out) != want {
 			t.Fatalf("appendix_l printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("appendix_n", func(t *testing.T) {
+		src := AppendixN()
+		p := filepath.Join(tmp, "picture.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(bin, "fmt", "--check", p).CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check picture.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified picture.chi (err=%v)", err)
+		}
+		exePath := filepath.Join(tmp, "appendix_n")
+		if out, err := exec.Command(bin, "build", p, "-o", exePath).CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendix N failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_n failed: %v\n%s", err, out)
+		}
+		want := "158880\n158880\n3978275672\n3978275672\n77.578125\n77.578125\n4004.259521484375\n4004.259521484375\ntrue\n"
+		if string(out) != want {
+			t.Fatalf("appendix_n printed %q, want %q", out, want)
 		}
 	})
 

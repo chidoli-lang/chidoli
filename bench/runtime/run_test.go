@@ -429,6 +429,41 @@ func TestMapsWorkloadSpec(t *testing.T) {
 	}
 }
 
+func TestPictureWorkloadSpec(t *testing.T) {
+	var found *workloadSpec
+	for i := range defaultWorkloads {
+		if defaultWorkloads[i].name == "picture" {
+			found = &defaultWorkloads[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("picture missing from defaultWorkloads")
+	}
+	if found.targetChecked != 1.05 || found.targetUnchecked != 1.50 {
+		t.Fatalf("picture targets = (%v, %v), want (1.05, 1.50)", found.targetChecked, found.targetUnchecked)
+	}
+	if found.count%8 == 0 || found.count%4 == 0 {
+		t.Fatalf("picture count = %d, want no multiple of 8 or 4", found.count)
+	}
+	for _, f := range []struct {
+		name string
+		isC  bool
+	}{
+		{"workloads/picture.chi", false},
+		{"workloads/picture_checked.c", true},
+		{"workloads/picture_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(f.name)
+		if err != nil {
+			t.Fatalf("read %s: %v", f.name, err)
+		}
+		if _, err := patchSource(raw, f.isC, 85, 2, 5); err != nil {
+			t.Fatalf("patchSource(%s): %v", f.name, err)
+		}
+	}
+}
+
 func TestDefaultWorkloadsTable(t *testing.T) {
 	want := []workloadSpec{
 		{name: "particles_aos", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
@@ -449,6 +484,7 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 		{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, alignedSymbols: [2]string{"chdu_run_step", "chd_attempt_0_chdu_run_batch"}},
 		{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 		{name: "calls_rare", count: 32, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_rare_host.c", libSymbol: "calls_rare_wide"},
+		{name: "picture", count: 1025, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	}
 	if len(defaultWorkloads) != len(want) {
 		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))
