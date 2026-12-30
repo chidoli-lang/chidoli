@@ -1,9 +1,11 @@
 #define _XOPEN_SOURCE 700
 #include "calls_rare.h"
+#include <inttypes.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -65,12 +67,6 @@ _Static_assert(sizeof(WorldData) == 72, "WorldData size");
 
 #define WORLD_MIN_BLOCK ((int64_t)(sizeof(chd_world_head) + sizeof(WorldData)))
 
-typedef struct {
-    uint8_t *base;
-    int64_t cap;
-    int64_t used;
-} Arena;
-
 static atomic_flag chd_busy = ATOMIC_FLAG_INIT;
 static int chd_started = 0;
 static _Alignas(16) uint8_t chd_empty_work[16];
@@ -79,7 +75,7 @@ static int64_t chd_work_len = 0;
 static uint32_t chd_pool_count = 0;
 static const char chd_world_type_tag = 0;
 
-static jmp_buf *chd_call_env = NULL;
+static _Alignas(128) jmp_buf chd_call_env;
 static int32_t chd_stop_code = 0;
 
 static _Noreturn void chd_stop(int32_t code, const char *line, size_t len) {
@@ -88,10 +84,22 @@ static _Noreturn void chd_stop(int32_t code, const char *line, size_t len) {
         (void)ignored;
     }
     chd_stop_code = code;
-    _longjmp(*chd_call_env, 1);
+    _longjmp(chd_call_env, 1);
 }
 
 #define CHD_STOP(code, msg) chd_stop((code), (msg), sizeof(msg) - 1u)
+
+static _Noreturn void stop_r0503(int64_t need, int64_t rem) {
+    char buf[128];
+    int n = snprintf(
+        buf,
+        sizeof(buf),
+        "stop[R0503] calls_rare.chi:17:18: allocation needs %" PRId64 " bytes, %" PRId64 " bytes remain\n",
+        need,
+        rem
+    );
+    chd_stop(503, buf, (n > 0 && (size_t)n < sizeof(buf)) ? (size_t)n : 0u);
+}
 
 static inline int64_t chk_idx(int64_t i, int64_t n, const char *msg, size_t len) {
     if (i < 0 || (uint64_t)i >= (uint64_t)n) chd_stop(201, msg, len);
@@ -207,45 +215,37 @@ static inline const WorldData *world_data_const(const struct World *w) {
     return (const WorldData *)((const uint8_t *)w + sizeof(chd_world_head));
 }
 
-static EntryPool entry_pool_alloc(Arena *a, int64_t n) {
-    if (n < 0) CHD_STOP(501, "stop[R0501] calls_rare.chi:17:18: negative capacity\n");
-    int64_t s = (a->used + 7) & ~((int64_t)7);
-    if (s > a->cap || n > (a->cap - s) / (int64_t)sizeof(chd_slot)) {
-        CHD_STOP(503, "stop[R0503] calls_rare.chi:17:18: out of arena memory\n");
+__attribute__((noinline))
+static void body_open(void *storage, int64_t storage_len_, int64_t cap, int64_t seed) {
+    if (cap < 0) {
+        CHD_STOP(501, "stop[R0501] calls_rare.chi:17:18: negative allocation count\n");
     }
-    int64_t r = (s + n * (int64_t)sizeof(chd_slot) + 7) & ~((int64_t)7);
-    if (r > a->cap || n > (a->cap - r) / (int64_t)sizeof(Entry)) {
-        CHD_STOP(503, "stop[R0503] calls_rare.chi:17:18: out of arena memory\n");
+    int64_t rem = storage_len_ - WORLD_MIN_BLOCK;
+    if (cap > (int64_t)CHD_MAX_BLOCK / 28) {
+        stop_r0503(INT64_MAX, rem);
+    }
+    int64_t r = (cap * (int64_t)sizeof(chd_slot) + 7) & ~((int64_t)7);
+    int64_t need = r + cap * (int64_t)sizeof(Entry);
+    if (need > rem) {
+        stop_r0503(need, rem);
     }
     if (chd_pool_count == UINT32_MAX) {
         CHD_STOP(507, "stop[R0507] calls_rare.chi:17:18: no pool id left\n");
     }
-    a->used = r + n * (int64_t)sizeof(Entry);
     chd_pool_count++;
-    EntryPool p;
-    p.rows = (Entry *)(a->base + r);
-    p.slots = (chd_slot *)(a->base + s);
-    p.len = 0;
-    p.cap = (uint32_t)n;
-    p.id = chd_pool_count;
-    p.free = SLOT_NONE;
-    p.fresh = 0;
-    p.low = 1;
-    return p;
-}
-
-__attribute__((noinline))
-static void body_open(void *storage, int64_t storage_len_, int64_t cap, int64_t seed) {
-    Arena a;
-    a.base = (uint8_t *)storage + WORLD_MIN_BLOCK;
-    a.cap = storage_len_ - WORLD_MIN_BLOCK;
-    a.used = 0;
-    WorldData wd;
-    wd.entries = entry_pool_alloc(&a, cap);
-    memset(&wd.first, 0, sizeof(wd.first));
-    wd.total = seed;
-    wd.tick = 0;
-    memcpy((uint8_t *)storage + sizeof(chd_world_head), &wd, sizeof(wd));
+    uint8_t *base = (uint8_t *)storage + WORLD_MIN_BLOCK;
+    WorldData *wd = world_data((struct World *)storage);
+    wd->entries.rows = (Entry *)(base + r);
+    wd->entries.slots = (chd_slot *)base;
+    wd->entries.len = 0;
+    wd->entries.cap = (uint32_t)cap;
+    wd->entries.id = chd_pool_count;
+    wd->entries.free = SLOT_NONE;
+    wd->entries.fresh = 0;
+    wd->entries.low = 1;
+    wd->first.tag = 0;
+    wd->total = seed;
+    wd->tick = 0;
 }
 
 __attribute__((noinline))
@@ -350,10 +350,7 @@ int32_t calls_rare_open(void *storage, int64_t storage_len_, int64_t cap, int64_
     chd_world_head *head = (chd_world_head *)storage;
     head->open = 0;
 
-    jmp_buf env;
-    chd_call_env = &env;
-    chd_stop_code = 0;
-    if (_setjmp(env) == 0) {
+    if (_setjmp(chd_call_env) == 0) {
         body_open(storage, storage_len_, cap, seed);
         head->open = 1;
         head->type_id = &chd_world_type_tag;
@@ -365,7 +362,6 @@ int32_t calls_rare_open(void *storage, int64_t storage_len_, int64_t cap, int64_
         head->open = 0;
         rc = chd_stop_code;
     }
-    chd_call_env = NULL;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
     return rc;
 }
@@ -396,17 +392,13 @@ int32_t calls_rare_text(const uint8_t *text, int64_t text_len_, int64_t salt, in
         return -6;
     }
 
-    jmp_buf env;
-    chd_call_env = &env;
-    chd_stop_code = 0;
-    if (_setjmp(env) == 0) {
+    if (_setjmp(chd_call_env) == 0) {
         int64_t out = body_text(text, text_len_, salt);
         *result_ = out;
         rc = 0;
     } else {
         rc = chd_stop_code;
     }
-    chd_call_env = NULL;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
     return rc;
 }
@@ -457,17 +449,13 @@ int32_t calls_rare_wide(
         return -6;
     }
 
-    jmp_buf env;
-    chd_call_env = &env;
-    chd_stop_code = 0;
-    if (_setjmp(env) == 0) {
+    if (_setjmp(chd_call_env) == 0) {
         int64_t out = body_wide(a, a_len_, b, b_len_, k0, k1, k2, k3);
         *result_ = out;
         rc = 0;
     } else {
         rc = chd_stop_code;
     }
-    chd_call_env = NULL;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
     return rc;
 }
@@ -508,10 +496,7 @@ int32_t calls_rare_trip(struct World *world, const int64_t *values, int64_t valu
         return -6;
     }
 
-    jmp_buf env;
-    chd_call_env = &env;
-    chd_stop_code = 0;
-    if (_setjmp(env) == 0) {
+    if (_setjmp(chd_call_env) == 0) {
         int64_t out = body_trip(world_data(world), values, values_len_, idx);
         *result_ = out;
         rc = 0;
@@ -519,7 +504,6 @@ int32_t calls_rare_trip(struct World *world, const int64_t *values, int64_t valu
         ((chd_world_head *)world)->open = 0;
         rc = chd_stop_code;
     }
-    chd_call_env = NULL;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
     return rc;
 }
@@ -550,17 +534,13 @@ int32_t calls_rare_peek(const struct World *world, int64_t *result_) {
         return -6;
     }
 
-    jmp_buf env;
-    chd_call_env = &env;
-    chd_stop_code = 0;
-    if (_setjmp(env) == 0) {
+    if (_setjmp(chd_call_env) == 0) {
         int64_t out = body_peek(world_data_const(world));
         *result_ = out;
         rc = 0;
     } else {
         rc = chd_stop_code;
     }
-    chd_call_env = NULL;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
     return rc;
 }

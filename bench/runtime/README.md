@@ -33,14 +33,15 @@ calls exported functions in turn (6 calls per step: `mut` world and numbers, `re
 world with result, 8-element `ref` and `mut` slices, and `mut` numbers). It does
 not measure a call that stops, opening a world, or two threads. `calls_rare`
 complements `calls` by timing five rarer FFI paths in every step of a shared C
-host (`calls_rare_host.c`): (1) `ref str` arguments of 36–52 bytes with
+host (`calls_rare_host.c`): (1) `ref str` arguments of 39–43 bytes with
 non-ASCII UTF-8 letters (64 calls/step), (2) an 8-word parameter list (>6 words:
 two slices and four `i64`s, 256 calls/step), (3) refused calls with misaligned/null
 pointers (`-3`) and overlapping slices (`-6`, 256 pairs/step), (4) a call that
 stops with `R0201` (writing its stop line to standard error and closing its `mut`
 world) followed by a refused call (`-7`) on the closed world (1 pair/step), and
-(5) closing and reopening the world in the same block (384 calls/step plus a
-verification peek). In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
+(5) closing and reopening the world in the same block (256 calls/step plus a
+verification peek). The per-step repetition counts (64, 256, 256, 1, 256)
+balance the five paths so each takes roughly 10–40% of Chidoli's step time. In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
 null/alignment (`-3`) and slice-overlap (`-6`) guards needed to avoid undefined
 behavior and return the same refusal codes, and kind 4 keeps only the index check
 (`201` closing `head->open`) and open-flag check (`-7`) without writing to

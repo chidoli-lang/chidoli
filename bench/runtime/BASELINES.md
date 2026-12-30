@@ -42,7 +42,7 @@ sections 14.7 and 14.9 not replicated in C:
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
   `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; in
-  `calls`, Chidoli sets its stack and arena counters in each call (35.6, 35.10) and the
+  `calls` and `calls_rare`, Chidoli begins its stack and arena counters anew in each call (35.6, 35.10) and the
   checked C does not, while the remaining workloads call no user function when
   timed, and built-in helpers like `pool_get` check no budget. No C helper is
   marked `noinline` since v0.0.6 (except the attempt in `attempts`, 34.9, and
@@ -69,5 +69,6 @@ sections 14.7 and 14.9 not replicated in C:
   header from `chidoli check --c-header`) with a separately compiled library
   object (`chidoli build --library` or `-c`), so the compiler sees no body
   across the call. Checked C does the 35.6–35.8 checks, `_setjmp`, and (in `calls_rare`)
-  standard-error stop lines in each export, and keeps each body `noinline` (35.10).
+  standard-error stop lines (one `write` of a constant, without retrying after
+  `EINTR` or a short write), and keeps each body `noinline` (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

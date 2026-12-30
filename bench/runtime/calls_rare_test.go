@@ -21,7 +21,7 @@ func expectedCallsRareChecksum(count, warmup, measured int64) int64 {
 		textReps   int64  = 64
 		wideReps   int64  = 256
 		refuseReps int64  = 256
-		reopenReps int64  = 384
+		reopenReps int64  = 256
 	)
 	mixHash := func(h, v int64) int64 {
 		return int64((uint64(h) + uint64(v)) * mul)
@@ -79,6 +79,7 @@ func expectedCallsRareChecksum(count, warmup, measured int64) int64 {
 			for r := int64(0); r < refuseReps; r++ {
 				frameSum = mixHash(frameSum, -3)
 				frameSum = mixHash(frameSum, 17+s+r)
+				frameSum = mixHash(frameSum, r&1)
 				frameSum = mixHash(frameSum, -6)
 				frameSum = mixHash(frameSum, 29+s+r)
 			}
@@ -95,6 +96,7 @@ func expectedCallsRareChecksum(count, warmup, measured int64) int64 {
 				worldTotal = s*31 + r
 				worldTick = 0
 				frameSum = mixHash(frameSum, 0)
+				frameSum = mixHash(frameSum, 1)
 			}
 			frameSum = mixHash(frameSum, 0)
 			frameSum = mixHash(frameSum, int64(uint64(worldTotal)+uint64(worldTick)))
@@ -170,7 +172,14 @@ func TestCallsRareRefusalsAndCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chiPath := filepath.Join(repoRoot, "bench", "runtime", "workloads", "calls_rare.chi")
+	chiSrc, err := workloadFS.ReadFile("workloads/calls_rare.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chiPath := filepath.Join(dir, "calls_rare.chi")
+	if err := os.WriteFile(chiPath, chiSrc, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := writeLibraryHeader(compilerBin, dir, chiPath, "calls_rare.h"); err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +238,9 @@ int main(void) {
     struct World *saved = w;
     if (calls_rare_open(other, 4096, -1, 1, &saved) != 501 || saved != w) return 34;
     if (calls_rare_open(other, 104, 16, 1, &saved) != 503 || saved != w) return 35;
+    /* Largest pool capacity that fits a 4096-byte block is 142; 143 stops with 503. */
+    if (calls_rare_open(other, 4096, 142, 1, &v) != 0 || v != (struct World *)other) return 86;
+    if (calls_rare_open(other, 4096, 143, 1, &saved) != 503 || saved != w) return 87;
 
     /* 4. calls_rare_text checks: -4, -3, -5 (UTF-8), result_, -6, and valid UTF-8. */
     const uint8_t ok_utf8[] = "caf\xc3\xa9 \xce\xb1 \xe1\xb8\x80 \xf0\x9f\x98\x80";
@@ -237,6 +249,10 @@ int main(void) {
     const uint8_t bad_surrogate[] = {0xED, 0xA0, 0x80};
     const uint8_t bad_high[] = {0xF4, 0x90, 0x80, 0x80};
     const uint8_t bad_trunc[] = {0xE2, 0x82};
+    const uint8_t bad_e0[] = {0xE0, 0x80, 0x80};
+    const uint8_t bad_f0[] = {0xF0, 0x80, 0x80, 0x80};
+    const uint8_t bad_f5[] = {0xF5, 0x80, 0x80, 0x80};
+    const uint8_t bad_last_cont[] = {0xF0, 0x9F, 0x98, 0x41};
     if (calls_rare_text(ok_utf8, -1, 0, NULL) != -4) return 36;
     if (calls_rare_text(ok_utf8, (int64_t)1073741825, 0, &out) != -4) return 37;
     if (calls_rare_text((const uint8_t *)(UINTPTR_MAX - 3u), 4, 0, &out) != -4) return 38;
@@ -246,6 +262,10 @@ int main(void) {
     if (calls_rare_text(bad_surrogate, sizeof(bad_surrogate), 0, &out) != -5) return 42;
     if (calls_rare_text(bad_high, sizeof(bad_high), 0, &out) != -5) return 43;
     if (calls_rare_text(bad_trunc, sizeof(bad_trunc), 0, &out) != -5) return 44;
+    if (calls_rare_text(bad_e0, sizeof(bad_e0), 0, &out) != -5) return 88;
+    if (calls_rare_text(bad_f0, sizeof(bad_f0), 0, &out) != -5) return 89;
+    if (calls_rare_text(bad_f5, sizeof(bad_f5), 0, &out) != -5) return 90;
+    if (calls_rare_text(bad_last_cont, sizeof(bad_last_cont), 0, &out) != -5) return 91;
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 0, NULL) != -3) return 45;
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 0, (int64_t *)((uintptr_t)&out + 4u)) != -3) return 46;
     if (calls_rare_text((const uint8_t *)work, 8, 0, &out) != -6) return 47;
@@ -257,8 +277,13 @@ int main(void) {
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 7, &out) != 0) return 51;
 
     /* 5. calls_rare_wide checks: -4, -3, -6, and valid call (>6 words). */
-    int64_t a[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    int64_t b[8] = {10, 20, 30, 40, 50, 60, 70, 80};
+    int64_t *a = malloc(8 * sizeof(int64_t));
+    int64_t *b = malloc(8 * sizeof(int64_t));
+    if (!a || !b) return 2;
+    for (int i = 0; i < 8; i++) {
+        a[i] = i + 1;
+        b[i] = (i + 1) * 10;
+    }
     if (calls_rare_wide(a, -1, NULL, 1, 0, 0, 0, 0, NULL) != -4) return 52;
     if (calls_rare_wide(a, (int64_t)134217729, b, 8, 0, 0, 0, 0, &out) != -4) return 53;
     if (calls_rare_wide(NULL, 1, b, 8, 0, 0, 0, 0, &out) != -3) return 54;
@@ -304,6 +329,8 @@ int main(void) {
     if (calls_rare_open(block, 4096, 16, 305, &w) != 0 || w != (struct World *)block) return 84;
     if (calls_rare_peek(w, &out) != 0 || out != 305) return 85;
 
+    free(b);
+    free(a);
     free(moved);
     free(other);
     free(block);
@@ -330,23 +357,44 @@ int main(void) {
 		t.Fatalf("compile calls_rare_checked.c: %v\n%s", err, out)
 	}
 
+	sanFlags := []string{"-fsanitize=address,undefined", "-fno-sanitize-recover=all"}
+	checkedSanObj := filepath.Join(dir, "calls_rare_checked_san.o")
+	chkSanArgs := append([]string{"-I", dir}, cCompileFlags()...)
+	chkSanArgs = append(chkSanArgs, sanFlags...)
+	chkSanArgs = append(chkSanArgs, "-c", checkedPath, "-o", checkedSanObj)
+	if out, err := exec.Command(cc, chkSanArgs...).CombinedOutput(); err != nil {
+		t.Fatalf("compile calls_rare_checked.c (asan/ubsan): %v\n%s", err, out)
+	}
+
 	chiObj := filepath.Join(dir, "calls_rare_chi.o")
-	buildCmd := exec.Command(compilerBin, chidoliLibraryArgs(chiPath, chiObj)...)
+	buildCmd := exec.Command(compilerBin, chidoliLibraryArgs("calls_rare.chi", chiObj)...)
 	buildCmd.Dir = dir
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("build library calls_rare.chi: %v\n%s", err, out)
 	}
 
+	const wantTripLine = "stop[R0201] calls_rare.chi:55:19: index out of bounds\n"
+	wantStderr := strings.Join([]string{
+		"stop[R0501] calls_rare.chi:17:18: negative allocation count",
+		"stop[R0503] calls_rare.chi:17:18: allocation needs 448 bytes, 0 bytes remain",
+		"stop[R0503] calls_rare.chi:17:18: allocation needs 4008 bytes, 3992 bytes remain",
+		"stop[R0201] calls_rare.chi:55:19: index out of bounds",
+		"",
+	}, "\n")
+
 	for _, tc := range []struct {
-		name string
-		obj  string
+		name  string
+		obj   string
+		flags []string
 	}{
-		{"checked_c", checkedObj},
-		{"chidoli_lib", chiObj},
+		{"checked_c", checkedObj, nil},
+		{"checked_c_asan_ubsan", checkedSanObj, sanFlags},
+		{"chidoli_lib", chiObj, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			binPath := filepath.Join(dir, "driver_"+tc.name)
 			args := append([]string{"-I", dir}, cFlags...)
+			args = append(args, tc.flags...)
 			args = append(args, "-o", binPath, driverPath, tc.obj)
 			if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 				t.Fatalf("link %s: %v\n%s", tc.name, err, out)
@@ -358,21 +406,24 @@ int main(void) {
 				t.Fatalf("%s driver failed: %v\nstderr:\n%s", tc.name, err, stderr.String())
 			}
 			gotErr := stderr.String()
-			for _, want := range []string{"stop[R0501]", "stop[R0503]", "stop[R0201]", ":55:19:"} {
-				if !strings.Contains(gotErr, want) {
-					t.Errorf("%s stderr missing %q:\n%s", tc.name, want, gotErr)
-				}
+			if n := strings.Count(gotErr, wantTripLine); n != 1 {
+				t.Errorf("%s trip stop line count = %d, want 1\nstderr:\n%s", tc.name, n, gotErr)
+			}
+			if gotErr != wantStderr {
+				t.Errorf("%s stderr =\n%q\nwant:\n%q", tc.name, gotErr, wantStderr)
 			}
 		})
 	}
 
 	// White-box check on calls_rare_checked.c: busy flag (-1) beats -2 and does
-	// not clear the flag, under both plain build and ASan/UBSan.
+	// not clear the flag, and chd_pool_count advances on each open, under plain
+	// build and ASan/UBSan.
 	incPath := filepath.Join(dir, "calls_rare_checked_inc.c")
 	if err := os.WriteFile(incPath, checkedSrc, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	busyDriver := fmt.Sprintf(`#include %q
+#include <stdlib.h>
 int main(void) {
     (void)atomic_flag_test_and_set_explicit(&chd_busy, memory_order_acquire);
     if (calls_rare_start(NULL, -1, 0) != -1) return 10;
@@ -383,6 +434,20 @@ int main(void) {
     if (calls_rare_peek(NULL, NULL) != -1) return 15;
     if (!atomic_flag_test_and_set_explicit(&chd_busy, memory_order_acquire)) return 16;
     atomic_flag_clear_explicit(&chd_busy, memory_order_release);
+
+    void *work = malloc(4096);
+    void *block = malloc(4096);
+    if (!work || !block) return 17;
+    if (calls_rare_start(work, 4096, 1048576) != 0) return 18;
+    struct World *w = NULL;
+    if (calls_rare_open(block, 4096, 16, 1, &w) != 0) return 19;
+    if (chd_pool_count != 1 || world_data(w)->entries.id != 1) return 20;
+    if (calls_rare_open(block, 4096, -1, 2, &w) != 501) return 21;
+    if (chd_pool_count != 1) return 22;
+    if (calls_rare_open(block, 4096, 16, 3, &w) != 0) return 23;
+    if (chd_pool_count != 2 || world_data(w)->entries.id != 2) return 24;
+    free(block);
+    free(work);
     return 0;
 }
 `, incPath)
