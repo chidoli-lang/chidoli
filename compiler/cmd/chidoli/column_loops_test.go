@@ -291,6 +291,9 @@ func TestColumnLoopOptimizedUpdates(t *testing.T) {
 		{"snapshot and nested updates", "    b: f32\n", ", b: 5.0",
 			"let old = ps[i].v\n        ps[i].v = Vec2{x: old.y, y: old.x}\n        ps[i].b *= 3.0\n        ps[i].v.x -= ps[i].v.y",
 			"assert(ps[i].v.x == 1.0 and ps[i].v.y == 3.0 and ps[i].b == 15.0)", 19},
+		{"scalar shift", "    b: i32\n", ", b: -32",
+			"ps[i].b >>= u8(2)",
+			"assert(ps[i].b == -8)", 19},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runProgram(t, fmt.Sprintf(`struct P {

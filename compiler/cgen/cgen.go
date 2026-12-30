@@ -204,6 +204,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
 			}
 		}
+		for _, name := range slices.Sorted(maps.Keys(pass.compoundScratch)) {
+			g.emit(fn.Position(), "%s %s;", pass.compoundScratch[name], name)
+		}
 		for i, scratch := range laneForms {
 			for _, name := range scratch.names[:pass.laneScratchUsed[i]] {
 				g.emit(fn.Position(), "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
@@ -312,6 +315,7 @@ type bodyState struct {
 	callees                  []inlineCall // One for each place in the C that calls a Chidoli function.
 	live, peak               placeSlots
 	vectorUpdates            [5]string
+	compoundScratch          map[string]string
 	laneScratchUsed          [len(laneForms)]int
 	byteCursor               bool
 	inlineParts              int64 // Of the calls of functions for bytes so far.
@@ -1047,6 +1051,11 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			place := g.access(n.Target, "mut")
 			op := n.BinaryOp()
 			t := g.body.Expression(n.Target).Type
+			if n.Op.Kind != "=" && t.Kind() == check.LaneKind {
+				g.laneCompound(op, t, place, n.Value)
+				g.live = live
+				continue
+			}
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
 				rightType := g.body.Expression(n.Value).Type
@@ -1067,8 +1076,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					g.vectorComponents(op, t, update, update, right, true, rightType.VectorWidth() != 0)
 					right = update
 				} else {
-					left := g.storage(n.Op.Position, t, place.load())
-					right = g.binaryCode(op, t, rightType, left, right)
+					right = g.compoundCode(op, t, rightType, place, right)
 				}
 			}
 			if place.kind == check.ColumnElementPlace {
