@@ -271,6 +271,96 @@ func TestRunBinaryFrameTimes(t *testing.T) {
 	})
 }
 
+func TestRunBinaryStderrFile(t *testing.T) {
+	binDir := t.TempDir()
+	childSrc := `#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int main(void) {
+    struct stat st;
+    if (fstat(STDERR_FILENO, &st) != 0) {
+        return 2;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        const char msg[] = "stderr is not a regular file\n";
+        ssize_t ignored = write(STDERR_FILENO, msg, sizeof(msg) - 1u);
+        (void)ignored;
+        return 3;
+    }
+    const char *fail = getenv("CHIDOLI_TEST_STDERR_FAIL");
+    if (fail != NULL && fail[0] != '\0') {
+        size_t n = strlen(fail);
+        ssize_t ignored = write(STDERR_FILENO, fail, n);
+        (void)ignored;
+        return 4;
+    }
+    const char note[] = "stop[R0201] timed stop line\n";
+    ssize_t ignored = write(STDERR_FILENO, note, sizeof(note) - 1u);
+    (void)ignored;
+    printf("1000\n2000\n42\n");
+    return 0;
+}
+`
+	bin := compileC(t, binDir, "stderr_check", []byte(childSrc))
+
+	stderrTmp := t.TempDir()
+	t.Setenv("TMPDIR", stderrTmp)
+	checkNoTempLeft := func(t *testing.T) {
+		t.Helper()
+		entries, err := os.ReadDir(stderrTmp)
+		if err != nil {
+			t.Fatalf("ReadDir(%s): %v", stderrTmp, err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "chidoli-bench-stderr-") {
+				t.Fatalf("temp file left in %s: %s", stderrTmp, e.Name())
+			}
+		}
+	}
+
+	t.Run("regular file", func(t *testing.T) {
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", "")
+		frames, sum, _, err := runBinary(bin, 2)
+		if err != nil {
+			t.Fatalf("runBinary failed: %v", err)
+		}
+		if len(frames) != 2 || frames[0] != 1000 || frames[1] != 2000 || sum != "42" {
+			t.Fatalf("got frames=%v sum=%q, want [1000 2000] and \"42\"", frames, sum)
+		}
+		checkNoTempLeft(t)
+	})
+
+	t.Run("stderr text in error", func(t *testing.T) {
+		const wantMsg = "stop[R9999] child error detail\n"
+		const wantSub = "stderr: " + wantMsg
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", wantMsg)
+		_, _, _, err := runBinary(bin, 2)
+		if err == nil {
+			t.Fatal("runBinary succeeded, want error")
+		}
+		if !strings.Contains(err.Error(), wantSub) {
+			t.Fatalf("error = %q, want %q", err.Error(), wantSub)
+		}
+		checkNoTempLeft(t)
+	})
+
+	t.Run("temp file removed on parse error", func(t *testing.T) {
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", "")
+		_, _, _, err := runBinary(bin, 3)
+		if err == nil {
+			t.Fatal("runBinary succeeded with wrong frame count, want error")
+		}
+		if !strings.Contains(err.Error(), "got 3 lines, want 4") {
+			t.Fatalf("error = %q, want line-count mismatch", err.Error())
+		}
+		checkNoTempLeft(t)
+	})
+}
+
 func TestRatioStatus(t *testing.T) {
 	cases := []struct {
 		name   string

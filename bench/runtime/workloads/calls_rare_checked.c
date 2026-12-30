@@ -130,55 +130,66 @@ static inline int32_t check_slice_i64(const int64_t *p, int64_t len) {
 static inline int is_valid_utf8(const uint8_t *p, int64_t n) {
     int64_t i = 0;
     while (i < n) {
-        uint8_t b0 = p[i];
-        if (b0 <= 0x7Fu) {
-            i += 1;
-        } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
-            if (i + 1 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            if ((b1 & 0xC0u) != 0x80u) return 0;
-            i += 2;
-        } else if (b0 == 0xE0u) {
-            if (i + 2 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            if (b1 < 0xA0u || b1 > 0xBFu || (b2 & 0xC0u) != 0x80u) return 0;
-            i += 3;
-        } else if ((b0 >= 0xE1u && b0 <= 0xECu) || (b0 >= 0xEEu && b0 <= 0xEFu)) {
-            if (i + 2 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) return 0;
-            i += 3;
-        } else if (b0 == 0xEDu) {
-            if (i + 2 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            if (b1 < 0x80u || b1 > 0x9Fu || (b2 & 0xC0u) != 0x80u) return 0;
-            i += 3;
-        } else if (b0 == 0xF0u) {
-            if (i + 3 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            uint8_t b3 = p[i + 3];
-            if (b1 < 0x90u || b1 > 0xBFu || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
-            i += 4;
-        } else if (b0 >= 0xF1u && b0 <= 0xF3u) {
-            if (i + 3 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            uint8_t b3 = p[i + 3];
-            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
-            i += 4;
-        } else if (b0 == 0xF4u) {
-            if (i + 3 >= n) return 0;
-            uint8_t b1 = p[i + 1];
-            uint8_t b2 = p[i + 2];
-            uint8_t b3 = p[i + 3];
-            if (b1 < 0x80u || b1 > 0x8Fu || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
-            i += 4;
-        } else {
-            return 0;
+        while (i <= n - 8) {
+            uint64_t word;
+            memcpy(&word, p + i, sizeof(word));
+            if ((word & UINT64_C(0x8080808080808080)) != 0) {
+                break;
+            }
+            i += 8;
+        }
+        int64_t limit = (i <= n - 8) ? (i + 8) : n;
+        while (i < limit) {
+            uint8_t b0 = p[i];
+            if (b0 <= 0x7Fu) {
+                i += 1;
+            } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
+                if (i + 1 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                if ((b1 & 0xC0u) != 0x80u) return 0;
+                i += 2;
+            } else if (b0 == 0xE0u) {
+                if (i + 2 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                if (b1 < 0xA0u || b1 > 0xBFu || (b2 & 0xC0u) != 0x80u) return 0;
+                i += 3;
+            } else if ((b0 >= 0xE1u && b0 <= 0xECu) || (b0 >= 0xEEu && b0 <= 0xEFu)) {
+                if (i + 2 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) return 0;
+                i += 3;
+            } else if (b0 == 0xEDu) {
+                if (i + 2 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                if (b1 < 0x80u || b1 > 0x9Fu || (b2 & 0xC0u) != 0x80u) return 0;
+                i += 3;
+            } else if (b0 == 0xF0u) {
+                if (i + 3 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                uint8_t b3 = p[i + 3];
+                if (b1 < 0x90u || b1 > 0xBFu || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
+                i += 4;
+            } else if (b0 >= 0xF1u && b0 <= 0xF3u) {
+                if (i + 3 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                uint8_t b3 = p[i + 3];
+                if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
+                i += 4;
+            } else if (b0 == 0xF4u) {
+                if (i + 3 >= n) return 0;
+                uint8_t b1 = p[i + 1];
+                uint8_t b2 = p[i + 2];
+                uint8_t b3 = p[i + 3];
+                if (b1 < 0x80u || b1 > 0x8Fu || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return 0;
+                i += 4;
+            } else {
+                return 0;
+            }
         }
     }
     return 1;

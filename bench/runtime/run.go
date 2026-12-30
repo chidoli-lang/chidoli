@@ -396,12 +396,32 @@ func buildWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3]
 }
 
 func runBinary(bin string, wantFrames int) ([]int64, string, int64, error) {
+	// Give the child a regular file rather than a bytes.Buffer so os/exec does
+	// not read from a pipe concurrently with timed frames (calls_rare writes
+	// stop lines to standard error while timed). No workload writes to standard
+	// output during a timed frame.
+	stderrFile, err := os.CreateTemp("", "chidoli-bench-stderr-*")
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("create stderr temp file: %w", err)
+	}
+	stderrPath := stderrFile.Name()
+	defer func() {
+		_ = stderrFile.Close()
+		_ = os.Remove(stderrPath)
+	}()
+
 	cmd := exec.Command(bin)
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, "", 0, fmt.Errorf("run %s: %v\nstderr: %s", filepath.Base(bin), err, stderr.String())
+	cmd.Stderr = stderrFile
+	runErr := cmd.Run()
+	_ = stderrFile.Close()
+	if runErr != nil {
+		stderrBytes, readErr := os.ReadFile(stderrPath)
+		if readErr != nil {
+			return nil, "", 0, fmt.Errorf("run %s: %v (read stderr: %v)", filepath.Base(bin), runErr, readErr)
+		}
+		return nil, "", 0, fmt.Errorf("run %s: %v\nstderr: %s", filepath.Base(bin), runErr, string(stderrBytes))
 	}
 
 	var peakRSS int64
