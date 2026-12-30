@@ -11,6 +11,9 @@ import (
 func TestCConstantOperandStorage(t *testing.T) {
 	const preamble = "let value: i64 = 9\nlet divisor: i64 = 3\nlet amount: u64 = 3\n\nfn main() {\n    var result: i64 = 9\n"
 	const temp = `chdt_[0-9a-z]+`
+	// A shift assignment reads the target, or the copy that all such
+	// statements of the function share.
+	const target = `(?:chdu_result|chd_compound_value_int64_t)`
 	for _, tc := range []struct {
 		name, literals, globals, operator string
 	}{
@@ -26,7 +29,11 @@ func TestCConstantOperandStorage(t *testing.T) {
 		{"right_shift_assign", "result >>= 3", "result >>= amount", " >> (int)"},
 		{"wrapping_shl", "wrapping_shl(9, 3)", "wrapping_shl(value, amount)", " << (int)"},
 	} {
-		want := regexp.MustCompile(`\b` + temp + regexp.QuoteMeta(tc.operator) + temp + `\b`)
+		left := temp
+		if strings.HasSuffix(tc.name, "_shift_assign") {
+			left = target
+		}
+		want := regexp.MustCompile(`\b` + left + regexp.QuoteMeta(tc.operator) + temp + `\b`)
 		for _, operands := range []struct{ name, statement string }{
 			{"literals", tc.literals},
 			{"globals", tc.globals},
@@ -43,7 +50,7 @@ func TestCConstantOperandStorage(t *testing.T) {
 					t.Fatalf("translate: %v, %v", diagnostic, err)
 				}
 				if !want.MatchString(out.String()) {
-					t.Errorf("%s: expected two temporary operands for %q", operands.statement, tc.operator)
+					t.Errorf("%s: expected two variables as operands of %q", operands.statement, tc.operator)
 				}
 			})
 		}
