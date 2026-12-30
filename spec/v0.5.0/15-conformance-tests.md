@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.4.0/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.5.0/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -201,8 +201,8 @@ is accepted ("success" tests catch rules that are too strict).
   targets and `mut` arguments (E5008), as `ref` arguments, beside a `mut` argument (8.7), before the vector has a value
   (E5001), with a name that is no swizzle and on a struct of the program (E4005), in a constant expression (E7002), and
   on a receiver whose evaluation prints, seen once.
-- Lanes and masks (28), for both widths: every operator, `op=` and built-in, with a different number in each lane of an operand, and with masks that show the order of the lanes; NaN, infinities, signed zeros and
-  subnormals in single lanes, next to the same computation on single `f32`; every rejected operator and typing case at its anchor; both forms of `select`,
+- Lanes and masks (28), for both widths and each lane type: every operator, `op=` and built-in, with a different number in each lane of an operand, and with masks that show the order of the lanes; NaN, infinities, signed zeros and
+  subnormals in single lanes, next to the same computation on single numbers; for integers, a stop in each lane, nothing written; 36; every rejected operator and typing case at its anchor; both forms of `select`,
   also nested, with a `bool` that comes from `zeroed()`; loads and stores of every index near both ends, with every integer type, on slices shorter than a
   load, empty, of arrays, lists, rows and columns, at addresses that are no multiple of 16, and in the compiler's own tests, a store that stops seen to have written nothing; lanes and
   masks in every position of a value type, copied and passed, and in unions, `Option` and columns of a `soa`; each index of a lane, and
@@ -252,7 +252,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.4.0/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.5.0/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 
