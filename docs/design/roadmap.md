@@ -18,7 +18,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 | v0.4.0 | In this order (#1162): calling Chidoli functions from a C program ([syntax](syntax-v0.4.0.md)); a sample to play on the screen; `alloc_filled` without a written type (not for `soa`): the value gives that of the elements | A C program that owns the window and the loop calls Chidoli for each step |
-| v0.5.0 | Lanes of integers and of `f64` ([proposed syntax](syntax-v0.5.0.md)); before them their structure (#1250), after them the timing of more calls (#1251) | A picture is the same with lanes and without |
+| v0.5.0 | Lanes of integers and of `f64` ([syntax](syntax-v0.5.0.md)); before them their structure (#1250), after them the timing of more calls (#1251) | A picture is the same with lanes and without |
 
 After it: an allocation that fails without a stop waits for a sample (D36). Errors
 as JSON wait until a tool needs them (#1162). `sin` and `cos` wait for a sample
