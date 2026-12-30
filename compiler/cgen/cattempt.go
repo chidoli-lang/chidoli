@@ -55,7 +55,7 @@ typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_f
 		name := fmt.Sprintf("chd_attempt_%d_%s", len(g.attempts), owner)
 		g.attempts[pair] = &attemptHelper{name: name, first: n}
 		graph.function(names.symbol).blocked = true
-		// Align the operation and the helper (emitAttempt): Apple's Clang
+		// Align the operation and the helper (emitAttempt): Clang for arm64
 		// aligns functions to 4 bytes only, and an attempt is up to 5 %
 		// slower when the size of the code before them is unlucky.
 		fmt.Fprintf(&g.declarations, "%s "+attemptAlignment+";\n", g.signature(f, b.Resolve(f.Result), names, false))
