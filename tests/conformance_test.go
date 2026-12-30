@@ -1940,7 +1940,7 @@ func isLanesStopSection(relPath string) bool {
 	return strings.HasPrefix(s, "28/") || strings.HasPrefix(s, "36/")
 }
 
-// stopMessageAfterAnchor extracts the message text after "<path>:<line>:<col>: "
+// stopLineAnchorRe matches the message text after "<path>:<line>:<col>: "
 // from a 13.2 stop line of R0101 or R0103, so path names like "add_high_lane0_i32x4_r0101.chi"
 // are never scanned as part of the message.
 var stopLineAnchorRe = regexp.MustCompile(`^stop\[R010[13]\] .+?:[1-9][0-9]*:[1-9][0-9]*: (.*)$`)
