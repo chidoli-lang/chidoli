@@ -81,9 +81,8 @@ fn lane(x: f32x8) -> f32x8 {
 // Rules 11.3 and 11.8 item 1, at -O0. Separate translation units keep each row within
 // the file limits of 12.6 and make failures identify the repeated syntax.
 func TestSyntaxFrames(t *testing.T) {
-	rows := []struct {
-		name, signature, before, repeat, after string
-	}{
+	type row struct{ name, signature, before, repeat, after string }
+	rows := []row{
 		// Small operands give these statements little per-repeat frame budget.
 		{"parameter-binding", "(k: u8)", "", "    let x@ = k\n", ""},
 		{"parameter-assignment", "(x: mut u8, k: u8)", "", "    x = k\n", ""},
@@ -163,6 +162,9 @@ func TestSyntaxFrames(t *testing.T) {
 		{"indexed-lanes", "(ps: mut soa []D, xs: mut []f32x8, b: f32x8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] += b\n", "    }\n"},
 		{"indexed-masks", "(ps: mut soa []D, xs: mut []boolx8, b: boolx8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] &= b\n", "    }\n"},
 	}
+	for _, lanes := range laneFrameStatements() {
+		rows = append(rows, row{lanes.name, "(" + lanes.params + ")", "", "    " + lanes.stmt + "\n", ""})
+	}
 	costPerRepeat := map[string]int64{
 		"append-bytes": 2*16 + 8,
 		"read-bytes":   2*16 + 2*32,
@@ -241,6 +243,35 @@ func TestSyntaxFrames(t *testing.T) {
 		})
 	}
 	checkFrameSyntaxCoverage(t, covered)
+}
+
+type laneFrameStatement struct{ name, params, stmt string }
+
+func laneFrameStatements() []laneFrameStatement {
+	var rows []laneFrameStatement
+	for _, elem := range []string{"i32", "u32", "f64"} {
+		for _, width := range []int{4, 8} {
+			typ := fmt.Sprintf("%sx%d", elem, width)
+			mask := fmt.Sprintf("boolx%d", width)
+			add := func(name, params, stmt string) {
+				rows = append(rows, laneFrameStatement{typ + "/" + name, params, stmt})
+			}
+			add("load-store", "dst: mut []"+elem+", xs: ref []"+elem+", k: u8",
+				fmt.Sprintf("store%[1]d(mut dst, k, load%[1]d(xs, k))", width))
+			add("select-compare", "o: mut "+typ+", a: "+typ+", b: "+typ, "o = select(a < b, a, b)")
+			add("compare-mask", "m: mut "+mask+", a: "+typ+", b: "+typ, "m = ~(a < b)")
+			if elem != "u32" {
+				add("minus", "o: mut "+typ+", a: "+typ, "o = -a")
+			}
+			if elem != "f64" {
+				for _, op := range []string{"wrapping_add", "wrapping_sub", "wrapping_mul"} {
+					add(op, "o: mut "+typ+", a: "+typ+", b: "+typ, "o = "+op+"(a, b)")
+				}
+				add("wrapping_shl", "o: mut "+typ+", a: "+typ+", shift: u8", "o = wrapping_shl(a, shift)")
+			}
+		}
+	}
+	return rows
 }
 
 func collectFrameSyntax(t *testing.T, source string, covered map[string]bool) {

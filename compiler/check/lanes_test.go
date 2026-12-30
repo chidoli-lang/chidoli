@@ -1,11 +1,13 @@
 package check
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/parser"
 )
 
 // 28.7. Check the selected diagnostic after the other operand is known.
@@ -49,7 +51,9 @@ func TestLaneHelp(t *testing.T) {
 		{"let n: i32 = wrapping_neg(@i)", "E4001", negate},
 		{"let w = @f32x8(x)", "E3005", "Write `let v: f32x8 = filled(x)`, with the type that was written, or load the lanes with `load8(xs, i)`."},
 		{"let w = @i32x4(x)", "E3005", "Write `let v: i32x4 = filled(x)`, with the type that was written, or load the lanes with `load4(xs, i)`."},
+		{"let w = @i32x8(i)", "E3005", "Write `let v: i32x8 = filled(x)`, with the type that was written, or load the lanes with `load8(xs, i)`."},
 		{"let n = @boolx4(true)", "E3005", "Write `let m: boolx4 = filled(x)`, or compare lanes."},
+		{"let n = @boolx4(m)", "E3005", "Write `let m: boolx4 = filled(x)`, or compare lanes."},
 		{"let n = v < @filled(1.0)", "E4009", comparison},
 		{"let n = @zeroed() < v", "E4009", comparison},
 		{"if @m {}", "E4003", condition},
@@ -66,6 +70,65 @@ func TestLaneHelp(t *testing.T) {
 				t.Fatalf("want %s at %v with help %q, got %+v", tc.code, at, tc.help, ds)
 			}
 		})
+	}
+}
+
+// 28.4. Pass the numeric column instead of the entire column slice.
+func TestLaneColumnSliceHelp(t *testing.T) {
+	source, at := marked(t, `struct Cell {
+    x: f32
+}
+
+fn probe(ps: ref soa []Cell) {
+    let v = load4(@ps, 0)
+}
+
+fn main() {}
+`)
+	_, d := analyzeAll(parse(t, source))
+	if d == nil || d.Code != "E4001" || d.Position != at || d.Help != "Pass a numeric column, such as `ps.x`." {
+		t.Fatalf("want E4001 at %v with numeric column help, got %+v", at, d)
+	}
+}
+
+// 28.4 and 13.3 supply the fallback slice type. The parser checks the
+// shape of a mut argument before the checker can use that type.
+func TestLaneTransferSliceExpressions(t *testing.T) {
+	for _, width := range []int{4, 8} {
+		for _, tc := range []struct{ expr, loadCode, storeCode string }{
+			{"None", "E4001", "E4001"},
+			{"Some(1)", "E4001", "E5008"},
+			{"zeroed()", "E4001", "E5008"},
+			{"filled(1.0)", "E4001", "E5008"},
+			{"[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]", "", "E5008"},
+		} {
+			for _, transfer := range []struct{ stmt, code string }{
+				{fmt.Sprintf("let v: f32x%d = load%d(@%s, 0)", width, width, tc.expr), tc.loadCode},
+				{fmt.Sprintf("store%d(mut @%s, 0, zeroed())", width, tc.expr), tc.storeCode},
+			} {
+				t.Run(transfer.stmt, func(t *testing.T) {
+					source := "fn main() {\n    " + transfer.stmt + "\n}\n"
+					source, at := marked(t, source)
+					tokens, d := lexer.Scan([]byte(source))
+					if d != nil {
+						t.Fatal(d)
+					}
+					tree, d := parser.Parse(tokens)
+					if transfer.code != "E5008" && d == nil {
+						_, ds := analyzeAll(tree)
+						if ds != nil {
+							d = &ds.Diagnostic
+						}
+					}
+					if transfer.code == "" && d == nil {
+						return
+					}
+					if d == nil || d.Code != transfer.code || d.Position != at {
+						t.Fatalf("want %q at %v, got %+v", transfer.code, at, d)
+					}
+				})
+			}
+		}
 	}
 }
 
