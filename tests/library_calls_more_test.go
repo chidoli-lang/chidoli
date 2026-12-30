@@ -2504,10 +2504,9 @@ int main(void) {
 	buildDeepBytesLibraryCase(),
 
 	// Case 7 (Item 7): Rules 35.8, 35.10, 12.4.
-	// With a locale whose decimal point is not a point, printed f32 and f64
-	// have a point: a comma, and one that takes two bytes (U+066B;
-	// ps_AF is the only such locale of glibc). See needsLocale for systems
-	// without such a locale.
+	// With a locale whose decimal point is a comma, or takes two bytes
+	// (U+066B; ps_AF is the only such locale of glibc), printed f32 and f64
+	// have a point. See needsLocale for systems without such a locale.
 	buildLocaleLibraryCase("locale_decimal_point_35_8", "de_DE", ",",
 		"de_DE", "fr_FR", "es_ES", "it_IT", "pt_BR", "nl_NL", "pl_PL"),
 	buildLocaleLibraryCase("locale_long_decimal_point_35_8", "ps_AF", "\u066b",
