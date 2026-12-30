@@ -2,15 +2,22 @@ package check
 
 import (
 	"fmt"
+	"math/big"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
-var laneTypes, maskTypes = func() (map[string]*checkedType, map[int64]*checkedType) {
+type laneShape struct {
+	elem  *checkedType
+	width int64
+}
+
+var laneTypes, maskTypes, lanesByShape = func() (map[string]*checkedType, map[int64]*checkedType, map[laneShape]*checkedType) {
 	types := make(map[string]*checkedType)
 	masks := make(map[int64]*checkedType)
+	shapes := make(map[laneShape]*checkedType)
 	for name, info := range builtin.Types {
 		if info.Lanes == 0 {
 			continue
@@ -23,14 +30,36 @@ var laneTypes, maskTypes = func() (map[string]*checkedType, map[int64]*checkedTy
 		} else {
 			elem := primitives[info.LaneElement]
 			t.elem, t.size, t.align = elem, elem.size*info.Lanes, elem.align
+			shapes[laneShape{elem, t.length}] = t
 		}
 		types[name] = t
 	}
-	return types, masks
+	return types, masks, shapes
 }()
 
-func (t *checkedType) lanes() bool { return t != nil && t.kind == laneKind }
-func (t *checkedType) mask() bool  { return t.lanes() && t.elem.kind == boolKind }
+func (t *checkedType) lanes() bool        { return t != nil && t.kind == laneKind }
+func (t *checkedType) mask() bool         { return t.lanes() && t.elem.kind == boolKind }
+func (t *checkedType) integerLanes() bool { return t.lanes() && t.elem.integer() }
+func (t *checkedType) floatLanes() bool   { return t.lanes() && t.elem.kind == floatKind }
+
+func (t *checkedType) allowsLaneOperator(op lexer.Kind, unary bool) bool {
+	switch op {
+	case "-":
+		return !t.mask() && (!unary || !t.elem.unsigned)
+	case "+", "==", "!=", "<", "<=", ">", ">=":
+		return !t.mask()
+	case "*", "/":
+		return t.floatLanes()
+	case "&", "|", "~":
+		return t.mask() || t.integerLanes()
+	case "^", ">>":
+		return t.integerLanes()
+	case "%", "<<", "and", "or", "not":
+		return false
+	default:
+		panic("unexpected lane operator")
+	}
+}
 
 func (c *checker) registerLane(t *checkedType) {
 	if c.usedLanes[t] {
@@ -50,24 +79,103 @@ func laneCallHelp(t *checkedType) string {
 	if t.mask() {
 		return fmt.Sprintf("Write `let m: %s = filled(x)`, or compare lanes.", t.declaredName)
 	}
-	return fmt.Sprintf("Write `let v: %s = filled(x)`, or load the lanes with `load%d(xs, i)`.", t.declaredName, t.length)
+	return fmt.Sprintf("Write `let v: %s = filled(x)`, with the type that was written, or load the lanes with `load%d(xs, i)`.", t.declaredName, t.length)
 }
 
 func (c *checker) laneTransfer(n *ast.Call, b builtin.Function) expression {
-	// A load has a fixed result type. An operator on an unknown argument
-	// can return invalid() without reporting an error (13.3).
 	before := c.diagnostic.errorCount
-	c.builtinArgument(n, b, 0, nil, false)
+	t := c.laneSliceArgument(n.Args[0], b.LaneWidth, b.Op == builtin.LaneStore)
 	c.indexArgument(n.Args[1])
-	t := laneTypes[b.LaneType]
-	c.registerLane(t)
+	if t != unknown {
+		c.registerLane(t)
+	}
 	c.function.body.checks[n.Callee.Position] = boundsCheck
 	if b.Op == builtin.LaneStore {
 		c.builtinArgument(n, b, 2, t, false)
-	} else if c.diagnostic.errorCount == before {
+	} else if t != unknown && c.diagnostic.errorCount == before {
 		return expression{typ: t}
 	}
 	return invalid()
+}
+
+// 28.4. A borrowable place chooses E. Other expressions use the ordinary
+// f32 slice expectation, including context-dependent slice and array literals.
+func (c *checker) laneSliceArgument(arg ast.Argument, width int64, mutable bool) *checkedType {
+	node := arg.Value
+	modeOK := c.checkArgumentMode(arg, mutable)
+	before := c.diagnostic.errorCount
+	want := c.laneSliceType(primitives["f32"])
+	var e expression
+	_, field := ungroup(node).(*ast.Field)
+	_, literal := ungroup(node).(*ast.ArrayLiteral)
+	switch {
+	case moving(node):
+		return unknown
+	case !modeOK && field:
+		e = c.accessBase(node, nil, plainSliceArgument)
+	case !modeOK:
+		e = c.expr(node, unknown)
+	case mutable:
+		e = c.mutArgumentPlace(node, nil, plainSliceArgument)
+	case literal:
+		e = c.checkBorrow(arg, want, nil, false, defaultBorrowHelp)
+	case field:
+		e = c.accessBase(node, nil, plainSliceArgument)
+	default:
+		e = c.exprType(node, want)
+	}
+	place := e
+	if !e.known() || c.diagnostic.errorCount != before {
+		if modeOK && mutable {
+			c.mutableArgument(node, place) // Independent of the type (17.2).
+		}
+		return unknown
+	}
+	elem := c.sliceBorrowElement(node, e, want, false)
+	if e.place() && e.typ.kind == sliceKind && !e.typ.columns {
+		elem = e.typ.elem
+	}
+	if elem == unknown {
+		if modeOK && mutable {
+			c.mutableArgument(node, place)
+		}
+		return unknown // A column whose field has an error (13.3).
+	}
+	t := lanesByShape[laneShape{elem, width}]
+	unsized := false
+	if !modeOK {
+		if t == nil {
+			return unknown
+		}
+		return t
+	}
+	switch {
+	case elem == nil:
+		elem = want.elem
+		t = lanesByShape[laneShape{elem, width}]
+		if !literal || mutable {
+			e = c.borrowType(node, e, want, defaultBorrowHelp)
+		}
+	case t == nil:
+		c.typeError(anchor(node), "a slice of f32, i32, u32 or f64", e.typ, "")
+		return unknown
+	default:
+		want = c.laneSliceType(elem)
+		unsized = e.typ.array() && e.typ.length < 0
+		e = c.requireSliceElement(node, e, elem, want)
+	}
+	if mutable && !c.mutableArgument(node, place) {
+		return unknown
+	}
+	if unsized {
+		return t // The element type is known where the length is not (13.3).
+	}
+	if !e.known() {
+		return unknown
+	}
+	c.recordBodyExpr(ungroup(node), e)
+	c.recordBorrow(arg)
+	return t
 }
 
 func (c *checker) indexArgument(arg ast.Argument) expression {
@@ -98,16 +206,38 @@ func (c *checker) requireOperand(node ast.Expr, e expression, want, partner *che
 }
 
 func (c *checker) laneSpreadHelp(at ast.Expr, scalar, lanes *checkedType, literal bool, op lexer.Kind) {
+	if op == "" {
+		return
+	}
+	if scalar.lanes() {
+		scalar, lanes = lanes, scalar
+	}
+	if lanes.lanes() && !lanes.mask() && op != ">>" && lanes.allowsLaneOperator(op, false) && (literal || scalar == lanes.elem) {
+		c.replaceLaneHelp(anchor(at), "E4001", fmt.Sprintf(
+			"Spread the number first: `let all: %s = filled(x)`, with the type of the other operand. With float lanes, an integer literal needs a fraction there: `2.0` for `2`.",
+			lanes.declaredName))
+		return
+	}
+	if help := integerLaneOperatorHelp(op, lanes); help != "" {
+		c.replaceLaneHelp(anchor(at), "E4001", help)
+	} else if help := integerLaneOperatorHelp(op, scalar); help != "" {
+		c.replaceLaneHelp(anchor(at), "E4001", help)
+	}
+}
+
+func integerLaneOperatorHelp(op lexer.Kind, t *checkedType) string {
+	if !t.integerLanes() {
+		return ""
+	}
 	switch op {
-	case "+", "-", "*", "/", "==", "!=", "<", "<=", ">", ">=":
-		if scalar.lanes() {
-			scalar, lanes = lanes, scalar
-		}
-		if lanes.lanes() && !lanes.mask() && (literal || scalar == lanes.elem) {
-			c.replaceLaneHelp(anchor(at), "E4001", fmt.Sprintf(
-				"Spread the number first: `let all: %s = filled(x)`, with the type of the other operand (`f32x4` or `f32x8`). An integer literal needs a fraction there: `2.0` for `2`.",
-				lanes.declaredName))
-		}
+	case "*":
+		return fmt.Sprintf("Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, or multiply single numbers in a loop. Spread a single number first: `let b: %s = filled(x)`, with the type of the lanes.", t.declaredName)
+	case "/", "%":
+		return "Integer lanes have no division. Divide single numbers in a loop. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1."
+	case "<<":
+		return "Integer lanes have no `<<` that is checked. Write `wrapping_shl(v, n)` if bits may be lost, or shift single numbers in a loop."
+	default:
+		return ""
 	}
 }
 
@@ -127,7 +257,9 @@ func (c *checker) replaceLaneHelp(at lexer.Position, code, help string) {
 	}
 }
 
-func laneConstant(t *checkedType, op lexer.Kind, args []expression, values []*value) *value {
+func laneConstant(t *checkedType, op lexer.Token, args []expression, values []*value) *value {
+	elem := args[0].typ.elem
+	zeroLane := zero(elem)
 	lane := func(operand, index int) *value {
 		v := values[operand]
 		if v.repeated != nil {
@@ -136,21 +268,17 @@ func laneConstant(t *checkedType, op lexer.Kind, args []expression, values []*va
 		if len(v.elements) != 0 {
 			return v.elements[index]
 		}
-		return &value{}
+		return zeroLane
 	}
 	out := &value{elements: make([]*value, t.length)}
 	allZero := true
-	elem := args[0].typ.elem
-	if elem.kind == floatKind && elem.bits != 32 {
-		panic("unexpected floating-point lane element")
-	}
 	for i := range out.elements {
 		a := lane(0, i)
 		var result value
-		// exhaustiveness: omit unknownKind integerKind structKind arrayKind stringKind sliceKind listKind poolKind mapKind savesKind handleKind arenaKind unionKind resourceKind distinctKind optionKind resultKind parameterKind laneKind
+		// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind poolKind mapKind savesKind handleKind arenaKind unionKind resourceKind distinctKind optionKind resultKind parameterKind laneKind
 		switch elem.kind {
 		case boolKind:
-			switch op {
+			switch op.Kind {
 			case "~":
 				result.boolean = !a.boolean
 			case "&":
@@ -163,11 +291,25 @@ func laneConstant(t *checkedType, op lexer.Kind, args []expression, values []*va
 		case floatKind:
 			switch {
 			case t.mask():
-				result.boolean = compare(op, a.float, lane(1, i).float)
+				result.boolean = compare(op.Kind, a.float, lane(1, i).float)
 			case len(args) == 1:
 				result.float = -a.float
+			case elem.bits == 32:
+				result.float = float64(floatOp(op.Kind, float32(a.float), float32(lane(1, i).float)))
 			default:
-				result.float = float64(floatOp(op, float32(a.float), float32(lane(1, i).float)))
+				result.float = floatOp(op.Kind, a.float, lane(1, i).float)
+			}
+		case integerKind:
+			var b *big.Int
+			if op.Kind == ">>" {
+				b = values[1].integer
+			} else if len(args) == 2 {
+				b = lane(1, i).integer
+			}
+			if t.mask() {
+				result.boolean = compare(op.Kind, a.integer.Cmp(b), 0)
+			} else {
+				result.integer = integerOp(op, elem, a.integer, b)
 			}
 		default:
 			panic("unexpected lane element kind")

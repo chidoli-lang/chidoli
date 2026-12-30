@@ -332,9 +332,9 @@ func builtinParam(b builtin.Function, i int, expected *checkedType, byteSlice fu
 	case builtin.RefUTF8, builtin.RefBytes:
 		return "ref", byteSlice()
 	case builtin.RefLaneSlice:
-		return "ref", laneSlice(laneTypes[b.LaneType].elem)
+		return "ref", laneSlice(expected.elem)
 	case builtin.MutLaneSlice:
-		return "mut", laneSlice(laneTypes[b.LaneType].elem)
+		return "mut", laneSlice(expected.elem)
 	default:
 		panic("unexpected builtin parameter")
 	}

@@ -106,7 +106,7 @@ type Function struct {
 	PreservesRows bool
 	Option        bool // Tagged constructor returns an Option.
 	Tag           uint8
-	LaneType      string // Type loaded or stored by a lane transfer.
+	LaneWidth     int64 // Number of lanes loaded or stored.
 }
 
 const (
@@ -191,10 +191,10 @@ var functions = map[string]Function{
 	"dot":            {Allocation: NoAllocation, Op: Dot, Arity: 2},
 	"cross":          {Allocation: NoAllocation, Op: Cross, Arity: 2},
 	"sqrt":           {Allocation: NoAllocation, Op: Sqrt, Arity: 1},
-	"load4":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, LaneType: "f32x4", Params: [3]Param{RefLaneSlice}},
-	"load8":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, LaneType: "f32x8", Params: [3]Param{RefLaneSlice}},
-	"store4":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, LaneType: "f32x4", Params: [3]Param{MutLaneSlice}, NoResult: true},
-	"store8":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, LaneType: "f32x8", Params: [3]Param{MutLaneSlice}, NoResult: true},
+	"load4":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, LaneWidth: 4, Params: [3]Param{RefLaneSlice}},
+	"load8":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, LaneWidth: 8, Params: [3]Param{RefLaneSlice}},
+	"store4":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, LaneWidth: 4, Params: [3]Param{MutLaneSlice}, NoResult: true},
+	"store8":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, LaneWidth: 8, Params: [3]Param{MutLaneSlice}, NoResult: true},
 	"any_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "|"},
 	"all_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "&"},
 	"count_of":       {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "+"},
@@ -239,6 +239,12 @@ var Types = map[string]Type{
 	"Vec4":         {VectorWidth: 4},
 	"f32x4":        {Lanes: 4, LaneElement: "f32"},
 	"f32x8":        {Lanes: 8, LaneElement: "f32"},
+	"i32x4":        {Lanes: 4, LaneElement: "i32"},
+	"i32x8":        {Lanes: 8, LaneElement: "i32"},
+	"u32x4":        {Lanes: 4, LaneElement: "u32"},
+	"u32x8":        {Lanes: 8, LaneElement: "u32"},
+	"f64x4":        {Lanes: 4, LaneElement: "f64"},
+	"f64x8":        {Lanes: 8, LaneElement: "f64"},
 	"boolx4":       {Lanes: 4, Mask: true},
 	"boolx8":       {Lanes: 8, Mask: true},
 	ast.StringName: {},

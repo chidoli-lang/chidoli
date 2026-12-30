@@ -120,6 +120,9 @@ fn main() {
 		{"Result[bool, u8]", "Err(9)", "0100000009"}, {"Result[bool, u8]", "Ok(true)", "0000000001"},
 		{"Tag[Handle[Dot]]", "Tag{number: 2}", "0200000000000000"},
 		{"f32x4", "filled(1.0)", strings.Repeat("0000803f", 4)}, {"f32x8", "filled(-0.0)", strings.Repeat("00000080", 8)},
+		{"i32x4", "filled(-2)", strings.Repeat("feffffff", 4)}, {"i32x8", "filled(258)", strings.Repeat("02010000", 8)},
+		{"u32x4", "filled(0x80000001)", strings.Repeat("01000080", 4)}, {"u32x8", "filled(0xffffffff)", strings.Repeat("ffffffff", 8)},
+		{"f64x4", "filled(1.5)", strings.Repeat("000000000000f83f", 4)}, {"f64x8", "filled(-0.0)", strings.Repeat("0000000000000080", 8)},
 		{"boolx4", "filled(false)", "00000000"}, {"boolx8", "filled(true)", "0101010101010101"},
 	} {
 		raw, err := hex.DecodeString(tc.encoding)
@@ -139,7 +142,7 @@ fn main() {
 		if strings.HasPrefix(tc.typ, "[") || strings.HasPrefix(tc.typ, "soa") || tc.typ == "Item" {
 			short, read = "copy(short)", "copy(read)"
 		}
-		fmt.Fprintf(&src, `        var data: List[u8] = alloc_list(mut a, 64)
+		fmt.Fprintf(&src, `        var data: List[u8] = alloc_list(mut a, %d)
         append_bytes(mut data, 'x')
         var at = 1
         for i in 0..out.len {
@@ -169,7 +172,7 @@ fn main() {
             }
         }
     }
-`, tc.typ, short, tc.typ, read)
+`, max(64, 1+len(raw)), tc.typ, short, tc.typ, read)
 	}
 	src.WriteString(`    arena a(25) {
         var out: List[u8] = alloc_list(mut a, 25)

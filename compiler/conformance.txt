@@ -2473,7 +2473,6 @@ v0.4.0/21/column_arg_list_pool_map_run.chi
 v0.4.0/21/column_arg_load4_empty_r0201.chi
 v0.4.0/21/column_arg_load4_oob_r0201.chi
 v0.4.0/21/column_arg_load4_short_r0201.chi
-v0.4.0/21/column_arg_load4_wrong_elem_e4001.chi
 v0.4.0/21/column_arg_load8_oob_r0201.chi
 v0.4.0/21/column_arg_missing_mut_e4021.chi
 v0.4.0/21/column_arg_module_valid/main.chi
@@ -3738,12 +3737,9 @@ v0.4.0/28/load4_empty_slice_r0201.chi
 v0.4.0/28/load4_eval_order_run.chi
 v0.4.0/28/load4_extra_mut_e4021.chi
 v0.4.0/28/load4_f32_index_e4001.chi
-v0.4.0/28/load4_f64_array_e4001.chi
-v0.4.0/28/load4_f64_column_e4001.chi
 v0.4.0/28/load4_float_index_e4001.chi
 v0.4.0/28/load4_for_x8_e4001.chi
 v0.4.0/28/load4_from_lanes_e4001.chi
-v0.4.0/28/load4_i32_array_e4001.chi
 v0.4.0/28/load4_i8_max_run.chi
 v0.4.0/28/load4_in_const_e7002.chi
 v0.4.0/28/load4_list_spare_cap_r0201.chi
@@ -3928,7 +3924,6 @@ v0.4.0/28/store4_bool_index_e4001.chi
 v0.4.0/28/store4_empty_slice_r0201.chi
 v0.4.0/28/store4_eval_order_before_stop_r0201.chi
 v0.4.0/28/store4_eval_order_run.chi
-v0.4.0/28/store4_f64_array_e4001.chi
 v0.4.0/28/store4_into_lanes_e4001.chi
 v0.4.0/28/store4_let_array_e5003.chi
 v0.4.0/28/store4_list_spare_cap_r0201.chi

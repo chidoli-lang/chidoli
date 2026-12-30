@@ -54,6 +54,23 @@ func (c *checker) unexpectedMode(arg ast.Argument) {
 }
 
 func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
+	if c.checkArgumentMode(arg, mutable) {
+		return true
+	}
+	if moving(arg.Value) {
+		return false
+	}
+	// The wrong marker supplies no expected type or mutable target (6.20).
+	// Still check the expression, allowing rows as with an unknown borrow type.
+	if _, field := ungroup(arg.Value).(*ast.Field); field {
+		c.accessBase(arg.Value, nil, unknownSliceArgument)
+	} else {
+		c.expr(arg.Value, unknown)
+	}
+	return false
+}
+
+func (c *checker) checkArgumentMode(arg ast.Argument, mutable bool) bool {
 	if moving(arg.Value) {
 		c.unexpectedMode(arg)
 		return false
@@ -66,13 +83,6 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 		c.error(anchor(arg.Value), "E4021", "missing mut", "The function changes this argument. Write `mut x`.")
 	} else {
 		c.unexpectedMode(arg)
-	}
-	// The wrong marker supplies no expected type or mutable target (6.20).
-	// Still check the expression, allowing rows as with an unknown borrow type.
-	if _, field := ungroup(arg.Value).(*ast.Field); field {
-		c.accessBase(arg.Value, nil, unknownSliceArgument)
-	} else {
-		c.expr(arg.Value, unknown)
 	}
 	return false
 }
@@ -257,17 +267,21 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, hel
 		return invalid()
 	}
 	if elem := c.sliceBorrowElement(node, e, want, false); elem != nil {
-		match := c.matchTypes(elem, want.elem)
-		if match == matching && e.typ.array() && e.typ.length < 0 {
-			match = undetermined
-		}
-		return c.requireMatch(node, e, match, want)
+		return c.requireSliceElement(node, e, elem, want)
 	}
 	if help := c.columnLengthHelp(node, e.typ, want); help != "" {
 		c.typeMismatch(anchor(node), want, e.typ, help)
 		return invalid()
 	}
 	return c.require(node, e, want)
+}
+
+func (c *checker) requireSliceElement(node ast.Expr, e expression, elem *checkedType, want *checkedType) expression {
+	match := c.matchTypes(elem, want.elem)
+	if match == matching && e.typ.array() && e.typ.length < 0 {
+		match = undetermined
+	}
+	return c.requireMatch(node, e, match, want)
 }
 
 // Arrays normally need a place; inference can also use a plain array literal.
