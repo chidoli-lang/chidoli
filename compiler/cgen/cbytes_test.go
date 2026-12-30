@@ -221,7 +221,7 @@ func TestHelperFrameRegistration(t *testing.T) {
 	}
 	for _, sym := range []string{"chd_cols_0_offset", "chd_bytes_0_write", "chd_bytes_0_read", "chd_bytes_1"} {
 		generatedSymbol(t, out.String(), sym)
-		if !frames.HelperFrames[sym] || frames.Runtime[sym] {
+		if kind := frames.Symbols[sym].Kind; kind != FrameBytes && kind != FrameColumn {
 			t.Errorf("%s must be registered as a fixed-limit helper", sym)
 		}
 	}
@@ -687,7 +687,7 @@ fn main() {
 		t.Fatalf("got %d helpers, want four pairs of chunks and a tag", len(chunks))
 	}
 	for _, m := range chunks {
-		if !frames.HelperFrames[m[1]] || frames.Inline[m[1]] {
+		if frames.Symbols[m[1]].Kind != FrameBytes || frames.Inline[m[1]] {
 			t.Errorf("wrong frame or inline mark for %s", m[1])
 		}
 	}

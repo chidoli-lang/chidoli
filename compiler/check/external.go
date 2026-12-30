@@ -152,11 +152,6 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 	}
 }
 
-func (c *checker) mayOpenWorld(fn *ast.Function) bool {
-	r := c.function.body.types[fn.Result]
-	return r != nil && (r == unknown || r.poolStruct)
-}
-
 func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits bool, fn *ast.Function) string {
 	const primitive = "A C function takes and returns only numbers and `bool`."
 	export := fn != nil

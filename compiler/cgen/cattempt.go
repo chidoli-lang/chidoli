@@ -28,12 +28,11 @@ func (g *generator) attempted(body *check.Body, n *ast.Call) (*ast.Call, *ast.Fu
 	return call, fn, callee, g.functionNames(fn.Name, callee.UseNumber())
 }
 
-func (g *generator) prepareAttempts(fn *ast.Function, body *check.Body, frames *StackFrames, graph inlineGraph) {
+func (g *generator) prepareAttempts(fn *ast.Function, body *check.Body, graph inlineGraph) {
 	if len(body.Attempts()) == 0 {
 		return
 	}
 	if !g.hasAttempts {
-		frames.Attempts = make(map[string]string)
 		g.attempts = make(map[attemptPair]*attemptHelper)
 		g.hasAttempts = true
 	}
@@ -53,9 +52,8 @@ typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_f
 			continue
 		}
 		// Number pairs in first occurrence order, independently of loop copies.
-		name := fmt.Sprintf("chd_attempt_%d_%s", len(frames.Attempts), owner)
+		name := fmt.Sprintf("chd_attempt_%d_%s", len(g.attempts), owner)
 		g.attempts[pair] = &attemptHelper{name: name, first: n}
-		frames.Attempts[name] = owner
 		graph.function(names.symbol).blocked = true
 		for _, p := range f.Params {
 			if p.Mode.Kind == "mut" {
@@ -126,7 +124,7 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	at := n.Callee.Position
 	out := g.code
 	stop := helper.name + "_stop"
-	g.runtimeSymbols[stop] = true
+	g.frames[stop] = Frame{Kind: FrameRuntime}
 	fmt.Fprintf(out, "static _Noreturn __attribute__((cold)) __attribute__((noinline)) void %s(const chd_arena *arena, const void *raw_args) {\n", stop)
 	snapshotArgs := arg
 	if snapshotArgs == "" {
@@ -150,6 +148,7 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	}
 	fmt.Fprintf(out, "uint64_t end = chd_align_up(arena->used, 8);\n%schd_arena_stop(arena, end, %v, %v);\n}\n", sizing.String(), line, column)
 	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
+	g.frames[helper.name] = Frame{Kind: FrameAttempt, Report: ExactReport, Owner: g.owner}
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out%s) {\n", helper.name, params, g.cType(result), extra)
 	fmt.Fprintf(out, `chd_snapshot s = {*a, a, %s, %s, CHD_COPY};
 int64_t start = a->used, opened = chd_open, top = chd_top;

@@ -54,7 +54,7 @@ func (g *generator) writeExports(out io.Writer, frames *StackFrames) error {
 	for _, decl := range g.tree.Decls {
 		switch d := decl.(type) {
 		case *ast.Export:
-			exportLabel(code, frames, "chd_library_start", string(d.Symbol.Value), "void *, int64_t, int64_t")
+			exportLabel(code, frames, LibraryStart, string(d.Symbol.Value), "void *, int64_t, int64_t")
 			code.WriteString(cLibraryStart)
 		case *ast.Function:
 			if d.Export != nil {
@@ -71,8 +71,7 @@ func (g *generator) writeExports(out io.Writer, frames *StackFrames) error {
 func exportLabel(out io.Writer, frames *StackFrames, name, symbol, params string) {
 	fmt.Fprintf(out, "int32_t %s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", name, params, symbol)
 	// Clang can report the assembly label, while GCC can report the C name.
-	frames.Costs[name] = 0
-	frames.ExportFrames[name] = true
+	frames.Symbols[name] = Frame{Kind: FrameExport, Limit: boundaryLimit, Report: AnyReport}
 	frames.ExportLabels[symbol] = name
 }
 

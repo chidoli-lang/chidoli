@@ -39,7 +39,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	// only an object, which finish links; otherwise it makes image.
 	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
 		reportBase := image
-		if frames.Library {
+		if frames.Symbols[cgen.LibraryStart].Kind == cgen.FrameExport {
 			reportBase = strings.TrimSuffix(image, ".o")
 			args := append(generatedFlags, source, "-o", image)
 			interrupted, err = signals.invokeCC(cc, filepath.Dir(source), stderr, args)
@@ -127,7 +127,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		marked := make(map[string]bool)
 		for _, failure := range failures {
 			// Only Chidoli functions can be retried (11.8).
-			if frames.Costs[failure.name] <= 0 {
+			if frames.Symbols[failure.name].Kind != cgen.FrameUser {
 				return 0, nil, failure.err
 			}
 			marked[failure.name] = true
@@ -212,12 +212,6 @@ type stackUsage struct {
 	err         error
 }
 
-const (
-	libraryStart      = "chd_library_start"
-	globalInit        = "chd_init_globals"
-	startAndFillLimit = 48 << 10
-)
-
 func checkStackReports(frames cgen.StackFrames, source string, paths ...string) ([]stackFrameFailure, error) {
 	usage := make(map[string]stackUsage)
 	for _, path := range paths {
@@ -226,30 +220,25 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 		}
 	}
 	var failures []stackFrameFailure
-	add := func(name string, exact bool) {
+	for name, frame := range frames.Symbols {
+		if frame.Report == cgen.OptionalReport {
+			continue
+		}
 		u := usage[name]
-		missing := exact && !u.exact || !u.seen
+		missing := !u.seen || frame.Report == cgen.ExactReport && !u.exact
 		if missing {
 			u.err = fmt.Errorf("missing C stack usage report for %s", name)
 		}
 		if u.err != nil {
+			if frame.Kind == cgen.FrameAttempt {
+				name = frame.Owner
+			}
 			failures = append(failures, stackFrameFailure{name, u.err, missing})
 		}
 	}
-	for name, cost := range frames.Costs {
-		add(name, cost > 0)
-	}
-	for name, owner := range frames.Attempts {
-		if !usage[name].exact {
-			failures = append(failures, stackFrameFailure{owner, fmt.Errorf("missing C stack usage report for %s", name), true})
-		}
-	}
-	for name := range frames.HelperFrames {
-		add(name, false)
-	}
-	if frames.Library {
+	if len(frames.Fillers) != 0 {
 		if err := checkConstantFrames(frames.Fillers, usage); err != nil {
-			failures = append(failures, stackFrameFailure{libraryStart, err, false})
+			failures = append(failures, stackFrameFailure{cgen.LibraryStart, err, false})
 		}
 	}
 	slices.SortFunc(failures, func(a, b stackFrameFailure) int {
@@ -263,7 +252,7 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 
 // 35.10. Definitions follow their callees. A missing report contributes
 // zero but still passes on the longest chain below it. The start also
-// has its separate 16 KiB check through ExportFrames.
+// has its separate export frame limit.
 func checkConstantFrames(fillers []cgen.ConstantFiller, usage map[string]stackUsage) error {
 	longest := make(map[string]int64, len(fillers))
 	for _, f := range fillers {
@@ -277,9 +266,9 @@ func checkConstantFrames(fillers []cgen.ConstantFiller, usage map[string]stackUs
 		}
 		longest[f.Name] = u.total + below
 	}
-	start, fills := usage[libraryStart].total, longest[globalInit]
-	if start+fills > startAndFillLimit {
-		return fmt.Errorf("C stack frames for %s and constant fillers exceed their limit (%d + %d bytes, limit %d)", libraryStart, start, fills, startAndFillLimit)
+	start, fills := usage[cgen.LibraryStart].total, longest[cgen.GlobalInit]
+	if start+fills > cgen.StartupFrameLimit {
+		return fmt.Errorf("C stack frames for %s and constant fillers exceed their limit (%d + %d bytes, limit %d)", cgen.LibraryStart, start, fills, cgen.StartupFrameLimit)
 	}
 	return nil
 }
@@ -290,10 +279,6 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		return err
 	}
 	defer file.Close()
-	fillers := make(map[string]bool, len(frames.Fillers))
-	for _, f := range frames.Fillers {
-		fillers[f.Name] = true
-	}
 	lines := bufio.NewScanner(file)
 	if strings.ContainsAny(source, "\t\n") {
 		lines.Split(stackReportLines(source))
@@ -311,20 +296,19 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		if export := frames.ExportLabels[label]; export != "" {
 			name = export
 		}
-		owner := frames.Attempts[name]
+		frame := frames.Symbols[name]
+		owner := frame.Owner
 		if owner != "" {
 			if !copy {
-				usage[name] = stackUsage{exact: true}
+				usage[name] = stackUsage{exact: true, seen: true}
 			}
 			name = owner
+			frame = frames.Symbols[name]
 		}
-		cost, checked := frames.Costs[name]
-		helper := frames.HelperFrames[name]
-		if copy && suffix == "" || !checked && !helper && !frames.Runtime[name] {
+		if copy && suffix == "" || frame.Kind == 0 {
 			return fmt.Errorf("unknown C stack usage symbol %s", symbol)
 		}
-		filler := fillers[name]
-		if !filler && !checked && !helper {
+		if frame.Kind == cgen.FrameRuntime {
 			continue
 		}
 		if len(fields) != 3 {
@@ -337,22 +321,11 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		u := usage[name]
 		u.exact = u.exact || !copy && owner == ""
 		u.seen = true
-		limit := 4 * cost
-		switch {
-		case filler:
-			limit = startAndFillLimit
-		case helper:
-			limit = 4 << 10
-			if frames.Library && frames.ColumnFrames[name] {
-				limit = 16 << 10
-			}
-		case cost == 0:
-			limit = 16 << 10 // External wrapper (19.2).
-		}
+		limit := frame.Limit
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if cost > 0 || helper || frames.ExportFrames[name] || filler {
+			if frame.Kind != cgen.FrameExternal {
 				// Compare before adding so oversized reports cannot overflow.
 				if size > limit-u.total-16 {
 					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)

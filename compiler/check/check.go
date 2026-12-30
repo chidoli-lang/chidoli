@@ -251,6 +251,7 @@ type proofState struct {
 	ranges     []integerRange
 	rangeMath  rangeArithmetic
 	columnLoop *columnRange
+	listMutUse int // Sequence number of the last whole-list mut argument checked.
 }
 
 // preparationState holds pending checks and the progress of the declaration

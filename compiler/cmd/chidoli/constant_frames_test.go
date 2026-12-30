@@ -116,11 +116,11 @@ func TestConstantBranches(t *testing.T) {
 		{Name: "middle", Calls: []string{"leaf"}},
 		{Name: "left", Calls: []string{"middle"}},
 		{Name: "right", Calls: []string{"leaf"}},
-		{Name: globalInit, Calls: []string{"left", "right"}},
+		{Name: cgen.GlobalInit, Calls: []string{"left", "right"}},
 	}
 	for _, extra := range []int64{0, 1} {
 		usage := map[string]stackUsage{
-			libraryStart: {total: 1024}, globalInit: {total: 1024},
+			cgen.LibraryStart: {total: 1024}, cgen.GlobalInit: {total: 1024},
 			"left": {total: 32000}, "right": {total: 31000}, "leaf": {total: 15104 + extra},
 		}
 		if err := checkConstantFrames(fillers, usage); (err != nil) != (extra != 0) {
@@ -251,7 +251,7 @@ func buildConstants(t *testing.T, source string, want int) {
 		}
 		depth[f.Name] = d
 	}
-	if d := depth[globalInit]; d < 2 || d > 18 {
+	if d := depth[cgen.GlobalInit]; d < 2 || d > 18 {
 		t.Fatalf("initializer depth %d", d)
 	}
 	file := testFile(t, filepath.Join(dir, "fill.c"), code.String(), 0600)

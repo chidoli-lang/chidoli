@@ -223,11 +223,11 @@ func (g *generator) fixedPartsIn(t check.Type) int64 {
 // so that its C stands once and not in each of them.
 func (g *generator) byteCall(t check.Type) string {
 	name := g.byteHelper(t) + "_part"
-	if g.helperFrames[name] {
+	if g.frames[name].Kind == FrameBytes {
 		return name
 	}
 	g.needByteRuntime()
-	g.helperFrames[name] = true
+	g.frames[name] = byteFrame()
 	storage := g.elementType(t)
 	fmt.Fprintf(&g.pendingBytes, noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d) {\n", name, storage, storage)
 	g.pendingBytes.WriteString(g.fixedBytePart(t, ""))
@@ -249,8 +249,8 @@ func (g *generator) needByteRuntime() {
 	if !g.byteRuntime {
 		g.byteRuntime = true
 		g.pendingBytes.WriteString(cBytes)
-		g.runtimeSymbols["chd_take_bytes"] = true
-		g.runtimeSymbols["chd_put_bytes"] = true
+		g.frames["chd_take_bytes"] = Frame{Kind: FrameRuntime}
+		g.frames["chd_put_bytes"] = Frame{Kind: FrameRuntime}
 	}
 }
 
@@ -329,7 +329,7 @@ func (g *generator) byteHelper(t check.Type) string {
 	}
 	storage := g.elementType(t)
 	start := func(symbol, extra string) {
-		g.helperFrames[symbol] = true
+		g.frames[symbol] = byteFrame()
 		line(noinlinePrefix+"bool %s(chd_bytes *b, const %s *s, %s *d%s) {", symbol, storage, storage, extra)
 		if encoding.size == 0 {
 			line("(void)b; (void)s; (void)d;")

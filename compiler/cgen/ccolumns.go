@@ -337,14 +337,15 @@ func (g *generator) emitColumnHelpers() {
 			g.emitColumnTable(t, table)
 		}
 		if helper.op == columnStop {
-			g.runtimeSymbols[symbol] = true
+			g.frames[symbol] = Frame{Kind: FrameRuntime}
 		} else {
 			// Like pools, column helpers use the runtime stack reserve and
 			// pass large values by address. Check their fixed frames too.
-			g.helperFrames[symbol] = true
+			limit := int64(fixedHelperLimit)
 			if g.library {
-				g.columnFrames[symbol] = true
+				limit = boundaryLimit
 			}
+			g.frames[symbol] = Frame{Kind: FrameColumn, Limit: limit, Report: AnyReport}
 		}
 		g.emitColumnHelper(helper, symbol, table)
 	}

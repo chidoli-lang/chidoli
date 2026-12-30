@@ -285,7 +285,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		value := c.useValue(field.Value, want)
 		if n == c.stmt.worldReturn && want.kind == poolKind && value.known() {
 			// Only direct pool allocations share the block (8.7, 35.3).
-			if call, ok := ungroup(field.Value).(*ast.Call); ok && call.Callee.Unqualified() == "alloc_pool" {
+			if call, ok := ungroup(field.Value).(*ast.Call); ok && builtin.Lookup(call.Callee.Unqualified()).Op == builtin.AllocatePool {
 				arg := call.Args[0].Value
 				b := c.function.body
 				if b.blockParam != nil && b.expression(arg).token != b.blockParam {

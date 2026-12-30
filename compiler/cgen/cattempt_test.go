@@ -63,14 +63,21 @@ fn main() {
 			t.Errorf("missing noinline definition for %s", signature)
 		}
 	}
-	if frames.Costs["chdu_run"] != 256+16+16+16+16+8+512 || len(frames.Inline) != 0 || len(frames.Attempts) != 1 {
-		t.Fatalf("%v %v %v", frames.Costs, frames.Inline, frames.Attempts)
+	attempts := make(map[string]Frame)
+	for name, frame := range frames.Symbols {
+		if frame.Kind == FrameAttempt {
+			attempts[name] = frame
+		}
+	}
+	if frames.Symbols["chdu_run"].Limit != 4*(256+16+16+16+16+8+512) || len(frames.Inline) != 0 || len(attempts) != 1 {
+		t.Fatalf("%v %v %v", frames.Symbols["chdu_run"], frames.Inline, attempts)
 	}
 	missing, err := WriteStackRetry(strings.NewReader(unoptimized.String()), &retry, frames, marked)
 	if missing || err != nil {
 		t.Fatalf("%v %v", missing, err)
 	}
-	for name, owner := range frames.Attempts {
+	for name, frame := range attempts {
+		owner := frame.Owner
 		signature := noinlinePrefix + "void " + name + "("
 		if owner != "chdu_run" || strings.Count(out.String(), signature) != 1 || !strings.Contains(retry.String(), "CHD_STACK_UNOPTIMIZED "+signature) {
 			t.Fatal(name, owner)
@@ -84,11 +91,12 @@ fn main() {
 		if !found || !strings.HasSuffix(beforeRun, "\n#line 5 \"a.chi\"\n") {
 			t.Error("missing #line for run after the attempt helper")
 		}
-		frames.Attempts[name] = "chdu_main"
+		frame.Owner = "chdu_main"
+		frames.Symbols[name] = frame
 		retry.Reset()
 		missing, err := WriteStackRetry(strings.NewReader(out.String()), &retry, frames, map[string]bool{"chdu_main": true})
 		if missing || err != nil || !strings.Contains(retry.String(), "CHD_STACK_UNOPTIMIZED "+signature) {
-			t.Errorf("stack retry did not use the owner in StackFrames.Attempts: %v, %v", missing, err)
+			t.Errorf("stack retry did not use the attempt frame's owner: %v, %v", missing, err)
 		}
 	}
 	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop", "s->failed(s->arena, s->args);"} {

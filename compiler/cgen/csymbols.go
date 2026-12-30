@@ -60,7 +60,7 @@ func (g *generator) collectRuntimeSymbols(parts ...string) {
 			}
 			if upper || first == '_' || first >= 'a' && first <= 'z' {
 				if name := runtimeFunctionName(line); name != "" {
-					g.runtimeSymbols[name] = true
+					g.frames[name] = Frame{Kind: FrameRuntime}
 				}
 			}
 		}
@@ -91,7 +91,7 @@ func (g *generator) runtimeMacroSymbols(name string, args []string) {
 				}
 			}
 		}
-		g.runtimeSymbols[strings.Join(parts, "")] = true
+		g.frames[strings.Join(parts, "")] = Frame{Kind: FrameRuntime}
 	}
 }
 

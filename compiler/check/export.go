@@ -76,8 +76,7 @@ func (c *checker) exportSignature(fn *ast.Function) {
 	if fn.Result != nil {
 		c.external(fn.Result, "", true)
 	}
-	result := b.types[fn.Result]
-	world := result != nil && result.poolStruct
+	world := c.opening(fn)
 	for i := range fn.Params {
 		p := &fn.Params[i]
 		c.external(p.Type, p.Mode.Kind, false)
@@ -94,6 +93,13 @@ func (c *checker) exportSignature(fn *ast.Function) {
 	}
 }
 
+// mayOpenWorld also allows an unknown result during diagnostic recovery.
+// The signature and return literal cannot rule out a world in that case (17.2).
+func (c *checker) mayOpenWorld(fn *ast.Function) bool {
+	return c.opening(fn) || c.exported(fn) && c.bodies[fn].types[fn.Result] == unknown
+}
+
+// opening requires a known pool struct result to enforce the opener rules (35.3).
 func (c *checker) opening(fn *ast.Function) bool {
 	if !c.exported(fn) {
 		return false
@@ -102,7 +108,8 @@ func (c *checker) opening(fn *ast.Function) bool {
 	return result != nil && result.poolStruct
 }
 
-// An export with a block and an unknown result may open a world (17.2).
+// An unknown result suppresses the discarded-result diagnostic only if
+// the export has a block parameter and could therefore be an opener (17.2).
 func (c *checker) unknownOpening(fn *ast.Function) bool {
 	if !c.exported(fn) {
 		return false

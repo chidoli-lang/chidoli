@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 // 34.3-5, 35.7-8 and 35.10. Cross the six-word boundary on each call path.
@@ -419,16 +421,18 @@ export "rows_get" fn read_row(i: i64) -> i64 {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	if len(frames.HelperFrames) != 1 {
-		t.Fatalf("expected one column helper, got %v", frames.HelperFrames)
+	var helpers []string
+	for name, frame := range frames.Symbols {
+		if frame.Kind == cgen.FrameColumn || frame.Kind == cgen.FrameBytes {
+			helpers = append(helpers, name)
+		}
 	}
-	var column string
-	for name := range frames.HelperFrames {
-		column = name
+	if len(helpers) != 1 {
+		t.Fatalf("expected one column helper, got %v", helpers)
 	}
 	for _, tc := range []struct{ kind, symbol string }{
 		{"export", "rows_get"},
-		{"column", column},
+		{"column", helpers[0]},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			report := filepath.Join(t.TempDir(), "rows.su")
