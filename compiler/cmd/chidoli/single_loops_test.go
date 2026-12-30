@@ -234,10 +234,11 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 // in the third attempt however often it is there, without a count of its own.
 // Some of these loops are never there twice, since the budget excludes them.
 func TestThirdAttemptFrames(t *testing.T) {
-	rows := []struct {
+	type row struct {
 		name, params, stmt string
 		repeats            []int
-	}{
+	}
+	rows := []row{
 		{"constant-conversion", "o: mut u8", "o = u8(1.0)", []int{49, 300, 3000}},
 		{"conversion", "o: mut u8, d: f64", "o = u8(d)", []int{49, 300, 3000}},
 		{"column-conversion", "", "ps[i].a = u8(ps[i].d)", []int{49, 300, 2000}},
@@ -250,33 +251,50 @@ func TestThirdAttemptFrames(t *testing.T) {
 		{"swizzle", "w: Vec4", "ps[i].v = w.xy", []int{16, 300}},
 		{"lanes", "l: f32x8, o: mut f32x8", "o += l", []int{4, 16, 300}},
 	}
+	var laneRows []row
+	for _, typ := range []string{"i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8"} {
+		for _, op := range []string{"+=", "=", ">>="} {
+			rhs := typ
+			if op == ">>=" {
+				if strings.HasPrefix(typ, "f64x") {
+					continue
+				}
+				rhs = "u8"
+			}
+			laneRows = append(laneRows, row{typ + "/" + op, "l: " + rhs + ", o: mut " + typ, "o " + op + " l", []int{4, 16, 300}})
+		}
+	}
+	measure := func(t *testing.T, target frameTarget, rows []row) {
+		var source strings.Builder
+		source.WriteString("struct D {\n    a: u8\n    d: f64\n    v: Vec2\n}\n\nfn nop() {}\n\n")
+		var names []string
+		for _, row := range rows {
+			for _, repeats := range row.repeats {
+				params := "ps: mut soa []D, n: i64"
+				if row.params != "" {
+					params += ", " + row.params
+				}
+				fmt.Fprintf(&source, "fn work%d(%s) {\n%s    for i in 0..n {\n        ps[i].a = 1\n%s    }\n}\n\n", len(names), params,
+					strings.Repeat("    nop()\n", dedicatedCallCount), strings.Repeat("        "+row.stmt+"\n", repeats))
+				names = append(names, fmt.Sprintf("%s/%d", row.name, repeats))
+			}
+		}
+		source.WriteString("fn main() {}\n")
+		usage, frames := thirdAttemptUsage(t, source.String(), len(names), target)
+		for i, name := range names {
+			symbol := fmt.Sprintf("chdu_work%d", i)
+			u, limit := usage[symbol], frames.Symbols[symbol].Limit
+			if !u.exact || u.err != nil {
+				t.Errorf("%s: exact=%t, %v", name, u.exact, u.err)
+			} else {
+				t.Logf("%s: %d of %d (%d %%)", name, u.total, limit, 100*u.total/limit)
+			}
+		}
+	}
 	for _, target := range thirdAttemptTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
-			var source strings.Builder
-			source.WriteString("struct D {\n    a: u8\n    d: f64\n    v: Vec2\n}\n\nfn nop() {}\n\n")
-			var names []string
-			for _, row := range rows {
-				for _, repeats := range row.repeats {
-					params := "ps: mut soa []D, n: i64"
-					if row.params != "" {
-						params += ", " + row.params
-					}
-					fmt.Fprintf(&source, "fn work%d(%s) {\n%s    for i in 0..n {\n        ps[i].a = 1\n%s    }\n}\n\n", len(names), params,
-						strings.Repeat("    nop()\n", dedicatedCallCount), strings.Repeat("        "+row.stmt+"\n", repeats))
-					names = append(names, fmt.Sprintf("%s/%d", row.name, repeats))
-				}
-			}
-			source.WriteString("fn main() {}\n")
-			usage, frames := thirdAttemptUsage(t, source.String(), len(names), target)
-			for i, name := range names {
-				symbol := fmt.Sprintf("chdu_work%d", i)
-				u, limit := usage[symbol], frames.Symbols[symbol].Limit
-				if !u.exact || u.err != nil {
-					t.Errorf("%s: exact=%t, %v", name, u.exact, u.err)
-				} else {
-					t.Logf("%s: %d of %d (%d %%)", name, u.total, limit, 100*u.total/limit)
-				}
-			}
+			t.Run("existing", func(t *testing.T) { measure(t, target, rows) })
+			t.Run("lanes", func(t *testing.T) { measure(t, target, laneRows) })
 		})
 	}
 }
