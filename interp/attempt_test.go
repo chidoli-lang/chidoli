@@ -693,6 +693,61 @@ fn main() {
 	}
 }
 
+func TestAttemptKeptArenaForgetsMemories(t *testing.T) {
+	t.Parallel()
+
+	const src = `fn fill(a: mut Arena) -> i64 {
+    let s: []i64 = alloc_zeroed(mut a, 2)
+    return s.len
+}
+
+fn outer(att: mut Arena, a: mut Arena) -> i64 {
+    let r = attempt(mut att, fill(mut a))
+    let s: []i64 = alloc_zeroed(mut a, 1)
+    return s.len
+}
+
+fn main() {
+    arena att(256) {
+        arena inner(256) {
+            arena work_a(64) {
+                let r = attempt(mut att, outer(mut inner, mut work_a))
+                print(1)
+            }
+        }
+    }
+}
+`
+	cp := mustCheck(t, src)
+	printed := false
+	ev := &evaluator{
+		globals:       make([]localSlot, len(cp.Globals)),
+		stackUsed:     cp.Main.FrameCost,
+		allocArenaMem: func(n int64) ([]byte, error) { return make([]byte, n), nil },
+		freeArenaMem:  func([]byte) {},
+	}
+	ev.writeLine = func([]byte) error {
+		printed = true
+		work := ev.openArenas[2]
+		if work.used != 24 {
+			t.Errorf("work_a: used = %d, want 24", work.used)
+		}
+		// Once the outer attempt has ended, nothing can be put back, so the
+		// arena keeps no list of earlier memories.
+		if work.attemptDepth != 0 || len(work.mems) != 0 {
+			t.Errorf("work_a: attemptDepth = %d, %d memories, want 0 and 0", work.attemptDepth, len(work.mems))
+		}
+		return nil
+	}
+	ev.onStop = func(se *StopError) { t.Errorf("unexpected stop: %v", se) }
+
+	ev.pushFrame(cp.Main, cp.Main.code)
+	ev.exec()
+	if !printed {
+		t.Fatal("print was not reached")
+	}
+}
+
 func TestAttemptDeepNestingStackBudget(t *testing.T) {
 	t.Parallel()
 
