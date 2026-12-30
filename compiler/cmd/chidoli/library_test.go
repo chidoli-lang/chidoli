@@ -456,6 +456,72 @@ export "rows_get" fn read_row(i: i64) -> i64 {
 	}
 }
 
+// Rules 11.8 and 35.10. The limits come from the generated frames: 4 KiB for
+// each helper, but 16 KiB for a column helper of a library.
+func TestHelperFrameLimits(t *testing.T) {
+	const source = `struct Row {
+    n: i64
+}
+
+%s fn read_row(i: i64) -> i64 {
+    var rows: soa [2]Row = filled(Row{n: 1})
+    return rows[i].n
+}
+
+%s fn decode(data: ref []u8) -> i64 {
+    var at: i64 = 0
+    let row: Option[Row] = read_bytes(data, mut at)
+    return at
+}
+%s`
+	for _, library := range []bool{false, true} {
+		name, text := "program", fmt.Sprintf(source, "", "", "\nfn main() {}\n")
+		if library {
+			name, text = "library", fmt.Sprintf(source, `export "rows_get"`, `export "rows_decode"`, "\nexport \"rows_start\"\n")
+		}
+		t.Run(name, func(t *testing.T) {
+			opts := options{source: "rows.chi", library: library}
+			program, diagnostic, err := loadProgram(opts.source, []byte(text), nil)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("load: %v, %v", diagnostic, err)
+			}
+			frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			report := filepath.Join(t.TempDir(), "rows.su")
+			var columns, bytes int
+			for symbol, frame := range frames.Symbols {
+				limit := 4 << 10
+				switch frame.Kind {
+				case cgen.FrameColumn:
+					columns++
+					if library {
+						limit = 16 << 10
+					}
+				case cgen.FrameBytes:
+					bytes++
+				default:
+					continue
+				}
+				for _, over := range []int{0, 1} {
+					testFile(t, report, fmt.Sprintf("rows.c:1:1:%s\t%d\tstatic\n", symbol, limit-16+over), 0600)
+					usage := make(map[string]stackUsage)
+					if err := checkStackReport(report, "rows.c", frames, usage); err != nil {
+						t.Fatal(err)
+					}
+					if got := usage[symbol]; !got.exact || (got.err == nil) != (over == 0) {
+						t.Errorf("%s, %d bytes over: exact=%t, error=%v", symbol, over, got.exact, got.err)
+					}
+				}
+			}
+			if columns == 0 || bytes == 0 {
+				t.Fatalf("%d column and %d byte helpers", columns, bytes)
+			}
+		})
+	}
+}
+
 func TestLibraryOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"run", "--library"}, {"check", "--library"}, {"fmt", "--library"},
