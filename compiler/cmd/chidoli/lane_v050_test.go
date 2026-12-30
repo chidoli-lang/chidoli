@@ -190,6 +190,7 @@ func TestLaneV050Operators(t *testing.T) {
         }
     }
     assert(count_of(m) == count)
+    assert(count_of(a < b) == count)
     assert(any_of(m) == (count != 0))
     assert(all_of(m) == (count == %d))
     print(true)

@@ -252,7 +252,35 @@ func (g *generator) laneTransfer(at lexer.Position, b builtin.Function, unsigned
 	return result
 }
 
-func (g *generator) maskReduce(at lexer.Position, t check.Type, width int64, op, mask string) string {
+func (g *generator) maskFromDoubleComparison(arg ast.Expr) bool {
+	source := check.Ungroup(arg)
+	if name, ok := source.(*ast.Name); ok {
+		binding := g.body.LocalBinding(name)
+		if binding == nil || binding.Keyword != "let" || binding.Value == nil {
+			return false
+		}
+		source = check.Ungroup(binding.Value)
+	}
+	comparison, ok := source.(*ast.Binary)
+	if !ok {
+		return false
+	}
+	// A binary operation on f64 lanes producing a mask is a comparison.
+	left := g.body.Expression(comparison.Left).Type
+	return left.Kind() == check.LaneKind && laneFormFor(left) == doubleLaneForm
+}
+
+func (g *generator) maskReduce(at lexer.Position, t check.Type, arg ast.Expr, op, mask string) string {
+	width := g.body.Expression(arg).Type.Length()
+	if op == "+" && g.maskFromDoubleComparison(arg) {
+		// Summing the 0/-1 lanes avoids re-testing them after narrowing.
+		// The sum is in [-8, 0], so negation fits in 32 bits.
+		lanes := make([]string, width)
+		for i := range lanes {
+			lanes[i] = lane(mask, strconv.Itoa(i))
+		}
+		return g.storage(at, t, "-("+strings.Join(lanes, " + ")+")")
+	}
 	initial := "0"
 	if op == "&" {
 		initial = "true"

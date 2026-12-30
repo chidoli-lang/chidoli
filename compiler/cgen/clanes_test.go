@@ -88,6 +88,46 @@ fn main() {}
 	}
 }
 
+// 28.5 and 28.6. Use the signed sum when the comparison that made the mask is known.
+func TestCountOfLaneComparisonC(t *testing.T) {
+	const source = `fn count(a: %[1]s, b: %[1]s) -> i64 {
+    return count_of((a < b))
+}
+
+fn count_mask(m: boolx%[2]d) -> i64 {
+    return count_of(m)
+}
+
+fn count_let(a: %[1]s, b: %[1]s) -> i64 {
+    let m = (a < b)
+    return count_of(m)
+}
+
+fn count_var(a: %[1]s, b: %[1]s) -> i64 {
+    var m = a < b
+    return count_of(m)
+}
+
+fn main() {}
+`
+	sum := regexp.MustCompile(`int64_t chdt_\w+ = -\(chdt_\w+\.e\[0\]( \+ chdt_\w+\.e\[[1-7]\])+\);`)
+	for _, width := range []int{4, 8} {
+		for _, elem := range []string{"f32", "i32", "u32", "f64"} {
+			typ := fmt.Sprintf("%sx%d", elem, width)
+			t.Run(typ, func(t *testing.T) {
+				code := translateConstantData(t, fmt.Sprintf(source, typ, width))
+				for _, name := range []string{"count", "count_let", "count_var", "count_mask"} {
+					body := generatedFunction(t, code, name)
+					wantSum := elem == "f64" && (name == "count" || name == "count_let")
+					if sum.MatchString(body) != wantSum || strings.Contains(body, " != 0);") == wantSum {
+						t.Errorf("unexpected count in %s for %s:\n%s", name, typ, body)
+					}
+				}
+			})
+		}
+	}
+}
+
 // 28.6. Finish every group and reduce overflow before copying any result.
 func TestCheckedLaneCOperations(t *testing.T) {
 	code := translateConstantData(t, `fn add(a: mut i32x8, b: i32x8) {
