@@ -623,11 +623,9 @@ type structGen struct {
 	withExport             bool
 	index                  int
 	lanesElem2             string
-	lanesShrTy             string
 	lanesShrAmt            int
 	lanesStopMode          int
 	lanesStopUseParam      bool
-	lanesStopBadTy         string
 	lanesStopBadAmt        uint64
 	lanesStopSlice         string
 }
@@ -655,6 +653,7 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, 
 	case roll < 48:
 		g.hazard = 9 // column bounds check stop (R0201)
 	}
+	// With every seed these two stop in lanes, not by the hazard drawn above.
 	if index == 6 || index == 14 {
 		g.hazard = 0
 	}
@@ -3174,7 +3173,6 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 		}
 		shlAmtInit = goodAmts[g.rng.intn(len(goodAmts))]
 		shlAmt = goodAmts[g.rng.intn(len(goodAmts))]
-		g.lanesShrTy = shrTy1
 		g.lanesShrAmt = shrAmt1
 	}
 
@@ -3447,7 +3445,6 @@ func (g *structGen) emitLanesStopHelper(elem string, stopMode int) {
 	} else {
 		badAmt = 32 + uint64(1+g.rng.intn(3))
 	}
-	g.lanesStopBadTy = badTy
 	g.lanesStopBadAmt = badAmt
 	g.lanesStopUseParam = g.rng.chance(1, 2)
 

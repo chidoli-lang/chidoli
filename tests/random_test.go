@@ -2683,7 +2683,8 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		"all_of":               0,
 		"count_of":             0,
 		"mask_select":          0,
-		"cross_mask_select":    0,
+		"cross_mask_select_4":  0,
+		"cross_mask_select_8":  0,
 		"noalloc":              0,
 		"lanes_float_add":      0,
 		"lanes_float_sub":      0,
@@ -2917,7 +2918,7 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						if x.Args[1].GetType() != nil {
 							if lt, ok := lanesTypeForKind(x.Args[1].GetType().Kind); ok {
 								if orig := maskElemOf(x.Args[0]); orig != "" && orig != lt.elem {
-									counts["cross_mask_select"]++
+									counts[fmt.Sprintf("cross_mask_select_%d", lt.lanes)]++
 								}
 							}
 						}
