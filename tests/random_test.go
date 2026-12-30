@@ -655,16 +655,20 @@ func TestRandomGeneratorProperties(t *testing.T) {
 					t.Fatalf("non-canonical layout (seed=1, index=%d): %v\nprogram:\n%s", i, err, progs[i])
 				}
 				res := runner.execCmd(dir, interpBin, fn, "--virtual-clock")
-				code, err := validateRandomRun("interp", res, false, fn)
+				code, err := validateRandomRun("interp", res, strings.Contains(progs[i], "attempt("), fn)
 				if err != nil {
 					t.Fatalf("seed=1 index=%d: %v\nprogram:\n%s", i, err, progs[i])
 				}
+				// Attempts write a line for each stop they catch. Only the last
+				// one can be of the stop that ended the program.
+				lines := strings.SplitAfter(res.stderr, "\n")
+				endLine := lines[max(0, len(lines)-2)]
 				if code != "" {
 					stops.Add(1)
 					if k, ok := stopCodeIndex[code]; ok {
 						stopKinds[k].Add(1)
 					}
-					if code == "R0201" && isColumnBoundsStop(progs[i], res.stderr) {
+					if code == "R0201" && isColumnBoundsStop(progs[i], endLine) {
 						colBoundsStops.Add(1)
 					}
 				}
@@ -692,13 +696,13 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				if builtPoolStop >= 0 {
 					ps := poolStopChecks[builtPoolStop]
 					wantLine, wantCol := stats[i].wantStopLine, stats[i].wantStopCol
-					gotLine, gotCol, hasLoc := parseStopLineCol(res.stderr)
+					gotLine, gotCol, hasLoc := parseStopLineCol(endLine)
 					if wantLine == 0 || wantCol == 0 {
 						t.Errorf("seed=1 index=%d: generator did not record stop location for %s (%s)\nprogram:\n%s",
 							i, covNames[ps.cov], ps.code, progs[i])
 					} else if code != ps.code || !hasLoc || gotLine != wantLine || gotCol != wantCol {
 						t.Errorf("seed=1 index=%d: built to reach %s (%s at %d:%d), got stop %q at %d:%d (stderr=%q)\nprogram:\n%s",
-							i, covNames[ps.cov], ps.code, wantLine, wantCol, code, gotLine, gotCol, firstLine(res.stderr), progs[i])
+							i, covNames[ps.cov], ps.code, wantLine, wantCol, code, gotLine, gotCol, firstLine(endLine), progs[i])
 					} else {
 						poolStopReached[builtPoolStop].Add(1)
 					}

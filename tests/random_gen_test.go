@@ -2,6 +2,7 @@ package tests
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -1108,6 +1109,7 @@ func (g *structGen) emitTopLevel() {
 	g.emitVecHelper()
 	g.emitLanesHelper("lanes_step", "f32", g.withExport)
 	g.emitLanesHelper("lanes_step_"+g.lanesElem2, g.lanesElem2, false)
+	g.emitLanesTryHelpers(g.lanesElem2)
 	if g.lanesStopMode != 0 {
 		g.emitLanesStopHelper(g.lanesElem2, g.lanesStopMode)
 	}
@@ -3545,6 +3547,112 @@ func (g *structGen) emitLanesMain() {
 	default:
 		panic(fmt.Sprintf("unknown lanesElem2 %q", g.lanesElem2))
 	}
+	g.emitLanesTryMain(g.lanesElem2)
+}
+
+// lanesTryOp is one integer operation that can stop in a lane (28.2, 28.5),
+// with its body for the lanes xs[0..] of the width %[2]d and the type %[1]s.
+type lanesTryOp struct {
+	name, body string
+	low, shift bool // stops near the least value, or by the shift amount
+}
+
+func lanesTryOps(elem string) []lanesTryOp {
+	ops := []lanesTryOp{
+		{"add", "    let r: %[1]s = load%[2]d(xs, 0) + filled(d)\n", false, false},
+		{"add_to", "    var r: %[1]s = load%[2]d(xs, 0)\n    r += filled(d)\n", false, false},
+		{"sub", "    let r: %[1]s = load%[2]d(xs, 0) - filled(d)\n", true, false},
+		{"sub_from", "    var r: %[1]s = load%[2]d(xs, 0)\n    r -= filled(d)\n", true, false},
+		{"shr", "    let r: %[1]s = load%[2]d(xs, 0) >> d\n", false, true},
+		{"shr_by", "    var r: %[1]s = load%[2]d(xs, 0)\n    r >>= d\n", false, true},
+		{"shl", "    let r: %[1]s = wrapping_shl(load%[2]d(xs, 0), d)\n", false, true},
+	}
+	if elem == "i32" {
+		ops = append(ops, lanesTryOp{"neg", "    let r: %[1]s = -wrapping_sub(load%[2]d(xs, 0), filled(d))\n", true, false})
+	}
+	return ops
+}
+
+// emitLanesTryHelpers emits a function for each operation and width. main calls
+// each in attempts, so a stop in any lane is seen and the program goes on. Stops
+// that end the program are too rare for that: one needs its lane, its operation
+// and its width at once.
+func (g *structGen) emitLanesTryHelpers(elem string) {
+	if elem == "f64" {
+		return
+	}
+	for _, w := range []int{4, 8} {
+		for _, op := range lanesTryOps(elem) {
+			dTy := elem
+			if op.shift {
+				dTy = "u64"
+			}
+			g.wf("@noalloc\n")
+			g.wf("fn lanes_try_%s_%d(xs: ref []%s, d: %s, k: i64) -> i64 {\n", op.name, w, elem, dTy)
+			g.wf(op.body, lanesTypeForElemAndWidth(elem, w).name, w)
+			g.wf("    return i64(r[k])\n")
+			g.wf("}\n\n")
+		}
+	}
+}
+
+// emitLanesTryMain puts, for each lane in turn, a number at a distance of 0 to
+// 2 from the limit into this lane alone, and calls each operation with the last
+// d that fits and the first that does not. Shifts get amounts on both sides of
+// 32 and of 2^32.
+func (g *structGen) emitLanesTryMain(elem string) {
+	if elem == "f64" {
+		return
+	}
+	least, most := int64(math.MinInt32), int64(math.MaxInt32)
+	if elem == "u32" {
+		least, most = 0, math.MaxUint32
+	}
+	room, amounts := g.freshVar(), g.freshVar()
+	try := func(ind, call string) {
+		g.wf("%smatch attempt(mut %s, %s) {\n", ind, room, call)
+		g.wf("%s    Ok(n) {\n%s        print(n)\n%s    }\n", ind, ind, ind)
+		g.wf("%s    Err(stop) {\n%s        print(stop.code)\n%s    }\n", ind, ind, ind)
+		g.wf("%s}\n", ind)
+	}
+	g.wf("    let %s: [6]u64 = [%d, 31, 32, %d, 4294967296, %d]\n", amounts,
+		g.rng.intn(31), 33+g.rng.intn(31), 4294967297+int64(g.rng.intn(31)))
+	g.wf("    arena %s(64) {\n", room)
+	for _, w := range []int{4, 8} {
+		up, down := g.rng.intn(3), g.rng.intn(3)
+		high, low := g.freshVar(), g.freshVar()
+		g.wf("        for k in 0..%d {\n", w)
+		g.wf("            var %s: [%d]%s = filled(%d)\n", high, w, elem, 3+g.rng.intn(100))
+		g.wf("            %s[k] = %d\n", high, most-int64(up))
+		g.wf("            var %s: [%d]%s = filled(%d)\n", low, w, elem, 3+g.rng.intn(100))
+		g.wf("            %s[k] = %d\n", low, least+int64(down))
+		for _, op := range lanesTryOps(elem) {
+			xs, d := high, up
+			if op.low {
+				xs, d = low, down
+			}
+			if op.shift {
+				continue
+			}
+			from, to := d, d+2
+			if op.name == "neg" {
+				// The lane is the least value at d = down, and one more before it.
+				from, to = d-1, d+1
+			}
+			g.wf("            for d in %d..%d {\n", from, to)
+			try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s(d), k)", op.name, w, xs, elem))
+			g.wf("            }\n")
+		}
+		g.wf("            for i in 0..%s.len {\n", amounts)
+		for _, op := range lanesTryOps(elem) {
+			if op.shift {
+				try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s[i], k)", op.name, w, high, amounts))
+			}
+		}
+		g.wf("            }\n")
+		g.wf("        }\n")
+	}
+	g.wf("    }\n")
 }
 
 func (g *structGen) emitSoaMain(scope []rVar) {
