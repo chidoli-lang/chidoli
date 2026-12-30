@@ -935,6 +935,14 @@ func (g *structGen) buildDecls() {
 		}
 		g.structs = append(g.structs, genStruct{fmt.Sprintf("S%d", i), fields})
 	}
+	// Two programs of the default run always hold a struct in a struct (5.5, 12.11).
+	if g.index%8 == 4 {
+		n := len(g.structs)
+		g.structs = append(g.structs, genStruct{fmt.Sprintf("S%d", n), []genField{
+			{"f0", genType{kind: gkPrim, prim: intPrims[4]}},
+			{"f1", genType{kind: gkStruct, structIdx: n - 1}},
+		}})
+	}
 	if g.hasTagged {
 		for i := 0; i < 1+g.rng.intn(2); i++ {
 			// Rules 5.13, 12.11: include unions without any payload cases.
@@ -3800,17 +3808,16 @@ func (g *structGen) emitLanesStopHelper(elem string, stopMode int) {
 }
 
 func (g *structGen) emitLanesMain() {
-	// Read and print one non-zero constant global of a lanes type and one of a mask type (28.1, 6.9).
-	{
-		lcType := genType{kind: gkLanes, lanesIdx: g.lanesConstIdx}
-		mcType := genType{kind: gkMask, maskIdx: g.maskConstIdx}
-		lcName := g.ensureLanesOrMaskConst(lcType)
-		mcName := g.ensureLanesOrMaskConst(mcType)
-		lcVar, mcVar := g.freshVar(), g.freshVar()
-		g.wf("    let %s: %s = %s\n", lcVar, g.typeName(lcType), lcName)
-		g.emitPrintFields(lcVar, lcType, "    ")
-		g.wf("    let %s: %s = %s\n", mcVar, g.typeName(mcType), mcName)
-		g.emitPrintFields(mcVar, mcType, "    ")
+	// Read and print constant globals: two lanes types, so that the default run
+	// has every one of the eight, and one mask type (28.1, 6.9).
+	for _, typ := range []genType{
+		{kind: gkLanes, lanesIdx: g.lanesConstIdx},
+		{kind: gkLanes, lanesIdx: (g.lanesConstIdx + len(lanesTypes)/2) % len(lanesTypes)},
+		{kind: gkMask, maskIdx: g.maskConstIdx},
+	} {
+		cname, v := g.ensureLanesOrMaskConst(typ), g.freshVar()
+		g.wf("    let %s: %s = %s\n", v, g.typeName(typ), cname)
+		g.emitPrintFields(v, typ, "    ")
 	}
 
 	// First helper: f32 always (on a column array soa [8]Vec2).
