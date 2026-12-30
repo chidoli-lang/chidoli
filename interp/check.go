@@ -1671,7 +1671,7 @@ checkBase:
 			c.checkDefaultExpected(x.Index, TypeI64)
 			switch bt.Kind {
 			case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues,
-				TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+				TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 				x.Typ = bt.Elem
 			case TyStr:
 				x.Typ = TypeU8
@@ -1802,6 +1802,44 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 		failf("E4001: column element type mismatch at %d:%d", pos.Line, pos.Col)
 	}
 	return t
+}
+
+func isSyntacticPlace(e Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *IdentExpr:
+			return true
+		case *ParenExpr:
+			e = x.Inner
+		case *FieldExpr:
+			e = x.Base
+		case *IndexExpr:
+			e = x.Base
+		default:
+			return false
+		}
+	}
+}
+
+func (c *checker) checkLaneSliceArg(callName string, arg Expr, isRef bool) *Type {
+	if isSyntacticPlace(arg) {
+		t := c.checkExprAllowRows(arg, nil)
+		if isPlace(arg, &c.stats.placeVisits) && (t.Kind == TySlice || t.Kind == TyArray || t.Kind == TyList || t.isRowsView() || t.Kind == TySoaColumn) {
+			if t.Kind == TyMapKeys && !isRef {
+				pos := exprPos(arg)
+				failf("E5003: map keys cannot be mutated at %d:%d", pos.Line, pos.Col)
+			}
+			if LanesTypeOf(t.Elem, 4) == nil {
+				pos := exprPos(arg)
+				failf("E4001: %s() requires f32, i32, u32 or f64 elements at %d:%d", callName, pos.Line, pos.Col)
+			}
+			return t.Elem
+		}
+		pos := exprPos(arg)
+		failf("E4001: %s() requires a slice of f32, i32, u32 or f64 at %d:%d", callName, pos.Line, pos.Col)
+	}
+	c.checkSliceArg(arg, sliceF32Type, isRef)
+	return TypeF32
 }
 
 // validPrimConv reports whether from may be converted to primitive type to
@@ -1943,13 +1981,16 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		case argPlaceRead:
 			c.checkExpr(call.Args[i], nil)
 		case argMut:
+			if kind == CallStore4 || kind == CallStore8 {
+				continue
+			}
 			if p.typ != nil && p.typ.Kind == TySlice {
 				c.checkSliceArg(call.Args[i], p.typ, false)
 			} else {
 				c.checkExpr(call.Args[i], p.typ)
 			}
 		case argRef:
-			if kind == CallAllocSaves || kind == CallSave || kind == CallRestore {
+			if kind == CallAllocSaves || kind == CallSave || kind == CallRestore || kind == CallLoad4 || kind == CallLoad8 {
 				continue
 			}
 			if p.typ != nil && p.typ.Kind == TySlice {
@@ -2148,9 +2189,9 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		call.Typ = TypeVec3
 	case CallSqrt:
 		t := c.checkExpr(args[0], expected)
-		if t.Kind != TyF32 && t.Kind != TyF64 && !t.IsLanes() {
+		if t.Kind != TyF32 && t.Kind != TyF64 && !t.IsFloatLanes() {
 			pos := exprPos(args[0])
-			failf("E4001: sqrt() requires f32, f64 or lanes at %d:%d", pos.Line, pos.Col)
+			failf("E4001: sqrt() requires f32, f64 or float lanes at %d:%d", pos.Line, pos.Col)
 		}
 		call.Typ = t
 	case CallAllocMap:
@@ -2218,27 +2259,29 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: restore() index must be an integer at %d:%d", pos.Line, pos.Col)
 		}
 	case CallLoad4, CallLoad8:
+		elem := c.checkLaneSliceArg(call.Name, args[0], true)
 		it := c.checkDefaultExpected(args[1], TypeI64)
 		if !it.IsInt() {
 			pos := exprPos(args[1])
 			failf("E4001: %s() index must be an integer at %d:%d", call.Name, pos.Line, pos.Col)
 		}
-		if kind == CallLoad4 {
-			call.Typ = TypeF32x4
-		} else {
-			call.Typ = TypeF32x8
+		width := int64(4)
+		if kind == CallLoad8 {
+			width = 8
 		}
+		call.Typ = LanesTypeOf(elem, width)
 	case CallStore4, CallStore8:
+		elem := c.checkLaneSliceArg(call.Name, args[0], false)
 		it := c.checkDefaultExpected(args[1], TypeI64)
 		if !it.IsInt() {
 			pos := exprPos(args[1])
 			failf("E4001: %s() index must be an integer at %d:%d", call.Name, pos.Line, pos.Col)
 		}
-		if kind == CallStore4 {
-			c.checkExpr(args[2], TypeF32x4)
-		} else {
-			c.checkExpr(args[2], TypeF32x8)
+		width := int64(4)
+		if kind == CallStore8 {
+			width = 8
 		}
+		c.checkExpr(args[2], LanesTypeOf(elem, width))
 	case CallAnyOf, CallAllOf:
 		mt := c.checkExpr(args[0], nil)
 		if !mt.IsMask() {

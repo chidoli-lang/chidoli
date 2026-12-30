@@ -57,7 +57,7 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource,
-		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
 	default:
 		panic(fmt.Sprintf("unexpected place type kind %d in borrowRec", p.typ.Kind))
@@ -614,7 +614,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource,
-		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	default:

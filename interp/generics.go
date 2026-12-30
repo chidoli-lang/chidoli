@@ -66,7 +66,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 	}
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena,
-		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
+		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		b.WriteString(t.Name)
 	case TyDistinct, TyResource:
 		b.WriteString(qualModName(t.ModName, t.Name))

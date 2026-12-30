@@ -746,9 +746,9 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				checkArena(sv.mem)
 				ev.pushOp(Value{u: uint64(sv.mem.buf[sv.off+idx])})
-			case TyF32x4, TyF32x8:
+			case TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8:
 				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
-				ev.pushOp(Value{u: uint64(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]))})
+				ev.pushOp(readVal(bv.bytes(), idx*ins.typ.Elem.Size, ins.typ.Elem))
 			case TyBoolx4, TyBoolx8:
 				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
 				ev.pushOp(boolVal(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]) != 0))
@@ -988,12 +988,15 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		cv := ev.popOp()
 		if ins.extra.typ2.IsMask() {
 			mb, ab, bb := cv.bytes(), av.bytes(), bv.bytes()
+			n := int(ins.typ.Len)
+			laneSize := len(ab) / n
 			dst := make([]byte, len(ab))
-			for off := 0; off < len(ab); off += 4 {
-				if binary.LittleEndian.Uint32(mb[off:]) != 0 {
-					copy(dst[off:off+4], ab[off:off+4])
+			for i := range n {
+				off := i * laneSize
+				if binary.LittleEndian.Uint32(mb[i*4:]) != 0 {
+					copy(dst[off:off+laneSize], ab[off:off+laneSize])
 				} else {
-					copy(dst[off:off+4], bb[off:off+4])
+					copy(dst[off:off+laneSize], bb[off:off+laneSize])
 				}
 			}
 			ev.pushOp(Value{ref: dst})
@@ -1039,17 +1042,29 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallWrappingAdd:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(truncateInt(ins.typ, av.u+bv.u))
+		if ins.typ.IsIntLanes() {
+			ev.pushOp(evalLanesWrapping(CallWrappingAdd, ins.extra.pos, ins.typ, av, bv))
+		} else {
+			ev.pushOp(truncateInt(ins.typ, av.u+bv.u))
+		}
 
 	case CallWrappingSub:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(truncateInt(ins.typ, av.u-bv.u))
+		if ins.typ.IsIntLanes() {
+			ev.pushOp(evalLanesWrapping(CallWrappingSub, ins.extra.pos, ins.typ, av, bv))
+		} else {
+			ev.pushOp(truncateInt(ins.typ, av.u-bv.u))
+		}
 
 	case CallWrappingMul:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(truncateInt(ins.typ, av.u*bv.u))
+		if ins.typ.IsIntLanes() {
+			ev.pushOp(evalLanesWrapping(CallWrappingMul, ins.extra.pos, ins.typ, av, bv))
+		} else {
+			ev.pushOp(truncateInt(ins.typ, av.u*bv.u))
+		}
 
 	case CallWrappingNeg:
 		av := ev.popOp()
@@ -1058,10 +1073,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallWrappingShl:
 		nv := ev.popOp()
 		av := ev.popOp()
-		if nv.u >= uint64(ins.typ.BitWidth()) {
-			stopf("R0103", ins.extra.pos, "shift amount out of range")
+		if ins.typ.IsIntLanes() {
+			ev.pushOp(evalLanesWrapping(CallWrappingShl, ins.extra.pos, ins.typ, av, nv))
+		} else {
+			if nv.u >= uint64(ins.typ.BitWidth()) {
+				stopf("R0103", ins.extra.pos, "shift amount out of range")
+			}
+			ev.pushOp(truncateInt(ins.typ, av.u<<nv.u))
 		}
-		ev.pushOp(truncateInt(ins.typ, av.u<<nv.u))
 
 	case CallCheckedAdd, CallCheckedSub, CallCheckedMul, CallCheckedDiv, CallCheckedRem:
 		bv := ev.popOp()
@@ -1280,10 +1299,12 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		sv := ev.popArg().ref.(*sliceView)
 		checkArena(sv.mem)
 		n := ins.typ.Len
+		elemSize := ins.typ.Elem.Size
 		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.extra.pos)
-		dst := make([]byte, n*4)
-		start := sv.off + idx*4
-		copy(dst, sv.mem.buf[start:start+n*4])
+		size := n * elemSize
+		dst := make([]byte, size)
+		start := sv.off + idx*elemSize
+		copy(dst, sv.mem.buf[start:start+size])
 		ev.pushOp(Value{ref: dst})
 
 	case CallStore4, CallStore8:
@@ -1299,9 +1320,10 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if ins.extra.callKind == CallStore8 {
 			n = 8
 		}
+		elemSize := sv.elemType.Size
 		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.extra.pos)
-		start := sv.off + idx*4
-		copy(sv.mem.buf[start:start+n*4], v.bytes())
+		start := sv.off + idx*elemSize
+		copy(sv.mem.buf[start:start+n*elemSize], v.bytes())
 
 	case CallAnyOf:
 		mb := ev.popOp().bytes()

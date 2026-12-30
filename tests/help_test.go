@@ -1084,7 +1084,6 @@ var helpNotDueEntries = map[string]bool{
 	"28/shr_assign_mask_i32x4_e4015.chi":         true,
 	"28/shr_assign_signed_u32x4_e4015.chi":       true,
 	"28/shr_f64x4_e4002.chi":                     true,
-	"28/shr_f64x4_lanes_amount_e4002.chi":        true,
 	"28/shr_f64x8_e4002.chi":                     true,
 	"28/shr_mask_u32x4_e4015.chi":                true,
 	"28/shr_signed_i32x8_e4015.chi":              true,

@@ -227,4 +227,22 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 var (
 	sliceU8Type  = NewSliceType(TypeU8)
 	sliceF32Type = NewSliceType(TypeF32)
+	sliceI32Type = NewSliceType(TypeI32)
+	sliceU32Type = NewSliceType(TypeU32)
+	sliceF64Type = NewSliceType(TypeF64)
 )
+
+func laneSliceType(elem *Type) *Type {
+	switch elem.Kind {
+	case TyF32:
+		return sliceF32Type
+	case TyI32:
+		return sliceI32Type
+	case TyU32:
+		return sliceU32Type
+	case TyF64:
+		return sliceF64Type
+	default:
+		panic(fmt.Sprintf("unexpected lane element type kind: %d", elem.Kind))
+	}
+}
