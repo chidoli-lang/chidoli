@@ -51,10 +51,11 @@ type libraryCallCase struct {
 	// R0401 per 14.7).
 	sanWantStdout string
 	sanWantStops  []expectedError
-	// allowNoCommaLocale generates a comma-decimal locale on Linux with
-	// localedef if none is installed, fails on Linux CI if none can be had,
-	// and logs an omission elsewhere.
-	allowNoCommaLocale bool
+	// needsLocale names a locale (such as de_DE) that localedef generates on
+	// Linux if the program finds none with the decimal point it needs and
+	// prints NO_LOCALE. The case fails on Linux CI if none can be had, and
+	// logs an omission elsewhere.
+	needsLocale string
 }
 
 // allowedLibraryCSymbols is the list of C library names that 35.1 and 35.4
@@ -150,14 +151,14 @@ func runProgramCheckingLocale(t *testing.T, r testRunner, listed bool, label, di
 		failListed(t, listed, err)
 		return runRes, false
 	}
-	if !tc.allowNoCommaLocale || runRes.stdout != "NO_COMMA_LOCALE\n" {
+	if tc.needsLocale == "" || runRes.stdout != "NO_LOCALE\n" {
 		return runRes, true
 	}
 	if runtime.GOOS == "linux" {
 		if localedef, err := exec.LookPath("localedef"); err == nil {
 			locDir := filepath.Join(dir, "loc")
 			if err := os.MkdirAll(locDir, 0o755); err == nil {
-				genRes := r.execCmd(dir, localedef, "-i", "de_DE", "-f", "UTF-8", filepath.Join(locDir, "de_DE.UTF-8"))
+				genRes := r.execCmd(dir, localedef, "-i", tc.needsLocale, "-f", "UTF-8", filepath.Join(locDir, tc.needsLocale+".UTF-8"))
 				if genRes.startErr == nil && !genRes.timedOut && genRes.exitCode == 0 {
 					locEnv := append([]string(nil), env...)
 					locEnv = append(locEnv, "LOCPATH="+locDir)
@@ -166,7 +167,7 @@ func runProgramCheckingLocale(t *testing.T, r testRunner, listed bool, label, di
 						failListed(t, listed, err)
 						return runRes, false
 					}
-					if runRes.stdout != "NO_COMMA_LOCALE\n" {
+					if runRes.stdout != "NO_LOCALE\n" {
 						return runRes, true
 					}
 				}
@@ -174,10 +175,10 @@ func runProgramCheckingLocale(t *testing.T, r testRunner, listed bool, label, di
 		}
 	}
 	if isLinuxCI() {
-		failListed(t, listed, fmt.Errorf("%s: no locale with comma decimal point available on Linux CI", label))
+		failListed(t, listed, fmt.Errorf("%s: no locale with the decimal point of %s available on Linux CI", label, tc.needsLocale))
 		return runRes, false
 	}
-	t.Log("no locale with comma decimal point installed; leaving out comma-locale check")
+	t.Logf("no locale with the decimal point of %s installed; leaving out the check", tc.needsLocale)
 	return runRes, false
 }
 

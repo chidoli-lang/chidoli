@@ -53,8 +53,6 @@ type fnInstKey struct {
 }
 
 type checker struct {
-	prog               *Program
-	mods               []*Module
 	curMod             *Module
 	globalVals         []Value
 	globalState        []uint8
@@ -143,8 +141,6 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		allGlobals = append(allGlobals, m.Prog.Globals...)
 	}
 	c := &checker{
-		prog:               prog,
-		mods:               mods,
 		curMod:             mods[0],
 		globalVals:         make([]Value, len(allGlobals)),
 		globalState:        make([]uint8, len(allGlobals)),
@@ -774,7 +770,7 @@ func (c *checker) checkFunc(fn *FnDecl) {
 	c.pushScope()
 	for i, p := range fn.Params {
 		typ := fn.ParamTypes[i]
-		isScalar := (p.Mode == ModeNone || p.Mode == ModeMove) && typ.storage() == storeScalar
+		isScalar := paramArgMode(p.Mode) == argValue && typ.storage() == storeScalar
 		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar, false)
 		if p.Mode == ModeRef || p.Mode == ModeMut {
 			lv := c.scopes[len(c.scopes)-1][p.Name]
@@ -1484,7 +1480,12 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *BinaryExpr:
 		return c.checkBinaryExpr(x, expected)
 	case *CallExpr:
-		return c.checkCall(x, expected)
+		// Call statements do not come here (7.4).
+		t := c.checkCall(x, expected)
+		if t == nil {
+			failf("E4017: %s() returns no value at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
+		}
+		return t
 	case *StructLitExpr:
 		var st *Type
 		m := c.lookupMod(x.Module, x.Pos)

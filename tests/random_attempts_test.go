@@ -924,20 +924,24 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 	}
 
 	var topCalls []attCall
+	forcedHandle := false
 	for i, prof := range profs {
 		var forceRet *attRetKind
 		var forceDisc *bool
-		// Guarantee at least one kept attempt and one Err(Some(handle))
-		// discarded attempt per program so kept and discarded runs both
-		// happen frequently across seeds.
+		// Aim the first top-level call at a kept i64 attempt and one later
+		// pool-bearing top-level call at a discarded Err(Some(handle)) attempt.
+		// A stop in an inner call or in the body can still prevent an individual
+		// program from reaching both; TestRandomAttemptsGenerator checks that
+		// the default sample reaches both at run time.
 		if i == 0 {
 			rk := attRetI64
 			d := false
 			forceRet, forceDisc = &rk, &d
-		} else if prof == attProfPoolOnly || (i == 1 && (prof == attProfFull || prof == attProfPoolSaves)) {
+		} else if !forcedHandle && (prof == attProfPoolOnly || prof == attProfFull || prof == attProfPoolSaves) {
 			rk := attRetResultHandle
 			d := true
 			forceRet, forceDisc = &rk, &d
+			forcedHandle = true
 		}
 		fn := g.buildFn(prof, 1, forceRet, forceDisc, 0)
 		if i == 0 && fn.stopKind != 0 {
@@ -1231,6 +1235,7 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	const sampleN = 64
 	var tot [attCovCount]int
 	var cleanExits, stopExits, keptCount, discRetCount, discStopCount int
+	var defKeptCount, defKeptHandleCount int
 	wantStops := []string{"101", "102", "201", "301", "502", "503", "504", "506", "508", "509"}
 	obsStops := make(map[string]int, len(wantStops))
 
@@ -1269,11 +1274,15 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 		} else {
 			stopExits++
 		}
+		inDefault := i < defaultRandomCount && i%4 == 0
 		lines := strings.Split(out.String(), "\n")
 		for li, line := range lines {
 			switch line {
 			case "KEEP":
 				keptCount++
+				if inDefault {
+					defKeptCount++
+				}
 			case "DISC_ERR", "DISC_NONE":
 				discRetCount++
 			case "DISC_STOP":
@@ -1283,6 +1292,9 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				}
 			case "KEPT_HANDLE":
 				tot[attCovKeptHandle]++
+				if inDefault {
+					defKeptHandleCount++
+				}
 			}
 		}
 	}
@@ -1311,10 +1323,17 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	}
 	t.Logf("attempts coverage over %d programs: %s", sampleN, strings.Join(summary, ", "))
 	t.Logf("caught stops observed over %d programs: %s", sampleN, strings.Join(stopSummary, ", "))
-	t.Logf("attempts outcomes over %d programs: cleanExits=%d stopExits=%d kept=%d discRet=%d discStop=%d",
-		sampleN, cleanExits, stopExits, keptCount, discRetCount, discStopCount)
+	t.Logf("attempts outcomes over %d programs: cleanExits=%d stopExits=%d kept=%d discRet=%d discStop=%d (default sample: kept=%d kept_handle=%d)",
+		sampleN, cleanExits, stopExits, keptCount, discRetCount, discStopCount, defKeptCount, defKeptHandleCount)
 
 	checkAttProfileRooms(t)
+
+	if defKeptCount == 0 {
+		t.Errorf("default attempts sample (seed=%d, indices 0..%d step 4) never reached a kept attempt", defaultRandomSeed, defaultRandomCount-1)
+	}
+	if defKeptHandleCount == 0 {
+		t.Errorf("default attempts sample (seed=%d, indices 0..%d step 4) never reached a discarded Err(Some(handle))", defaultRandomSeed, defaultRandomCount-1)
+	}
 
 	if cleanExits < sampleN/2 {
 		t.Errorf("too few clean exits (%d/%d): too many programs stopped early", cleanExits, sampleN)

@@ -236,3 +236,14 @@ fn main() {
 		t.Fatalf("frame cost = %d, want %d", got, want)
 	}
 }
+
+func TestVectorMismatchNames(t *testing.T) {
+	const src = `fn main() {
+    let v: Vec2 = Vec3{x: 0.0, y: 0.0, z: 0.0}
+}
+`
+	_, ds := analyzeAll(parse(t, src))
+	if ds == nil || ds.Code != "E4001" || ds.Message != "expected Vec2, found Vec3" {
+		t.Fatalf("got %+v, want E4001 with both vector names", ds)
+	}
+}

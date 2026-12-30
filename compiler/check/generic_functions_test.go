@@ -41,6 +41,16 @@ func TestGenericFunctionErrors(t *testing.T) {
 		{"24.6 dependent frame", "fn f[T](x: ref T) {\n    let a = copy(x)\n    let b = copy(x)\n}\n\nfn use(x: ref [16777216]u8) {\n    @f(x)\n}\n", "E4019"},
 		{"24.7 first unused cycle", "fn @first[T](x: ref T) {\n    next(Some(copy(x)))\n}\n\nfn next[T](x: ref T) {\n    first(x)\n}\n\nfn other[T](x: ref T) {\n    other(Some(copy(x)))\n}\n", "E4033"},
 		{"24.7 growing through unstored type argument", "struct Tag[T] {\n    number: i64\n}\n\nfn @g[T](v: ref Tag[T]) {\n    let next: Tag[Option[T]] = Tag{number: v.number}\n    g(next)\n}\n", "E4033"},
+		{"24.7 growing through a nested type argument", `fn @deep[T](v: ref T, n: i64) {
+    if n > 0 {
+        next(Some(Some(copy(v))), n - 1)
+    }
+}
+
+fn next[T](v: ref T, n: i64) {
+    deep(v, n)
+}
+`, "E4033"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			genericError(t, test.source+"\nfn main() {}\n", test.code)

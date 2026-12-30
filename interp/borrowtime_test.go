@@ -54,10 +54,7 @@ func makeTestPoolStruct(numPools int) (*poolStructObj, []*poolObj) {
 			capacity: 8,
 		}
 	}
-	ps := &poolStructObj{
-		mem:   &memObj{buf: make([]byte, 8)},
-		pools: pools,
-	}
+	_, ps := newTestPoolStruct("TestPoolStruct", pools)
 	return ps, pools
 }
 
