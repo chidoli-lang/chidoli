@@ -288,6 +288,7 @@ func TestRangeProofStops(t *testing.T) {
 		{"nested header", `    for i in 1..2 {
         for j in 0..a[i] {
             print(j)
+            break
         }
     }`, ""},
 		{"sibling counter", `    for i in 0..1 {

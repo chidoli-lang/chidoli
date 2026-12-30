@@ -173,6 +173,8 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 		return "Use an `arena` statement: its memory comes from the work block."
 	case export && badBits:
 		return "C could have left a byte that is no `bool`. Pass numbers and compare them."
+	case export && result && t.poolStruct && t.generic != nil:
+		return "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter."
 	case export && mode == "" && t.kind == structKind && c.externalShape(t) == (cValueShape{}):
 		return "Pass it with `ref`, or let C give a place as `mut`."
 	case export && (t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.kind == poolKind):
