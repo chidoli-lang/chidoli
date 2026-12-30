@@ -11,6 +11,9 @@ import (
 func TestCConstantOperandStorage(t *testing.T) {
 	const preamble = "let value: i64 = 9\nlet divisor: i64 = 3\nlet amount: u64 = 3\n\nfn main() {\n    var result: i64 = 9\n"
 	const temp = `chdt_[0-9a-z]+`
+	// A shift assignment reads the target, or the copy that all such
+	// statements of the function share.
+	const target = `(?:chdu_result|chd_compound_value_int64_t)`
 	for _, tc := range []struct {
 		name, literals, globals, operator string
 	}{
@@ -26,7 +29,11 @@ func TestCConstantOperandStorage(t *testing.T) {
 		{"right_shift_assign", "result >>= 3", "result >>= amount", " >> (int)"},
 		{"wrapping_shl", "wrapping_shl(9, 3)", "wrapping_shl(value, amount)", " << (int)"},
 	} {
-		want := regexp.MustCompile(`\b` + temp + regexp.QuoteMeta(tc.operator) + temp + `\b`)
+		left := temp
+		if strings.HasSuffix(tc.name, "_shift_assign") {
+			left = target
+		}
+		want := regexp.MustCompile(`\b` + left + regexp.QuoteMeta(tc.operator) + temp + `\b`)
 		for _, operands := range []struct{ name, statement string }{
 			{"literals", tc.literals},
 			{"globals", tc.globals},
@@ -43,9 +50,46 @@ func TestCConstantOperandStorage(t *testing.T) {
 					t.Fatalf("translate: %v, %v", diagnostic, err)
 				}
 				if !want.MatchString(out.String()) {
-					t.Errorf("%s: expected two temporary operands for %q", operands.statement, tc.operator)
+					t.Errorf("%s: expected two variables as operands of %q", operands.statement, tc.operator)
 				}
 			})
 		}
+	}
+}
+
+// Rules 28.2, 28.6 and 36.1. Keep the accumulator in its own storage
+// and check all groups before either group writes back.
+func TestCLaneCompoundAccumulator(t *testing.T) {
+	for _, op := range []string{"+=", "-="} {
+		t.Run(op, func(t *testing.T) {
+			source := `fn accumulate(p: ref []i32x8) -> i32 {
+    var s: i32x8 = zeroed()
+    for i in 0..p.len {
+        s ` + op + ` p[i]
+    }
+    return s[0]
+}
+
+fn main() {}
+`
+			var out strings.Builder
+			_, diagnostic, err := Translate(parse(t, source), "accumulate.chi", false, &out)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			code := out.String()
+			firstLoad := strings.Index(code, ", &chdu_s.e[0], 16);")
+			lastLoad := strings.Index(code, ", &chdu_s.e[4], 16);")
+			guard := strings.Index(code, ` != 0) chd_stop("R0101",`)
+			firstStore := strings.Index(code, "__builtin_memcpy(&chdu_s.e[0],")
+			lastStore := strings.Index(code, "__builtin_memcpy(&chdu_s.e[4],")
+			if firstLoad < 0 || firstLoad >= lastLoad || lastLoad >= guard || guard >= firstStore || firstStore >= lastStore {
+				t.Fatal("expected both accumulator groups to load directly before the overflow guard and store directly after it")
+			}
+			if strings.Contains(code, " = chdu_s;") || strings.Count(code, "chdu_s = ") != 1 ||
+				strings.Contains(code, "chd_compound_") {
+				t.Fatal("unexpected whole-accumulator copy or shared compound assignment slot")
+			}
+		})
 	}
 }
