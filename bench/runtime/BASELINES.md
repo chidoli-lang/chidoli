@@ -28,6 +28,7 @@ source or section 30 changes, compare the two again:
 | `bytes` | `append_bytes` list capacity check (R0504) and float NaN canonicalization (33.1); `read_bytes` range/length check, `bool` validation (`<= 1`) and non-canonical NaN rejection (33.1, 33.3); `append` list capacity check (R0504); overflow of `ok += 1` | bounds of `src[i]` in `encode_pass` (7); bounds of `next.tag[0]` (6); `i64(step)` (5) |
 | `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
 | `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (6) |
+| `calls_rare` | 35.6–35.8 entry checks (lock-free atomic flag, started, null/alignment, lengths, UTF-8 validation of `str`, world head, overlaps); `_setjmp` stop handler and `write` of the stop line to standard error; bounds of `a[i]` and `b[i]` in `wide_mix` and `values[idx]` in `trip_world`; pool allocation checks in `open_world` | bounds of `text[i]` in `text_hash` (7) |
 
 ## Differences between Chidoli and C baselines
 
@@ -64,9 +65,9 @@ sections 14.7 and 14.9 not replicated in C:
   with `_setjmp` in a `noinline` function (34.9). The step opens no arena, so
   `chd_open` and `chd_top` are not kept; none stops when timed, so a caught
   stop has no number and no line.
-- In `calls`, all three versions link the same `calls_host.c` (including the
+- In `calls` and `calls_rare`, all three versions link the same host (`calls_host.c` or `calls_rare_host.c`, including the
   header from `chidoli check --c-header`) with a separately compiled library
   object (`chidoli build --library` or `-c`), so the compiler sees no body
-  across the call. Checked C does the 35.7 checks and `_setjmp` in each export
-  and keeps each body `noinline` (35.10).
+  across the call. Checked C does the 35.6–35.8 checks, `_setjmp`, and (in `calls_rare`)
+  standard-error stop lines in each export, and keeps each body `noinline` (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
