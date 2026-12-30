@@ -53,11 +53,6 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.checkNamedUses(firstUse)
 		c.function.body.layoutSeen = nil
 		c.function.body.givenLayouts = nil
-		if d := c.diagnostic.problems[fn]; d.Code == "E4026" && c.diagnostic.limitHelp > 0 {
-			d.Help = c.function.missingHelp()
-			c.diagnostic.problems[fn] = d
-			c.diagnostic.limitHelp--
-		}
 		c.function.body.bindingCount = c.function.nextBindingID
 		c.function = functionContext{}
 	}
@@ -197,7 +192,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 				result = unknown
 			}
 			if n.Value != nil {
-				if c.opening(c.function.body.fn) {
+				// With an unknown result, whether it is a world is unknown too (17.2).
+				if fn := c.function.body.fn; c.opening(fn) || c.exported(fn) && c.function.body.types[fn.Result] == unknown {
 					c.stmt.worldReturn = ungroup(n.Value)
 				}
 				c.useValue(n.Value, result)

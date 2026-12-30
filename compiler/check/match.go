@@ -72,10 +72,9 @@ func (c *checker) match(n *ast.Match) {
 		count = len(t.cases)
 	}
 	if coverage && len(seen) < count {
-		if c.function.missingHelp == nil {
-			c.function.missingHelp = func() string { return missingCases(t, seen) }
-		}
-		c.error(n.Position(), "E4026", "missing match arms", "")
+		c.errorWithLazyHelp(n.Position(), "E4026", "missing match arms", func() string {
+			return c.missingCases(t, seen)
+		})
 	}
 }
 
@@ -136,9 +135,12 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union, k
 	return unknown, 0, false
 }
 
-func missingCases(t *checkedType, seen map[string]bool) string {
+func (c *checker) missingCases(t *checkedType, seen map[string]bool) string {
 	var missing []string
 	add := func(name string) {
+		if c.testCounts.helpSteps != nil {
+			(*c.testCounts.helpSteps)++
+		}
 		if !seen[name] {
 			missing = append(missing, "`"+name+"`")
 		}

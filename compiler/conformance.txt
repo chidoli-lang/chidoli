@@ -9328,6 +9328,8 @@ v0.4.0/35/world_open_call_attempt_e4038.chi
 v0.4.0/35/world_open_call_defer_e4038.chi
 v0.4.0/35/world_open_call_expr_e4038.chi
 v0.4.0/35/world_open_call_stmt_e4038.chi
+v0.4.0/35/world_open_doubtful_struct_call.chi
+v0.4.0/35/world_open_doubtful_struct_two_arenas.chi
 v0.4.0/35/world_open_no_arena_e4037.chi
 v0.4.0/35/world_open_return_place_e6003.chi
 v0.4.0/35/world_open_second_pool_wrong_arena_e4037.chi

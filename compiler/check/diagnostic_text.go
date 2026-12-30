@@ -56,6 +56,9 @@ func inferenceTypeText(t *checkedType, settled []*checkedType) string {
 			return render(t.elem, bindings)
 		}
 		name := t.declaredName
+		if t.vector() {
+			name = t.record.Name.Text
+		}
 		if name == "" {
 			name = typeConstructors[t.kind]
 		}
@@ -120,9 +123,12 @@ func (c *checker) argumentCountError(at lexer.Position, needed, given int, detai
 
 // Allow one edit per four characters, between one and three edits for
 // names of three or more characters. Two-letter names only allow a swap.
-func nearNameHelp(name ast.Reference, candidates iter.Seq[string]) string {
+func (c *checker) nearNameHelp(name ast.Reference, candidates iter.Seq[string]) string {
 	best, choice := len(name.Text)+1, ""
 	for candidate := range candidates {
+		if c.testCounts.helpSteps != nil {
+			(*c.testCounts.helpSteps)++
+		}
 		shorter, longer := min(len(name.Text), len(candidate)), max(len(name.Text), len(candidate))
 		limit := min(3, max(1, shorter/4))
 		if candidate == name.Text || longer-shorter > limit || longer < 2 {
@@ -191,11 +197,7 @@ const (
 	unionName
 )
 
-func (c *checker) nearbyName(name ast.Reference, role nameRole, arity []int) string {
-	return nearNameHelp(name, c.candidateNames(name, role, arity))
-}
-
-func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int) iter.Seq[string] {
+func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int, current ast.Decl, locals map[string]*local) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		file := name.File
 		if name.Qualifier != "" {
@@ -205,7 +207,7 @@ func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int)
 			}
 			file = target.File
 		} else {
-			for candidate := range c.unqualifiedCandidates(role, arity) {
+			for candidate := range c.unqualifiedCandidates(role, arity, current, locals) {
 				if !yield(candidate) {
 					return
 				}
@@ -220,8 +222,8 @@ func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int)
 					continue
 				}
 			}
-			if _, binding := decl.(*ast.Binding); binding && (decl == c.current ||
-				c.cyclic[decl] || slices.Contains(c.preparation.dependencies[decl], c.current)) {
+			if _, binding := decl.(*ast.Binding); binding && (decl == current ||
+				c.cyclic[decl] || slices.Contains(c.preparation.dependencies[decl], current)) {
 				continue
 			}
 			g := c.generics[decl]
@@ -241,13 +243,11 @@ func (c *checker) candidateNames(name ast.Reference, role nameRole, arity []int)
 	}
 }
 
-func (c *checker) unqualifiedCandidates(role nameRole, arity []int) iter.Seq[string] {
+func (c *checker) unqualifiedCandidates(role nameRole, arity []int, current ast.Decl, locals map[string]*local) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		switch role {
 		case valueName:
-			if !c.constantContext() {
-				maps.Keys(c.function.locals)(yield)
-			}
+			maps.Keys(locals)(yield)
 		case structName:
 			for candidate, t := range namedBuiltinTypes {
 				if t.record != nil && !yield(candidate) {
@@ -274,7 +274,7 @@ func (c *checker) unqualifiedCandidates(role nameRole, arity []int) iter.Seq[str
 						return
 					}
 				}
-				if g := c.generics[c.current]; g != nil {
+				if g := c.generics[current]; g != nil {
 					maps.Keys(g.names)(yield)
 				}
 			}
@@ -307,14 +307,20 @@ func nameRoleMatches(decl ast.Decl, role nameRole) bool {
 
 func (c *checker) unknownField(name lexer.Token, t *checkedType, help string) {
 	if help == "" {
-		help = nearNameHelp(ast.Reference{Text: name.Text}, maps.Keys(c.fieldIndex[t.record]))
+		c.errorWithLazyHelp(name.Position, "E4005", "unknown field "+name.Text, func() string {
+			return c.nearNameHelp(ast.Reference{Text: name.Text}, maps.Keys(c.fieldIndex[t.record]))
+		})
+		return
 	}
 	c.error(name.Position, "E4005", "unknown field "+name.Text, help)
 }
 
-func (c *checker) bindResultHelp(file lexer.FileIndex) string {
+func (c *checker) bindResultHelp(file lexer.FileIndex, locals map[string]*local) string {
 	name := "result"
-	for i := 2; c.function.locals[name] != nil || c.names[declarationKey{file: file, name: name}] != nil; i++ {
+	for i := 2; locals[name] != nil || c.names[declarationKey{file: file, name: name}] != nil; i++ {
+		if c.testCounts.helpSteps != nil {
+			(*c.testCounts.helpSteps)++
+		}
 		name = "result_" + strconv.Itoa(i)
 	}
 	return "Prefix the call with `let " + name + " =` to bind its result."

@@ -456,7 +456,7 @@ func TestLibraryOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"run", "--library"}, {"check", "--library"}, {"fmt", "--library"},
 		{"build", "--library", "--library"}, {"build", "--library", "--sanitize"},
-		{"build", "--link", "external.c", "--library"}, {"build", "--library", "--c-header"},
+		{"build", "--library", "--c-header"},
 		{"build", "--library", "--record", "trace"}, {"build", "--library", "--replay", "trace"},
 	} {
 		if _, err := parseOptions(append(args, "a.chi")); err == nil {
@@ -477,6 +477,12 @@ func TestLibraryOptions(t *testing.T) {
 	checkAbsent(t, output)
 	checkAbsent(t, generated)
 	good := testFile(t, filepath.Join(dir, "good.chi"), exports, 0600)
+	link := testFile(t, filepath.Join(dir, "external.c"), "void external(void) {}\n", 0600)
+	diagnostics.Reset()
+	if code := run([]string{"build", "--link", link, "--library", good}, &diagnostics); code != 2 ||
+		diagnostics.String() != "usage error: --library conflicts with --link and --sanitize\n" {
+		t.Fatalf("35.4 --link: %d, %s", code, &diagnostics)
+	}
 	diagnostics.Reset()
 	if code := run([]string{"build", "--library", "-o", output, "--emit-c", output, good}, &diagnostics); code != 2 {
 		t.Fatalf("12.2 output conflict: %d, %s", code, &diagnostics)
@@ -563,4 +569,64 @@ printf 'p.chi:1:chdu_body.cold\t65536\tstatic\n' >> "${image%.o}.su"
 		t.Fatalf("first object: %v, %d bytes", err, len(object))
 	}
 	requireFileContents(t, "second.o", string(object))
+}
+
+// 35.7 and 35.8. Empty ranges contain no bytes, and a failed stop
+// diagnostic leaves the status and the result slot alone.
+func TestLibraryEmptyOverlapAndClosedStderr(t *testing.T) {
+	const source = `export "lib_start"
+
+export "empty_first" fn empty_first(empty: ref []i64, values: mut []i64) {
+    values[0] += empty.len + 1
+}
+
+export "empty_last" fn empty_last(values: mut []i64, empty: ref []i64) {
+    values[0] += empty.len + 1
+}
+
+export "fail" fn fail() -> i64 {
+    assert(false)
+    return 0
+}
+`
+	const host = `#include "lib.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int main(void) {
+    void *work = malloc(64);
+    assert(work && lib_start(work, 64, 1048576) == 0);
+    int64_t values[3] = {0};
+    assert(empty_first(values + 1, 0, values, 3) == 0 && values[0] == 1);
+    assert(empty_last(values, 3, values + 1, 0) == 0 && values[0] == 2);
+
+    int saved = dup(STDERR_FILENO);
+    assert(saved >= 0 && close(STDERR_FILENO) == 0);
+    int64_t result = -1;
+    int status = fail(&result);
+    assert(dup2(saved, STDERR_FILENO) == STDERR_FILENO && close(saved) == 0);
+    assert(status == 301 && result == -1);
+    free(work);
+    return 0;
+}
+`
+	bin := testCLI(t)
+	t.Chdir(t.TempDir())
+	command := func(tool string, args ...string) string {
+		t.Helper()
+		out, err := testCommand(t, tool, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", tool, args, err, out)
+		}
+		return string(out)
+	}
+	testFile(t, "lib.chi", source, 0600)
+	testFile(t, "lib.h", command(bin, "check", "--c-header", "lib.chi"), 0600)
+	command(bin, "build", "--library", "--no-cache", "lib.chi")
+	testFile(t, "host.c", host, 0600)
+	command("clang", "-std=c11", "host.c", "lib.o", "-lm", "-o", "host")
+	if got := command("./host"); got != "" {
+		t.Fatalf("host output %q, want empty", got)
+	}
 }

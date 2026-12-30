@@ -11,7 +11,7 @@ Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
-| `check` | Static semantics and diagnostics (§§4–14, 17, 19–34) |
+| `check` | Static semantics and diagnostics (§§4–14, 17, 19–35) |
 | `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–35) |
 | `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27, 35) |
 | `format` | Canonical layout (§16) |
@@ -84,7 +84,7 @@ Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 | `cgen/csymbols.go` | Runtime symbol tracking for stack reports (§§11.8, 14) |
 | `cgen/ctagged.go` | Tagged types, case values and match translation (§§5.13–5.14, 7.10, 14) |
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |
-| `cgen/header.go` | External C header output (§27.6) |
+| `cgen/header.go` | External C header output (§§27.6, 35) |
 | `cgen/inline.go` | Inlining choices and C rewrites for the first compilation and stack retries (§11.8) |
 | `cgen/library.go` | Library translation and C boundary wrappers (§§35.4, 35.6–35.10) |
 
@@ -100,7 +100,7 @@ Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 | `cmd/chidoli/fileinfo.go` | File identity and timestamps for result keys and source replacement (§§12.9, 16) |
 | `cmd/chidoli/fmt.go` | Layout checking and source replacement (§16) |
 | `cmd/chidoli/inputs.go` | Stored-result keys for compiler, toolchain, environment and generated C (§12.9) |
-| `cmd/chidoli/main.go` | Command options and dispatch, translation, check reports and C headers (§§11.8, 12–13, 16, 18, 27.6) |
+| `cmd/chidoli/main.go` | Command options and dispatch, translation, check reports and C headers (§§11.8, 12–13, 16, 18, 27.6, 35) |
 | `cmd/chidoli/modules.go` | Source and module loading, input limits and record hashes (§§12.6, 18.2, 23) |
 | `cmd/chidoli/outputs.go` | Output path resolution, reservation, publication and cleanup (§§12.2, 12.9, 16, 18.1) |
 | `cmd/chidoli/process.go` | Child execution, signal forwarding, exit status and record descriptors (§§11, 12.3, 18, 19.5) |
