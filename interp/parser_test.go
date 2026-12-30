@@ -102,12 +102,29 @@ fn main() {
 	}
 }
 
-// 3, 35: every TokenKind must be handled by isAssignOp, and "print(1) export"
-// must report a syntax error rather than panicking.
+// 3, 35: every TokenKind must be handled by isAssignOp, with true for exactly
+// the assignment operators of the grammar and false for every other token kind
+// (TokExport among them), and "print(1) export" must report a syntax error
+// rather than panicking.
 func TestIsAssignOpAllTokensAndExportAfterStmt(t *testing.T) {
 	t.Parallel()
+	wantAssign := map[TokenKind]bool{
+		TokEq:        true,
+		TokPlusEq:    true,
+		TokMinusEq:   true,
+		TokStarEq:    true,
+		TokSlashEq:   true,
+		TokPercentEq: true,
+		TokAmpEq:     true,
+		TokPipeEq:    true,
+		TokCaretEq:   true,
+		TokShlEq:     true,
+		TokShrEq:     true,
+	}
 	for k := TokenKind(0); k < tokKindCount; k++ {
-		_ = isAssignOp(k)
+		if got := isAssignOp(k); got != wantAssign[k] {
+			t.Errorf("isAssignOp(%v) = %v, want %v", k, got, wantAssign[k])
+		}
 	}
 
 	tokens, err := Lex([]byte("fn main() {\n    print(1) export\n}\n"))
