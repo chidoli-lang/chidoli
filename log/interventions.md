@@ -49,6 +49,6 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-30 | v0.5.0 | judgment | Named the next version v0.5.0 and its contents, in this order: the internal structure, lanes of integers and `f64`, more timing of calls from C; parallel execution not before v0.6.0 |
 | 2026-12-30 | — | judgment | Decided the order after v0.4.0: the move to an organization and the repository of the comparison (#994) before v0.5.0, the website (#995) beside it, with HTML and CSS allowed in the repository and the logo used |
 | 2026-12-30 | — | judgment | Kept the present design for concurrency: waiting and threads stay with C; a wider purpose stays possible later |
-| 2026-12-30 | — | dispatch | Moved the repository and the GitHub App to the organization `chidoli-lang`, after setting its rules for members and Actions, and installed the App on the repository |
-| 2026-12-30 | — | judgment | Did not restore the exception that the move removed: administrators no longer pass by the approval of code owners |
+| 2026-12-30 | — | dispatch | Carried out the move decided above: the repository and the GitHub App are in the organization `chidoli-lang`, after setting its rules for members and Actions, and installed the App on the repository |
+| 2026-12-30 | — | judgment | Did not restore the exception that the move removed: administrators can no longer bypass the approval of code owners |
 | 2026-12-30 | — | judgment | Named the repository of the comparison (#994) `chidoli-lang/bench` |
