@@ -1,0 +1,267 @@
+// rule: 36.2, 33.1, 33.3
+// expect: run
+// stdout:
+// 16
+// 32
+// 16
+// 32
+// 32
+// 64
+// end
+fn stage_cut(full: ref []u8, part: mut List[u8], prefix: i64, cut: i64) {
+    clear(mut part)
+    for i in 0..prefix {
+        append(mut part, 99)
+    }
+    for i in 0..full.len {
+        append(mut part, full[i])
+    }
+    clear(mut part)
+    for i in 0..prefix {
+        append(mut part, 99)
+    }
+    for i in 0..cut {
+        append(mut part, full[i])
+    }
+}
+
+fn cut_i4(want: i32x4, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[i32x4] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[i32x4] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..4 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn cut_i8(want: i32x8, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[i32x8] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[i32x8] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..8 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn cut_u4(want: u32x4, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[u32x4] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[u32x4] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..4 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn cut_u8(want: u32x8, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[u32x8] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[u32x8] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..8 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn cut_f64_4(want: f64x4, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[f64x4] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[f64x4] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..4 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn cut_f64_8(want: f64x8, full: ref []u8, part: mut List[u8]) {
+    for p in 0..2 {
+        let start = p * 3
+        for cut in 0..full.len {
+            stage_cut(full, mut part, start, cut)
+            var at: i64 = start
+            let r: Option[f64x8] = read_bytes(part, mut at)
+            match r {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+            assert(at == start)
+        }
+        stage_cut(full, mut part, start, full.len)
+        var at: i64 = start
+        let r: Option[f64x8] = read_bytes(part, mut at)
+        assert(at == start + full.len)
+        match r {
+            Some(v) {
+                for k in 0..8 {
+                    assert(v[k] == want[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+    }
+    print(full.len)
+}
+
+fn main() {
+    arena a(512) {
+        var full: List[u8] = alloc_list(mut a, 128)
+        var part: List[u8] = alloc_list(mut a, 128)
+
+        let i4_arr: [4]i32 = [10, -20, 300, -400]
+        let vi4 = load4(i4_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vi4)
+        cut_i4(vi4, full, mut part)
+
+        let i8_arr: [8]i32 = [1, -2, 3, -4, 5, -6, 7, -8]
+        let vi8 = load8(i8_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vi8)
+        cut_i8(vi8, full, mut part)
+
+        let u4_arr: [4]u32 = [11, 222, 3333, 4294967295]
+        let vu4 = load4(u4_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vu4)
+        cut_u4(vu4, full, mut part)
+
+        let u8_arr: [8]u32 = [1, 10, 100, 1000, 10000, 100000, 1000000, 4294967295]
+        let vu8 = load8(u8_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vu8)
+        cut_u8(vu8, full, mut part)
+
+        let f4_arr: [4]f64 = [1.5, -2.25, 3.75, 4822678189205111.0]
+        let vf4 = load4(f4_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vf4)
+        cut_f64_4(vf4, full, mut part)
+
+        let f8_arr: [8]f64 = [1.5, -2.25, 3.75, -4.125, 5.5, -6.5, 7.25, 4822678189205111.0]
+        let vf8 = load8(f8_arr, 0)
+        clear(mut full)
+        append_bytes(mut full, vf8)
+        cut_f64_8(vf8, full, mut part)
+    }
+}

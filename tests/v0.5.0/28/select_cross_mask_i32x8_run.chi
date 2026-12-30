@@ -1,29 +1,84 @@
-// rule: 28.5, 36.2
+// rule: 28.5, 36.2, 10.1
 // expect: run
 // stdout:
 // 10
-// -2
-// 30
-// -4
-// 50
+// 20
+// -3
+// 40
+// -5
 // -6
 // 70
 // -8
 // 10
+// 20
+// -3
+// 40
+// 500
+// -6
+// 70
+// 800
+// -1
+// -2
+// -3
+// -4
+// -5
+// -6
+// -7
 // -8
+// 10
+// 20
+// 30
+// 40
+// 50
+// 60
+// 70
+// 80
 // end
 fn main() {
-    let f_arr: [8]f64 = [1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0]
     let fz: f64x8 = zeroed()
-    let m = load8(f_arr, 0) > fz
     let a_arr: [8]i32 = [10, 20, 30, 40, 50, 60, 70, 80]
     let b_arr: [8]i32 = [-1, -2, -3, -4, -5, -6, -7, -8]
+    let c_arr: [8]i32 = [100, 200, 300, 400, 500, 600, 700, 800]
     let a = load8(a_arr, 0)
     let b = load8(b_arr, 0)
-    let r = select(m, a, b)
+    let c = load8(c_arr, 0)
+
+    for k in 0..8 {
+        var one_src: [8]f64 = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+        one_src[k] = 1.0
+        let mk = load8(one_src, 0) > fz
+        let rk = select(mk, a, b)
+        for j in 0..8 {
+            if j == k {
+                assert(rk[j] == a[j])
+            } else {
+                assert(rk[j] == b[j])
+            }
+        }
+    }
+
+    let m1_src: [8]f64 = [1.0, 2.0, -1.0, 3.0, -2.0, -3.0, 4.0, -4.0]
+    let m2_src: [8]f64 = [-1.0, 1.0, 2.0, -2.0, -3.0, 3.0, -4.0, -5.0]
+    let m1 = load8(m1_src, 0) > fz
+    let m2 = load8(m2_src, 0) > fz
+
+    let r = select(m1, a, b)
     for k in 0..8 {
         print(r[k])
     }
-    print(select(true, a, b)[0])
-    print(select(false, a, b)[7])
+
+    let nested = select(m1, a, select(m2, b, c))
+    for k in 0..8 {
+        print(nested[k])
+    }
+
+    let z_pick = select(zeroed(), a, b)
+    for k in 0..8 {
+        print(z_pick[k])
+    }
+
+    let t_pick = select(true, a, b)
+    for k in 0..8 {
+        print(t_pick[k])
+    }
 }

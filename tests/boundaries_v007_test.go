@@ -173,9 +173,11 @@ func TestBoundariesV007ChecksList(t *testing.T) {
 }
 
 // TestBoundariesV007LoadStoreIndexTypes checks rule 28.4 for load4, load8,
-// store4 and store8 with indices of every integer type at the last valid place,
-// one after it, negative (for signed types), and very large (type max), on both
-// the compiler and the reference interpreter.
+// store4 and store8 across all four lane element types (f32, i32, u32, f64)
+// and indices of every integer type: valid first and last places, one after
+// the last place, negative (for signed types), very large (type max), slices
+// shorter than a load, and empty slices, on both the compiler and the
+// reference interpreter.
 func TestBoundariesV007LoadStoreIndexTypes(t *testing.T) {
 	comp := setupCLITest(t, implConfig{
 		name: "compiler", kind: implCompiler,
@@ -201,17 +203,59 @@ func TestBoundariesV007LoadStoreIndexTypes(t *testing.T) {
 		{name: "u64", signed: false, maxLit: "18446744073709551615"},
 	}
 
+	type elemTypeInfo struct {
+		elem       string
+		lanes4     string
+		lanes8     string
+		zeroLit    string
+		fillLit    string
+		arr4Lit    string
+		arr8Lit    string
+		wantStdout string
+	}
+	elemTypes := []elemTypeInfo{
+		{
+			elem: "f32", lanes4: "f32x4", lanes8: "f32x8",
+			zeroLit: "0.0", fillLit: "1.0",
+			arr4Lit:    "[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]",
+			arr8Lit:    "[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]",
+			wantStdout: "0\n1\n4\n6\n8\n10\n0\n1\n4\n6\n8\n10\n12\n14\n16\n18\n",
+		},
+		{
+			elem: "i32", lanes4: "i32x4", lanes8: "i32x8",
+			zeroLit: "0", fillLit: "1",
+			arr4Lit:    "[0, -1, 2, -3, 4, -5]",
+			arr8Lit:    "[0, -1, 2, -3, 4, -5, 6, -7, 8, -9]",
+			wantStdout: "0\n-1\n4\n-6\n8\n-10\n0\n-1\n4\n-6\n8\n-10\n12\n-14\n16\n-18\n",
+		},
+		{
+			elem: "u32", lanes4: "u32x4", lanes8: "u32x8",
+			zeroLit: "0", fillLit: "1",
+			arr4Lit:    "[0, 1, 2, 3, 4, 5]",
+			arr8Lit:    "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]",
+			wantStdout: "0\n1\n4\n6\n8\n10\n0\n1\n4\n6\n8\n10\n12\n14\n16\n18\n",
+		},
+		{
+			elem: "f64", lanes4: "f64x4", lanes8: "f64x8",
+			zeroLit: "0.0", fillLit: "1.0",
+			arr4Lit:    "[0.0, 1.5, 2.0, 3.0, 4.0, 5.0]",
+			arr8Lit:    "[0.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]",
+			wantStdout: "0\n1.5\n4\n6\n8\n10\n0\n1.5\n4\n6\n8\n10\n12\n14\n16\n18\n",
+		},
+	}
+
 	type opInfo struct {
 		name   string
+		width  int
 		arrLen int
 		last   int
 		isLoad bool
 	}
 	ops := []opInfo{
-		{name: "load4", arrLen: 6, last: 2, isLoad: true},
-		{name: "load8", arrLen: 10, last: 2, isLoad: true},
-		{name: "store4", arrLen: 6, last: 2, isLoad: false},
-		{name: "store8", arrLen: 10, last: 2, isLoad: false},
+		{name: "load4", width: 4, arrLen: 6, last: 2, isLoad: true},
+		{name: "load8", width: 8, arrLen: 10, last: 2, isLoad: true},
+		{name: "store4", width: 4, arrLen: 6, last: 2, isLoad: false},
+		{name: "store8", width: 8, arrLen: 10, last: 2, isLoad: false},
 	}
 
 	runBoth := func(t *testing.T, src string, hdr testHeader) {
@@ -230,31 +274,46 @@ func TestBoundariesV007LoadStoreIndexTypes(t *testing.T) {
 		}
 	}
 
-	// Valid: last valid place for every integer type, across all four built-ins.
-	for _, it := range intTypes {
-		it := it
-		t.Run("valid_last/"+it.name, func(t *testing.T) {
+	// Valid: first and last valid places for every integer type and every element
+	// type (f32, i32, u32, f64), across all four built-ins on arrays and slices.
+	for _, et := range elemTypes {
+		et := et
+		t.Run("valid_boundaries/"+et.elem, func(t *testing.T) {
 			t.Parallel()
-			src := fmt.Sprintf("fn main() {\n"+
-				"    var a4: [6]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]\n"+
-				"    var a8: [10]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]\n"+
-				"    let k: %s = 2\n"+
-				"    let v4 = load4(a4, k)\n"+
-				"    let v8 = load8(a8, k)\n"+
-				"    store4(mut a4, k, v4 + v4)\n"+
-				"    store8(mut a8, k, v8 + v8)\n"+
-				"    for i in 0..6 {\n"+
-				"        print(a4[i])\n"+
-				"    }\n"+
-				"    for i in 0..10 {\n"+
-				"        print(a8[i])\n"+
-				"    }\n"+
-				"}\n", it.name)
-			runBoth(t, src, testHeader{kind: expectRun, stdout: "0\n1\n4\n6\n8\n10\n0\n1\n4\n6\n8\n10\n12\n14\n16\n18\n"})
+			var b strings.Builder
+			b.WriteString("fn main() {\n")
+			b.WriteString("    arena mem(4096) {\n")
+			var wantOut strings.Builder
+			for _, it := range intTypes {
+				fmt.Fprintf(&b, "        if true {\n")
+				fmt.Fprintf(&b, "            var a4: [6]%s = %s\n", et.elem, et.arr4Lit)
+				fmt.Fprintf(&b, "            var a8: [10]%s = %s\n", et.elem, et.arr8Lit)
+				fmt.Fprintf(&b, "            let z: %s = 0\n", it.name)
+				fmt.Fprintf(&b, "            let k: %s = 2\n", it.name)
+				fmt.Fprintf(&b, "            let s4: []%s = alloc_filled(mut mem, 4, %s)\n", et.elem, et.fillLit)
+				fmt.Fprintf(&b, "            let s8: []%s = alloc_filled(mut mem, 8, %s)\n", et.elem, et.fillLit)
+				fmt.Fprintf(&b, "            assert(load4(s4, z)[3] == %s)\n", et.fillLit)
+				fmt.Fprintf(&b, "            assert(load8(s8, z)[7] == %s)\n", et.fillLit)
+				fmt.Fprintf(&b, "            let v4 = load4(a4, k)\n")
+				fmt.Fprintf(&b, "            let v8 = load8(a8, k)\n")
+				fmt.Fprintf(&b, "            store4(mut a4, k, v4 + v4)\n")
+				fmt.Fprintf(&b, "            store8(mut a8, k, v8 + v8)\n")
+				fmt.Fprintf(&b, "            for i in 0..6 {\n")
+				fmt.Fprintf(&b, "                print(a4[i])\n")
+				fmt.Fprintf(&b, "            }\n")
+				fmt.Fprintf(&b, "            for i in 0..10 {\n")
+				fmt.Fprintf(&b, "                print(a8[i])\n")
+				fmt.Fprintf(&b, "            }\n")
+				fmt.Fprintf(&b, "        }\n")
+				wantOut.WriteString(et.wantStdout)
+			}
+			b.WriteString("    }\n")
+			b.WriteString("}\n")
+			runBoth(t, b.String(), testHeader{kind: expectRun, stdout: wantOut.String()})
 		})
 	}
 
-	// Stops (R0201): one after last place, negative (-1 and type min), and type max.
+	// Direct stops (R0201) with exact line and column for f32, kept as they are.
 	type stopCase struct {
 		kind string
 		lit  string
@@ -304,6 +363,154 @@ func TestBoundariesV007LoadStoreIndexTypes(t *testing.T) {
 				})
 			}
 		}
+	}
+
+	// Attempt-batched R0201 stops for every element type (f32, i32, u32, f64),
+	// every built-in (load4, load8, store4, store8), and every integer index
+	// type on full-size slices (past_end, max, -1, min), slices shorter than a
+	// load (lengths 1 and N-1 at 0, 1, max, -1, min), and empty slices (length 0
+	// at 0, max, -1, min).
+	for _, et := range elemTypes {
+		et := et
+		t.Run("attempt_stops/"+et.elem, func(t *testing.T) {
+			t.Parallel()
+			var lines []string
+			addLine := func(s string) int {
+				lines = append(lines, s)
+				return len(lines)
+			}
+
+			type helperLoc struct {
+				line int
+				col  int
+			}
+			locs := make(map[string]helperLoc)
+
+			for _, op := range ops {
+				lanesType := et.lanes4
+				if op.width == 8 {
+					lanesType = et.lanes8
+				}
+				for _, it := range intTypes {
+					key := op.name + "_" + it.name
+					if op.isLoad {
+						addLine(fmt.Sprintf("fn try_%s(xs: ref []%s, k: %s) -> %s {", key, et.elem, it.name, et.elem))
+						// "    return load4(xs, k)[0]" -> load4/load8 starts at column 12.
+						ln := addLine(fmt.Sprintf("    return %s(xs, k)[0]", op.name))
+						locs[key] = helperLoc{line: ln, col: 12}
+						addLine("}")
+						addLine("")
+						addLine(fmt.Sprintf("fn check_%s(room: mut Arena, xs: ref []%s, k: %s) {", key, et.elem, it.name))
+						addLine(fmt.Sprintf("    match attempt(mut room, try_%s(xs, k)) {", key))
+						addLine("        Ok(v) {")
+						addLine("            assert(false)")
+						addLine("        }")
+						addLine("        Err(s) {")
+						addLine("            assert(s.code == 201)")
+						addLine("        }")
+						addLine("    }")
+						addLine("    if xs.len > 0 {")
+						addLine(fmt.Sprintf("        assert(xs[0] == %s)", et.zeroLit))
+						addLine("    }")
+						addLine("}")
+						addLine("")
+					} else {
+						addLine(fmt.Sprintf("fn try_%s(xs: mut []%s, k: %s) -> i64 {", key, et.elem, it.name))
+						addLine(fmt.Sprintf("    let v: %s = filled(%s)", lanesType, et.fillLit))
+						// "    store4(mut xs, k, v)" -> store4/store8 starts at column 5.
+						ln := addLine(fmt.Sprintf("    %s(mut xs, k, v)", op.name))
+						locs[key] = helperLoc{line: ln, col: 5}
+						addLine("    return 0")
+						addLine("}")
+						addLine("")
+						addLine(fmt.Sprintf("fn check_%s(room: mut Arena, xs: mut []%s, k: %s) {", key, et.elem, it.name))
+						addLine(fmt.Sprintf("    match attempt(mut room, try_%s(mut xs, k)) {", key))
+						addLine("        Ok(v) {")
+						addLine("            assert(false)")
+						addLine("        }")
+						addLine("        Err(s) {")
+						addLine("            assert(s.code == 201)")
+						addLine("        }")
+						addLine("    }")
+						addLine("    if xs.len > 0 {")
+						addLine(fmt.Sprintf("        assert(xs[0] == %s)", et.zeroLit))
+						addLine("    }")
+						addLine("}")
+						addLine("")
+					}
+				}
+			}
+
+			addLine("fn main() {")
+			addLine("    arena mem(4096) {")
+			addLine("        arena room(4096) {")
+			addLine(fmt.Sprintf("            var full4: []%s = alloc_filled(mut mem, 6, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var full8: []%s = alloc_filled(mut mem, 10, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var short1: []%s = alloc_filled(mut mem, 1, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var short3: []%s = alloc_filled(mut mem, 3, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var short4: []%s = alloc_filled(mut mem, 4, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var short7: []%s = alloc_filled(mut mem, 7, %s)", et.elem, et.zeroLit))
+			addLine(fmt.Sprintf("            var empty: []%s = alloc_zeroed(mut mem, 0)", et.elem))
+
+			var caught []expectedError
+			emitCall := func(op opInfo, it intTypeInfo, sliceVar, idxLit string) {
+				key := op.name + "_" + it.name
+				loc := locs[key]
+				caught = append(caught, expectedError{code: "R0201", line: loc.line, column: loc.col})
+				if op.isLoad {
+					addLine(fmt.Sprintf("            check_%s(mut room, %s, %s)", key, sliceVar, idxLit))
+				} else {
+					addLine(fmt.Sprintf("            check_%s(mut room, mut %s, %s)", key, sliceVar, idxLit))
+				}
+			}
+
+			for _, op := range ops {
+				fullVar := "full4"
+				shortVars := []string{"short1", "short3"}
+				if op.width == 8 {
+					fullVar = "full8"
+					shortVars = []string{"short1", "short4", "short7"}
+				}
+				for _, it := range intTypes {
+					// Full slice: past_end, max, and for signed -1 and min.
+					emitCall(op, it, fullVar, fmt.Sprintf("%d", op.last+1))
+					emitCall(op, it, fullVar, it.maxLit)
+					if it.signed {
+						emitCall(op, it, fullVar, "-1")
+						emitCall(op, it, fullVar, it.minLit)
+					}
+					// Slices shorter than a load: 0, 1, max, and for signed -1 and min.
+					for _, sv := range shortVars {
+						emitCall(op, it, sv, "0")
+						emitCall(op, it, sv, "1")
+						emitCall(op, it, sv, it.maxLit)
+						if it.signed {
+							emitCall(op, it, sv, "-1")
+							emitCall(op, it, sv, it.minLit)
+						}
+					}
+					// Empty slice: 0, max, and for signed -1 and min.
+					emitCall(op, it, "empty", "0")
+					emitCall(op, it, "empty", it.maxLit)
+					if it.signed {
+						emitCall(op, it, "empty", "-1")
+						emitCall(op, it, "empty", it.minLit)
+					}
+				}
+			}
+
+			addLine(fmt.Sprintf("            print(%d)", len(caught)))
+			addLine("        }")
+			addLine("    }")
+			addLine("}")
+
+			src := strings.Join(lines, "\n") + "\n"
+			runBoth(t, src, testHeader{
+				kind:   expectRun,
+				caught: caught,
+				stdout: fmt.Sprintf("%d\n", len(caught)),
+			})
+		})
 	}
 }
 

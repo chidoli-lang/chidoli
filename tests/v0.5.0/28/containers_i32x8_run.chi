@@ -1,15 +1,46 @@
-// rule: 28.1, 5.10
+// rule: 28.1, 5.9, 5.10, 5.13, 7.11, 10.10, 20.1, 21.1, 21.2, 21.3, 21.10, 25.1
 // expect: run
 // stdout:
+// 100
+// -200
+// 300
+// -400
+// 500
+// -600
+// 700
+// -800
 // 11
-// 10
-// -80
-// 11
-// 1
+// -19
+// 31
+// -39
+// 51
+// -59
+// 71
+// -79
+// none
 // end
-struct Holder {
-    tag: i32
+struct Cell {
+    tag: u8
     v: i32x8
+    m: boolx8
+}
+
+union Item {
+    Lanes(i32x8)
+    Mask(boolx8)
+    Empty
+}
+
+fn assert_eq_v(got: i32x8, want: i32x8) {
+    for k in 0..8 {
+        assert(got[k] == want[k])
+    }
+}
+
+fn assert_eq_m(got: boolx8, want: boolx8) {
+    for k in 0..8 {
+        assert(got[k] == want[k])
+    }
 }
 
 fn combine(a: i32x8, b: ref i32x8) -> i32x8 {
@@ -20,25 +51,205 @@ fn bump(x: mut i32x8, d: i32x8) {
     x += d
 }
 
+fn unwrap_add(o: Option[i32x8]) -> Option[i32x8] {
+    let v = o?
+    return Some(v + filled(1))
+}
+
+fn write_col(col: mut []i32x8, idx: i64, val: i32x8) {
+    col[idx] = val
+}
+
+fn check_col(col: ref []i32x8, v0: i32x8, v1: i32x8, v2: i32x8) {
+    assert(col.len == 3)
+    assert_eq_v(col[0], v0)
+    assert_eq_v(col[1], v1)
+    assert_eq_v(col[2], v2)
+}
+
 fn main() {
-    let a_arr: [8]i32 = [10, -20, 30, -40, 50, -60, 70, -80]
-    let b_arr: [8]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
-    let a = load8(a_arr, 0)
-    let b = load8(b_arr, 0)
-    var h = Holder{tag: 1, v: combine(a, b)}
-    print(h.v[0])
-    var arr: [2]i32x8 = [a, b]
-    print(arr[0][0])
-    print(arr[0][7])
-    bump(mut arr[0], b)
-    print(arr[0][0])
-    let opt: Option[i32x8] = Some(arr[1])
-    match opt {
-        Some(v) {
-            print(v[0])
+    let z: i32x8 = zeroed()
+    let v1_arr: [8]i32 = [10, -20, 30, -40, 50, -60, 70, -80]
+    let v2_arr: [8]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let v3_arr: [8]i32 = [100, -200, 300, -400, 500, -600, 700, -800]
+    let m1_arr: [8]i32 = [1, 2, -1, 3, -2, -3, 4, -4]
+    let m2_arr: [8]i32 = [-1, 1, 2, -2, -3, 3, -4, -5]
+    let v1 = load8(v1_arr, 0)
+    let v2 = load8(v2_arr, 0)
+    let v3 = load8(v3_arr, 0)
+    let m1 = load8(m1_arr, 0) > z
+    let m2 = load8(m2_arr, 0) > z
+
+    let c = Cell{tag: 5, v: combine(v1, v2), m: m1}
+    assert(c.tag == 5)
+    assert_eq_v(c.v, v1 + v2)
+    assert_eq_m(c.m, m1)
+
+    var arr_v: [2]i32x8 = [v1, v2]
+    bump(mut arr_v[0], v2)
+    assert_eq_v(arr_v[0], v1 + v2)
+    assert_eq_v(arr_v[1], v2)
+
+    arena a(4096) {
+        let sv: []i32x8 = alloc_filled(mut a, 2, v2)
+        assert_eq_v(sv[0], v2)
+        assert_eq_v(sv[1], v2)
+
+        var lv: List[i32x8] = alloc_list(mut a, 2)
+        append(mut lv, v1)
+        append(mut lv, v3)
+        assert_eq_v(lv[0], v1)
+        assert_eq_v(lv[1], v3)
+
+        var u = Item.Lanes(v1)
+        u = Item.Lanes(v3)
+        match u {
+            Item.Lanes(x) {
+                assert_eq_v(x, v3)
+                for k in 0..8 {
+                    print(x[k])
+                }
+            }
+            Item.Mask(x) {
+                assert(false)
+            }
+            Item.Empty {
+                assert(false)
+            }
         }
-        None {
-            print("none")
+        let um = Item.Mask(m2)
+        match um {
+            Item.Lanes(x) {
+                assert(false)
+            }
+            Item.Mask(x) {
+                assert_eq_m(x, m2)
+            }
+            Item.Empty {
+                assert(false)
+            }
         }
+
+        let ov: Option[i32x8] = Some(v2)
+        match ov {
+            Some(x) {
+                assert_eq_v(x, v2)
+            }
+            None {
+                assert(false)
+            }
+        }
+        let rv: Result[i32x8, i32] = Ok(v3)
+        match rv {
+            Ok(x) {
+                assert_eq_v(x, v3)
+            }
+            Err(e) {
+                assert(false)
+            }
+        }
+        match unwrap_add(Some(v1)) {
+            Some(x) {
+                for k in 0..8 {
+                    print(x[k])
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        match unwrap_add(None) {
+            Some(x) {
+                assert(false)
+            }
+            None {
+                print("none")
+            }
+        }
+
+        var pv: Pool[i32x8] = alloc_pool(mut a, 2)
+        let hv1 = insert(mut pv, v1)
+        let hv2 = insert(mut pv, v2)
+        match set(mut pv, hv1, v3) {
+            Some(x) {
+                assert_eq_v(x, v1)
+            }
+            None {
+                assert(false)
+            }
+        }
+        match get(pv, hv1) {
+            Some(x) {
+                assert_eq_v(x, v3)
+            }
+            None {
+                assert(false)
+            }
+        }
+        match get(pv, hv2) {
+            Some(x) {
+                assert_eq_v(x, v2)
+            }
+            None {
+                assert(false)
+            }
+        }
+
+        var mv: Map[i32, i32x8] = alloc_map(mut a, 2)
+        let o1 = put(mut mv, 1, v1)
+        let o2 = put(mut mv, 2, v3)
+        match o1 {
+            Some(x) {
+                assert(false)
+            }
+            None {}
+        }
+        match o2 {
+            Some(x) {
+                assert(false)
+            }
+            None {}
+        }
+        match get(mv, 1) {
+            Some(x) {
+                assert_eq_v(x, v1)
+            }
+            None {
+                assert(false)
+            }
+        }
+        match get(mv, 2) {
+            Some(x) {
+                assert_eq_v(x, v3)
+            }
+            None {
+                assert(false)
+            }
+        }
+
+        var cols: soa [3]Cell = filled(Cell{tag: 7, v: v1, m: m1})
+        cols[1].v = v2
+        assert(cols[0].tag == 7 and cols[1].tag == 7 and cols[2].tag == 7)
+        assert_eq_m(cols[0].m, m1)
+        assert_eq_m(cols[1].m, m1)
+        assert_eq_m(cols[2].m, m1)
+        assert_eq_v(cols[0].v, v1)
+        assert_eq_v(cols[1].v, v2)
+        assert_eq_v(cols[2].v, v1)
+
+        write_col(mut cols.v, 1, v3)
+        check_col(cols.v, v1, v3, v1)
+        assert(cols[0].tag == 7 and cols[1].tag == 7 and cols[2].tag == 7)
+        assert_eq_m(cols[0].m, m1)
+        assert_eq_m(cols[1].m, m1)
+        assert_eq_m(cols[2].m, m1)
+
+        var scols: soa []Cell = alloc_filled(mut a, 3, Cell{tag: 9, v: v2, m: m2})
+        scols[1].v = v3
+        assert(scols[0].tag == 9 and scols[1].tag == 9 and scols[2].tag == 9)
+        assert_eq_m(scols[0].m, m2)
+        assert_eq_m(scols[1].m, m2)
+        assert_eq_m(scols[2].m, m2)
+        check_col(scols.v, v2, v3, v2)
     }
 }
