@@ -1051,6 +1051,11 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			place := g.access(n.Target, "mut")
 			op := n.BinaryOp()
 			t := g.body.Expression(n.Target).Type
+			if n.Op.Kind != "=" && t.Kind() == check.LaneKind {
+				g.laneCompound(op, t, place, n.Value)
+				g.live = live
+				continue
+			}
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
 				rightType := g.body.Expression(n.Value).Type

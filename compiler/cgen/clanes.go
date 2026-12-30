@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/check"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
@@ -50,6 +51,29 @@ func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) stri
 func (g *generator) checkedLaneArithmetic(op lexer.Token, t check.Type) bool {
 	return t.Kind() == check.LaneKind && t.Elem().Kind() == check.IntegerKind &&
 		(op.Kind == "+" || op.Kind == "-") && g.body.Checks(op.Position)&check.OverflowCheck != 0
+}
+
+func (g *generator) laneCompound(op lexer.Token, t check.Type, place cPlace, rhs ast.Expr) {
+	// A column field is already an ordinary place by this point. Only a
+	// whole row requires transferColumnElement, and a row is a struct.
+	target := place.lvalue()
+	// operand materializes lane values and indexed reads (such as v[0]).
+	// Only a stable scalar name can be used directly as the shift amount.
+	b := g.operand(rhs, false)
+	switch op.Kind {
+	case ">>":
+		g.guardLaneShift(op.Position, t, b)
+	case "+", "-", "*", "/", "&", "|", "^":
+	default:
+		panic("unexpected compound lane operator")
+	}
+	g.laneGroupsInto(op.Position, t, t, string(op.Kind), target, b, "", g.checkedLaneArithmetic(op, t), target)
+}
+
+func (g *generator) guardLaneShift(at lexer.Position, t check.Type, amount string) {
+	if g.body.Checks(at)&check.ShiftCheck != 0 {
+		g.guard(fmt.Sprintf("(uint64_t)%s >= %d", amount, t.Elem().Bits()), "R0103", at, "shift amount out of range")
+	}
 }
 
 const laneVectorBytes = 16

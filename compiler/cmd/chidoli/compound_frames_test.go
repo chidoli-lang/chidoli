@@ -23,6 +23,17 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 		limits  [2]int64
 	}
 	var measurements []measurement
+	addRow := func(label, params, stmt string) {
+		row := measurement{label: label}
+		for i, count := range []int{1, 1 + extra} {
+			name := fmt.Sprintf("work%d_%d", len(measurements), count)
+			fmt.Fprintf(&source, "fn %s(%s) {\n", name, params)
+			source.WriteString(strings.Repeat("    "+stmt+"\n", count))
+			source.WriteString("}\n\n")
+			row.symbols[i] = "chdu_" + name
+		}
+		measurements = append(measurements, row)
+	}
 	add := func(typ, ops string) {
 		for _, op := range strings.Fields(ops) {
 			rightTypes := []string{typ}
@@ -30,15 +41,7 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 				rightTypes = []string{"u8", "u16", "u32", "u64"}
 			}
 			for _, rhs := range rightTypes {
-				row := measurement{label: fmt.Sprintf("%s %s= %s", typ, op, rhs)}
-				for i, count := range []int{1, 1 + extra} {
-					name := fmt.Sprintf("work%d_%d", len(measurements), count)
-					fmt.Fprintf(&source, "fn %s(v: mut %s, w: %s) {\n", name, typ, rhs)
-					source.WriteString(strings.Repeat("    v "+op+"= w\n", count))
-					source.WriteString("}\n\n")
-					row.symbols[i] = "chdu_" + name
-				}
-				measurements = append(measurements, row)
+				addRow(fmt.Sprintf("%s %s= %s", typ, op, rhs), "v: mut "+typ+", w: "+rhs, "v "+op+"= w")
 			}
 		}
 	}
@@ -56,6 +59,18 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 			add(fmt.Sprint(typ, "x", w), "+ - * /")
 		}
 		add(fmt.Sprint("boolx", w), "& |")
+	}
+	source.WriteString("struct Row {\n    tag: u8\n    lanes: i32x8\n}\n\n")
+	for _, place := range []struct{ name, typ, target string }{
+		{"array", "[8]i32x8", "v[i]"},
+		{"slice", "[]i32x8", "v[i]"},
+		{"column", "soa []Row", "v[i].lanes"},
+		{"pool", "Pool[i32x8]", "v.rows[i]"},
+		{"map", "Map[u8, i32x8]", "v.values[i]"},
+	} {
+		for _, op := range []struct{ text, rhs string }{{"+=", "i32x8"}, {"-=", "i32x8"}, {">>=", "u8"}} {
+			addRow(place.name+" "+op.text+" "+op.rhs, "v: mut "+place.typ+", i: u8, w: "+op.rhs, place.target+" "+op.text+" w")
+		}
 	}
 	code, frames := translateStackSource(t, source.String()+"fn main() {}\n")
 	for i := range measurements {
@@ -101,7 +116,8 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 					continue
 				}
 				growth, budget := b.total-a.total, row.limits[1]-row.limits[0]
-				t.Logf("%s: %g / %g bytes per statement", row.label, float64(growth)/extra, float64(budget)/extra)
+				t.Logf("%s: frame %d → %d, limit %d → %d (%g / %g bytes per statement)",
+					row.label, a.total, b.total, row.limits[0], row.limits[1], float64(growth)/extra, float64(budget)/extra)
 				if growth > budget || a.total > row.limits[0] || b.total > row.limits[1] {
 					t.Errorf("%s: frame %d → %d, limit %d → %d", row.label, a.total, b.total, row.limits[0], row.limits[1])
 				}

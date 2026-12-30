@@ -505,13 +505,11 @@ func (g *generator) compoundSlot(t check.Type, role string) string {
 
 func (g *generator) compoundCode(op lexer.Token, t, right check.Type, place cPlace, b string) string {
 	at := op.Position
-	shift := op.Kind == "<<" || op.Kind == ">>"
-	checkedLanes := g.checkedLaneArithmetic(op, t)
-	if !shift && !checkedLanes {
+	if op.Kind != "<<" && op.Kind != ">>" {
 		a := g.storage(at, t, place.load())
 		return g.binaryCode(op, t, right, a, b)
 	}
-	if shift && t.Kind() != check.LaneKind && g.body.Checks(at) == 0 {
+	if g.body.Checks(at) == 0 {
 		// This also covers shifts in independent column loop functions,
 		// which allow no checks and have no shared storage declarations.
 		return g.scalarShift(t.Underlying(), place.load(), b, op.Kind == ">>")
@@ -521,10 +519,6 @@ func (g *generator) compoundCode(op lexer.Token, t, right check.Type, place cPla
 	// evaluation. Keep the target untouched until all checks pass.
 	a := g.compoundSlot(t.Underlying(), "value")
 	g.emit(at, "%s", cLvalue(a).store(place.load()))
-	if checkedLanes {
-		g.laneGroupsInto(at, t, t, string(op.Kind), a, b, "", true, a)
-		return a
-	}
 	result := a
 	if op.Kind == "<<" && g.body.Checks(at)&check.OverflowCheck != 0 {
 		result = g.compoundSlot(t.Underlying(), "result")
@@ -588,24 +582,14 @@ func (g *generator) shiftCode(t check.Type, at lexer.Position, a, b string, righ
 	t = t.Underlying()
 	checks := g.body.Checks(at)
 	if t.Kind() == check.LaneKind {
-		amount := "(uint64_t)" + b
-		if result == "" {
-			amount = g.temp()
-			g.emit(at, "uint64_t %s = (uint64_t)%s;", amount, b)
-			b = amount
-		}
-		if checks&check.ShiftCheck != 0 {
-			g.guard(fmt.Sprintf("%s >= %d", amount, t.Elem().Bits()), "R0103", at, "shift amount out of range")
-		}
+		amount := g.temp()
+		g.emit(at, "uint64_t %s = (uint64_t)%s;", amount, b)
+		g.guardLaneShift(at, t, amount)
 		op := "<<"
 		if right {
 			op = ">>"
 		}
-		if result == "" {
-			return g.laneGroups(at, t, t, op, a, b, "", false)
-		}
-		g.laneGroupsInto(at, t, t, op, a, b, "", false, result)
-		return result
+		return g.laneGroups(at, t, t, op, a, amount, "", false)
 	}
 	if checks&check.ShiftCheck != 0 {
 		g.guard(fmt.Sprintf("%s >= %d", b, t.Bits()), "R0103", at, "shift amount out of range")

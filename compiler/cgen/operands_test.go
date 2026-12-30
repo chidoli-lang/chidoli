@@ -56,3 +56,40 @@ func TestCConstantOperandStorage(t *testing.T) {
 		}
 	}
 }
+
+// Rules 28.2, 28.6 and 36.1. Keep the accumulator in its own storage
+// and check all groups before either group writes back.
+func TestCLaneCompoundAccumulator(t *testing.T) {
+	for _, op := range []string{"+=", "-="} {
+		t.Run(op, func(t *testing.T) {
+			source := `fn accumulate(p: ref []i32x8) -> i32 {
+    var s: i32x8 = zeroed()
+    for i in 0..p.len {
+        s ` + op + ` p[i]
+    }
+    return s[0]
+}
+
+fn main() {}
+`
+			var out strings.Builder
+			_, diagnostic, err := Translate(parse(t, source), "accumulate.chi", false, &out)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			code := out.String()
+			firstLoad := strings.Index(code, ", &chdu_s.e[0], 16);")
+			lastLoad := strings.Index(code, ", &chdu_s.e[4], 16);")
+			guard := strings.Index(code, ` != 0) chd_stop("R0101",`)
+			firstStore := strings.Index(code, "__builtin_memcpy(&chdu_s.e[0],")
+			lastStore := strings.Index(code, "__builtin_memcpy(&chdu_s.e[4],")
+			if firstLoad < 0 || firstLoad >= lastLoad || lastLoad >= guard || guard >= firstStore || firstStore >= lastStore {
+				t.Fatal("expected both accumulator groups to load directly before the overflow guard and store directly after it")
+			}
+			if strings.Contains(code, " = chdu_s;") || strings.Count(code, "chdu_s = ") != 1 ||
+				strings.Contains(code, "chd_compound_") {
+				t.Fatal("unexpected whole-accumulator copy or shared compound assignment slot")
+			}
+		})
+	}
+}

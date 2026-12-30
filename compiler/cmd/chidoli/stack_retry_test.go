@@ -90,6 +90,7 @@ func TestStackRetryPrograms(t *testing.T) {
 			source.WriteString(strings.Repeat("            1,\n", tc.params))
 			source.WriteString("            2,\n        )\n    }\n}\n")
 			builds := [][]string{{"--no-cache"}}
+			// The sanitized shift case passes but takes about 45 seconds.
 			if tc.shifts == 0 {
 				builds = append(builds, []string{"--sanitize", "--no-cache"})
 			}
