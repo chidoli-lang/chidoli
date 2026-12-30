@@ -44,9 +44,13 @@ func TestLaneV050Operators(t *testing.T) {
 				fmt.Fprintf(&src, "fn main() {\n    var xs: [%d]%s = zeroed()\n    var ys: [%d]%s = zeroed()\n", width+1, elem, width+1, elem)
 				fmt.Fprintf(&src, "    for i in 0..%d {\n", width)
 				if elem == "u32" {
+					// Lanes 0 and 1 have the high bit on one side, lane 2 is equal.
 					src.WriteString("        xs[i + 1] = 100 + u32(i)\n        ys[i + 1] = 96 + 3 * u32(i)\n")
+					src.WriteString("        if i == 0 {\n            xs[i + 1] = 0x80000001\n        }\n")
+					src.WriteString("        if i == 1 {\n            ys[i + 1] = 0x80000010\n        }\n")
 				} else {
-					fmt.Fprintf(&src, "        xs[i + 1] = %s(2 * i - 9)\n        ys[i + 1] = %s(5 - i)\n", elem, elem)
+					// Smaller, equal in lane 2, then larger, at both widths.
+					fmt.Fprintf(&src, "        xs[i + 1] = %s(2 * i - 9)\n        ys[i + 1] = %s(-3 - i)\n", elem, elem)
 				}
 				fmt.Fprintf(&src, "    }\n    let a = load%d(xs, 1)\n    let b = load%d(ys, 1)\n    let amount: u64 = 2\n", width, width)
 				fmt.Fprintf(&src, "    let zeros: %s = zeroed()\n    let ones: %s = filled(%s(1))\n", name, name, elem)
@@ -96,7 +100,11 @@ func TestLaneV050Operators(t *testing.T) {
 				} else {
 					cases = append(cases, opCase{"a * b", "x * y", "*= b"},
 						opCase{"a / (b * b + ones)", "x / (y * y + 1.0)", "/= b * b + ones"},
-						opCase{"sqrt(a * a)", "sqrt(x * x)", ""})
+						opCase{"sqrt(a * a)", "sqrt(x * x)", ""},
+						opCase{"ones / -zeros", "1.0 / -(x - x)", ""},
+						opCase{"zeros / zeros == zeros / zeros", "false", ""},
+						opCase{"zeros / zeros != zeros / zeros", "true", ""},
+						opCase{"select(zeros / zeros >= a, a, b)", "y", ""})
 				}
 				for i, op := range cases {
 					fmt.Fprintf(&src, "    let r%d = %s\n", i, op.lanes)
