@@ -539,7 +539,7 @@ fn main() {}
 			t.Fatalf("translate: %v, %v", diagnostic, err)
 		}
 		for _, name := range loopFunctionNames(out.String(), "step") {
-			if _, ok := frames.Costs[name]; ok || frames.HelperFrames[name] || frames.Runtime[name] || frames.Inline[name] {
+			if _, ok := frames.Symbols[name]; ok || frames.Inline[name] {
 				t.Errorf("loop function %s appears in stack accounting", name)
 			}
 		}

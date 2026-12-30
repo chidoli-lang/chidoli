@@ -101,9 +101,9 @@ func TestRuntimeParts(t *testing.T) {
 			if !ok {
 				t.Fatal("missing generated main body")
 			}
-			wantBefore = append(wantBefore, "entry.c")
+			wantBefore = append(wantBefore, "begin_run.c")
 			if tc.name == "cursor bytes" {
-				wantBefore[len(wantBefore)-2], wantBefore[len(wantBefore)-1] = "entry.c", "bytes.c"
+				wantBefore[len(wantBefore)-2], wantBefore[len(wantBefore)-1] = "begin_run.c", "bytes.c"
 			}
 			gotBefore, gotAfter := runtimePartNames(before, lines), runtimePartNames(after, lines)
 			if !slices.Equal(gotBefore, wantBefore) || !slices.Equal(gotAfter, wantAfter) {
@@ -148,7 +148,7 @@ func TestRuntimeParts(t *testing.T) {
 			t.Fatalf("translate library: %v, %v", diagnostic, err)
 		}
 		parts := runtimePartNames(out.String(), lines)
-		for _, want := range []string{"library.c", "entry.c", "preamble.c", "abi.c"} {
+		for _, want := range []string{"library.c", "begin_run.c", "preamble.c", "abi.c"} {
 			if !slices.Contains(parts, want) {
 				t.Errorf("library lacks %s: %v", want, parts)
 			}
@@ -159,7 +159,7 @@ func TestRuntimeParts(t *testing.T) {
 			}
 		}
 		delete(files, "library.c")
-		delete(files, "entry.c")
+		delete(files, "begin_run.c")
 	})
 	if len(files) != 0 {
 		t.Errorf("runtime files missing from expectations: %v", slices.Sorted(maps.Keys(files)))
@@ -326,11 +326,11 @@ func TestRuntimeClockInline(t *testing.T) {
 func TestRuntimeSymbols(t *testing.T) {
 	checkSymbols := func(t *testing.T, part string, required ...string) {
 		t.Helper()
-		got := generator{runtimeSymbols: make(map[string]bool)}
+		got := generator{frames: make(map[string]Frame)}
 		got.collectRuntimeSymbols(part)
 		want := generator{
-			runtimeSymbols: make(map[string]bool),
-			runtimeMacros:  make(map[string]runtimeMacro),
+			frames:        make(map[string]Frame),
+			runtimeMacros: make(map[string]runtimeMacro),
 		}
 		// Scan with the original expressions, without the line prefilters.
 		var macro string
@@ -352,17 +352,17 @@ func TestRuntimeSymbols(t *testing.T) {
 			} else if call := runtimeMacroCall.FindStringSubmatch(line); call != nil {
 				want.runtimeMacroSymbols(call[1], strings.Split(call[2], ","))
 			} else if match := runtimeFunction.FindStringSubmatch(line); match != nil {
-				want.runtimeSymbols[match[1]] = true
+				want.frames[match[1]] = Frame{Kind: FrameRuntime}
 			}
 		}
-		if !reflect.DeepEqual(got.runtimeSymbols, want.runtimeSymbols) {
-			t.Errorf("runtime symbols = %v, want %v", got.runtimeSymbols, want.runtimeSymbols)
+		if !reflect.DeepEqual(got.frames, want.frames) {
+			t.Errorf("runtime symbols = %v, want %v", got.frames, want.frames)
 		}
 		if !reflect.DeepEqual(got.runtimeMacros, want.runtimeMacros) {
 			t.Errorf("runtime macros = %v, want %v", got.runtimeMacros, want.runtimeMacros)
 		}
 		for _, name := range required {
-			if !got.runtimeSymbols[name] {
+			if got.frames[name].Kind != FrameRuntime {
 				t.Errorf("runtime symbol %s is missing", name)
 			}
 		}
@@ -429,11 +429,11 @@ fn main() {}
 		t.Fatalf("translate: %v, %v", d, err)
 	}
 	const cost = 256 + 2*16 + 2*32 + 3*(2*16+8)
-	if got := frames.Costs["chdu_keep"]; got != cost {
+	if got := frames.Symbols["chdu_keep"].Limit / 4; got != cost {
 		t.Fatalf("frame = %d, want %d", got, cost)
 	}
 	for _, name := range []string{"chd_alloc_saves", "chd_save", "chd_restore", "chd_save_world", "chd_world_data", "chd_next_low"} {
-		if !frames.Runtime[name] {
+		if frames.Symbols[name].Kind != FrameRuntime {
 			t.Errorf("unregistered runtime symbol %s", name)
 		}
 	}

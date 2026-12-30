@@ -194,7 +194,7 @@ fn value%[1]d() -> %[2]s {
 				if !u.exact || u.err != nil {
 					t.Errorf("%s (%d repeats): exact=%t, %v", row.name, row.repeats, u.exact, u.err)
 				} else {
-					t.Logf("%s (%d repeats): %d / %d", row.name, row.repeats, u.total, 4*frames.Costs[symbol])
+					t.Logf("%s (%d repeats): %d / %d", row.name, row.repeats, u.total, frames.Symbols[symbol].Limit)
 				}
 			}
 		})

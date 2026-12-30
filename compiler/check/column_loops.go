@@ -39,9 +39,8 @@ type columnRange struct {
 	listNames map[*local]*ast.Name
 }
 
-// A nil entry excludes the list even if its first read follows the borrow.
 // Only the innermost range matters since an enclosing loop cannot be doubled.
-func (r *columnRange) listUse(x *local, node ast.Expr, mutable bool) {
+func (r *columnRange) listUse(x *local, node ast.Expr) {
 	if r == nil || r.nested || x == nil || !x.name.Position.Before(r.loop.Position()) {
 		return
 	}
@@ -52,9 +51,7 @@ func (r *columnRange) listUse(x *local, node ast.Expr, mutable bool) {
 	if r.listNames == nil {
 		r.listNames = make(map[*local]*ast.Name)
 	}
-	if mutable {
-		r.listNames[x] = nil
-	} else if _, seen := r.listNames[x]; !seen {
+	if r.listNames[x] == nil {
 		r.lists = append(r.lists, x)
 		r.listNames[x] = name
 	}
@@ -136,7 +133,7 @@ type provedColumnLoop struct {
 	values int
 }
 
-func (c *checker) finishColumnRange(r *columnRange) {
+func (c *checker) finishColumnRange(r *columnRange, beforeBody int) {
 	if r == nil || r.nested || len(r.indices) == 0 {
 		return
 	}
@@ -154,8 +151,8 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	}
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
 	for _, x := range r.lists {
-		if name := r.listNames[x]; name != nil {
-			plan.Lists = append(plan.Lists, name)
+		if x.lastMutUse <= beforeBody {
+			plan.Lists = append(plan.Lists, r.listNames[x])
 		}
 	}
 	checked := false

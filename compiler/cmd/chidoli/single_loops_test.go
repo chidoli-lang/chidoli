@@ -270,7 +270,7 @@ func TestThirdAttemptFrames(t *testing.T) {
 			usage, frames := thirdAttemptUsage(t, source.String(), len(names), target)
 			for i, name := range names {
 				symbol := fmt.Sprintf("chdu_work%d", i)
-				u, limit := usage[symbol], 4*frames.Costs[symbol]
+				u, limit := usage[symbol], frames.Symbols[symbol].Limit
 				if !u.exact || u.err != nil {
 					t.Errorf("%s: exact=%t, %v", name, u.exact, u.err)
 				} else {
