@@ -73,6 +73,9 @@ sections 14.7 and 14.9 not replicated in C:
   standard-error stop lines (the timed one with one `write` of a constant, without retrying after
   `EINTR` or a short write; the number in the untimed R0503 differs for a pool
   over 1 GiB), and keeps each body `noinline` (35.10).
+  In `calls_rare`, its UTF-8 check follows the library's: it loads 8 bytes at a
+  time to step past ASCII groups, jumps to the first byte with a high bit to
+  decode one multi-byte character, and tries 8 bytes again.
   In `calls_rare` it also tests the slots and rows of the pool in one step and writes
   the world in place; Chidoli makes two tests and builds it from temporaries (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

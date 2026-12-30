@@ -9,7 +9,9 @@ division/remainder, and bounds checks), and `_unchecked.c` (hand-written C
 without checks). Inputs depend on a runtime `bias` derived from the monotonic
 clock so the optimizer cannot precompute the work. Each program runs 50
 warm-up frames and 1,000 measured frames, and prints each frame's nanoseconds
-and a checksum of every element outside the timed region.
+and a checksum of every element outside the timed region. Timed runs send
+standard error to `/dev/null`, and a run that fails is repeated once with
+standard error captured for the error message.
 
 The first four workloads (`particles_aos`, `particles_soa`, `integers`,
 `collision`) are kept from v0.0.1 and use the stack only. `slices` measures
@@ -95,7 +97,9 @@ handles. Checksums from before v0.0.7's codebase review differ for this reason,
 and the figures of `large_structs` and against checked C cannot be compared
 with earlier ones. On x86-64, figures of `particles_lanes` against checked C
 cannot be compared across the v0.1.0 length-0 guard change, which changed its
-inlining there.
+inlining there. Figures of `calls_rare` cannot be compared with those from
+before v0.5.0, when its checked-C UTF-8 scan switched to 8-byte steps and timed
+runs sent standard error to `/dev/null` instead of a pipe.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,

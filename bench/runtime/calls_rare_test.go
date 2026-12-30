@@ -284,22 +284,43 @@ int main(void) {
     if (calls_rare_text(NULL, 0, 42, &out) != 0 || out != 42) return 50;
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 7, &out) != 0) return 51;
 
-    /* UTF-8 8-byte ASCII steps: lengths < 8 (heap-sized for ASan), each byte
-       lane of an 8-byte word, multi-byte characters across an 8-byte border,
-       and bad bytes at the end after initial and resumed 8-byte groups. */
-    uint8_t *tiny = malloc(3);
-    if (!tiny) return 2;
-    memcpy(tiny, "abc", 3);
-    if (calls_rare_text(tiny, 3, 5, &out) != 0 || out != expect_text_hash(tiny, 3, 5)) return 92;
-    tiny[2] = 0xC3u;
-    if (calls_rare_text(tiny, 3, 5, &out) != -5) return 93;
-    free(tiny);
+    /* UTF-8 8-byte ASCII steps: heap-sized texts of every length 1..17 (valid
+       and with a bad last byte, so ASan checks exact bounds), each byte lane
+       of an 8-byte word, and multi-byte characters across an 8-byte border. */
+    for (int64_t len = 1; len <= 17; len++) {
+        uint8_t *buf = malloc((size_t)len);
+        if (!buf) return 2;
+        for (int64_t k = 0; k < len; k++) {
+            buf[k] = (k == len - 1) ? 0x7Fu : (uint8_t)('a' + (k % 26));
+        }
+        if (calls_rare_text(buf, len, len, &out) != 0 || out != expect_text_hash(buf, len, len)) {
+            free(buf);
+            return 92;
+        }
+        buf[len - 1] = 0x80u;
+        if (calls_rare_text(buf, len, 0, &out) != -5) {
+            free(buf);
+            return 93;
+        }
+        buf[len - 1] = 0xC3u;
+        if (calls_rare_text(buf, len, 0, &out) != -5) {
+            free(buf);
+            return 103;
+        }
+        free(buf);
+    }
 
     for (int pos = 0; pos < 8; pos++) {
         uint8_t lane_bad[8];
         memset(lane_bad, 'a', sizeof(lane_bad));
         lane_bad[pos] = 0x80u;
         if (calls_rare_text(lane_bad, 8, 0, &out) != -5) return 94;
+
+        uint8_t lane_ok[9];
+        memset(lane_ok, 'a', sizeof(lane_ok));
+        lane_ok[pos] = 0xC3u;
+        lane_ok[pos + 1] = 0xA9u;
+        if (calls_rare_text(lane_ok, 9, pos, &out) != 0 || out != expect_text_hash(lane_ok, 9, pos)) return 104;
     }
 
     const uint8_t cross_ok_2[] = "1234567\xc3\xa9" "123456789";
@@ -322,16 +343,10 @@ int main(void) {
     if (calls_rare_text(cross_ok_4c, n4c, 3, &out) != 0 || out != expect_text_hash(cross_ok_4c, n4c, 3)) return 100;
 
     const uint8_t cross_bad_cont[] = "1234567\xc3" "a12345678";
-    const uint8_t cross_bad_trunc[] = "1234567\xc3";
-    const uint8_t tail_bad_cont[] = "1234567812345678\x80";
     const uint8_t tail_bad_trunc[] = "1234567812345678\xe2\x82";
-    const uint8_t resumed_tail_bad[] = "caf\xc3\xa9" "1234567812345678\xc3";
     const uint8_t resumed_group_bad[] = "caf\xc3\xa9" "123123456781234567\xc3";
     if (calls_rare_text(cross_bad_cont, (int64_t)(sizeof(cross_bad_cont) - 1), 0, &out) != -5) return 102;
-    if (calls_rare_text(cross_bad_trunc, (int64_t)(sizeof(cross_bad_trunc) - 1), 0, &out) != -5) return 103;
-    if (calls_rare_text(tail_bad_cont, (int64_t)(sizeof(tail_bad_cont) - 1), 0, &out) != -5) return 104;
     if (calls_rare_text(tail_bad_trunc, (int64_t)(sizeof(tail_bad_trunc) - 1), 0, &out) != -5) return 105;
-    if (calls_rare_text(resumed_tail_bad, (int64_t)(sizeof(resumed_tail_bad) - 1), 0, &out) != -5) return 106;
     if (calls_rare_text(resumed_group_bad, (int64_t)(sizeof(resumed_group_bad) - 1), 0, &out) != -5) return 107;
 
     /* 5. calls_rare_wide checks: -4, -3, -6, and valid call (>6 words). */
