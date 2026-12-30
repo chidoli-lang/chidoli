@@ -58,7 +58,8 @@ via `u32x8` mask and `select` (2,400 sprites/frame, positions depending on
 checked `u32x8` `+` that stops on overflow (4 passes/frame), (4) computing a
 wrapping `u32x8` checksum in the manner of FNV-1a, one pixel per step in each
 lane (3 passes/frame), and (5) computing `f64x4`
-mean and spread (1 pass/frame). Row width (259), sprite width (19), and row
+mean and spread (1 pass/frame). Before each pass of (3) and (4) one pixel is
+changed, so that no pass can be left out. Row width (259), sprite width (19), and row
 count (1,025) are not multiples of 8 or 4, so every part runs a scalar rest.
 The per-frame repetitions (2,400, 5, 4, 3, 1) balance the five parts so each
 takes roughly 14%–26% (at least a tenth) of Chidoli's frame time (~0.5 ms on
