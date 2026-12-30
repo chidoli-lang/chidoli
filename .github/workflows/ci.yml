@@ -98,7 +98,9 @@ jobs:
           # go test passes when that leaves nothing, so this looks first.
           only=. skip='^$'
           run_part() {
-            chosen=$(grep -E "$only" <<< "$names" | grep -vE "$skip")
+            # Two steps, since the status of the first grep in a pipe is lost.
+            chosen=$(grep -E "$only" <<< "$names")
+            chosen=$(grep -vE "$skip" <<< "$chosen")
             echo "$(wc -l <<< "$chosen") of $(wc -l <<< "$names") tests"
             go test -run "$only" -skip "$skip" "$1"
           }
@@ -131,7 +133,7 @@ jobs:
             conformance | stops)
               only=$CONFORMANCE count=2
               [ "$PART" = conformance ] || { only=$STOPS count=1; }
-              # If the tests get other names, "tests" runs them again and
+              # If the tests get other names, another part runs them again and
               # this part fails instead of passing with nothing to run.
               listed=$(go test -list "$only" ./tests)
               names=$(grep '^Test' <<< "$listed")
