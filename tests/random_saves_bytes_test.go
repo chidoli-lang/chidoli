@@ -94,7 +94,7 @@ var sbCovNames = [sbCovCount]string{
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
 	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
-	lanesTypes[0].name, lanesTypes[1].name, lanesTypes[0].mask, lanesTypes[1].mask,
+	"f32x4", "f32x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
 	"read_oob_pos", "read_changed_valid",
@@ -568,10 +568,13 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		}
 		return sbVal{typ: t, expr: fmt.Sprintf("%s{%s}", t.name, strings.Join(parts, ", ")), bytes: bs}
 	case sbTyLanes:
-		if t.bits == lanesTypes[0].lanes {
+		switch t.name {
+		case "f32x4":
 			g.cov[sbCovF32x4]++
-		} else {
+		case "f32x8":
 			g.cov[sbCovF32x8]++
+		default:
+			panic(fmt.Sprintf("no values or coverage for lanes type %q", t.name))
 		}
 		f32 := sbType{kind: sbTyFloat, name: "f32", bits: 32}
 		elems := make([]string, t.bits)
@@ -589,10 +592,13 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		loadFn := fmt.Sprintf("load%d", t.bits)
 		return sbVal{typ: t, expr: fmt.Sprintf("%s([%s], 0)", loadFn, strings.Join(elems, ", ")), bytes: bs}
 	case sbTyMask:
-		if t.bits == lanesTypes[0].lanes {
+		switch t.name {
+		case "boolx4":
 			g.cov[sbCovBoolx4]++
-		} else {
+		case "boolx8":
 			g.cov[sbCovBoolx8]++
+		default:
+			panic(fmt.Sprintf("no values or coverage for mask type %q", t.name))
 		}
 		elems := make([]string, t.bits)
 		bs := make([]byte, t.bits)

@@ -30,6 +30,15 @@ var lanesTypes = []lanesTypeInfo{
 	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
 }
 
+func lanesTypeNamed(name string) lanesTypeInfo {
+	for _, lt := range lanesTypes {
+		if lt.name == name {
+			return lt
+		}
+	}
+	panic(fmt.Sprintf("unknown lanes type %q", name))
+}
+
 func lanesTypeForMask(maskName string) lanesTypeInfo {
 	for _, lt := range lanesTypes {
 		if lt.mask == maskName {

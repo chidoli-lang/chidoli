@@ -3106,8 +3106,8 @@ func (g *structGen) emitLanesHelper() {
 	if g.rng.chance(1, 2) {
 		maVal = "true"
 	}
-	l4 := lanesTypes[0]
-	l8 := lanesTypes[1]
+	l4 := lanesTypeNamed("f32x4")
+	l8 := lanesTypeNamed("f32x8")
 	op8a := arithOps[g.rng.intn(3)]
 	op8b := arithOps[g.rng.intn(3)]
 	off4 := g.rng.intn(l8.lanes - l4.lanes + 1)
