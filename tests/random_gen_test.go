@@ -3106,34 +3106,36 @@ func (g *structGen) emitLanesHelper() {
 	if g.rng.chance(1, 2) {
 		maVal = "true"
 	}
+	l4 := lanesTypes[0]
+	l8 := lanesTypes[1]
 	op8a := arithOps[g.rng.intn(3)]
 	op8b := arithOps[g.rng.intn(3)]
-	off4 := g.rng.intn(5)
-	idx4 := g.rng.intn(4)
-	idx8 := g.rng.intn(8)
+	off4 := g.rng.intn(l8.lanes - l4.lanes + 1)
+	idx4 := g.rng.intn(l4.lanes)
+	idx8 := g.rng.intn(l8.lanes)
 
 	g.wf("@noalloc\n")
 	if g.withExport {
-		g.wf("export \"chi_lanes_step\" fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+		g.wf("export \"chi_lanes_step\" fn lanes_step(xs: mut []%s, ys: ref []%s, scale: %s) -> i64 {\n", l4.elem, l4.elem, l4.elem)
 	} else {
-		g.wf("fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+		g.wf("fn lanes_step(xs: mut []%s, ys: ref []%s, scale: %s) -> i64 {\n", l4.elem, l4.elem, l4.elem)
 	}
-	g.wf("    let a4: f32x4 = load4(xs, %d)\n", off4)
-	g.wf("    let b4: f32x4 = load4(ys, %d)\n", off4)
-	g.wf("    let s4: f32x4 = filled(scale)\n")
-	g.wf("    let z4: f32x4 = zeroed()\n")
-	g.wf("    var r4: f32x4 = (a4 %s s4) %s b4\n", op1, op2)
+	g.wf("    let a4: %s = load%d(xs, %d)\n", l4.name, l4.lanes, off4)
+	g.wf("    let b4: %s = load%d(ys, %d)\n", l4.name, l4.lanes, off4)
+	g.wf("    let s4: %s = filled(scale)\n", l4.name)
+	g.wf("    let z4: %s = zeroed()\n", l4.name)
+	g.wf("    var r4: %s = (a4 %s s4) %s b4\n", l4.name, op1, op2)
 	g.wf("    r4 %s filled(%s)\n", aOp, aVal)
-	g.wf("    let m4: boolx4 = r4 %s b4\n", cmp1)
-	g.wf("    let n4: boolx4 = (a4 %s z4) %s ~m4\n", cmp2, mOp1)
-	g.wf("    let c4: f32x4 = select(m4 %s n4, sqrt(select(r4 > z4, r4, -r4)), b4)\n", mOp2)
-	g.wf("    store4(mut xs, %d, c4)\n", off4)
-	g.wf("    let a8: f32x8 = load8(xs, 0)\n")
-	g.wf("    let b8: f32x8 = load8(ys, 0)\n")
-	g.wf("    var m8: boolx8 = a8 %s b8\n", cmp3)
+	g.wf("    let m4: %s = r4 %s b4\n", l4.mask, cmp1)
+	g.wf("    let n4: %s = (a4 %s z4) %s ~m4\n", l4.mask, cmp2, mOp1)
+	g.wf("    let c4: %s = select(m4 %s n4, sqrt(select(r4 > z4, r4, -r4)), b4)\n", l4.name, mOp2)
+	g.wf("    store%d(mut xs, %d, c4)\n", l4.lanes, off4)
+	g.wf("    let a8: %s = load%d(xs, 0)\n", l8.name, l8.lanes)
+	g.wf("    let b8: %s = load%d(ys, 0)\n", l8.name, l8.lanes)
+	g.wf("    var m8: %s = a8 %s b8\n", l8.mask, cmp3)
 	g.wf("    m8 %s filled(%s)\n", maOp, maVal)
-	g.wf("    let c8: f32x8 = select(m8, a8 %s b8, a8 %s b8)\n", op8a, op8b)
-	g.wf("    store8(mut xs, 0, c8)\n")
+	g.wf("    let c8: %s = select(m8, a8 %s b8, a8 %s b8)\n", l8.name, op8a, op8b)
+	g.wf("    store%d(mut xs, 0, c8)\n", l8.lanes)
 	g.wf("    print(any_of(m4))\n")
 	g.wf("    print(all_of(m8))\n")
 	g.wf("    print(c4[%d])\n", idx4)

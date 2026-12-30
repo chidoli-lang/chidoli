@@ -94,7 +94,7 @@ var sbCovNames = [sbCovCount]string{
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
 	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
-	"f32x4", "f32x8", "boolx4", "boolx8",
+	lanesTypes[0].name, lanesTypes[1].name, lanesTypes[0].mask, lanesTypes[1].mask,
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
 	"read_oob_pos", "read_changed_valid",
@@ -568,7 +568,7 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		}
 		return sbVal{typ: t, expr: fmt.Sprintf("%s{%s}", t.name, strings.Join(parts, ", ")), bytes: bs}
 	case sbTyLanes:
-		if t.bits == 4 {
+		if t.bits == lanesTypes[0].lanes {
 			g.cov[sbCovF32x4]++
 		} else {
 			g.cov[sbCovF32x8]++
@@ -586,13 +586,10 @@ func (g *sbGen) genVal(t sbType) sbVal {
 			elems[i] = v.expr
 			bs = append(bs, v.bytes...)
 		}
-		loadFn := "load4"
-		if t.bits == 8 {
-			loadFn = "load8"
-		}
+		loadFn := fmt.Sprintf("load%d", t.bits)
 		return sbVal{typ: t, expr: fmt.Sprintf("%s([%s], 0)", loadFn, strings.Join(elems, ", ")), bytes: bs}
 	case sbTyMask:
-		if t.bits == 4 {
+		if t.bits == lanesTypes[0].lanes {
 			g.cov[sbCovBoolx4]++
 		} else {
 			g.cov[sbCovBoolx8]++
@@ -608,10 +605,8 @@ func (g *sbGen) genVal(t sbType) sbVal {
 				bs[i] = 0
 			}
 		}
-		loadFn, half := "load4", "half4"
-		if t.bits == 8 {
-			loadFn, half = "load8", "half8"
-		}
+		loadFn := fmt.Sprintf("load%d", t.bits)
+		half := fmt.Sprintf("half%d", t.bits)
 		return sbVal{typ: t, expr: fmt.Sprintf("%s([%s], 0) > %s", loadFn, strings.Join(elems, ", "), half), bytes: bs}
 	case sbTyStruct:
 		g.cov[sbCovStruct]++
@@ -917,13 +912,11 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		{kind: sbTyVec, name: "Vec3", bits: 3},
 		{kind: sbTyVec, name: "Vec4", bits: 4},
 	}
-	allLanes := []sbType{
-		{kind: sbTyLanes, name: "f32x4", bits: 4},
-		{kind: sbTyLanes, name: "f32x8", bits: 8},
-	}
-	allMasks := []sbType{
-		{kind: sbTyMask, name: "boolx4", bits: 4},
-		{kind: sbTyMask, name: "boolx8", bits: 8},
+	allLanes := make([]sbType, len(lanesTypes))
+	allMasks := make([]sbType, len(lanesTypes))
+	for i, lt := range lanesTypes {
+		allLanes[i] = sbType{kind: sbTyLanes, name: lt.name, bits: lt.lanes}
+		allMasks[i] = sbType{kind: sbTyMask, name: lt.mask, bits: lt.lanes}
 	}
 	distincts := []sbType{dIntT, dFloatT, dBoolT}
 
@@ -1004,8 +997,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"let nan64: f64 = z64 / z64",
 		"let neg_nan64: f64 = -(z64 / z64)",
 		"let nz64: f64 = -0.0",
-		"let half4: f32x4 = filled(0.5)",
-		"let half8: f32x8 = filled(0.5)",
+	}
+	for _, lt := range lanesTypes {
+		lines = append(lines, fmt.Sprintf("let half%d: %s = filled(0.5)", lt.lanes, lt.name))
 	}
 	listCap := len(allBytes)
 	lines = append(lines,
@@ -1048,14 +1042,14 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 			lines = append(lines, "        print(val.ready)")
 			g.emitLine(strconv.FormatBool(v.bytes[len(v.bytes)-1] == 1))
 		case v.typ.kind == sbTyMask:
-			width := v.typ.bits
+			lt := lanesTypeForMask(v.typ.name)
 			lines = append(lines,
-				fmt.Sprintf("        let yes: f32x%d = filled(1.0)", width),
-				fmt.Sprintf("        let no: f32x%d = filled(2.0)", width),
-				fmt.Sprintf("        var picked: [%d]f32 = zeroed()", width),
-				fmt.Sprintf("        store%d(mut picked, 0, select(val, yes, no))", width),
+				fmt.Sprintf("        let yes: %s = filled(1.0)", lt.name),
+				fmt.Sprintf("        let no: %s = filled(2.0)", lt.name),
+				fmt.Sprintf("        var picked: [%d]%s = zeroed()", lt.lanes, lt.elem),
+				fmt.Sprintf("        store%d(mut picked, 0, select(val, yes, no))", lt.lanes),
 				"        for lane in 0..picked.len {",
-				"            print(picked[lane] == f32(1.0))",
+				fmt.Sprintf("            print(picked[lane] == %s(1.0))", lt.elem),
 				"        }",
 			)
 			for _, b := range v.bytes {
