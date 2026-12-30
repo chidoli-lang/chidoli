@@ -527,10 +527,10 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	structVariety.logAndCheck(t, "structured", programVarietyDemand{
 		wantProgs:      sampleN/2 - (sampleN+7)/8,
-		minAvgStmts:    250,
+		minAvgStmts:    600,
 		minStmtSpread:  150,
 		minFuncs:       6,
-		minAvgFuncs:    12,
+		minAvgFuncs:    25,
 		requireFnRange: true,
 		minStructs:     1,
 		minMaxStructs:  3,
@@ -743,7 +743,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		t.Fatalf("spawned %d stop_share subtests, want %d", spawned, sampleN)
 	}
 	if int(subtestsRan.Load()) < sampleN {
-		t.Logf("skipping whole-run stop_share demands (%d/%d subtests selected by -run)", subtestsRan.Load(), sampleN)
+		t.Logf("skipping whole-run stop_share demands (%d/%d subtests selected by -run or -skip)", subtestsRan.Load(), sampleN)
 		return
 	}
 	share := float64(stops.Load()) / float64(sampleN)
@@ -2906,8 +2906,11 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		"lanes_caught_load8_r0201":   0,
 		"lanes_caught_store4_r0201":  0,
 		"lanes_caught_store8_r0201":  0,
-		"lanes_competing_r0201_wins": 0,
-		"lanes_competing_arith_wins": 0,
+		"lanes_competing_s0_r0201":   0,
+		"lanes_competing_s1_r0101":   0,
+		"lanes_competing_s2_r0201":   0,
+		"lanes_competing_s3_r0103":   0,
+		"lanes_competing_s4_r0101":   0,
 		"lanes_select_untaken_r0101": 0,
 		"lanes_reduce_vs_scalar_f32": 0,
 		"lanes_reduce_vs_scalar_f64": 0,
@@ -2960,12 +2963,18 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				counts["lanes_caught_store8_r0201"]++
 			case line == "LSEL_OVF:101":
 				counts["lanes_select_untaken_r0101"]++
+			case line == "LCOMP:0:201":
+				counts["lanes_competing_s0_r0201"]++
+			case line == "LCOMP:1:101":
+				counts["lanes_competing_s1_r0101"]++
+			case line == "LCOMP:2:201":
+				counts["lanes_competing_s2_r0201"]++
+			case line == "LCOMP:3:103":
+				counts["lanes_competing_s3_r0103"]++
+			case line == "LCOMP:4:101":
+				counts["lanes_competing_s4_r0101"]++
 			case strings.HasPrefix(line, "LCOMP:"):
-				if strings.HasSuffix(line, ":201") {
-					counts["lanes_competing_r0201_wins"]++
-				} else if strings.HasSuffix(line, ":101") || strings.HasSuffix(line, ":103") {
-					counts["lanes_competing_arith_wins"]++
-				}
+				t.Fatalf("unexpected LCOMP marker %q", line)
 			case strings.HasPrefix(line, "LRED_OK:"):
 				el := strings.TrimPrefix(line, "LRED_OK:")
 				counts["lanes_reduce_vs_scalar_"+el]++

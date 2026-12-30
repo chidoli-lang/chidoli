@@ -2024,7 +2024,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		t.Fatalf("spawned %d check_fmt_and_stops subtests, want %d", spawned, sampleN)
 	}
 	if int(subtestsRan.Load()) < sampleN {
-		t.Logf("skipping whole-run module stop demands (%d/%d subtests selected by -run)", subtestsRan.Load(), sampleN)
+		t.Logf("skipping whole-run module stop demands (%d/%d subtests selected by -run or -skip)", subtestsRan.Load(), sampleN)
 		return
 	}
 	if ran := mapRowWriteRan.Load(); ran < 80 {

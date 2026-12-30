@@ -343,8 +343,6 @@ func checkCLIErrorOrder(t *testing.T, runner testRunner) {
 	type progSetup struct {
 		name  string
 		files map[string]string
-		lex   string // expected 13.1 prefix for lexical error
-		typ   string // expected 13.1 prefix for type error
 	}
 	type cmdAction struct {
 		name string
@@ -388,12 +386,12 @@ func checkCLIErrorOrder(t *testing.T, runner testRunner) {
 	}
 
 	// 1. Checks of options, paths and same files found without creating any file
-	// and without reading other modules (12.2, 12.3, 12.8, 18.1, 23.14): exit 2
+	// and without reading other modules (12.2, 12.8, 18.1, 23.14): exit 2
 	// even if main.chi or an imported file has a lexical error.
 	preLexProgs := []progSetup{
-		{"valid", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreValid}, "", ""},
-		{"main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}, "error[E1005] main.chi:3:9:", ""},
-		{"imported_lex_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreLex}, "error[E1005] score.chi:1:13:", ""},
+		{"valid", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreValid}},
+		{"main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}},
+		{"imported_lex_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreLex}},
 	}
 	preLexActions := []cmdAction{
 		{"build_o_source", []string{"build", "main.chi", "-o", "main.chi", "--emit-c", "out.c"}},
@@ -403,8 +401,6 @@ func checkCLIErrorOrder(t *testing.T, runner testRunner) {
 		{"build_equal_outputs_existing", []string{"build", "main.chi", "-o", "keep_out", "--emit-c", "./keep_out"}},
 		{"build_o_link", []string{"build", "main.chi", "--link", "helper.c", "-o", "helper.c", "--emit-c", "out.c"}},
 		{"build_emit_c_link", []string{"build", "main.chi", "--link", "helper.c", "-o", "out_exe", "--emit-c", "helper.c"}},
-		{"build_o_dir", []string{"build", "main.chi", "-o", "existing_dir", "--emit-c", "out.c"}},
-		{"build_emit_c_dir", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", "existing_dir"}},
 		{"run_record_source", []string{"run", "main.chi", "--record", "main.chi"}},
 		{"run_record_link", []string{"run", "main.chi", "--link", "helper.c", "--record", "helper.c"}},
 		{"run_record_dir", []string{"run", "main.chi", "--record", "existing_dir"}},
@@ -413,6 +409,15 @@ func checkCLIErrorOrder(t *testing.T, runner testRunner) {
 		for _, a := range preLexActions {
 			runCase(t, "rule_23_14/before_lex/"+a.name+"/"+p.name, p.files, a.args, 2, "")
 		}
+	}
+	// Rule 12.3: -o or --emit-c naming an existing directory exits 2 without
+	// leaving the sibling output behind (23.14 does not order 12.3 before lexing).
+	buildDirActions := []cmdAction{
+		{"build_o_dir", []string{"build", "main.chi", "-o", "existing_dir", "--emit-c", "out.c"}},
+		{"build_emit_c_dir", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", "existing_dir"}},
+	}
+	for _, a := range buildDirActions {
+		runCase(t, "rule_12_3/dir_output/"+a.name+"/valid", preLexProgs[0].files, a.args, 2, "")
 	}
 
 	// 2. Build output in a directory that does not exist (12.2, 12.3, 23.14):
