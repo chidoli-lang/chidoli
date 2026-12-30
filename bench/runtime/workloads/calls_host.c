@@ -64,6 +64,15 @@ static void *bench_main(void *arg) {
         checksum = mix_hash(checksum, frame_sum);
     }
 
+    int64_t r0_end = 0;
+    int64_t r1_end = 0;
+    if (calls_read(w0, 0, &r0_end) != 0) stop_now();
+    if (calls_read(w1, 1, &r1_end) != 0) stop_now();
+    checksum = mix_hash(checksum, r0_end);
+    checksum = mix_hash(checksum, (int64_t)((uint64_t)r0_end >> 32));
+    checksum = mix_hash(checksum, r1_end);
+    checksum = mix_hash(checksum, (int64_t)((uint64_t)r1_end >> 32));
+
     int64_t d0 = 0;
     int64_t d1 = 0;
     if (calls_digest(w0, &d0) != 0) stop_now();

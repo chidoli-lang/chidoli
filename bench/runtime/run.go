@@ -155,6 +155,14 @@ func writeLibraryHeader(compilerBin, tmpDir, chiPath, headerName string) (string
 }
 
 func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
+	return buildLibraryBins(compilerBin, cc, tmpDir, w, true)
+}
+
+// buildLibraryBins writes the library header, compiles the host and all three
+// library implementations, and links them. When placed is true, it builds
+// numPlaces alignment-shifted binaries per implementation; when false, it
+// builds one unshifted binary per implementation (stored at index 0).
+func buildLibraryBins(compilerBin, cc, tmpDir string, w workloadSpec, placed bool) ([3][numPlaces]string, error) {
 	var bins [3][numPlaces]string
 
 	chiName := w.name + ".chi"
@@ -183,25 +191,39 @@ func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpe
 		return bins, err
 	}
 
-	hostAF, err := prepareAlignFiles(tmpDir, cc)
-	if err != nil {
-		return bins, err
-	}
-	libAF, err := prepareAlignFilesNamed(tmpDir, cc, "lib", libPadStartSymbol, libPadEndSymbol)
-	if err != nil {
-		return bins, err
+	nPlaces := 1
+	var hostAF, libAF alignFiles
+	if placed {
+		nPlaces = numPlaces
+		if hostAF, err = prepareAlignFiles(tmpDir, cc); err != nil {
+			return bins, err
+		}
+		if libAF, err = prepareAlignFilesNamed(tmpDir, cc, "lib", libPadStartSymbol, libPadEndSymbol); err != nil {
+			return bins, err
+		}
 	}
 
 	compileFlags := cCompileFlags()
 	var hostObjs [numPlaces]string
-	for p, shift := range placeShifts {
-		hostObj := filepath.Join(tmpDir, fmt.Sprintf("%s_host_p%d.o", w.name, shift))
-		args := append([]string{"-I", tmpDir, "-include", hostAF.padHeaders[p]}, compileFlags...)
+	for p := 0; p < nPlaces; p++ {
+		suffix := ""
+		if placed {
+			suffix = fmt.Sprintf("_p%d", placeShifts[p])
+		}
+		hostObj := filepath.Join(tmpDir, fmt.Sprintf("%s_host%s.o", w.name, suffix))
+		args := []string{"-I", tmpDir}
+		if placed {
+			args = append(args, "-include", hostAF.padHeaders[p])
+		}
+		args = append(args, compileFlags...)
 		args = append(args, "-c", hostPath, "-o", hostObj)
 		cmd := exec.Command(cc, args...)
 		cmd.Dir = tmpDir
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return bins, fmt.Errorf("compile %s (shift +%d): %v\n%s", w.hostFile, shift, err, out)
+			if placed {
+				return bins, fmt.Errorf("compile %s (shift +%d): %v\n%s", w.hostFile, placeShifts[p], err, out)
+			}
+			return bins, fmt.Errorf("compile %s: %v\n%s", w.hostFile, err, out)
 		}
 		hostObjs[p] = hostObj
 	}
@@ -227,29 +249,45 @@ func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpe
 				return bins, err
 			}
 		}
-		for p, shift := range placeShifts {
-			libObj := filepath.Join(tmpDir, fmt.Sprintf("%s_lib_p%d.o", f.outName, shift))
+		for p := 0; p < nPlaces; p++ {
+			suffix := ""
+			if placed {
+				suffix = fmt.Sprintf("_p%d", placeShifts[p])
+			}
+			libObj := filepath.Join(tmpDir, fmt.Sprintf("%s_lib%s.o", f.outName, suffix))
 			var cmd *exec.Cmd
 			if f.isC {
-				args := append([]string{"-I", tmpDir, "-include", libAF.padHeaders[p]}, compileFlags...)
+				args := []string{"-I", tmpDir}
+				if placed {
+					args = append(args, "-include", libAF.padHeaders[p])
+				}
+				args = append(args, compileFlags...)
 				args = append(args, "-c", srcPath, "-o", libObj)
 				cmd = exec.Command(cc, args...)
 			} else {
 				cmd = exec.Command(compilerBin, chidoliLibraryArgs(srcPath, libObj)...)
-				cmd.Env = withEnv(os.Environ(), "CC", libAF.ccWrappers[p])
+				if placed {
+					cmd.Env = withEnv(os.Environ(), "CC", libAF.ccWrappers[p])
+				}
 			}
 			cmd.Dir = tmpDir
 			if out, err := cmd.CombinedOutput(); err != nil {
-				return bins, fmt.Errorf("build %s (shift +%d): %v\n%s", f.srcName, shift, err, out)
+				if placed {
+					return bins, fmt.Errorf("build %s (shift +%d): %v\n%s", f.srcName, placeShifts[p], err, out)
+				}
+				return bins, fmt.Errorf("build %s: %v\n%s", f.srcName, err, out)
 			}
 
-			outPath := filepath.Join(tmpDir, fmt.Sprintf("%s_p%d", f.outName, shift))
+			outPath := filepath.Join(tmpDir, fmt.Sprintf("%s%s", f.outName, suffix))
 			linkArgs := append([]string{}, cFlags...)
 			linkArgs = append(linkArgs, "-o", outPath, hostObjs[p], libObj)
 			linkCmd := exec.Command(cc, linkArgs...)
 			linkCmd.Dir = tmpDir
 			if out, err := linkCmd.CombinedOutput(); err != nil {
-				return bins, fmt.Errorf("link %s (shift +%d): %v\n%s", f.outName, shift, err, out)
+				if placed {
+					return bins, fmt.Errorf("link %s (shift +%d): %v\n%s", f.outName, placeShifts[p], err, out)
+				}
+				return bins, fmt.Errorf("link %s: %v\n%s", f.outName, err, out)
 			}
 			bins[i][p] = outPath
 		}
