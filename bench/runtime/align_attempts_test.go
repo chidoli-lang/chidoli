@@ -2,56 +2,68 @@ package main
 
 import (
 	"debug/elf"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/bench/benchutil"
 )
 
-// The code of attempts stays at one place, so its check must still see a
-// pad that is missing or of the wrong size, and a function not aligned.
-func TestVerifyAlignedAttempts(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping real-build alignment test in -short mode")
-	}
-	repoRoot, err := benchutil.FindRepoRoot()
+// Code after an aligned function stays at one place in all four builds. That
+// is accepted only for functions named in the workload, only for Chidoli,
+// and only if every build has its own pad and every such function is aligned.
+func TestVerifyAligned(t *testing.T) {
+	dir := t.TempDir()
+	cc := benchutil.CCompiler()
+	align, err := prepareAlignFiles(dir, cc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpDir := t.TempDir()
-	compilerBin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeCommonHeader(tmpDir); err != nil {
-		t.Fatal(err)
-	}
-	specs, err := selectWorkloads("attempts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	small := specs[0]
-	small.count, small.warmup, small.measured = 8, 1, 1
-	bins, err := buildWorkload(compilerBin, benchutil.CCompiler(), tmpDir, small)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for v := range bins {
-		broken := bins
-		broken[v][1] = bins[v][0]
-		if err := verifyWorkloadShifts(broken, small); err == nil || !strings.Contains(err.Error(), versionNames[v]) {
-			t.Errorf("%s with +16 replaced by +0: %v", versionNames[v], err)
+	build := func(name, first, second string) (bins [numPlaces]string) {
+		src := filepath.Join(dir, name+".c")
+		code := "__attribute__((noinline, used)) " + first + " static int f(int x) { return x * 3 + 1; }\n" +
+			"__attribute__((noinline, used)) " + second + " static int g(int x) { return f(x) * 5; }\n" +
+			"__attribute__((noinline, used)) static int chdu_main(void) { return g(2); }\n" +
+			"__attribute__((noinline, used)) static int bench_main(void) { return chdu_main(); }\n" +
+			"int main(void) { return bench_main() != 35; }\n"
+		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+			t.Fatal(err)
 		}
+		for p := range bins {
+			bins[p] = filepath.Join(dir, fmt.Sprintf("%s_%d", name, p))
+			if out, err := exec.Command(cc, "-std=c11", "-O2", "-include", align.padHeaders[p], src, "-o", bins[p]).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		return bins
 	}
-	// The C versions have no aligned function, so three places are not.
-	if err := verifyAligned(bins[1], "bench_main"); err == nil || !strings.Contains(err.Error(), "is not aligned to 64 bytes") {
-		t.Errorf("a function that is not aligned: %v", err)
-	}
-	for i := range small.alignedSymbols {
-		other := small
-		other.alignedSymbols[i] = "missing"
-		if err := verifyWorkloadShifts(bins, other); err == nil || !strings.Contains(err.Error(), "missing") {
-			t.Errorf("function %d is not checked: %v", i, err)
+	const aligned = "__attribute__((aligned(64)))"
+	moved, fixed := build("moved", "", ""), build("fixed", aligned, aligned)
+	half := build("half", aligned, "")
+	w := workloadSpec{name: "w", alignedSymbols: [2]string{"f", "g"}}
+	samePad := fixed
+	samePad[1] = fixed[0]
+	for _, tc := range []struct {
+		name string
+		bins [3][numPlaces]string
+		w    workloadSpec
+		want string
+	}{
+		{"four places", [3][numPlaces]string{moved, moved, moved}, w, ""},
+		{"aligned", [3][numPlaces]string{fixed, moved, moved}, w, ""},
+		{"second function not aligned", [3][numPlaces]string{half, moved, moved}, w, "g at 0x"},
+		{"wrong pad", [3][numPlaces]string{samePad, moved, moved}, w, "pad"},
+		{"not named", [3][numPlaces]string{fixed, moved, moved}, workloadSpec{name: "w"}, "duplicate address"},
+		{"missing function", [3][numPlaces]string{fixed, moved, moved}, workloadSpec{name: "w", alignedSymbols: [2]string{"f", "h"}}, `h" not found`},
+		{"checked C", [3][numPlaces]string{fixed, fixed, moved}, w, "duplicate address"},
+		{"unchecked C", [3][numPlaces]string{fixed, moved, fixed}, w, "duplicate address"},
+	} {
+		err := verifyWorkloadShifts(tc.bins, tc.w)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
 	}
 }

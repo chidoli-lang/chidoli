@@ -55,10 +55,6 @@ typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_f
 		name := fmt.Sprintf("chd_attempt_%d_%s", len(g.attempts), owner)
 		g.attempts[pair] = &attemptHelper{name: name, first: n}
 		graph.function(names.symbol).blocked = true
-		// Align the operation and the helper (emitAttempt): Clang for arm64
-		// aligns functions to 4 bytes only, and an attempt is up to 5 %
-		// slower when the size of the code before them is unlucky.
-		fmt.Fprintf(&g.declarations, "%s "+attemptAlignment+";\n", g.signature(f, b.Resolve(f.Result), names, false))
 		for _, p := range f.Params {
 			if p.Mode.Kind == "mut" {
 				t := b.Resolve(p.Type)
@@ -151,7 +147,6 @@ func (g *generator) emitAttempt(n *ast.Call) {
 		fmt.Fprintf(out, "const %s *args = %s;\n", names.params, raw)
 	}
 	fmt.Fprintf(out, "uint64_t end = chd_align_up(arena->used, 8);\n%schd_arena_stop(arena, end, %v, %v);\n}\n", sizing.String(), line, column)
-	fmt.Fprintf(out, "static void %s(chd_arena *a, %s%s *out%s) "+attemptAlignment+";\n", helper.name, params, g.cType(result), extra)
 	fmt.Fprintln(out, "#line 1 \"<chidoli attempts>\"")
 	g.frames[helper.name] = Frame{Kind: FrameAttempt, Report: ExactReport, Owner: g.owner}
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out%s) {\n", helper.name, params, g.cType(result), extra)

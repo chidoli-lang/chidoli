@@ -344,14 +344,14 @@ func shiftTargetAddrWithPad(binPath, mainName, padStart, padEnd string, wantShif
 		if err != nil {
 			return "", 0, 0, fmt.Errorf("%s: read ELF symbols: %w", filepath.Base(binPath), err)
 		}
+		name, addr, symAddr, err := elfShiftTargetWithPad(syms, mainName, padStart, padEnd)
+		if err != nil {
+			return "", 0, 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
+		}
 		if wantShift >= 0 {
 			if err := checkELFPadSize(syms, padStart, padEnd, uint64(padBaseBytes+wantShift)); err != nil {
 				return "", 0, 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
 			}
-		}
-		name, addr, symAddr, err := elfShiftTargetWithPad(syms, mainName, padStart, padEnd)
-		if err != nil {
-			return "", 0, 0, fmt.Errorf("%s: %w", filepath.Base(binPath), err)
 		}
 		return name, addr, symAddr, nil
 	}
@@ -446,31 +446,30 @@ func verifyWorkloadShifts(bins [3][numPlaces]string, w workloadSpec) error {
 			}
 			continue
 		}
-		if v == 0 && w.alignedSymbols[0] != "" {
-			for _, sym := range w.alignedSymbols {
-				if err := verifyAligned(bins[v], sym); err != nil {
-					return fmt.Errorf("%s (%s): %w", w.name, versionNames[v], err)
-				}
-			}
-			continue
+		err := verifyBinSetShifts(bins[v], versionSymbols[v], padStartSymbol, padEndSymbol, false, false)
+		if err != nil && v == 0 && w.alignedSymbols[0] != "" {
+			err = verifyAligned(bins[v], w.alignedSymbols[:])
 		}
-		if err := verifyBinSetShifts(bins[v], versionSymbols[v], padStartSymbol, padEndSymbol, false, false); err != nil {
+		if err != nil {
 			return fmt.Errorf("%s (%s): %w", w.name, versionNames[v], err)
 		}
 	}
 	return nil
 }
 
-// verifyAligned checks builds whose code after an aligned function cannot
-// move: each has the pad of its own size, and sym still starts a block.
-func verifyAligned(bins [numPlaces]string, sym string) error {
+// verifyAligned checks builds whose code cannot move, because it follows an
+// aligned function: each has the pad of its own size, and all of syms start
+// a block of 64 bytes.
+func verifyAligned(bins [numPlaces]string, syms []string) error {
 	for p, bin := range bins {
-		_, _, addr, err := shiftTargetAddrWithPad(bin, sym, padStartSymbol, padEndSymbol, placeShifts[p])
-		if err != nil {
-			return fmt.Errorf("shift +%d: %w", placeShifts[p], err)
-		}
-		if addr%64 != 0 {
-			return fmt.Errorf("shift +%d: %s at 0x%x is not aligned to 64 bytes", placeShifts[p], sym, addr)
+		for _, sym := range syms {
+			_, _, addr, err := shiftTargetAddrWithPad(bin, sym, padStartSymbol, padEndSymbol, placeShifts[p])
+			if err != nil {
+				return fmt.Errorf("shift +%d: %w", placeShifts[p], err)
+			}
+			if addr%64 != 0 {
+				return fmt.Errorf("shift +%d: %s at 0x%x is not aligned to 64 bytes", placeShifts[p], sym, addr)
+			}
 		}
 	}
 	return nil

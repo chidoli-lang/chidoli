@@ -34,7 +34,7 @@ type workloadSpec struct {
 	linkFile        string
 	hostFile        string
 	libSymbol       string
-	alignedSymbols  [2]string // The functions that Chidoli aligns to 64 bytes.
+	alignedSymbols  [2]string // The functions that Chidoli may align to 64 bytes.
 }
 
 var defaultWorkloads = []workloadSpec{
