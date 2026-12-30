@@ -282,8 +282,8 @@ Accepted: `print(total([]))` in 6.20, which prints `0`. Stops with R0201 at the 
 The `p` of a slice is not `const`. For a `const` array, or the pointer that C gives a library for a `ref []T` (35.5),
 the pointer is cast to one to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
-is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
-(14.8), which only reads. `const` is cast away nowhere else. `restrict`
+is never written (8.3). Likewise the `p` of a string, and the path and the message in the line of a stop, are cast to `void *` for `writev`
+(14.8), which only reads. Besides the columns of 21.8 and 21.10, `const` is cast away nowhere else. `restrict`
 stands only in the C of 21.9. No pointer to a Chidoli value is compared with or subtracted from another.
 
 **14.15** Leaving blocks. The call of a `defer` is in the C once, at the end of the C of its block, after the calls of all later `defer`s of the block.
