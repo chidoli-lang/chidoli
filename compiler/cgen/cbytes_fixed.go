@@ -55,12 +55,14 @@ func (g *generator) fixedByteParts(t check.Type, path string, offset int64, read
 			g.fixedByteParts(t.Elem(), fmt.Sprintf("%s[%d]", path, i), offset+i*stride, read, write)
 		}
 	case check.LaneKind:
+		elem := t.Elem()
+		stride := g.encodingOf(elem).size
 		for i := range t.Length() {
 			lane := fmt.Sprintf("%s.e[%d]", path, i)
 			if t.Mask() {
-				fixedByteBool(lane, offset+i, "-(int32_t)", read, write)
+				fixedByteBool(lane, offset+i*stride, laneMaskCast(), read, write)
 			} else {
-				fixedByteFloat(lane, offset+4*i, 4, read, write)
+				g.fixedByteParts(elem, lane, offset+i*stride, read, write)
 			}
 		}
 	case check.BoolKind:

@@ -715,7 +715,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 			valid = !t.mask()
 		case "==", "!=", "<", "<=", ">", ">=":
 			valid = !t.mask()
-			result = laneTypes[[2]int64{t.length, 1}]
+			result = maskTypes[t.length]
 			if valid {
 				c.registerLane(result)
 			}

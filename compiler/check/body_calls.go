@@ -13,17 +13,22 @@ func (c *checker) sliceType(elem *checkedType) *checkedType {
 	return c.internComposite(*newSliceType(elem))
 }
 
-func (c *checker) floatSliceType() *checkedType {
-	if c.floatSlice == nil {
-		c.floatSlice = c.sliceType(primitives["f32"])
-		c.compositeTypes = append(c.compositeTypes, c.floatSlice)
+func (c *checker) laneSliceType(elem *checkedType) *checkedType {
+	slice := c.laneSlices[elem]
+	if slice == nil {
+		slice = c.sliceType(elem)
+		if c.laneSlices == nil {
+			c.laneSlices = make(map[*checkedType]*checkedType)
+		}
+		c.laneSlices[elem] = slice
+		c.compositeTypes = append(c.compositeTypes, slice)
 	}
-	return c.floatSlice
+	return slice
 }
 
 func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *checkedType, copyValue bool) expression {
 	arg, param := n.Args[i], b.Param(i)
-	mode, typ := builtinParam(param, want, c.byteSliceType, c.floatSliceType)
+	mode, typ := builtinParam(b, i, want, c.byteSliceType, c.laneSliceType)
 	if mode != "" {
 		help := defaultBorrowHelp
 		if param == builtin.RefUTF8 {
