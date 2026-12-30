@@ -1941,12 +1941,14 @@ func isLanesStopSection(relPath string) bool {
 }
 
 // stopMessageAfterAnchor extracts the message text after "<path>:<line>:<col>: "
-// from a 13.2 stop line, so path names like "add_high_lane0_i32x4_r0101.chi"
+// from a 13.2 stop line of R0101 or R0103, so path names like "add_high_lane0_i32x4_r0101.chi"
 // are never scanned as part of the message.
-var stopLineAnchorRe = regexp.MustCompile(`^stop\[R[0-9]{4}\] .+?:[1-9][0-9]*:[1-9][0-9]*: (.*)$`)
+var stopLineAnchorRe = regexp.MustCompile(`^stop\[R010[13]\] .+?:[1-9][0-9]*:[1-9][0-9]*: (.*)$`)
 
-// checkLanesStopMessages checks rule 28.2 on every stop line in stderr: the
-// message after "<path>:<line>:<column>: " must not say which lane stopped.
+// checkLanesStopMessages checks rule 28.2 on every stop line in stderr for an
+// operation on lanes (R0101, R0103): the message after "<path>:<line>:<column>: "
+// must not say which lane stopped. In R0201 a number is the index that the
+// program gave, so that wording is free (D23).
 func checkLanesStopMessages(stderr string) error {
 	if stderr == "" {
 		return nil
@@ -1956,11 +1958,11 @@ func checkLanesStopMessages(stderr string) error {
 		return err
 	}
 	for i, line := range lines {
-		msg := line
-		if sub := stopLineAnchorRe.FindStringSubmatch(line); len(sub) == 2 {
-			msg = sub[1]
+		sub := stopLineAnchorRe.FindStringSubmatch(line)
+		if sub == nil {
+			continue
 		}
-		if m := laneNumberMentionRe.FindString(msg); m != "" {
+		if m := laneNumberMentionRe.FindString(sub[1]); m != "" {
 			return fmt.Errorf("stderr line %d stop message names a lane (%q in %q), forbidden by rule 28.2", i+1, m, line)
 		}
 	}
@@ -1974,10 +1976,7 @@ func checkSectionStopMessages(relPath, stderr string, hdr testHeader) error {
 	if hdr.kind != expectStop && len(hdr.caught) == 0 {
 		return nil
 	}
-	if err := checkLanesStopMessages(stderr); err != nil {
-		return err
-	}
-	return nil
+	return checkLanesStopMessages(stderr)
 }
 
 // TestDiagnosticLineCount checks over a small fixed set of programs (one for

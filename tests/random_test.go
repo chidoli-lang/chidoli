@@ -3197,9 +3197,9 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		}
 	}
 
-	// Verify that w4 and w8 in integer lanes_step_i32 and lanes_step_u32 are
-	// observed in the output: setting w4/w8 to zeroed(), replacing wrapping_mul
-	// with wrapping_add, or dropping ~ before bw4/bw8 must change stdout.
+	// Every lane of w4 and w8 in lanes_step_i32 and lanes_step_u32 is seen in
+	// the output, also one that a select drops later: one changed bit in one
+	// lane changes it.
 	var sawI32Mut, sawU32Mut bool
 	for i := 0; i < defaultRandomCount; i += 2 {
 		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
@@ -3216,26 +3216,25 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		if baseOut == "rejected" || !strings.Contains(baseOut, "LTRY_OK:"+elem+":") {
 			continue // program stopped before reaching lanes_step_<elem>
 		}
-		for _, mut := range []struct {
-			name, old, repl string
-		}{
-			{"w4_zeroed", "let w4: " + elem + "x4 = wrapping_add(wrapping_sub(a4, b4), wrapping_mul(wrapping_shl(s4, shl1), b4)) ^ ~bw4", "let w4: " + elem + "x4 = zeroed()"},
-			{"w4_mul_as_add", "wrapping_mul(wrapping_shl(s4, shl1), b4)", "wrapping_add(wrapping_shl(s4, shl1), b4)"},
-			{"w4_no_tilde", "^ ~bw4", "^ bw4"},
-			{"w8_zeroed", "let w8: " + elem + "x8 = wrapping_add(wrapping_sub(a8, b8), wrapping_mul(wrapping_shl(s8, shl1), b8)) ^ ~bw8", "let w8: " + elem + "x8 = zeroed()"},
-			{"w8_mul_as_add", "wrapping_mul(wrapping_shl(s8, shl1), b8)", "wrapping_add(wrapping_shl(s8, shl1), b8)"},
-			{"w8_no_tilde", "^ ~bw8", "^ bw8"},
-		} {
-			if !strings.Contains(src, mut.old) {
-				t.Fatalf("index %d: missing %q in generated source", i, mut.old)
+		for _, width := range []int{4, 8} {
+			old := fmt.Sprintf("^ ~bw%d\n", width)
+			if strings.Count(src, old) != 1 {
+				t.Fatalf("index %d: want one %q in the generated source", i, old)
 			}
-			mutSrc := strings.Replace(src, mut.old, mut.repl, 1)
-			_, mutOut := runObserved(t, mutSrc, nil)
-			if mutOut == "rejected" {
-				t.Fatalf("index %d (%s): mutated program rejected", i, mut.name)
-			}
-			if mutOut == baseOut {
-				t.Errorf("index %d (%s, %s): mutation did not change output", i, elem, mut.name)
+			for lane := range width {
+				bits := make([]string, width)
+				for k := range bits {
+					bits[k] = "0"
+				}
+				bits[lane] = "1"
+				repl := fmt.Sprintf("^ ~bw%[1]d ^ load%[1]d([%[2]s], 0)\n", width, strings.Join(bits, ", "))
+				_, mutOut := runObserved(t, strings.Replace(src, old, repl, 1), nil)
+				if mutOut == "rejected" {
+					t.Fatalf("index %d: program with lane %d of w%d changed is rejected", i, lane, width)
+				}
+				if mutOut == baseOut {
+					t.Errorf("index %d (%s): lane %d of w%d is not seen in the output", i, elem, lane, width)
+				}
 			}
 		}
 		if elem == "i32" {

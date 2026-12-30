@@ -881,7 +881,9 @@ var helpNotDueEntries = map[string]bool{
 	// E4020 (17.2): of a doubtful name it is known only that it is no primitive type, so no row matches
 	"17/doubtful_resource_in_external_function.chi:15:28": true,
 	"17/doubtful_resource_in_external_function.chi:17:30": true,
-	"17/doubtful_struct_extern_export_option.chi":         true,
+
+	// E4020 (5.10): an arena as a field of a struct has no row in 13.5
+	"17/doubtful_struct_extern_export_option.chi": true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,

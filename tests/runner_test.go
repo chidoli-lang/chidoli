@@ -2255,28 +2255,19 @@ func TestLanesStopMessagesForbidLaneNumber(t *testing.T) {
 		t.Fatalf("parseTestHeader(caught): %v", issues)
 	}
 
-	// Allowed wordings (D23 freedom) — including a filename that contains "lane0".
-	goodMsgs := []string{
-		"integer overflow",
-		"signed addition overflow in lanes",
-		"lane overflow",
-		"shift amount out of range (must be < 32)",
-		"index out of bounds: 8 >= 4",
+	const file = "add_high_lane0_i32x4_r0101.chi"
+	line := func(code, msg string) string { return fmt.Sprintf("stop[%s] %s:6:29: %s\n", code, file, msg) }
+	for _, good := range []string{
+		line("R0101", "integer overflow"),
+		line("R0101", "signed addition overflow in lanes"),
+		line("R0101", "lane overflow"),
+		line("R0103", "shift amount out of range (must be < 32)"),
+		line("R0201", "index out of bounds: 8 >= 4"),
+		line("R0201", "lane index 8 out of bounds"),
+	} {
+		checkErrSubstr(t, checkLanesStopMessages(good), "")
 	}
-	for _, msg := range goodMsgs {
-		for _, rel := range []string{"v0.5.0/28/add_high_lane0_i32x4_r0101.chi", "v0.5.0/36/op_assign_attempt_stop_run.chi"} {
-			base := filepath.Base(rel)
-			for _, kind := range []implKind{implCompiler, implInterp} {
-				r1 := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "101", "", fmt.Sprintf("stop[R0101] %s:6:29: %s\n", base, msg))}
-				checkErrSubstr(t, r1.runTest(t.TempDir(), rel, stopSrc, stopHdr), "")
-				r2 := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", fmt.Sprintf("stop[R0101] %s:20:7: %s\n", base, msg))}
-				checkErrSubstr(t, r2.runTest(t.TempDir(), rel, caughtSrc, caughtHdr), "")
-			}
-		}
-	}
-
-	// Forbidden wordings naming which lane stopped (rule 28.2).
-	badMsgs := []string{
+	for _, msg := range []string{
 		"integer overflow in lane 0",
 		"overflow at lane 7",
 		"lane #3 overflowed",
@@ -2286,16 +2277,21 @@ func TestLanesStopMessagesForbidLaneNumber(t *testing.T) {
 		"overflow in first lane",
 		"overflow in 2nd lane",
 		"overflow in eighth lane",
+	} {
+		checkErrSubstr(t, checkLanesStopMessages(line("R0101", msg)), "forbidden by rule 28.2")
+		checkErrSubstr(t, checkLanesStopMessages(line("R0103", msg)), "forbidden by rule 28.2")
 	}
-	for _, msg := range badMsgs {
-		for _, rel := range []string{"v0.5.0/28/add_high_lane0_i32x4_r0101.chi", "v0.5.0/36/sum_in_lanes_stops_row2_r0101.chi"} {
-			base := filepath.Base(rel)
-			for _, kind := range []implKind{implCompiler, implInterp} {
-				r1 := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "101", "", fmt.Sprintf("stop[R0101] %s:6:29: %s\n", base, msg))}
-				checkErrSubstr(t, r1.runTest(t.TempDir(), rel, stopSrc, stopHdr), "forbidden by rule 28.2")
-				r2 := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", fmt.Sprintf("stop[R0101] %s:20:7: %s\n", base, msg))}
-				checkErrSubstr(t, r2.runTest(t.TempDir(), rel, caughtSrc, caughtHdr), "forbidden by rule 28.2")
-			}
+
+	// The runner makes the check for each implementation, for a final and for a caught stop.
+	for _, kind := range []implKind{implCompiler, implInterp} {
+		for _, tc := range []struct{ msg, want string }{
+			{"integer overflow", ""},
+			{"integer overflow in lane 0", "forbidden by rule 28.2"},
+		} {
+			final := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "101", "", line("R0101", tc.msg))}
+			checkErrSubstr(t, final.runTest(t.TempDir(), "v0.5.0/28/"+file, stopSrc, stopHdr), tc.want)
+			caught := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", "stop[R0101] a.chi:20:7: "+tc.msg+"\n")}
+			checkErrSubstr(t, caught.runTest(t.TempDir(), "v0.5.0/36/a.chi", caughtSrc, caughtHdr), tc.want)
 		}
 	}
 
