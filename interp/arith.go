@@ -196,7 +196,7 @@ func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
 	case TokNot:
 		return boolVal(v.u == 0)
 	case TokTilde:
-		if typ.IsMask() {
+		if typ.IsMask() || typ.IsIntLanes() {
 			src := v.bytes()
 			dst := make([]byte, len(src))
 			for off := 0; off < len(src); off += 4 {
@@ -207,12 +207,33 @@ func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
 		}
 		return truncateInt(typ, ^v.u)
 	case TokMinus:
-		if typ.IsVector() || typ.IsLanes() {
+		if typ.IsVector() || typ.Kind == TyF32x4 || typ.Kind == TyF32x8 {
 			src := v.bytes()
 			dst := make([]byte, len(src))
 			for off := 0; off < len(src); off += 4 {
 				u := binary.LittleEndian.Uint32(src[off:]) ^ (1 << 31)
 				binary.LittleEndian.PutUint32(dst[off:], u)
+			}
+			return Value{ref: dst}
+		}
+		if typ.Kind == TyF64x4 || typ.Kind == TyF64x8 {
+			src := v.bytes()
+			dst := make([]byte, len(src))
+			for off := 0; off < len(src); off += 8 {
+				u := binary.LittleEndian.Uint64(src[off:]) ^ (1 << 63)
+				binary.LittleEndian.PutUint64(dst[off:], u)
+			}
+			return Value{ref: dst}
+		}
+		if typ.Kind == TyI32x4 || typ.Kind == TyI32x8 {
+			src := v.bytes()
+			dst := make([]byte, len(src))
+			for off := 0; off < len(src); off += 4 {
+				x := int32(binary.LittleEndian.Uint32(src[off:]))
+				if x == math.MinInt32 {
+					stopf("R0101", pos, "integer overflow")
+				}
+				binary.LittleEndian.PutUint32(dst[off:], uint32(-x))
 			}
 			return Value{ref: dst}
 		}
@@ -388,6 +409,26 @@ func writeF32(b []byte, i int, f float32) {
 	binary.LittleEndian.PutUint32(b[i*4:], math.Float32bits(f))
 }
 
+func readF64(b []byte, i int) float64 {
+	return math.Float64frombits(binary.LittleEndian.Uint64(b[i*8:]))
+}
+
+func writeF64(b []byte, i int, f float64) {
+	binary.LittleEndian.PutUint64(b[i*8:], math.Float64bits(f))
+}
+
+func readI32(b []byte, i int) int32 {
+	return int32(binary.LittleEndian.Uint32(b[i*4:]))
+}
+
+func readU32(b []byte, i int) uint32 {
+	return binary.LittleEndian.Uint32(b[i*4:])
+}
+
+func writeU32(b []byte, i int, u uint32) {
+	binary.LittleEndian.PutUint32(b[i*4:], u)
+}
+
 func evalVecBin(op TokenKind, lt, rt *Type, lv, rv Value) Value {
 	switch {
 	case lt.IsVector() && rt.IsVector():
@@ -486,6 +527,15 @@ func evalSqrt(typ *Type, v Value) Value {
 			writeF32(dst, i, float32(math.Sqrt(float64(x))))
 		}
 		return Value{ref: dst}
+	case TyF64x4, TyF64x8:
+		src := v.bytes()
+		n := int(typ.Len)
+		dst := make([]byte, n*8)
+		for i := range n {
+			x := readF64(src, i)
+			writeF64(dst, i, math.Sqrt(x))
+		}
+		return Value{ref: dst}
 	default:
 		panic(fmt.Sprintf("unexpected sqrt type kind: %d", typ.Kind))
 	}
@@ -497,53 +547,286 @@ func writeMaskLane(b []byte, i int, v bool) {
 	}
 }
 
-func evalLanesBin(op TokenKind, typ *Type, lv, rv Value) Value {
-	a, b := lv.bytes(), rv.bytes()
+func evalLanesBin(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
+	a := lv.bytes()
+	n := int(typ.Len)
+	switch typ.Elem.Kind {
+	case TyF32:
+		b := rv.bytes()
+		dst := make([]byte, n*4)
+		switch op {
+		case TokPlus:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)+readF32(b, i)))
+			}
+		case TokMinus:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)-readF32(b, i)))
+			}
+		case TokStar:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)*readF32(b, i)))
+			}
+		case TokSlash:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)/readF32(b, i)))
+			}
+		case TokEqEq:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) == readF32(b, i))
+			}
+		case TokNotEq:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) != readF32(b, i))
+			}
+		case TokLt:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) < readF32(b, i))
+			}
+		case TokLtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) <= readF32(b, i))
+			}
+		case TokGt:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) > readF32(b, i))
+			}
+		case TokGtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readF32(a, i) >= readF32(b, i))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected f32 lanes binary op: %d", op))
+		}
+		return Value{ref: dst}
+	case TyF64:
+		b := rv.bytes()
+		switch op {
+		case TokPlus, TokMinus, TokStar, TokSlash:
+			dst := make([]byte, n*8)
+			switch op {
+			case TokPlus:
+				for i := range n {
+					writeF64(dst, i, readF64(a, i)+readF64(b, i))
+				}
+			case TokMinus:
+				for i := range n {
+					writeF64(dst, i, readF64(a, i)-readF64(b, i))
+				}
+			case TokStar:
+				for i := range n {
+					writeF64(dst, i, readF64(a, i)*readF64(b, i))
+				}
+			case TokSlash:
+				for i := range n {
+					writeF64(dst, i, readF64(a, i)/readF64(b, i))
+				}
+			}
+			return Value{ref: dst}
+		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
+			dst := make([]byte, n*4)
+			switch op {
+			case TokEqEq:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) == readF64(b, i))
+				}
+			case TokNotEq:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) != readF64(b, i))
+				}
+			case TokLt:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) < readF64(b, i))
+				}
+			case TokLtEq:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) <= readF64(b, i))
+				}
+			case TokGt:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) > readF64(b, i))
+				}
+			case TokGtEq:
+				for i := range n {
+					writeMaskLane(dst, i, readF64(a, i) >= readF64(b, i))
+				}
+			}
+			return Value{ref: dst}
+		default:
+			panic(fmt.Sprintf("unexpected f64 lanes binary op: %d", op))
+		}
+	case TyI32:
+		dst := make([]byte, n*4)
+		if op == TokShr {
+			if rv.u >= 32 {
+				stopf("R0103", pos, "shift amount out of range")
+			}
+			for i := range n {
+				writeU32(dst, i, uint32(readI32(a, i)>>rv.u))
+			}
+			return Value{ref: dst}
+		}
+		b := rv.bytes()
+		switch op {
+		case TokPlus:
+			for i := range n {
+				res := int64(readI32(a, i)) + int64(readI32(b, i))
+				if res < math.MinInt32 || res > math.MaxInt32 {
+					stopf("R0101", pos, "integer overflow")
+				}
+				writeU32(dst, i, uint32(int32(res)))
+			}
+		case TokMinus:
+			for i := range n {
+				res := int64(readI32(a, i)) - int64(readI32(b, i))
+				if res < math.MinInt32 || res > math.MaxInt32 {
+					stopf("R0101", pos, "integer overflow")
+				}
+				writeU32(dst, i, uint32(int32(res)))
+			}
+		case TokAmp:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)&readU32(b, i))
+			}
+		case TokPipe:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)|readU32(b, i))
+			}
+		case TokCaret:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)^readU32(b, i))
+			}
+		case TokEqEq:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) == readI32(b, i))
+			}
+		case TokNotEq:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) != readI32(b, i))
+			}
+		case TokLt:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) < readI32(b, i))
+			}
+		case TokLtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) <= readI32(b, i))
+			}
+		case TokGt:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) > readI32(b, i))
+			}
+		case TokGtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readI32(a, i) >= readI32(b, i))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected i32 lanes binary op: %d", op))
+		}
+		return Value{ref: dst}
+	case TyU32:
+		dst := make([]byte, n*4)
+		if op == TokShr {
+			if rv.u >= 32 {
+				stopf("R0103", pos, "shift amount out of range")
+			}
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)>>rv.u)
+			}
+			return Value{ref: dst}
+		}
+		b := rv.bytes()
+		switch op {
+		case TokPlus:
+			for i := range n {
+				res := uint64(readU32(a, i)) + uint64(readU32(b, i))
+				if res > math.MaxUint32 {
+					stopf("R0101", pos, "integer overflow")
+				}
+				writeU32(dst, i, uint32(res))
+			}
+		case TokMinus:
+			for i := range n {
+				x, y := readU32(a, i), readU32(b, i)
+				if x < y {
+					stopf("R0101", pos, "integer overflow")
+				}
+				writeU32(dst, i, x-y)
+			}
+		case TokAmp:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)&readU32(b, i))
+			}
+		case TokPipe:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)|readU32(b, i))
+			}
+		case TokCaret:
+			for i := range n {
+				writeU32(dst, i, readU32(a, i)^readU32(b, i))
+			}
+		case TokEqEq:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) == readU32(b, i))
+			}
+		case TokNotEq:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) != readU32(b, i))
+			}
+		case TokLt:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) < readU32(b, i))
+			}
+		case TokLtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) <= readU32(b, i))
+			}
+		case TokGt:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) > readU32(b, i))
+			}
+		case TokGtEq:
+			for i := range n {
+				writeMaskLane(dst, i, readU32(a, i) >= readU32(b, i))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected u32 lanes binary op: %d", op))
+		}
+		return Value{ref: dst}
+	default:
+		panic(fmt.Sprintf("unexpected lanes element kind: %d", typ.Elem.Kind))
+	}
+}
+
+func evalLanesWrapping(kind CallKind, pos Pos, typ *Type, av, bv Value) Value {
+	a := av.bytes()
 	n := int(typ.Len)
 	dst := make([]byte, n*4)
-	switch op {
-	case TokPlus:
-		for i := range n {
-			writeF32(dst, i, float32(readF32(a, i)+readF32(b, i)))
+	if kind == CallWrappingShl {
+		if bv.u >= 32 {
+			stopf("R0103", pos, "shift amount out of range")
 		}
-	case TokMinus:
 		for i := range n {
-			writeF32(dst, i, float32(readF32(a, i)-readF32(b, i)))
+			writeU32(dst, i, readU32(a, i)<<bv.u)
 		}
-	case TokStar:
+		return Value{ref: dst}
+	}
+	b := bv.bytes()
+	switch kind {
+	case CallWrappingAdd:
 		for i := range n {
-			writeF32(dst, i, float32(readF32(a, i)*readF32(b, i)))
+			writeU32(dst, i, readU32(a, i)+readU32(b, i))
 		}
-	case TokSlash:
+	case CallWrappingSub:
 		for i := range n {
-			writeF32(dst, i, float32(readF32(a, i)/readF32(b, i)))
+			writeU32(dst, i, readU32(a, i)-readU32(b, i))
 		}
-	case TokEqEq:
+	case CallWrappingMul:
 		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) == readF32(b, i))
-		}
-	case TokNotEq:
-		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) != readF32(b, i))
-		}
-	case TokLt:
-		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) < readF32(b, i))
-		}
-	case TokLtEq:
-		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) <= readF32(b, i))
-		}
-	case TokGt:
-		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) > readF32(b, i))
-		}
-	case TokGtEq:
-		for i := range n {
-			writeMaskLane(dst, i, readF32(a, i) >= readF32(b, i))
+			writeU32(dst, i, readU32(a, i)*readU32(b, i))
 		}
 	default:
-		panic(fmt.Sprintf("unexpected lanes binary op: %d", op))
+		panic(fmt.Sprintf("unexpected lanes wrapping call: %d", kind))
 	}
 	return Value{ref: dst}
 }
@@ -666,7 +949,7 @@ func evalBinaryOp(op TokenKind, pos Pos, lt, rt *Type, lv, rv Value) Value {
 			panic(fmt.Sprintf("unexpected integer binary op: %d", op))
 		}
 	case typ.IsLanes():
-		return evalLanesBin(op, typ, lv, rv)
+		return evalLanesBin(op, pos, typ, lv, rv)
 	case typ.IsMask():
 		return evalMaskBin(op, lv, rv)
 	default:

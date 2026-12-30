@@ -1,0 +1,7 @@
+// rule: 28.2, 7.3, 28.7
+// expect: compile-error E4002 line 6 column 7
+fn main() {
+    var v: u32x4 = zeroed()
+    let w: u32x4 = zeroed()
+    v %= w
+}

@@ -1,0 +1,44 @@
+// rule: 28.1, 24.1, 24.3, 24.4
+// expect: run
+// stdout:
+// 1.5
+// 0.5
+// 1.5
+// -4.5
+// 1.5
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn id[T](x: T) -> T {
+    return copy(x)
+}
+
+fn swap[T](a: mut T, b: mut T) {
+    let tmp = copy(a)
+    a = copy(b)
+    b = copy(tmp)
+}
+
+fn first[T](xs: ref []T) -> T {
+    return copy(xs[0])
+}
+
+fn main() {
+    let a_arr: [4]f64 = [1.5, -2.5, 3.5, -4.5]
+    let b_arr: [4]f64 = [0.5, 1.5, 2.5, 3.5]
+    var a = load4(a_arr, 0)
+    var b = load4(b_arr, 0)
+    let c = id(a)
+    print(c[0])
+    swap(mut a, mut b)
+    print(a[0])
+    print(b[0])
+    let p = Pair{first: b, second: a}
+    print(p.first[3])
+    let arr: [1]f64x4 = [b]
+    let f = first(arr)
+    print(f[0])
+}

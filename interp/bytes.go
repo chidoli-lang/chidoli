@@ -143,6 +143,27 @@ func (w *byteWriter) writeType(typ *Type, src []byte, off int64) bool {
 		}
 		return true
 
+	case TyI32x4, TyI32x8, TyU32x4, TyU32x8:
+		if !w.canFit(typ.Size) {
+			return false
+		}
+		w.dst = append(w.dst, src[off:off+typ.Size]...)
+		return true
+
+	case TyF64x4, TyF64x8:
+		need := typ.Len * 8
+		if !w.canFit(need) {
+			return false
+		}
+		for i := int64(0); i < typ.Len; i++ {
+			bits := binary.LittleEndian.Uint64(src[off+i*8 : off+i*8+8])
+			if isNaN64Bits(bits) {
+				bits = canonNaN64
+			}
+			w.dst = binary.LittleEndian.AppendUint64(w.dst, bits)
+		}
+		return true
+
 	case TyBoolx4, TyBoolx8:
 		if !w.canFit(typ.Len) {
 			return false
@@ -288,6 +309,27 @@ func readTypeBytes(typ *Type, src []byte, pos int64, dst []byte, dstOff int64) (
 				return 0, false
 			}
 			binary.LittleEndian.PutUint32(dst[dstOff+i*4:dstOff+i*4+4], bits)
+		}
+		return pos + need, true
+
+	case TyI32x4, TyI32x8, TyU32x4, TyU32x8:
+		if int64(len(src))-pos < typ.Size {
+			return 0, false
+		}
+		copy(dst[dstOff:dstOff+typ.Size], src[pos:pos+typ.Size])
+		return pos + typ.Size, true
+
+	case TyF64x4, TyF64x8:
+		need := typ.Len * 8
+		if int64(len(src))-pos < need {
+			return 0, false
+		}
+		for i := int64(0); i < typ.Len; i++ {
+			bits := binary.LittleEndian.Uint64(src[pos+i*8 : pos+i*8+8])
+			if isNaN64Bits(bits) && bits != canonNaN64 {
+				return 0, false
+			}
+			binary.LittleEndian.PutUint64(dst[dstOff+i*8:dstOff+i*8+8], bits)
 		}
 		return pos + need, true
 

@@ -1,0 +1,28 @@
+// rule: 28.2, 22.1
+// expect: run
+// stdout:
+// 16777217
+// true
+// 33554433
+// true
+// 100000000.25
+// true
+// 16777216.5
+// true
+// end
+fn main() {
+    let a64_arr: [4]f64 = [16777216.0, 33554432.0, 100000000.0, 16777216.0]
+    let b64_arr: [4]f64 = [1.0, 1.0, 0.25, 0.5]
+    let s64 = load4(a64_arr, 0) + load4(b64_arr, 0)
+    var a32_arr: [4]f32 = zeroed()
+    var b32_arr: [4]f32 = zeroed()
+    for k in 0..4 {
+        a32_arr[k] = f32(a64_arr[k])
+        b32_arr[k] = f32(b64_arr[k])
+    }
+    let s32 = load4(a32_arr, 0) + load4(b32_arr, 0)
+    for k in 0..4 {
+        print(s64[k])
+        print(f64(s32[k]) != s64[k])
+    }
+}

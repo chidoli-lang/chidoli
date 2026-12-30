@@ -1,0 +1,29 @@
+// rule: 28.5, 36.2
+// expect: run
+// stdout:
+// 10
+// -2
+// 30
+// -4
+// 50
+// -6
+// 70
+// -8
+// 10
+// -8
+// end
+fn main() {
+    let f_arr: [8]f64 = [1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0]
+    let fz: f64x8 = zeroed()
+    let m = load8(f_arr, 0) > fz
+    let a_arr: [8]i32 = [10, 20, 30, 40, 50, 60, 70, 80]
+    let b_arr: [8]i32 = [-1, -2, -3, -4, -5, -6, -7, -8]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    let r = select(m, a, b)
+    for k in 0..8 {
+        print(r[k])
+    }
+    print(select(true, a, b)[0])
+    print(select(false, a, b)[7])
+}

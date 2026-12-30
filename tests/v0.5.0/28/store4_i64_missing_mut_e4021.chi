@@ -1,0 +1,6 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4021 line 5 column 12
+fn main() {
+    var xs: [4]i64 = zeroed()
+    store4(xs, 0, filled(1))
+}

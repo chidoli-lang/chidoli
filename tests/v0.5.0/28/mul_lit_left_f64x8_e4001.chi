@@ -1,0 +1,6 @@
+// rule: 28.2, 6.1, 28.7
+// expect: compile-error E4001 line 5 column 13
+fn main() {
+    let v: f64x8 = zeroed()
+    let r = 2.0 * v
+}

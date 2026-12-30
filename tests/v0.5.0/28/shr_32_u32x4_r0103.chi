@@ -1,0 +1,7 @@
+// rule: 28.2, 6.6, 11.2
+// expect: stop R0103 line 5 column 15
+fn main() {
+    let v: u32x4 = filled(10)
+    let r = v >> 32
+    print(r[0])
+}

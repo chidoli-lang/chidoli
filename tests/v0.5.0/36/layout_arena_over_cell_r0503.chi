@@ -1,0 +1,15 @@
+// rule: 36.2, 28.1, 5.5, 10.5
+// expect: stop R0503 line 12 column 26
+struct Cell {
+    hit: boolx4
+    at: f64x4
+    n: i32x4
+}
+
+fn main() {
+    arena a(71) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        let xs: []Cell = alloc_zeroed(mut a, 1)
+        print(xs.len)
+    }
+}

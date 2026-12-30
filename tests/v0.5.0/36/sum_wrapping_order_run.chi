@@ -1,0 +1,52 @@
+// rule: 36.1, 28.5
+// expect: run
+// stdout:
+// -2147483648
+// -2147483648
+// -2147483648
+// 2147483647
+// 2147483647
+// 2147483647
+// end
+fn single_wrap(xs: ref []i32) -> i32 {
+    var sum: i32 = 0
+    for i in 0..xs.len {
+        sum = wrapping_add(sum, xs[i])
+    }
+    return sum
+}
+
+fn in_lanes4_wrap(xs: ref []i32) -> i32 {
+    var sums: i32x4 = zeroed()
+    for b in 0..xs.len / 4 {
+        sums = wrapping_add(sums, load4(xs, b * 4))
+    }
+    var sum: i32 = 0
+    for k in 0..4 {
+        sum = wrapping_add(sum, sums[k])
+    }
+    return sum
+}
+
+fn in_lanes8_wrap(xs: ref []i32) -> i32 {
+    var sums: i32x8 = zeroed()
+    for b in 0..xs.len / 8 {
+        sums = wrapping_add(sums, load8(xs, b * 8))
+    }
+    var sum: i32 = 0
+    for k in 0..8 {
+        sum = wrapping_add(sum, sums[k])
+    }
+    return sum
+}
+
+fn main() {
+    let a: [8]i32 = [2147483647, 1, 0, 0, 0, 0, 0, 0]
+    let b: [8]i32 = [2147483647, 1, 1000000000, -1000000000, -1, 0, 0, 0]
+    print(single_wrap(a))
+    print(in_lanes4_wrap(a))
+    print(in_lanes8_wrap(a))
+    print(single_wrap(b))
+    print(in_lanes4_wrap(b))
+    print(in_lanes8_wrap(b))
+}

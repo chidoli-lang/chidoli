@@ -534,6 +534,6 @@ func TestLanesUnexpectedKindPanics(t *testing.T) {
 	expectPanic("IsTagged", func() { _ = bad.IsTagged() })
 	expectPanic("MaskType", func() { _ = TypeF32.MaskType() })
 	expectPanic("evalSqrt", func() { _ = evalSqrt(TypeBoolx4, Value{}) })
-	expectPanic("evalLanesBin", func() { _ = evalLanesBin(TokPercent, TypeF32x4, zeroVal(TypeF32x4), zeroVal(TypeF32x4)) })
+	expectPanic("evalLanesBin", func() { _ = evalLanesBin(TokPercent, Pos{}, TypeF32x4, zeroVal(TypeF32x4), zeroVal(TypeF32x4)) })
 	expectPanic("evalMaskBin", func() { _ = evalMaskBin(TokCaret, zeroVal(TypeBoolx4), zeroVal(TypeBoolx4)) })
 }

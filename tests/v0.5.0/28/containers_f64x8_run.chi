@@ -1,0 +1,44 @@
+// rule: 28.1, 5.10
+// expect: run
+// stdout:
+// 2
+// 1.5
+// -8.5
+// 2
+// 0.5
+// end
+struct Holder {
+    tag: i32
+    v: f64x8
+}
+
+fn combine(a: f64x8, b: ref f64x8) -> f64x8 {
+    return a + b
+}
+
+fn bump(x: mut f64x8, d: f64x8) {
+    x += d
+}
+
+fn main() {
+    let a_arr: [8]f64 = [1.5, -2.5, 3.5, -4.5, 5.5, -6.5, 7.5, -8.5]
+    let b_arr: [8]f64 = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    var h = Holder{tag: 1, v: combine(a, b)}
+    print(h.v[0])
+    var arr: [2]f64x8 = [a, b]
+    print(arr[0][0])
+    print(arr[0][7])
+    bump(mut arr[0], b)
+    print(arr[0][0])
+    let opt: Option[f64x8] = Some(arr[1])
+    match opt {
+        Some(v) {
+            print(v[0])
+        }
+        None {
+            print("none")
+        }
+    }
+}

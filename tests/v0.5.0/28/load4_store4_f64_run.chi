@@ -1,0 +1,71 @@
+// rule: 28.4, 21.10
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// 3.5
+// 2.75
+// 3.75
+// 4.75
+// 5.75
+// 8.5
+// 1.5
+// 2.75
+// 5.75
+// 8.5
+// 1.5
+// 2.75
+// 5.75
+// 8.5
+// 1.5
+// 2.75
+// 5.75
+// 8.5
+// end
+struct Row {
+    tag: i32
+    val: f64
+}
+
+fn main() {
+    let delta: f64x4 = filled(0.25)
+    var arr: [8]f64 = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5]
+    let v_arr = load4(arr, 1) + delta
+    store4(mut arr, 3, v_arr)
+    for i in 0..8 {
+        print(arr[i])
+    }
+
+    arena mem(4096) {
+        var sl: []f64 = alloc_zeroed(mut mem, 8)
+        var ls: List[f64] = alloc_list(mut mem, 8)
+        var cols: soa [8]Row = zeroed()
+        let init: [8]f64 = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5]
+        for i in 0..8 {
+            sl[i] = init[i]
+            append(mut ls, init[i])
+            cols[i] = Row{tag: i32(i), val: init[i]}
+        }
+
+        let v_sl = load4(sl, 1) + delta
+        store4(mut sl, 3, v_sl)
+        print(sl[0])
+        print(sl[3])
+        print(sl[6])
+        print(sl[7])
+
+        let v_ls = load4(ls, 1) + delta
+        store4(mut ls, 3, v_ls)
+        print(ls[0])
+        print(ls[3])
+        print(ls[6])
+        print(ls[7])
+
+        let v_col = load4(cols.val, 1) + delta
+        store4(mut cols.val, 3, v_col)
+        print(cols[0].val)
+        print(cols[3].val)
+        print(cols[6].val)
+        print(cols[7].val)
+    }
+}

@@ -1,0 +1,5 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4021 line 4 column 12
+fn main() {
+    store4([1, 2, 3, 4], 0, filled(1))
+}

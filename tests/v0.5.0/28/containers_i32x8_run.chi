@@ -1,0 +1,44 @@
+// rule: 28.1, 5.10
+// expect: run
+// stdout:
+// 11
+// 10
+// -80
+// 11
+// 1
+// end
+struct Holder {
+    tag: i32
+    v: i32x8
+}
+
+fn combine(a: i32x8, b: ref i32x8) -> i32x8 {
+    return a + b
+}
+
+fn bump(x: mut i32x8, d: i32x8) {
+    x += d
+}
+
+fn main() {
+    let a_arr: [8]i32 = [10, -20, 30, -40, 50, -60, 70, -80]
+    let b_arr: [8]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    var h = Holder{tag: 1, v: combine(a, b)}
+    print(h.v[0])
+    var arr: [2]i32x8 = [a, b]
+    print(arr[0][0])
+    print(arr[0][7])
+    bump(mut arr[0], b)
+    print(arr[0][0])
+    let opt: Option[i32x8] = Some(arr[1])
+    match opt {
+        Some(v) {
+            print(v[0])
+        }
+        None {
+            print("none")
+        }
+    }
+}

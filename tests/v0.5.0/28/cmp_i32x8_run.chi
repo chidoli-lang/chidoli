@@ -1,0 +1,91 @@
+// rule: 28.2, 28.5
+// expect: run
+// stdout:
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// true
+// false
+// 3
+// false
+// true
+// true
+// false
+// true
+// true
+// true
+// false
+// true
+// false
+// 5
+// false
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// false
+// 2
+// true
+// true
+// false
+// true
+// true
+// false
+// false
+// true
+// true
+// false
+// 5
+// false
+// false
+// true
+// false
+// false
+// true
+// true
+// false
+// true
+// false
+// 3
+// true
+// false
+// true
+// true
+// false
+// true
+// true
+// true
+// true
+// false
+// 6
+// end
+fn show_mask(m: boolx8) {
+    for k in 0..8 {
+        print(m[k])
+    }
+    print(any_of(m))
+    print(all_of(m))
+    print(count_of(m))
+}
+
+fn main() {
+    let a_arr: [8]i32 = [-10, -5, 20, -3, 0, 100, -50, 7]
+    let b_arr: [8]i32 = [-10, 8, -12, -3, 1, 99, -60, 7]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    show_mask(a == b)
+    show_mask(a != b)
+    show_mask(a < b)
+    show_mask(a <= b)
+    show_mask(a > b)
+    show_mask(a >= b)
+}

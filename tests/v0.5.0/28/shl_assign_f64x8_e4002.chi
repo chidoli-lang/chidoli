@@ -1,0 +1,6 @@
+// rule: 28.2, 7.3, 28.7
+// expect: compile-error E4002 line 5 column 7
+fn main() {
+    var v: f64x8 = zeroed()
+    v <<= 1
+}

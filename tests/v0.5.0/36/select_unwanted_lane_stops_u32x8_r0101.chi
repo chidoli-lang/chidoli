@@ -1,0 +1,12 @@
+// rule: 36.1, 28.5, 10.3, 11.2
+// expect: stop R0101 line 10 column 25
+fn main() {
+    let a_arr: [8]u32 = [10, 20, 30, 40, 50, 0, 70, 80]
+    let b_arr: [8]u32 = [1, 1, 1, 1, 1, 1, 1, 1]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    let z: u32x8 = zeroed()
+    let m = a > z
+    let r = select(m, a - b, a)
+    print(r[0])
+}

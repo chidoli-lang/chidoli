@@ -1,0 +1,45 @@
+// rule: 28.2, 7.3, 10.2
+// expect: run
+// stdout:
+// 1
+// 1
+// 1
+// 0
+// 240
+// 1.5
+// 1
+// 15
+// 4.5
+// 0
+// 240
+// 1.5
+// 45
+// end
+fn next(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var vs: [3]i32x4 = zeroed()
+    var us: [3]u32x8 = filled(filled(240))
+    var ds: [3]f64x4 = filled(filled(1.5))
+    let one: i32x4 = filled(1)
+    let three: f64x4 = filled(3.0)
+    var n: i64 = 0
+    vs[next(mut n)] += one
+    print(n)
+    n = 0
+    us[next(mut n)] >>= 4
+    print(n)
+    n = 0
+    ds[next(mut n)] *= three
+    print(n)
+    for i in 0..3 {
+        print(vs[i][3])
+        print(us[i][7])
+        print(ds[i][3])
+    }
+    let tripled: u32x8 = wrapping_mul(us[1], filled(3))
+    print(tripled[7])
+}
