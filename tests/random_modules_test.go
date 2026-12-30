@@ -1632,9 +1632,16 @@ func (g *modGen) emitMain() string {
 		g.formatTypeDecl(true, 1, false, false, true),
 		g.formatTypeDecl(false, 1, false, false, true),
 	}, false)
+	withExport := r.chance(1, 2)
+	expPriv, expB := "", ""
+	if withExport {
+		decls = append(decls, `export "chi_start"`)
+		expPriv = `export "chi_priv_op" `
+		expB = `export "chi_mod_b" `
+	}
 	decls = append(decls,
-		fmt.Sprintf("fn priv_op(n: i64) -> i64 {\n    let pb = PrivBox{x: i64(PrivId(n + priv_k)), y: u8((n + %d) & 127)}\n    match PrivState.On(u16(pb.y)) {\n        PrivState.Off {\n            return pb.x\n        }\n        PrivState.On(v) {\n            return pb.x + i64(v)\n        }\n    }\n}", 10+r.intn(15)),
-		fmt.Sprintf("fn %s_b(n: i64) -> i64 {\n    return priv_op(n) + %s_c + %d\n}", mn, mn, 30+r.intn(20)),
+		fmt.Sprintf("%sfn priv_op(n: i64) -> i64 {\n    let pb = PrivBox{x: i64(PrivId(n + priv_k)), y: u8((n + %d) & 127)}\n    match PrivState.On(u16(pb.y)) {\n        PrivState.Off {\n            return pb.x\n        }\n        PrivState.On(v) {\n            return pb.x + i64(v)\n        }\n    }\n}", expPriv, 10+r.intn(15)),
+		fmt.Sprintf("%sfn %s_b(n: i64) -> i64 {\n    return priv_op(n) + %s_c + %d\n}", expB, mn, mn, 30+r.intn(20)),
 	)
 	for _, fn := range g.genFuncs {
 		if !fn.inMod {
@@ -1849,6 +1856,11 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		{"large_map_hit_full", 15, func(p modProgram) bool { return p.stats.largeMapFull }},
 		{"type_args_depth_2", sampleN, func(p modProgram) bool { return p.stats.depth2Args > 0 }},
 		{"type_args_depth_3", sampleN, func(p modProgram) bool { return p.stats.depth3Args > 0 }},
+		// Rules 35.1, 35.2: main module exports allowed functions with a start line;
+		// imported modules never contain export (E3012).
+		{"export_in_main_only", 25, func(p modProgram) bool {
+			return exportStartRe.MatchString(p.mainSrc) && exportFnRe.MatchString(p.mainSrc) && !strings.Contains(p.modSrc, "export ")
+		}},
 	}
 
 	// Default run (indices 0, 4, 8, 12, 16) must have >= 2 stops including a map stop.

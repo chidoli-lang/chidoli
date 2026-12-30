@@ -40,17 +40,11 @@ func checkPool(p *poolObj) {
 }
 
 func (ps *poolStructObj) poolCount() int {
-	if ps.typ != nil && ps.typ.poolFieldIdx != nil {
-		return len(ps.typ.poolFieldIdx)
-	}
-	return len(ps.pools)
+	return len(ps.typ.poolFieldIdx)
 }
 
 func (ps *poolStructObj) poolAt(i int) *poolObj {
-	if ps.typ != nil && ps.typ.poolFieldIdx != nil {
-		return ps.pools[ps.typ.poolFieldIdx[i]]
-	}
-	return ps.pools[i]
+	return ps.pools[ps.typ.poolFieldIdx[i]]
 }
 
 func checkPoolStruct(ps *poolStructObj, visits *uint64) {

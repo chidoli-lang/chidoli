@@ -620,6 +620,7 @@ type structGen struct {
 	printHelpers           strings.Builder
 	printHelperSeen        map[string][]string
 	byteLits               bool
+	withExport             bool
 }
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
@@ -647,6 +648,7 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool) 
 	g.hasTagged = r.chance(3, 4)
 	g.hasPools = g.hazard == 8 || r.chance(3, 5)
 	g.hasSoa = g.hazard == 9 || r.chance(3, 5)
+	g.withExport = r.chance(1, 2)
 	g.buildDecls()
 	g.emitTopLevel()
 	return g.buf.String(), genStats{
@@ -1029,17 +1031,28 @@ func (g *structGen) emitTopLevel() {
 		g.wf("let g_byte = %s\n", byteLitPool[g.rng.intn(len(byteLitPool))])
 	}
 	g.wf("\n")
+	if g.withExport {
+		g.wf("export \"chi_start\"\n\n")
+	}
 	for i, fn := range g.funcs {
 		g.curFn, g.varSeq, g.inLoop = i, 0, false
 		ps := make([]string, len(fn.params))
+		exportable := g.withExport && (!fn.hasRet || fn.retTyp.kind == gkPrim)
 		for j, p := range fn.params {
 			ps[j] = fmt.Sprintf("%s: %s", p.name, g.typeName(p.typ))
+			if p.typ.kind != gkPrim {
+				exportable = false
+			}
 		}
 		ret := ""
 		if fn.hasRet {
 			ret = " -> " + g.typeName(fn.retTyp)
 		}
-		g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
+		if exportable {
+			g.wf("export \"chi_%s\" fn %s(%s)%s {\n", fn.name, fn.name, strings.Join(ps, ", "), ret)
+		} else {
+			g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
+		}
 		scope := append(append([]rVar{}, g.globals...), fn.params...)
 		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 {
 			if g.rng.chance(1, 2) {
@@ -3100,7 +3113,11 @@ func (g *structGen) emitLanesHelper() {
 	idx8 := g.rng.intn(8)
 
 	g.wf("@noalloc\n")
-	g.wf("fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+	if g.withExport {
+		g.wf("export \"chi_lanes_step\" fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+	} else {
+		g.wf("fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+	}
 	g.wf("    let a4: f32x4 = load4(xs, %d)\n", off4)
 	g.wf("    let b4: f32x4 = load4(ys, %d)\n", off4)
 	g.wf("    let s4: f32x4 = filled(scale)\n")

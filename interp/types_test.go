@@ -976,7 +976,7 @@ type Meters = distinct f32
 		{
 			name:     "conv/void_call_to_i64",
 			src:      "fn nop() {}\n\nfn main() {\n    let x = i64(nop())\n}\n",
-			wantCode: "E4014",
+			wantCode: "E4017", // 7.4, 13.3
 		},
 		{
 			name:     "conv/lanes_to_f32",
@@ -1011,7 +1011,7 @@ type Meters = distinct f32
 		{
 			name:     "conv/void_call_to_distinct",
 			src:      "type Meters = distinct f32\n\nfn nop() {}\n\nfn main() {\n    let m = Meters(nop())\n}\n",
-			wantCode: "E4001",
+			wantCode: "E4017", // 7.4, 13.3
 		},
 
 		// Accepted lengths, exact 16 MiB types, and conversions.

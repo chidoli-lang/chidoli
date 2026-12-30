@@ -386,56 +386,146 @@ func isRecordValue(text []byte) bool {
 	return parseDecimalBounded(digits, limit)
 }
 
-// formatRecorded writes a value as the table of 18.2 says.
-func formatRecorded(typ *Type, v Value) string {
+// appendRecorded appends a value formatted as the table of 18.2 says.
+func appendRecorded(dst []byte, typ *Type, v Value) []byte {
 	switch typ.Kind {
 	case TyI8, TyI16, TyI32, TyI64:
-		return strconv.FormatInt(int64(v.u), 10)
+		return strconv.AppendInt(dst, int64(v.u), 10)
 	case TyU8, TyU16, TyU32, TyU64:
-		return strconv.FormatUint(v.u, 10)
+		return strconv.AppendUint(dst, v.u, 10)
 	case TyBool:
-		return strconv.FormatBool(v.u != 0)
+		return strconv.AppendBool(dst, v.u != 0)
 	case TyF32:
-		if math.IsNaN(float64(math.Float32frombits(uint32(v.u)))) {
-			return "nan"
+		bits := uint32(v.u)
+		if bits&0x7fffffff > 0x7f800000 {
+			return append(dst, "nan"...)
 		}
-		return fmt.Sprintf("0x%08x", uint32(v.u))
+		dst = append(dst, '0', 'x')
+		for shift := 28; shift >= 0; shift -= 4 {
+			dst = append(dst, hexDigitsLower[(bits>>shift)&0xf])
+		}
+		return dst
 	case TyF64:
-		if math.IsNaN(math.Float64frombits(v.u)) {
-			return "nan"
+		if v.u&0x7fffffffffffffff > 0x7ff0000000000000 {
+			return append(dst, "nan"...)
 		}
-		return fmt.Sprintf("0x%016x", v.u)
+		dst = append(dst, '0', 'x')
+		for shift := 60; shift >= 0; shift -= 4 {
+			dst = append(dst, hexDigitsLower[(v.u>>shift)&0xf])
+		}
+		return dst
 	default:
 		panic(fmt.Sprintf("unexpected type kind in a record: %d", typ.Kind))
 	}
 }
 
-// parseRecorded reads a value of type typ. There is one way to write a value,
-// so text is right only if formatRecorded gives it back.
-func parseRecorded(typ *Type, text string) (Value, bool) {
-	var v Value
-	var err error
+// formatRecorded writes a value as the table of 18.2 says.
+func formatRecorded(typ *Type, v Value) string {
+	var buf [32]byte
+	return string(appendRecorded(buf[:0], typ, v))
+}
+
+func parseRecordedDecimal(digits []byte, limit uint64) (uint64, bool) {
+	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
+		return 0, false
+	}
+	var mag uint64
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if mag > (limit-d)/10 {
+			return 0, false
+		}
+		mag = mag*10 + d
+	}
+	return mag, true
+}
+
+// parseRecordedBytes parses a recorded value word directly without allocating,
+// enforcing the exact canonical form and range of 18.2 and 18.4.
+func parseRecordedBytes(typ *Type, text []byte) (Value, bool) {
 	switch typ.Kind {
 	case TyI8, TyI16, TyI32, TyI64:
-		var n int64
-		n, err = strconv.ParseInt(text, 10, int(typ.BitWidth()))
-		v.u = uint64(n)
-	case TyU8, TyU16, TyU32, TyU64:
-		v.u, err = strconv.ParseUint(text, 10, int(typ.BitWidth()))
-	case TyBool:
-		v = boolVal(text == "true")
-	case TyF32, TyF64:
-		if text != "nan" {
-			v.u, err = strconv.ParseUint(strings.TrimPrefix(text, "0x"), 16, int(8*typ.Size))
-		} else if typ.Kind == TyF32 {
-			v.u = uint64(math.Float32bits(float32(math.NaN())))
-		} else {
-			v.u = math.Float64bits(math.NaN())
+		if len(text) == 0 {
+			return Value{}, false
 		}
+		if len(text) == 1 && text[0] == '0' {
+			return Value{}, true
+		}
+		neg := text[0] == '-'
+		digits := text
+		w := typ.BitWidth()
+		limit := (uint64(1) << (w - 1)) - 1
+		if neg {
+			digits = text[1:]
+			limit = uint64(1) << (w - 1)
+		}
+		mag, ok := parseRecordedDecimal(digits, limit)
+		if !ok {
+			return Value{}, false
+		}
+		if neg {
+			return Value{u: -mag}, true
+		}
+		return Value{u: mag}, true
+	case TyU8, TyU16, TyU32, TyU64:
+		if len(text) == 0 {
+			return Value{}, false
+		}
+		if len(text) == 1 && text[0] == '0' {
+			return Value{}, true
+		}
+		limit := uint64(math.MaxUint64) >> (64 - typ.BitWidth())
+		mag, ok := parseRecordedDecimal(text, limit)
+		if !ok {
+			return Value{}, false
+		}
+		return Value{u: mag}, true
+	case TyBool:
+		if string(text) == "true" {
+			return boolVal(true), true
+		}
+		if string(text) == "false" {
+			return boolVal(false), true
+		}
+		return Value{}, false
+	case TyF32, TyF64:
+		if string(text) == "nan" {
+			if typ.Kind == TyF32 {
+				return Value{u: uint64(math.Float32bits(float32(math.NaN())))}, true
+			}
+			return Value{u: math.Float64bits(math.NaN())}, true
+		}
+		wantLen := 2 + int(2*typ.Size)
+		if len(text) != wantLen || text[0] != '0' || text[1] != 'x' {
+			return Value{}, false
+		}
+		var bits uint64
+		for _, c := range text[2:] {
+			d, ok := fromLowerHex(c)
+			if !ok {
+				return Value{}, false
+			}
+			bits = bits<<4 | uint64(d)
+		}
+		if typ.Kind == TyF32 {
+			if uint32(bits)&0x7fffffff > 0x7f800000 {
+				return Value{}, false
+			}
+		} else if bits&0x7fffffffffffffff > 0x7ff0000000000000 {
+			return Value{}, false
+		}
+		return Value{u: bits}, true
 	default:
 		panic(fmt.Sprintf("unexpected type kind in a record: %d", typ.Kind))
 	}
-	return v, err == nil && formatRecorded(typ, v) == text
+}
+
+// parseRecorded reads a value of type typ (18.2, 18.4).
+func parseRecorded(typ *Type, text string) (Value, bool) {
+	return parseRecordedBytes(typ, []byte(text))
 }
 
 func fromLowerHex(c byte) (byte, bool) {
@@ -497,18 +587,27 @@ func (rec *Record) matchLiteral(s string) bool {
 	return true
 }
 
-func (rec *Record) readSmallWord(buf []byte) (string, byte, bool) {
+func (rec *Record) matchBytes(b []byte) bool {
+	for _, want := range b {
+		if !rec.matchByte(want) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rec *Record) readSmallWord(buf []byte) ([]byte, byte, bool) {
 	n := 0
 	for {
 		c, ok := rec.readByte()
 		if !ok {
-			return "", 0, false
+			return nil, 0, false
 		}
 		if c == ' ' || c == '\n' {
-			return string(buf[:n]), c, n > 0
+			return buf[:n], c, n > 0
 		}
 		if n >= len(buf) {
-			return "", 0, false
+			return nil, 0, false
 		}
 		buf[n] = c
 		n++
@@ -725,7 +824,7 @@ func (rec *Record) clockNs(pos Pos) Value {
 	var buf [32]byte
 	if rec.matchLiteral("clock ") {
 		if word, delim, ok := rec.readSmallWord(buf[:]); ok && delim == '\n' {
-			if v, ok := parseRecorded(TypeI64, word); ok {
+			if v, ok := parseRecordedBytes(TypeI64, word); ok {
 				return v
 			}
 		}
@@ -750,7 +849,7 @@ func (rec *Record) readMutWords(x *ExternDecl, slots []localSlot, write bool) bo
 	firstMut := true
 	si := 0
 	for i, p := range x.Params {
-		if p.Mode == ModeNone || p.Mode == ModeMove {
+		if paramArgMode(p.Mode) == argValue {
 			continue
 		}
 		if p.Mode == ModeMut && x.ParamTypes[i].Kind != TyResource {
@@ -782,13 +881,14 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 	}
 	vi, si := 0, 0
 	hasMut := false
+	var argBuf [32]byte
 	for i, p := range x.Params {
 		if !rec.matchByte(' ') {
 			rec.badCall(pos, x.CName)
 		}
 		pt := x.ParamTypes[i]
 		if p.Mode == ModeNone {
-			if !rec.matchLiteral(formatRecorded(pt, vals[vi])) {
+			if !rec.matchBytes(appendRecorded(argBuf[:0], pt, vals[vi])) {
 				rec.badCall(pos, x.CName)
 			}
 			vi++
@@ -831,16 +931,16 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			rec.badCall(pos, x.CName)
 		}
 		if x.ReturnType.Kind == TyOption && x.ReturnType.Elem.Kind == TyResource {
-			if word == "none" {
+			if string(word) == "none" {
 				res = makeCase(x.ReturnType, 0, Value{})
-			} else if next := nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
+			} else if next := nextRes + 1; next <= math.MaxInt64 && bytes.Equal(word, strconv.AppendUint(append(argBuf[:0], '#'), next, 10)) {
 				nextRes = next
 				res = makeCase(x.ReturnType, 1, Value{u: next})
 			} else {
 				rec.badCall(pos, x.CName)
 			}
 		} else {
-			res, ok = parseRecorded(x.ReturnType, word)
+			res, ok = parseRecordedBytes(x.ReturnType, word)
 			if !ok {
 				rec.badCall(pos, x.CName)
 			}
