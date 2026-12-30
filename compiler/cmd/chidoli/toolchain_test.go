@@ -226,7 +226,10 @@ func TestResultAppleSelectors(t *testing.T) {
 	}
 	real, dir := xcodeSelectors, t.TempDir()
 	t.Cleanup(func() { xcodeSelectors = real })
-	target, err := os.Readlink(real[len(real)-1])
+	target, err := os.Readlink(real[0])
+	if err != nil {
+		target, err = os.Readlink(real[1])
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
