@@ -409,7 +409,7 @@ func runBinary(bin string, wantFrames int) ([]int64, string, int64, error) {
 		var stderr bytes.Buffer
 		retry.Stderr = &stderr
 		_ = retry.Run()
-		return nil, "", 0, fmt.Errorf("run %s: %v\nstderr: %s", filepath.Base(bin), err, stderr.String())
+		return nil, "", 0, fmt.Errorf("run %s: %v\nstderr of a second run: %s", filepath.Base(bin), err, stderr.String())
 	}
 
 	var peakRSS int64

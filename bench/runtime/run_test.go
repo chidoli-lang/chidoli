@@ -312,7 +312,7 @@ int main(void) {
         size_t n = strlen(fail);
         ssize_t ignored = write(STDERR_FILENO, fail, n);
         (void)ignored;
-        return 4;
+        return count <= 1 ? 4 : 5;
     }
     const char note[] = "stop[R0201] timed stop line\n";
     ssize_t ignored = write(STDERR_FILENO, note, sizeof(note) - 1u);
@@ -356,7 +356,7 @@ int main(void) {
 		countPath := filepath.Join(t.TempDir(), "count")
 		t.Setenv("CHIDOLI_TEST_COUNT_FILE", countPath)
 		const wantMsg = "stop[R9999] child error detail\n"
-		const wantSub = "stderr: " + wantMsg
+		const wantSub = "stderr of a second run: " + wantMsg
 		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", wantMsg)
 		_, _, _, err := runBinary(bin, 2)
 		if err == nil {

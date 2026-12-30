@@ -75,7 +75,8 @@ sections 14.7 and 14.9 not replicated in C:
   over 1 GiB), and keeps each body `noinline` (35.10).
   In `calls_rare`, its UTF-8 check follows the library's: it loads 8 bytes at a
   time to step past ASCII groups, jumps to the first byte with a high bit to
-  decode one multi-byte character, and tries 8 bytes again.
+  decode one multi-byte character, and tries 8 bytes again. The C compiler may
+  inline it; the library's is `noinline`.
   In `calls_rare` it also tests the slots and rows of the pool in one step and writes
   the world in place; Chidoli makes two tests and builds it from temporaries (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

@@ -349,6 +349,17 @@ int main(void) {
     if (calls_rare_text(tail_bad_trunc, (int64_t)(sizeof(tail_bad_trunc) - 1), 0, &out) != -5) return 105;
     if (calls_rare_text(resumed_group_bad, (int64_t)(sizeof(resumed_group_bad) - 1), 0, &out) != -5) return 107;
 
+    /* The decoder: first bytes EF and F1, a first byte C1, a bad third byte
+       after E1, and a 4-byte character cut at the end of its array. */
+    const uint8_t ok_ef_f1[7] = {0xEFu, 0xBFu, 0xBFu, 0xF1u, 0x80u, 0x80u, 0x80u};
+    const uint8_t bad_c1[2] = {0xC1u, 0xBFu};
+    const uint8_t bad_e1[3] = {0xE1u, 0x80u, 0x41u};
+    const uint8_t cut_f0[3] = {0xF0u, 0x9Fu, 0x98u};
+    if (calls_rare_text(ok_ef_f1, 7, 3, &out) != 0 || out != expect_text_hash(ok_ef_f1, 7, 3)) return 108;
+    if (calls_rare_text(bad_c1, 2, 0, &out) != -5) return 109;
+    if (calls_rare_text(bad_e1, 3, 0, &out) != -5) return 110;
+    if (calls_rare_text(cut_f0, 3, 0, &out) != -5) return 111;
+
     /* 5. calls_rare_wide checks: -4, -3, -6, and valid call (>6 words). */
     int64_t *a = malloc(8 * sizeof(int64_t));
     int64_t *b = malloc(8 * sizeof(int64_t));
