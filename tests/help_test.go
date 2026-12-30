@@ -36,7 +36,7 @@ var helpPartialCodes = map[string]bool{
 	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true, "E3013": true,
-	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
+	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4015": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
 	"E5008": true, "E5011": true,
 }
 
@@ -866,6 +866,7 @@ var helpNotDueEntries = map[string]bool{
 	"28/lanes_mul_vec4_e4001.chi":                 true,
 	"28/lanes_not_e4002.chi":                      true,
 	"28/lanes_or_e4002.chi":                       true,
+	"28/lanes_shift_amount_e4015.chi":             true,
 	"28/lanes_shl_assign_e4002.chi":               true,
 	"28/lanes_shl_e4002.chi":                      true,
 	"28/lanes_shr_e4002.chi":                      true,
@@ -900,6 +901,8 @@ var helpNotDueEntries = map[string]bool{
 	"28/mask_eq_boolx4_e4002.chi":                 true,
 	"28/mask_eq_e4002.chi":                        true,
 	"28/mask_for_lanes_e4001.chi":                 true,
+	"28/mask_shift_amount_e4015.chi":              true,
+	"28/shl_assign_lanes_amount_e4015.chi":        true,
 	"28/mask_ge_boolx4_e4002.chi":                 true,
 	"28/mask_ge_boolx8_e4002.chi":                 true,
 	"28/mask_gt_boolx4_e4002.chi":                 true,
@@ -1244,7 +1247,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	// The rows of 28.7, and those of 21.7 and 25.7 for a lanes type as an element
 	// or a key: which one holds is not to be read from the place of the error alone.
 	switch want.code {
-	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4020", "E5008":
+	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4015", "E4020", "E5008":
 		if usesLanes(src) {
 			return helpUnclassified
 		}
@@ -1301,6 +1304,8 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !containsWord(src, "read_bytes") {
 			return helpNotDue
 		}
+	case "E4015":
+		return helpNotDue // only 28.7 has a row
 	case "E4017":
 		if !containsWord(src, "attempt") {
 			return helpNotDue
@@ -1335,7 +1340,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 // usesLanes reports whether src names a type of lanes or masks (28.1) or a
 // built-in that gives or takes one (28.4, 28.5).
 func usesLanes(src []byte) bool {
-	for _, w := range []string{"f32x4", "f32x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
+	for _, w := range []string{"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
 		if containsWord(src, w) {
 			return true
 		}
@@ -1650,6 +1655,9 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"scalar_condition_e4003", "fn main() {\n    if 1 {}\n}\n", expectedError{code: "E4003", line: 2, column: 8}, helpNotDue},
 		{"column_value_e4005", "fn f(ps: ref soa []P) {\n    print(ps.x)\n}\n", expectedError{code: "E4005", line: 2, column: 14}, helpUnclassified},
 		{"lanes_scalar_e4001", "fn f(v: f32x4) {\n    let r = v * 2.0\n}\n", expectedError{code: "E4001", line: 2, column: 17}, helpUnclassified},
+		{"lanes_int_mul_e4002", "fn f(v: i32x4, w: i32x4) {\n    let r = v * w\n}\n", expectedError{code: "E4002", line: 2, column: 15}, helpUnclassified},
+		{"lanes_shift_amount_e4015", "fn f(v: u32x8, w: u32x8) {\n    let r = v >> w\n}\n", expectedError{code: "E4015", line: 2, column: 15}, helpUnclassified},
+		{"shift_amount_e4015", "fn f(v: u32, w: i32) {\n    let r = v >> w\n}\n", expectedError{code: "E4015", line: 2, column: 15}, helpNotDue},
 		{"lanes_call_e3005", "fn f(x: f32) {\n    let v = f32x8(x)\n}\n", expectedError{code: "E3005", line: 2, column: 13}, helpUnclassified},
 		{"mask_and_e4002", "fn f(m: boolx4) {\n    let r = m and m\n}\n", expectedError{code: "E4002", line: 2, column: 15}, helpUnclassified},
 		{"lanes_filled_e4009", "fn f(v: f32x4) {\n    let r = v < filled(1.0)\n}\n", expectedError{code: "E4009", line: 2, column: 17}, helpUnclassified},

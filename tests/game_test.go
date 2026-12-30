@@ -19,7 +19,7 @@ const (
 
 	// Program checking Appendix J refused bytes, target handles and round-trip
 	// writing without needing draw.chi or screen.c.
-	v030RefusedBytesMain = `import game
+	v040RefusedBytesMain = `import game
 import saved
 
 // Byte offsets in saved.write output (5.5 sizes, 33.1 no padding; Vec2 holds two f32 = 8 bytes):
@@ -224,14 +224,14 @@ fn main() {
 }
 `
 
-	// Expected stdout of v030RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
+	// Expected stdout of v040RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
 	// 220 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
 	// the target None of shot 1 and the gone enemy of shot 2 are read as None, and the
 	// re-written bytes match. Then the version, the frame and the target of shot 0, each
 	// with accepted values beside the refused ones, and a byte too few and too many.
 	// Then the counts at both sides of their limits: 0 and 0 (76 bytes), -1 of each,
 	// 64 enemies (76 + 64 * 28 = 1868) and 65, 128 shots (76 + 28 + 128 * 32 = 4200) and 129.
-	v030RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
+	v040RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
 		"220\nnone\n220\nnone\n" +
 		"220\n220\n220\nnone\nnone\n" +
 		"none\nnone\n" +
@@ -633,13 +633,13 @@ func TestGameSample(t *testing.T) {
 				for _, name := range []string{"level.chi", "game.chi", "saved.chi"} {
 					writeCLIFile(t, filepath.Join(gdir, name), files[name])
 				}
-				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v030RefusedBytesMain)
+				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v040RefusedBytesMain)
 
 				fmtRes := r.execCmd(gdir, r.bin, "fmt", "--check", "main.chi")
 				checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
 
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--virtual-clock")
-				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v030RefusedBytesWant}))
+				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v040RefusedBytesWant}))
 			})
 		})
 	}
