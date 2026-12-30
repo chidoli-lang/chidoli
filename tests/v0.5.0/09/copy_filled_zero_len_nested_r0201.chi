@@ -1,0 +1,21 @@
+// rule: 10.1, 9.4
+// expect: stop R0201 line 19 column 50
+// stdout:
+// 7
+// 1
+// end
+fn noisy(x: i64) -> i64 {
+    print(x)
+    return x
+}
+
+fn main() {
+    let a: [0][2]i64 = filled(filled(noisy(7)))
+    let rows: [2][2]i64 = [[1, 2], [3, 4]]
+    var i: i64 = 0
+    let b: [0][2][2]i64 = filled(filled(copy(rows[i])))
+    print(rows[i][0])
+    i = 2
+    let c: [0][2][2]i64 = filled(filled(copy(rows[i])))
+    print(99)
+}

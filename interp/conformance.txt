@@ -2393,6 +2393,8 @@ v0.5.0/08/soa_init_after_question_valid.chi
 v0.5.0/08/whole_init_array_ok.chi
 v0.5.0/08/whole_init_struct_ok.chi
 v0.5.0/09/copy_field_elem_nested_and_global_valid.chi
+v0.5.0/09/copy_filled_zero_len_nested_r0201.chi
+v0.5.0/09/copy_filled_zero_len_run.chi
 v0.5.0/09/copy_for_filled_and_append_valid.chi
 v0.5.0/09/copy_independence_runtime_valid.chi
 v0.5.0/09/explicit_copy_array_and_struct_valid.chi
