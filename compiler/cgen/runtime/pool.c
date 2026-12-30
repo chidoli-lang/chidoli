@@ -28,18 +28,21 @@ static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
                             chd_slot **slots, uint32_t *id, int line, int column) {
     if (n < 0)
         chd_stop("R0501", line, column, "negative allocation count");
-    // Commit the arena offset only after both ranges fit and an ID is available.
-    chd_arena next = *arena;
-    chd_allocation slot_block, row_block;
-    if (!chd_try_reserve(&next, n, sizeof(chd_slot), CHD_MAX_ALIGNMENT, &slot_block) ||
-        !chd_try_reserve(&next, n, size, CHD_MAX_ALIGNMENT, &row_block))
+    // No arena exceeds the budget. Bound both products before adding offsets.
+    if ((uint64_t)n > CHD_ARENA_BUDGET / (sizeof(chd_slot) + (uint64_t)size))
         chd_pool_stop(arena, n, size, line, column);
+    int64_t slot_start = chd_align_up(arena->used, CHD_MAX_ALIGNMENT);
+    int64_t row_start = chd_align_up(slot_start + n * (int64_t)sizeof(chd_slot), CHD_MAX_ALIGNMENT);
+    int64_t end = row_start + n * size;
+    if (end > arena->cap)
+        chd_pool_stop(arena, n, size, line, column);
+    // Commit the arena offset only after both ranges fit and an ID is available.
     if (chd_pools_made == UINT32_MAX)
         chd_stop("R0507", line, column, "no pool id left");
-    arena->used = next.used;
+    arena->used = end;
     *id = ++chd_pools_made;
-    *slots = slot_block.p;
-    return row_block.p;
+    *slots = (void *)(arena->base + slot_start);
+    return arena->base + row_start;
 }
 
 static inline uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot,

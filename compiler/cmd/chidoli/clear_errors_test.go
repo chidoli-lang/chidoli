@@ -77,6 +77,24 @@ fn main() {
     }
 }
 `
+	// Both products of this pool are multiples of 2^64.
+	const poolOverflow = `fn main() {
+    arena a(64) {
+        var p: Pool[u32] = @alloc_pool(mut a, 4611686018427387904)
+    }
+}
+`
+	// 2^26 slots and rows of 16 bytes together fill the largest arena.
+	const poolBudget = `fn main() {
+    arena a(1073741824) {
+        var p: Pool[u32] = alloc_pool(mut a, 67108864)
+        print(p.rows.len)
+    }
+    arena a(1073741824) {
+        var p: Pool[u32] = @alloc_pool(mut a, 67108865)
+    }
+}
+`
 	const mapRequest = `fn main() {
     arena a(64) {
         let first: []u8 = alloc_zeroed(mut a, 1)
@@ -114,6 +132,8 @@ fn main() {
 		{"caught", caught, "allocation needs 100 bytes, 64 bytes remain", "503\n", 0},
 		{"snapshot total", snapshot, "allocation needs 16 bytes, 4 bytes remain", "", 101},
 		{"map total", mapRequest, "allocation needs 71 bytes, 63 bytes remain", "", 101},
+		{"pool overflow", poolOverflow, "allocation request does not fit in i64", "", 101},
+		{"pool budget", poolBudget, "allocation needs 1073741844 bytes, 1073741824 bytes remain", "0\n", 101},
 		{"column pre-check", columns, "allocation needs 63 bytes, 0 bytes remain", "", 101},
 		{"column full check", strings.Replace(columns, "a(1)", "a(9)", 1), "allocation needs 63 bytes, 8 bytes remain", "", 101},
 		{"column padding", alignedColumns, "allocation needs 47 bytes, 0 bytes remain", "", 101},
