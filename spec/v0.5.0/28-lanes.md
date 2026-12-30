@@ -38,7 +38,7 @@ to `L`, these operators are defined in addition to those of 6.4 and 22.3:
 | `a + b`, `a - b`; `-a`, but not for lanes of `u32` | `L` | The operation on the lanes with the same number |
 | `a * b`, `a / b`, for float lanes only | `L` | The operation on the lanes with the same number |
 | `a & b`, `a \| b`, `a ^ b`, `~a`, for integer lanes only | `L` | The operation on the lanes with the same number |
-| `a >> n`, for integer lanes only, `n` of any unsigned integer type | `L` | The lane of `a`, shifted by `n` as 6.6 says |
+| `a >> c`, for integer lanes only, `c` of any unsigned integer type | `L` | The lane of `a`, shifted by `c` as 6.6 says |
 | `a == b`, `a != b`, `a < b`, `a <= b`, `a > b`, `a >= b` | `K` | The comparison of the lanes with the same number |
 | `m & n`, `m \| n` | `M` | `true` if both lanes, or at least one, are `true` |
 | `~m` | `M` | `true` if the lane of `m` is `false` |
@@ -47,7 +47,7 @@ A lane of a float lanes type is one operation of 22.1, so none stops, and a comp
 A lane of an integer lanes type is what 6.4 to 6.6 say for one `i32` or `u32`, and so are the stops:
 
 - `a + b`, `a - b` and `-a` stop with **R0101**, at the operator, if the mathematical result of at least one lane is not representable in the lane type.
-- `a >> n` stops with **R0103**, at the operator, if `n` is 32 or more. `n` is evaluated once, after `a`, and is the amount for every lane.
+- `a >> c` stops with **R0103**, at the operator, if `c` is 32 or more. `c` is evaluated once, after `a`, and is the amount for every lane.
 
 An operation that stops has no result: no lane of it is written, stored or seen, also none that fits, and the line of the stop (13.2) does not say which lane it was. It stops once, however many lanes do not fit.
 
@@ -176,7 +176,7 @@ Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4
 
 Accepted, with `ns: ref []i32`, `ps: mut []u32`, `ds: ref []f64` and `a: mut Arena`: `let v = load8(ns, 0)` (an `i32x8`), `store4(mut ps, 0, filled(7))`, `let d = load4(ds, 0)` (an `f64x4`), `let z = load4(alloc_zeroed(mut a, 4), 0)` (an `f32x4`).
 Rejected, with the same names: `let v: f32x8 = load8(ns, 0)` (E4001 at `load8`), `store4(mut ps, 0, load4(ns, 0))` (E4001 at `load4`), `store4(mut ps, 0, filled(0.5))` (E4001 at `0.5`), `let v: f64x4 = load4([1.0, 2.0, 3.0, 4.0], 0)` (E4001 at `load4`),
-`load4([1, 2, 3, 4], 0)` (E4001 at the `1`), with `xs: mut []i64` `load4(xs, 0)` (E4001 at `xs`) and `store4(xs, 0, filled(1))` (only E4021), and with `var x: f32 = 1.0` `store4(mut x, 0, filled(1.0))` (E4001 at `x`).
+`load4([1, 2.0, 3.0, 4.0], 0)` (E4001 at the `1`), with `xs: mut []i64` `load4(xs, 0)` (E4001 at `xs`) and `store4(xs, 0, filled(1))` (only E4021), and with `var x: f32 = 1.0` `store4(mut x, 0, filled(1.0))` (E4001 at `x`).
 
 **28.5** Functions of lanes and masks.
 
@@ -246,10 +246,10 @@ Rejected, with `v: f32x4`, `k: i32x4` and `m: boolx4` too: `wrapping_mul(a, 3)` 
   no function of a processor's own header is used.
 - `select` with a mask is not `c ? a : b` (14.5): each lane of the result is `m.e[k] != 0 ? a.e[k] : b.e[k]`, computed from the temporaries, or the same through `&`, `|` and `~` on the bits.
 - `sqrt` is `sqrtf` or `sqrt` of each lane. A comparison of two numbers or a `bool` gives 0 or 1 in C, so a lane that is made from one, `c`, is `-(int32_t)c`, also for `filled`; a comparison of
-  the local vectors gives 0 or -1 itself, for `double` as an `int64_t`, which is converted to `int32_t` before it is stored. On such lanes, `~` and `&` and `|` are the operators of C on `int32_t`.
+  the local vectors gives 0 or -1 itself, for `double` as an `int64_t`, which is converted to `int32_t` before it is stored. On the lanes of masks, `~`, `&` and `|` are the operators of C on `int32_t`.
 - `+`, `-` and unary `-` on integer lanes compute every lane as an unsigned number modulo 2^32 and, for every lane, whether its mathematical result fits, by the bits or with `__builtin_add_overflow` and `__builtin_sub_overflow`. The answers of all lanes are joined, and one test of them, after the last lane
   and before the result is stored or used, calls `chd_stop(R0101, ...)`. No C operator overflows a signed type here.
-- `&`, `|`, `^`, `~` and the `wrapping_` functions compute in `uint32_t`. `>>` and `wrapping_shl` test the amount once as an unsigned 64-bit number (R0103, unless 30 leaves it out), before any lane is shifted; `>>` then is the C `>>` on the lane type, so it keeps the sign of an `i32`.
+- `&`, `|`, `^` and `~` on integer lanes and the `wrapping_` functions compute in `uint32_t`. `>>` and `wrapping_shl` test the amount once as an unsigned 64-bit number (R0103, unless 30 leaves it out), before any lane is shifted; `>>` then is the C `>>` on the lane type, so it keeps the sign of an `i32`.
 - `v[k]` is checked as 14.5 says for an array with as many elements, then `e[k]`, for a mask compared with 0.
 - A load or a store evaluates its arguments into temporaries. Then it stops with R0201 if `i` is negative, `len < N`, or `i > len - N`, compared as
   unsigned 64-bit numbers after the sign check, as 14.5 does; so nothing overflows, and the address is made only after the check. Then it copies `N` times the size of `E` in bytes with one or more calls of
@@ -264,11 +264,11 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 | Trigger | Code | Help |
 | --- | --- | --- |
 | An operator that 28.2 defines for a lanes type, or its `op=`, other than `>>`, has that type on one side and its lane type or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand. With float lanes, an integer literal needs a fraction there: `2.0` for `2`. |
-| `*` or `*=` has an integer lanes type on one side (`v * w`, `v * 2`) | E4002, E4001 | Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, or multiply single numbers in a loop. |
+| `*` or `*=` has an integer lanes type on one side (`v * w`, `v * 2`) | E4002, E4001 | Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, with a single number spread by `filled` first, or multiply single numbers in a loop. |
 | `/`, `/=`, `%` or `%=` has an integer lanes type on one side | E4002, E4001 | Integer lanes have no division. Divide single numbers in a loop. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1. |
 | `<<` or `<<=` with an integer lanes type on the left | E4002 | Integer lanes have no `<<` that is checked. Write `wrapping_shl(v, n)` if bits may be lost, or shift single numbers in a loop. |
-| `>>`, `>>=` or `wrapping_shl` with lanes on the left and an amount that has an integer lanes type | E4015 | One amount serves all lanes. Give a single `u32`. |
-| `wrapping_neg` with integer lanes | E4001 | Write `wrapping_sub(zero, v)` with `zero` from `zeroed()`. |
+| `>>`, `>>=` or `wrapping_shl` with integer lanes on the left and an amount that has an integer lanes type | E4015 | One amount serves all lanes. Give a single `u32`. |
+| `wrapping_neg` with integer lanes | E4001 | Declare `let zero: i32x8 = zeroed()`, with the type of the lanes, and write `wrapping_sub(zero, v)`. |
 | `f32x8(...)`, `f32x4(...)` or the same with another lanes type | E3005 | Write `let v: f32x8 = filled(x)`, with the type that was written, or load the lanes with `load8(xs, i)`. |
 | `boolx8(...)` or `boolx4(...)` | E3005 | Write `let m: boolx8 = filled(x)`, or compare lanes. |
 | `filled` or `zeroed` beside lanes in a comparison | E4009 | A comparison does not give its operands a type. Bind the value first: `let limit: f32x8 = filled(x)`. |
