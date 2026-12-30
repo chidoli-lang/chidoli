@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -702,7 +703,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		}
 		t.Run(relPath, func(t *testing.T) {
 			t.Parallel()
-			if sanitize == sanitizeAddress && hdr.kind == expectStop && hdr.code == "R0401" {
+			if skipUnderASan(sanitize, hdr) {
 				t.Skip("skipping R0401 stop test under CHIDOLI_SANITIZE=address (rule 14.7)")
 			}
 			if err := runner.runTest(t.TempDir(), relPath, raw, hdr); err != nil {
@@ -714,6 +715,23 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		})
 	}
 	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
+}
+
+// skipUnderASan reports whether hdr must be excluded from an AddressSanitizer
+// run (rule 14.7): any program whose final or caught stops include R0401.
+func skipUnderASan(sanitize sanitizeMode, hdr testHeader) bool {
+	if sanitize != sanitizeAddress {
+		return false
+	}
+	if hdr.kind == expectStop && hdr.code == "R0401" {
+		return true
+	}
+	for _, c := range hdr.caught {
+		if c.code == "R0401" {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -1161,7 +1179,11 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		if extern {
 			return r.runExternInterp(workDir, relPath, modules, hdr)
 		}
-		return r.checkRuntime(r.execCmd(workDir, r.bin, baseName, "--virtual-clock"), baseName, hdr)
+		res := r.execCmd(workDir, r.bin, baseName, "--virtual-clock")
+		if err := r.checkRuntime(res, baseName, hdr); err != nil {
+			return err
+		}
+		return checkSectionStopMessages(relPath, res.stderr, hdr)
 	}
 	if hdr.kind == expectCompileError {
 		buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock")
@@ -1183,7 +1205,11 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	if r.warnings != nil {
 		r.warnings.built.Add(1)
 	}
-	if err := r.checkRuntime(r.runCompiledExe(workDir, exePath), baseName, hdr); err != nil {
+	runRes := r.runCompiledExe(workDir, exePath)
+	if err := r.checkRuntime(runRes, baseName, hdr); err != nil {
+		return err
+	}
+	if err := checkSectionStopMessages(relPath, runRes.stderr, hdr); err != nil {
 		return err
 	}
 	// The AddressSanitizer build is made from the C of build, which has no --record.
@@ -1392,7 +1418,7 @@ func (r testRunner) buildCompiledExeFor(workDir, baseName, relPath string) (stri
 	}
 	if ccLogPath != "" {
 		raw, err := os.ReadFile(ccLogPath)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
 			return "", fmt.Errorf("reading CC stderr log %s: %w", ccLogPath, err)
 		}
 		if err := checkCCWarnings(relPath, baseName, kind, string(raw), known); err != nil {
@@ -1902,6 +1928,55 @@ func checkStopDiagnostics(stderr, baseName string, wantStops []expectedError) er
 		return fmt.Errorf("stop wrote %d lines (expected %d stop line(s)): %q", len(lines), len(wantStops), stderr)
 	}
 	return nil
+}
+
+// laneNumberMentionRe matches wording that identifies which lane stopped in a
+// stop message (rule 28.2), while leaving the message text otherwise open per
+// D23 (for example generic words like "integer overflow" or "lanes overflow").
+var laneNumberMentionRe = regexp.MustCompile(`(?i)(?:\blane\s*(?:#\s*|no\.?\s*|number\s*|index\s*)?\[?\d+\]?|\b(?:0th|1st|2nd|3rd|[4-9]th|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+lane\b)`)
+
+func isLanesStopSection(relPath string) bool {
+	s := versionRelativePath(relPath)
+	return strings.HasPrefix(s, "28/") || strings.HasPrefix(s, "36/")
+}
+
+// stopLineAnchorRe matches the message text after "<path>:<line>:<col>: "
+// from a 13.2 stop line of R0101 or R0103, so path names like "add_high_lane0_i32x4_r0101.chi"
+// are never scanned as part of the message.
+var stopLineAnchorRe = regexp.MustCompile(`^stop\[R010[13]\] .+?:[1-9][0-9]*:[1-9][0-9]*: (.*)$`)
+
+// checkLanesStopMessages checks rule 28.2 on every stop line in stderr for an
+// operation on lanes (R0101, R0103): the message after "<path>:<line>:<column>: "
+// must not say which lane stopped. In R0201 a number is the index that the
+// program gave, so that wording is free (D23).
+func checkLanesStopMessages(stderr string) error {
+	if stderr == "" {
+		return nil
+	}
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return err
+	}
+	for i, line := range lines {
+		sub := stopLineAnchorRe.FindStringSubmatch(line)
+		if sub == nil {
+			continue
+		}
+		if m := laneNumberMentionRe.FindString(sub[1]); m != "" {
+			return fmt.Errorf("stderr line %d stop message names a lane (%q in %q), forbidden by rule 28.2", i+1, m, line)
+		}
+	}
+	return nil
+}
+
+func checkSectionStopMessages(relPath, stderr string, hdr testHeader) error {
+	if !isLanesStopSection(relPath) {
+		return nil
+	}
+	if hdr.kind != expectStop && len(hdr.caught) == 0 {
+		return nil
+	}
+	return checkLanesStopMessages(stderr)
 }
 
 // TestDiagnosticLineCount checks over a small fixed set of programs (one for

@@ -556,7 +556,7 @@ func (r testRunner) runExternInterp(workDir, relPath string, modules []programMo
 		if err := r.checkRuntime(res, baseName, hdr); err != nil {
 			return fmt.Errorf("no external call in firstExternCalls: %w", err)
 		}
-		return nil
+		return checkSectionStopMessages(relPath, res.stderr, hdr)
 	}
 	cName, err := externCNameAt(modules, want.place)
 	if err != nil {
@@ -575,7 +575,11 @@ func (r testRunner) runExternInterp(workDir, relPath string, modules []programMo
 // test that declares external functions.
 func (r testRunner) runExternReplays(workDir, relPath string, modules []programModule, hdr testHeader) error {
 	baseName := modules[0].file
-	if err := r.checkRuntime(r.recordRun(workDir, baseName), baseName, hdr); err != nil {
+	recRes := r.recordRun(workDir, baseName)
+	if err := r.checkRuntime(recRes, baseName, hdr); err != nil {
+		return fmt.Errorf("compiler with --record: %w", err)
+	}
+	if err := checkSectionStopMessages(relPath, recRes.stderr, hdr); err != nil {
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(workDir, recordName))
@@ -588,7 +592,11 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 	}
 	replayers := r.replayersFor(ver)
 	for _, p := range replayers {
-		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
+		repRes := r.replay(p, workDir, baseName, recordName)
+		if err := r.checkRuntime(repRes, baseName, hdr); err != nil {
+			return fmt.Errorf("%s with --replay: %w", p.name, err)
+		}
+		if err := checkSectionStopMessages(relPath, repRes.stderr, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
 		}
 	}

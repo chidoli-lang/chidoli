@@ -3389,6 +3389,9 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 	g.wf("    var bw4: %s = ((a4 & b4) | (a4 ^ s4)) >> sh_p\n", l4.name)
 	g.wf("    bw4 >>= sh2\n")
 	g.wf("    let w4: %s = wrapping_add(wrapping_sub(a4, b4), wrapping_mul(wrapping_shl(s4, shl1), b4)) ^ ~bw4\n", l4.name)
+	g.wf("    for k in 0..4 {\n")
+	g.wf("        print(w4[k])\n")
+	g.wf("    }\n")
 	g.wf("    let m4: %s = r4 %s b4\n", l4.mask, cmp1)
 	g.wf("    let n4: %s = (a4 %s z4) %s ~m4\n", l4.mask, cmp2, mOp1)
 	g.wf("    let c4: %s = select(om4, select(m4 %s n4, w4, r4), wrapping_add(r4, filled(11)))\n", l4.name, mOp2)
@@ -3414,6 +3417,9 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 	g.wf("    var bw8: %s = ((a8 & b8) | (a8 ^ s8)) >> sh_p\n", l8.name)
 	g.wf("    bw8 >>= sh2\n")
 	g.wf("    let w8: %s = wrapping_add(wrapping_sub(a8, b8), wrapping_mul(wrapping_shl(s8, shl1), b8)) ^ ~bw8\n", l8.name)
+	g.wf("    for k in 0..8 {\n")
+	g.wf("        print(w8[k])\n")
+	g.wf("    }\n")
 	g.wf("    var m8: %s = a8 %s b8\n", l8.mask, cmp3)
 	g.wf("    let m8b: %s = a8 %s s8\n", l8.mask, cmp4)
 	g.wf("    m8 %s m8b\n", maOp)
@@ -3681,10 +3687,18 @@ func (g *structGen) emitLanesTryMain(elem string) {
 		least, most = 0, math.MaxUint32
 	}
 	room, amounts := g.freshVar(), g.freshVar()
-	try := func(ind, call string) {
+	try := func(ind, opName string, w int, call string) {
 		g.wf("%smatch attempt(mut %s, %s) {\n", ind, room, call)
-		g.wf("%s    Ok(n) {\n%s        print(n)\n%s    }\n", ind, ind, ind)
-		g.wf("%s    Err(stop) {\n%s        print(stop.code)\n%s    }\n", ind, ind, ind)
+		g.wf("%s    Ok(n) {\n", ind)
+		g.wf("%s        print(\"LTRY_OK:%s:%s:%d\")\n", ind, elem, opName, w)
+		g.wf("%s        print(k)\n", ind)
+		g.wf("%s        print(n)\n", ind)
+		g.wf("%s    }\n", ind)
+		g.wf("%s    Err(stop) {\n", ind)
+		g.wf("%s        print(\"LTRY_ERR:%s:%s:%d\")\n", ind, elem, opName, w)
+		g.wf("%s        print(k)\n", ind)
+		g.wf("%s        print(stop.code)\n", ind)
+		g.wf("%s    }\n", ind)
 		g.wf("%s}\n", ind)
 	}
 	g.wf("    let %s: [6]u64 = [%d, 31, 32, %d, 4294967296, %d]\n", amounts,
@@ -3712,7 +3726,7 @@ func (g *structGen) emitLanesTryMain(elem string) {
 				from, to = d-1, d+1
 			}
 			g.wf("            for d in %d..%d {\n", from, to)
-			try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s(d), k)", op.name, w, xs, elem))
+			try("                ", op.name, w, fmt.Sprintf("lanes_try_%s_%d(%s, %s(d), k)", op.name, w, xs, elem))
 			g.wf("            }\n")
 		}
 		g.wf("            for i in 0..%s.len {\n", amounts)
@@ -3722,7 +3736,7 @@ func (g *structGen) emitLanesTryMain(elem string) {
 				if op.low {
 					xs = low
 				}
-				try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s[i], k)", op.name, w, xs, amounts))
+				try("                ", op.name, w, fmt.Sprintf("lanes_try_%s_%d(%s, %s[i], k)", op.name, w, xs, amounts))
 			}
 		}
 		g.wf("            }\n")

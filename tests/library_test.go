@@ -470,4 +470,158 @@ export "lib_noop" fn noop() {}
 			})
 		}
 	})
+
+	// Rule 17.2 (revision 3), 27.1, 35.2, 13.3: doubtful names in extern and
+	// export function signatures — no second error when an unknown type stands
+	// in brackets or after ref, E4020 for move P in an export function, no
+	// second error for ref [n]i32 with a doubtful length n, and E4020 for
+	// ref [n]Option[i32].
+	t.Run("doubtful_names_extern_and_export_17_2", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name string
+			src  string
+			want []expectedError
+		}{
+			{
+				name: "export_move_doubtful_struct_e4020",
+				src: `struct P {
+    a: Arena
+}
+
+export "c_start"
+
+extern "ext_ref_p" fn ext_ref_p(x: ref P)
+
+extern "ext_ref_opt" fn ext_ref_opt(x: ref Option[P])
+
+extern "ext_mut_opt" fn ext_mut_opt(x: mut Option[P])
+
+extern "ext_val_opt" fn ext_val_opt(x: Option[P])
+
+extern "ext_res_opt" fn ext_res_opt() -> Option[P]
+
+export "exp_ref_p" fn exp_ref_p(x: ref P) {}
+
+export "exp_ref_opt" fn exp_ref_opt(x: ref Option[P]) {}
+
+export "exp_mut_opt" fn exp_mut_opt(x: mut Option[P]) {}
+
+export "exp_val_opt" fn exp_val_opt(x: Option[P]) {}
+
+export "exp_res_opt" fn exp_res_opt() -> Option[P] {
+    return None
+}
+
+export "exp_move_p" fn exp_move_p(x: move P) {}
+
+fn main() {}
+`,
+				want: []expectedError{
+					{code: "E4020", line: 2, column: 8},
+					{code: "E4020", line: 29, column: 43},
+				},
+			},
+			{
+				name: "doubtful_const_array_len_option_e4020",
+				src: `let n: i64 = true
+
+export "c_start"
+
+extern "ext_ref_arr" fn ext_ref_arr(x: ref [n]i32)
+
+extern "ext_ref_arr_opt" fn ext_ref_arr_opt(x: ref [n]Option[i32])
+
+export "exp_ref_arr" fn exp_ref_arr(x: ref [n]i32) {}
+
+export "exp_ref_arr_opt" fn exp_ref_arr_opt(x: ref [n]Option[i32]) {}
+
+fn main() {}
+`,
+				want: []expectedError{
+					{code: "E4001", line: 1, column: 14},
+					{code: "E4020", line: 7, column: 52},
+					{code: "E4020", line: 11, column: 52},
+				},
+			},
+			{
+				name: "combined_doubtful_struct_and_const",
+				src: `struct P {
+    a: Arena
+}
+
+let n: i64 = true
+
+export "c_start"
+
+extern "ext_ref_p" fn ext_ref_p(x: ref P)
+
+extern "ext_ref_opt" fn ext_ref_opt(x: ref Option[P])
+
+extern "ext_mut_opt" fn ext_mut_opt(x: mut Option[P])
+
+extern "ext_val_opt" fn ext_val_opt(x: Option[P])
+
+extern "ext_res_opt" fn ext_res_opt() -> Option[P]
+
+extern "ext_ref_arr" fn ext_ref_arr(x: ref [n]i32)
+
+extern "ext_ref_arr_opt" fn ext_ref_arr_opt(x: ref [n]Option[i32])
+
+export "exp_ref_p" fn exp_ref_p(x: ref P) {}
+
+export "exp_ref_opt" fn exp_ref_opt(x: ref Option[P]) {}
+
+export "exp_mut_opt" fn exp_mut_opt(x: mut Option[P]) {}
+
+export "exp_val_opt" fn exp_val_opt(x: Option[P]) {}
+
+export "exp_res_opt" fn exp_res_opt() -> Option[P] {
+    return None
+}
+
+export "exp_move_p" fn exp_move_p(x: move P) {}
+
+export "exp_ref_arr" fn exp_ref_arr(x: ref [n]i32) {}
+
+export "exp_ref_arr_opt" fn exp_ref_arr_opt(x: ref [n]Option[i32]) {}
+
+fn main() {}
+`,
+				want: []expectedError{
+					{code: "E4020", line: 2, column: 8},
+					{code: "E4001", line: 5, column: 14},
+					{code: "E4020", line: 21, column: 52},
+					{code: "E4020", line: 35, column: 43},
+					{code: "E4020", line: 39, column: 52},
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeCLIFile(t, filepath.Join(dir, "prog.chi"), tc.src)
+				for _, cmdArgs := range [][]string{
+					{"check", "prog.chi"},
+					{"build", "prog.chi"},
+					{"build", "--library", "prog.chi"},
+				} {
+					res := runner.execCmd(dir, runner.bin, cmdArgs...)
+					if err := runner.checkExecOK(res, 1, strings.Join(cmdArgs, " "), nil); err != nil {
+						failListed(t, listed, err)
+						continue
+					}
+					if res.stdout != "" {
+						failListed(t, listed, fmt.Errorf("expected empty stdout, got %q", res.stdout))
+						continue
+					}
+					hdr := testHeader{kind: expectCompileError, errors: tc.want}
+					failListed(t, listed, checkCompileErrorDiagnostics(res.stderr, "prog.chi", hdr))
+				}
+			})
+		}
+	})
 }
