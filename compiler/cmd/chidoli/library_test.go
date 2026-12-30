@@ -522,6 +522,110 @@ func TestHelperFrameLimits(t *testing.T) {
 	}
 }
 
+// Rules 11.8, 19.2, 34.9 and 35.10. In the frames of a real translation, each
+// function needs a report within its limit: without one, or with an unbounded
+// one, the check fails. A copy or a piece is enough, but not for a user function
+// (11.8 item 1), nor for the function of an attempt, whose reports count toward
+// its user function. The runtime and the functions that fill constants need none.
+func TestRequiredStackReports(t *testing.T) {
+	const source = `extern "host_next" fn next(i: i64) -> i64
+
+struct Row {
+    n: i64
+}
+
+%s fn read_row(i: i64) -> i64 {
+    var rows: soa [2]Row = filled(Row{n: next(i)})
+    return rows[i].n
+}
+
+%s fn decode(data: ref []u8) -> i64 {
+    var at: i64 = 0
+    let row: Option[Row] = read_bytes(data, mut at)
+    return at
+}
+
+fn try_row(a: mut Arena) {
+    let r = attempt(mut a, read_row(0))
+}
+%s`
+	for _, library := range []bool{false, true} {
+		name, text := "program", fmt.Sprintf(source, "", "", "\nfn main() {}\n")
+		kinds := map[cgen.FrameKind]int{cgen.FrameUser: 0, cgen.FrameExternal: 0, cgen.FrameColumn: 0, cgen.FrameBytes: 0, cgen.FrameAttempt: 0}
+		if library {
+			name, text = "library", fmt.Sprintf(source, `export "rows_get"`, `export "rows_decode"`, "\nexport \"rows_start\"\n")
+			kinds[cgen.FrameExport] = 0
+		}
+		t.Run(name, func(t *testing.T) {
+			opts := options{source: "rows.chi", library: library}
+			program, diagnostic, err := loadProgram(opts.source, []byte(text), nil)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("load: %v, %v", diagnostic, err)
+			}
+			frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			report := filepath.Join(t.TempDir(), "rows.su")
+			// check gives every function a small report, but symbol only line.
+			check := func(symbol, line string) []stackFrameFailure {
+				var lines strings.Builder
+				lines.WriteString(line)
+				for other := range frames.Symbols {
+					if other != symbol {
+						fmt.Fprintf(&lines, "rows.c:1:1:%s\t0\tstatic\n", other)
+					}
+				}
+				testFile(t, report, lines.String(), 0600)
+				failures, err := checkStackReports(frames, "rows.c", report)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return failures
+			}
+			if failures := check("", ""); len(failures) != 0 {
+				t.Fatalf("every report is small, but got %v", failures)
+			}
+			for symbol, frame := range frames.Symbols {
+				if frame.Kind == cgen.FrameRuntime || frame.Kind == cgen.FrameFiller {
+					continue
+				}
+				if _, ok := kinds[frame.Kind]; !ok {
+					t.Fatalf("%s: unexpected kind %d", symbol, frame.Kind)
+				}
+				kinds[frame.Kind]++
+				owner := symbol
+				if frame.Kind == cgen.FrameAttempt {
+					owner = frame.Owner
+				}
+				exact := frame.Kind == cgen.FrameUser || frame.Kind == cgen.FrameAttempt
+				for _, tc := range []struct {
+					what, line string
+					fails      bool
+				}{
+					{"no report", "", true},
+					{"an unbounded report", "rows.c:1:1:" + symbol + "\t0\tdynamic\n", true},
+					{"only a piece", "rows.c:1:1:" + symbol + ".cold\t0\tstatic\n", exact},
+				} {
+					failures := check(symbol, tc.line)
+					named := len(failures) != 0
+					for _, f := range failures {
+						named = named && f.name == owner
+					}
+					if named != tc.fails || !tc.fails && len(failures) != 0 {
+						t.Errorf("%s with %s: %v, want failure=%t for %s", symbol, tc.what, failures, tc.fails, owner)
+					}
+				}
+			}
+			for kind, n := range kinds {
+				if n == 0 {
+					t.Errorf("no function of kind %d", kind)
+				}
+			}
+		})
+	}
+}
+
 func TestLibraryOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"run", "--library"}, {"check", "--library"}, {"fmt", "--library"},
