@@ -177,36 +177,48 @@ static __attribute__((noinline)) void chd_print_str(chd_str chd_value) {
 }
 
 static __attribute__((noinline)) bool chd_is_utf8(const uint8_t *chd_bytes, int64_t chd_len) {
-    while (chd_len != 0) {
-        uint32_t chd_value = *chd_bytes++;
-        --chd_len;
-        if (chd_value < 0x80) continue;
-        int chd_tail;
-        uint32_t chd_min;
-        if (chd_value >= 0xc2 && chd_value <= 0xdf) {
-            chd_tail = 1;
-            chd_min = 0x80;
-            chd_value &= 0x1f;
-        } else if (chd_value >= 0xe0 && chd_value <= 0xef) {
-            chd_tail = 2;
-            chd_min = 0x800;
-            chd_value &= 0x0f;
-        } else if (chd_value >= 0xf0 && chd_value <= 0xf4) {
-            chd_tail = 3;
-            chd_min = 0x10000;
-            chd_value &= 0x07;
-        } else {
-            return false;
+    while (chd_len > 0) {
+        if (chd_len >= 8) {
+            uint64_t word;
+            memcpy(&word, chd_bytes, sizeof word);
+            uint64_t high = word & UINT64_C(0x8080808080808080);
+            if (high == 0) {
+                chd_bytes += 8;
+                chd_len -= 8;
+                continue;
+            }
+            // Count complete ASCII bytes before the first high bit in memory order.
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            unsigned ascii = __builtin_ctzll(high) / 8;
+#else
+            unsigned ascii = __builtin_clzll(high) / 8;
+#endif
+            chd_bytes += ascii;
+            chd_len -= ascii;
+        } else if (chd_bytes[0] < 0x80) {
+            ++chd_bytes;
+            --chd_len;
+            continue;
         }
-        if (chd_len < chd_tail) return false;
-        chd_len -= chd_tail;
-        while (chd_tail-- != 0) {
-            uint8_t chd_byte = *chd_bytes++;
-            if (chd_byte < 0x80 || chd_byte > 0xbf) return false;
-            chd_value = (chd_value << 6) | (chd_byte & 0x3f);
+        unsigned first = chd_bytes[0];
+        if (first < 0xc2 || first > 0xf4 || chd_len < 2) return false;
+        unsigned second = chd_bytes[1];
+        if ((second & 0xc0) != 0x80) return false;
+        int width = 2;
+        if (first >= 0xe0) {
+            width = 3;
+            if (chd_len < 3 || (chd_bytes[2] & 0xc0) != 0x80) return false;
+            // Rule 5.12 narrows the second byte at these four boundaries.
+            if (first >= 0xf0) {
+                width = 4;
+                if (chd_len < 4 || (chd_bytes[3] & 0xc0) != 0x80 ||
+                    (first == 0xf0 && second < 0x90) ||
+                    (first == 0xf4 && second > 0x8f)) return false;
+            } else if ((first == 0xe0 && second < 0xa0) ||
+                       (first == 0xed && second > 0x9f)) return false;
         }
-        if (chd_value < chd_min || chd_value > 0x10ffff ||
-            (chd_value >= 0xd800 && chd_value <= 0xdfff)) return false;
+        chd_bytes += width;
+        chd_len -= width;
     }
     return true;
 }
