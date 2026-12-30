@@ -43,7 +43,7 @@ const (
 
 func BoolType() Type            { return Type{primitives["bool"]} }
 func VectorType(width int) Type { return Type{vectors[width]} }
-func MaskType(width int64) Type { return Type{laneTypes[[2]int64{width, 1}]} }
+func MaskType(width int64) Type { return Type{maskTypes[width]} }
 
 func (t Type) Mask() bool { return t.t.mask() }
 func (t Type) LaneName() string {
@@ -301,8 +301,8 @@ func (b *Body) Expression(e ast.Expr) Expression {
 	return Expression{Type{b.concrete(x.typ)}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
-func builtinParam(param builtin.Param, expected *checkedType, byteSlice, floatSlice func() *checkedType) (lexer.Kind, *checkedType) {
-	switch param {
+func builtinParam(b builtin.Function, i int, expected *checkedType, byteSlice func() *checkedType, laneSlice func(*checkedType) *checkedType) (lexer.Kind, *checkedType) {
+	switch b.Param(i) {
 	case builtin.Value:
 		return "", nil
 	case builtin.MutArena:
@@ -331,17 +331,19 @@ func builtinParam(param builtin.Param, expected *checkedType, byteSlice, floatSl
 		return "mut", primitives["i64"]
 	case builtin.RefUTF8, builtin.RefBytes:
 		return "ref", byteSlice()
-	case builtin.RefFloats:
-		return "ref", floatSlice()
-	case builtin.MutFloats:
-		return "mut", floatSlice()
+	case builtin.RefLaneSlice:
+		return "ref", laneSlice(laneTypes[b.LaneType].elem)
+	case builtin.MutLaneSlice:
+		return "mut", laneSlice(laneTypes[b.LaneType].elem)
 	default:
 		panic("unexpected builtin parameter")
 	}
 }
 
 func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind, Type) {
-	mode, typ := builtinParam(b.Param(i), arg.t, func() *checkedType { return p.byteSlice }, func() *checkedType { return p.floatSlice })
+	mode, typ := builtinParam(b, i, arg.t, func() *checkedType { return p.byteSlice }, func(elem *checkedType) *checkedType {
+		return p.laneSlices[elem]
+	})
 	switch {
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
