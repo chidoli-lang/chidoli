@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 // 34.3-5, 35.7-8 and 35.10. Cross the six-word boundary on each call path.
@@ -419,16 +421,18 @@ export "rows_get" fn read_row(i: i64) -> i64 {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
-	if len(frames.HelperFrames) != 1 {
-		t.Fatalf("expected one column helper, got %v", frames.HelperFrames)
+	var helpers []string
+	for name, frame := range frames.Symbols {
+		if frame.Kind == cgen.FrameColumn || frame.Kind == cgen.FrameBytes {
+			helpers = append(helpers, name)
+		}
 	}
-	var column string
-	for name := range frames.HelperFrames {
-		column = name
+	if len(helpers) != 1 {
+		t.Fatalf("expected one column helper, got %v", helpers)
 	}
 	for _, tc := range []struct{ kind, symbol string }{
 		{"export", "rows_get"},
-		{"column", column},
+		{"column", helpers[0]},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			report := filepath.Join(t.TempDir(), "rows.su")
@@ -447,6 +451,72 @@ export "rows_get" fn read_row(i: i64) -> i64 {
 				if !got.exact || (got.err == nil) != wantOK {
 					t.Errorf("%s at %d reported bytes: exact=%t, error=%v, want accepted=%t", name, size, got.exact, got.err, wantOK)
 				}
+			}
+		})
+	}
+}
+
+// Rules 11.8 and 35.10. The limits come from the generated frames: 4 KiB for
+// each helper, but 16 KiB for a column helper of a library.
+func TestHelperFrameLimits(t *testing.T) {
+	const source = `struct Row {
+    n: i64
+}
+
+%s fn read_row(i: i64) -> i64 {
+    var rows: soa [2]Row = filled(Row{n: 1})
+    return rows[i].n
+}
+
+%s fn decode(data: ref []u8) -> i64 {
+    var at: i64 = 0
+    let row: Option[Row] = read_bytes(data, mut at)
+    return at
+}
+%s`
+	for _, library := range []bool{false, true} {
+		name, text := "program", fmt.Sprintf(source, "", "", "\nfn main() {}\n")
+		if library {
+			name, text = "library", fmt.Sprintf(source, `export "rows_get"`, `export "rows_decode"`, "\nexport \"rows_start\"\n")
+		}
+		t.Run(name, func(t *testing.T) {
+			opts := options{source: "rows.chi", library: library}
+			program, diagnostic, err := loadProgram(opts.source, []byte(text), nil)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("load: %v, %v", diagnostic, err)
+			}
+			frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return io.Discard, nil })
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			report := filepath.Join(t.TempDir(), "rows.su")
+			var columns, bytes int
+			for symbol, frame := range frames.Symbols {
+				limit := 4 << 10
+				switch frame.Kind {
+				case cgen.FrameColumn:
+					columns++
+					if library {
+						limit = 16 << 10
+					}
+				case cgen.FrameBytes:
+					bytes++
+				default:
+					continue
+				}
+				for _, over := range []int{0, 1} {
+					testFile(t, report, fmt.Sprintf("rows.c:1:1:%s\t%d\tstatic\n", symbol, limit-16+over), 0600)
+					usage := make(map[string]stackUsage)
+					if err := checkStackReport(report, "rows.c", frames, usage); err != nil {
+						t.Fatal(err)
+					}
+					if got := usage[symbol]; !got.exact || (got.err == nil) != (over == 0) {
+						t.Errorf("%s, %d bytes over: exact=%t, error=%v", symbol, over, got.exact, got.err)
+					}
+				}
+			}
+			if columns == 0 || bytes == 0 {
+				t.Fatalf("%d column and %d byte helpers", columns, bytes)
 			}
 		})
 	}

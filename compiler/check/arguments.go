@@ -142,8 +142,8 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sl
 	// A mutable borrow of the entire list invalidates each enclosing proof
 	// that captured its length, even if it is borrowed as a slice.
 	if _, named := ungroup(node).(*ast.Name); named && place.local != nil && place.typ.kind == listKind {
-		place.local.mutUses++
-		c.proofs.columnLoop.listUse(place.local, node, true)
+		c.proofs.listMutUse++
+		place.local.lastMutUse = c.proofs.listMutUse
 	}
 	return place
 }
@@ -256,13 +256,8 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, hel
 		c.typeError(anchor(node), "Map[K, V]", e.typ, "")
 		return invalid()
 	}
-	if want.kind == sliceKind && e.place() &&
-		(e.typ.array() && e.typ.columns == want.columns || e.typ.kind == listKind && !want.columns) {
-		if e.typ.kind == listKind {
-			// Forming a slice reads the list's length and element pointer.
-			c.proofs.columnLoop.listUse(e.local, node, false)
-		}
-		match := c.matchTypes(e.typ.elem, want.elem)
+	if elem := c.sliceBorrowElement(node, e, want, false); elem != nil {
+		match := c.matchTypes(elem, want.elem)
 		if match == matching && e.typ.array() && e.typ.length < 0 {
 			match = undetermined
 		}
@@ -273,6 +268,22 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, hel
 		return invalid()
 	}
 	return c.require(node, e, want)
+}
+
+// Arrays normally need a place; inference can also use a plain array literal.
+func (c *checker) sliceBorrowElement(node ast.Expr, e expression, want *checkedType, arrayLiteral bool) *checkedType {
+	if want.kind != sliceKind {
+		return nil
+	}
+	if e.typ.array() && e.typ.columns == want.columns && (e.place() || arrayLiteral && !want.columns) {
+		return e.typ.elem
+	}
+	if e.typ.kind == listKind && e.place() && !want.columns {
+		// Forming a slice reads the list's length and element pointer.
+		c.proofs.columnLoop.listUse(e.local, node)
+		return e.typ.elem
+	}
+	return nil
 }
 
 // A column only has a slice type while checking a whole slice argument.

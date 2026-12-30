@@ -10,7 +10,6 @@ type rangeProof struct {
 	nonnegative bool
 	arrayEnd    uint64
 	view        *local
-	mutUses     int
 	listIndices []lexer.Position
 }
 
@@ -33,7 +32,7 @@ func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof
 				if name, ok := ungroup(end.Base).(*ast.Name); ok {
 					decl, global := c.function.body.Name(name)
 					if view := c.function.locals[decl.Text]; global == nil && view != nil && view.name.Position == decl.Position {
-						proof.view, proof.mutUses = view, view.mutUses
+						proof.view = view
 					}
 				}
 			}
@@ -59,7 +58,7 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	c.recordColumnIndex(n, base, index)
 	t := base.typ
 	if t.kind == listKind {
-		c.proofs.columnLoop.listUse(base.local, n.Base, false)
+		c.proofs.columnLoop.listUse(base.local, n.Base)
 	}
 	length := fixedIndexLength(t)
 	var proof *rangeProof
@@ -89,8 +88,8 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	c.function.body.checks[n.Open] = boundsCheck
 }
 
-func (c *checker) finishRange(proof *rangeProof) {
-	if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
+func (c *checker) finishRange(proof *rangeProof, beforeBody int) {
+	if proof != nil && proof.view != nil && proof.view.lastMutUse <= beforeBody {
 		for _, at := range proof.listIndices {
 			c.function.body.checks[at] = 0
 		}

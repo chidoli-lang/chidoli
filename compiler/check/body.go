@@ -12,7 +12,7 @@ type local struct {
 	mutable    bool
 	indirect   bool // A parameter with a ref or mut mode.
 	rangeProof *rangeProof
-	mutUses    int
+	lastMutUse int
 }
 
 func (c *checker) checkBodies(program *ast.Program) {
@@ -177,11 +177,13 @@ func (c *checker) statement(stmt ast.Stmt) {
 		if n.Start != nil {
 			c.proofs.columnLoop = &columnRange{loop: n, calls: len(c.function.body.calls)}
 		}
+		// Both proofs start after the bounds; nested loop bounds are in this body.
+		beforeBody := c.proofs.listMutUse
 		c.block(n.Body)
 		candidate := c.proofs.columnLoop
 		c.proofs.columnLoop = outer
-		c.finishRange(proof)
-		c.finishColumnRange(candidate)
+		c.finishRange(proof, beforeBody)
+		c.finishColumnRange(candidate, beforeBody)
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {
@@ -192,8 +194,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 				result = unknown
 			}
 			if n.Value != nil {
-				// With an unknown result, whether it is a world is unknown too (17.2).
-				if fn := c.function.body.fn; c.opening(fn) || c.exported(fn) && c.function.body.types[fn.Result] == unknown {
+				if c.mayOpenWorld(c.function.body.fn) {
 					c.stmt.worldReturn = ungroup(n.Value)
 				}
 				c.useValue(n.Value, result)
@@ -339,7 +340,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	}
 	if base.typ.indexable() && n.Name.Text == "len" {
 		if base.typ.kind == listKind {
-			c.proofs.columnLoop.listUse(base.local, n.Base, false)
+			c.proofs.columnLoop.listUse(base.local, n.Base)
 		}
 		return expression{typ: primitives["i64"]}
 	}

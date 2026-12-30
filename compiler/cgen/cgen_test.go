@@ -19,7 +19,18 @@ import (
 
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
 	frames, diagnostic, err := Recording{}.Translate(program, path, virtualClock, nil, out)
-	return frames.Costs, diagnostic, err
+	if frames.Symbols == nil {
+		return nil, diagnostic, err
+	}
+	costs := make(map[string]int64)
+	for name, frame := range frames.Symbols {
+		if frame.Kind == FrameUser {
+			costs[name] = frame.Limit / 4
+		} else if frame.Kind == FrameExternal || frame.Kind == FrameExport {
+			costs[name] = 0
+		}
+	}
+	return costs, diagnostic, err
 }
 
 func TestHandleSignatureDoesNotEmitPayloadTypedefs(t *testing.T) {

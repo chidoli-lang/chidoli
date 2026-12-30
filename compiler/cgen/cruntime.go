@@ -55,8 +55,8 @@ var cResourceBytes string
 var cResourcePrefix, cResourceLayoutAndHelpers = cutRuntimeMarker(cResourceBytes, "CHD_VALUE_LAYOUT")
 var cResourceLayout, cResourceHelpers = cutRuntimeMarker(cResourceLayoutAndHelpers, "CHD_VALUE_LAYOUT_END")
 
-//go:embed runtime/entry.c
-var cRunStart string
+//go:embed runtime/begin_run.c
+var cBeginRun string
 
 //go:embed runtime/process.c
 var cProcess string

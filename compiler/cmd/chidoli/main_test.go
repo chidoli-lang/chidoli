@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/cgen"
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
@@ -23,7 +24,18 @@ func sourceToC(opts options, source []byte, openC func() (io.Writer, error)) (ma
 		return nil, diagnostic, err
 	}
 	frames, diagnostic, err := translateSource(opts, program, nil, openC)
-	return frames.Costs, diagnostic, err
+	if frames.Symbols == nil {
+		return nil, diagnostic, err
+	}
+	costs := make(map[string]int64)
+	for name, frame := range frames.Symbols {
+		if frame.Kind == cgen.FrameUser {
+			costs[name] = frame.Limit / 4
+		} else if frame.Kind == cgen.FrameExternal || frame.Kind == cgen.FrameExport {
+			costs[name] = 0
+		}
+	}
+	return costs, diagnostic, err
 }
 
 func compileSource(opts options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) int {

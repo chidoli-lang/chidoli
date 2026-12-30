@@ -379,7 +379,7 @@ func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, mar
 		t.Fatal(err)
 	}
 	u := usage["chdu_work"]
-	limit := 4 * frames.Costs["chdu_work"]
+	limit := frames.Symbols["chdu_work"].Limit
 	if u.exact && u.err == nil && margin && 100*u.total > 95*limit {
 		t.Errorf("frame %d leaves less than 5%% of limit %d", u.total, limit)
 	}

@@ -728,7 +728,10 @@ fn main() {
 // 11.8, 34.9. The three reports plus 16 bytes each fit exactly.
 func TestAttemptReports(t *testing.T) {
 	const a = "chd_attempt_2_chdu_run"
-	frames := cgen.StackFrames{Attempts: map[string]string{a: "chdu_run"}, Costs: map[string]int64{"chdu_run": 100}}
+	frames := cgen.StackFrames{Symbols: map[string]cgen.Frame{
+		a:          {Kind: cgen.FrameAttempt, Report: cgen.ExactReport, Owner: "chdu_run"},
+		"chdu_run": {Kind: cgen.FrameUser, Limit: 400, Report: cgen.ExactReport},
+	}}
 	file := filepath.Join(t.TempDir(), "usage.su")
 	const own = "a.c:1:chdu_run\t128\tstatic\n"
 	const exact = "a.c:2:" + a + "\t128\tstatic\n"
@@ -1196,12 +1199,13 @@ fn main() {
 }
 `)
 	const cost = 256 + 24 + 8 + 2*(16+16+16+8+512)
-	if frames.Costs["chdu_main"] != cost || len(frames.Attempts) != 1 ||
+	attempts := attemptOwners(frames)
+	if frames.Symbols["chdu_main"].Limit != 4*cost || len(attempts) != 1 ||
 		strings.Count(code, "static const chd_attempt_site ") != 2 ||
 		strings.Count(code, "_setjmp(here)") != 1 {
-		t.Fatalf("costs %v, attempts %v", frames.Costs, frames.Attempts)
+		t.Fatalf("main frame %v, attempts %v", frames.Symbols["chdu_main"], attempts)
 	}
-	for name, owner := range frames.Attempts {
+	for name, owner := range attempts {
 		if owner != "chdu_main" || strings.Count(code, name+"(") != 3 || strings.Count(code, name+"_stop(") != 1 {
 			t.Fatal(name, owner)
 		}
@@ -1215,6 +1219,16 @@ fn main() {
 			}
 		}
 	}
+}
+
+func attemptOwners(frames cgen.StackFrames) map[string]string {
+	attempts := make(map[string]string)
+	for name, frame := range frames.Symbols {
+		if frame.Kind == cgen.FrameAttempt {
+			attempts[name] = frame.Owner
+		}
+	}
+	return attempts
 }
 
 // 34.9 and 24.9. Each pair here has exactly one source attempt.
@@ -1232,10 +1246,11 @@ func TestSeparateAttemptPairs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, frames := translateStackSource(t, tc.defs+"fn main() {\n    arena a(0) {\n        "+tc.calls+"\n    }\n}\n")
-			if len(frames.Attempts) != 2 || strings.Count(code, "_setjmp(here)") != 2 || strings.Contains(code, "chd_attempt_site") {
-				t.Fatal(frames.Attempts)
+			attempts := attemptOwners(frames)
+			if len(attempts) != 2 || strings.Count(code, "_setjmp(here)") != 2 || strings.Contains(code, "chd_attempt_site") {
+				t.Fatal(attempts)
 			}
-			for name := range frames.Attempts {
+			for name := range attempts {
 				if strings.Count(code, name+"(") != 2 {
 					t.Fatal(name)
 				}
@@ -1290,10 +1305,11 @@ fn main() {
 		}
 	}
 	single, frames := translateStackSource(t, strings.Replace(source, "            let y = attempt(mut a, inc(mut count))\n", "", 1))
-	if loopCopies(t, single, "chdu_fill") != 2 || len(frames.Attempts) != 1 || strings.Contains(single, "chd_attempt_site") {
-		t.Fatal(frames.Attempts)
+	attempts := attemptOwners(frames)
+	if loopCopies(t, single, "chdu_fill") != 2 || len(attempts) != 1 || strings.Contains(single, "chd_attempt_site") {
+		t.Fatal(attempts)
 	}
-	for name := range frames.Attempts {
+	for name := range attempts {
 		if strings.Count(single, name+"(") != 3 {
 			t.Fatal(name)
 		}

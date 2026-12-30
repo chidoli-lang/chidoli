@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 // Rule 11.8. Ask the C compiler to emit unused helpers too, so adding a
@@ -84,12 +86,14 @@ fn main() {
 				}
 				field, _, _ := strings.Cut(line, "\t")
 				symbol := field[strings.LastIndexByte(field, ':')+1:]
-				if frames.Runtime[symbol] {
+				switch frames.Symbols[symbol].Kind {
+				case cgen.FrameRuntime:
 					seen++
 					initializer = initializer || symbol == "chd_init_0"
-				} else if frames.HelperFrames[symbol] {
+				case cgen.FrameColumn, cgen.FrameBytes:
 					column = true
-				} else if _, ok := frames.Costs[symbol]; !ok {
+				case cgen.FrameUser, cgen.FrameExternal, cgen.FrameExport:
+				default:
 					t.Errorf("unregistered runtime symbol in %q", line)
 				}
 			}

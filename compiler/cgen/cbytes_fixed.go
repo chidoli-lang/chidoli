@@ -9,7 +9,7 @@ import (
 
 func (g *generator) fixedByteHelpers(t check.Type, name string, size int64) {
 	for _, symbol := range []string{name + "_read", name + "_write"} {
-		g.helperFrames[symbol] = true
+		g.frames[symbol] = byteFrame()
 		g.inlineBytes[symbol] = true
 	}
 	var read, write strings.Builder

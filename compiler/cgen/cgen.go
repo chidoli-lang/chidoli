@@ -16,22 +16,6 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// StackFrames describes the symbols in the generated C. A zero cost denotes
-// an external wrapper with a fixed frame limit (19.2).
-type StackFrames struct {
-	Fillers      []ConstantFiller // Library only, callees first, chd_init_globals last.
-	Library      bool
-	ExportFrames map[string]bool   // Boundary functions, with a 16 KiB limit.
-	ExportLabels map[string]string // Assembly label to the C identifier.
-	ColumnFrames map[string]bool
-	Attempts     map[string]string // Attempt symbol to enclosing function.
-	Costs        map[string]int64
-	HelperFrames map[string]bool // Fixed 4 KiB helpers for columns and bytes (11.8).
-	Runtime      map[string]bool
-	// Inline has the functions that the first compilation of rule 11.8 always inlines.
-	Inline map[string]bool
-}
-
 // Translate checks program and, on success, writes its standalone C translation.
 // The functions in singleLoops, by their C names, have each loop over column
 // slices once: the last build of rule 11.8 does not optimize them, and there
@@ -47,35 +31,27 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock, library bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
 	frames := StackFrames{
-		Costs:        make(map[string]int64),
-		HelperFrames: make(map[string]bool),
-		Runtime:      make(map[string]bool),
-		Inline:       make(map[string]bool),
+		Symbols: make(map[string]Frame),
+		Inline:  make(map[string]bool),
 	}
 	if library {
-		frames.Library = true
-		frames.ExportFrames = make(map[string]bool)
 		frames.ExportLabels = make(map[string]string)
-		frames.ColumnFrames = make(map[string]bool)
 	}
 	g := generator{
-		library:      library,
-		globalInit:   fillerBody{name: "chd_init_globals", params: "void"},
-		columnFrames: frames.ColumnFrames,
-		byteDepth:    -1,
-		program:      checked, tree: tree, Recording: trace,
-		runtimeSymbols: frames.Runtime,
-		helperFrames:   frames.HelperFrames,
-		inlineBytes:    frames.Inline,
-		maxAlignment:   check.MaxAlignment,
-		typeNames:      make(map[check.Type]string),
-		constants:      make(map[check.Constant]string),
-		externSymbols:  make(map[string]bool),
-		staticBytes:    staticBytesPerToken * tree.TokenCount,
+		library:    library,
+		globalInit: fillerBody{name: GlobalInit, params: "void"},
+		byteDepth:  -1,
+		program:    checked, tree: tree, Recording: trace,
+		frames:        frames.Symbols,
+		inlineBytes:   frames.Inline,
+		maxAlignment:  check.MaxAlignment,
+		typeNames:     make(map[check.Type]string),
+		constants:     make(map[check.Constant]string),
+		externSymbols: make(map[string]bool),
+		staticBytes:   staticBytesPerToken * tree.TokenCount,
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
-	costs := frames.Costs
 	type function struct {
 		fn   *ast.Function
 		body *check.Body
@@ -83,7 +59,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	var functions []function
 	add := func(fn *ast.Function, body *check.Body) {
 		names := g.functionNames(fn.Name, body.UseNumber())
-		costs[names.symbol] = body.FrameCost()
+		g.frames[names.symbol] = Frame{Kind: FrameUser, Limit: 4 * body.FrameCost(), Report: ExactReport}
 		g.functionDecl(fn, body, names)
 		functions = append(functions, function{fn, body})
 	}
@@ -92,7 +68,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		case *ast.Import, *ast.Export:
 		case *ast.Extern:
 			names := g.functionNames(n.Name, 0)
-			costs[names.symbol] = 0
+			g.frames[names.symbol] = Frame{Kind: FrameExternal, Limit: boundaryLimit, Report: AnyReport}
 			g.externalDecl(n, names)
 		case *ast.Resource:
 			// Introduce the C tag before any system header can define a macro for it.
@@ -136,7 +112,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.cType(checked.ByteSlice())
 	inline := make(inlineGraph, len(functions))
 	for _, f := range functions {
-		g.prepareAttempts(f.fn, f.body, &frames, inline)
+		g.prepareAttempts(f.fn, f.body, inline)
 	}
 	clock := 0
 	if virtualClock {
@@ -148,7 +124,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		budget = "#define CHD_BUDGET chd_budget\n"
 		g.resources.WriteString("static uint64_t chd_budget;\n")
 	} else {
-		budget = fmt.Sprintf("#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n", check.StackBudget, costs[mainSymbol])
+		budget = fmt.Sprintf("#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n", check.StackBudget, checked.Body(checked.Main()).FrameCost())
 	}
 	_, err := fmt.Fprintf(out, "%s#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n", budget, clock, g.paths[0])
 	if err != nil {
@@ -160,8 +136,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	// Registration selects the optional runtime sections, which must
 	// precede the streamed typedefs.
 	runtime, entry := g.runtime(len(singleLoops) != 0)
-	const initGlobals = "static void chd_init_globals(void) {\n"
-	g.collectRuntimeSymbols(runtime, entry, cRunStart, initGlobals)
+	const initGlobals = "static void " + GlobalInit + "(void) {\n"
+	g.collectRuntimeSymbols(runtime, entry, cBeginRun)
+	if !library {
+		g.frames[GlobalInit] = Frame{Kind: FrameRuntime}
+	}
 	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return frames, err
@@ -179,7 +158,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.typeOrder = nil
 	for _, part := range []string{g.traceTypes.String(), g.declarations.String(), g.initializers.String(),
-		initGlobals, g.globalInit.String(), "}\n", cRunStart} {
+		initGlobals, g.globalInit.String(), "}\n", cBeginRun} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return frames, err
 		}
@@ -248,7 +227,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		} else {
 			g.code.Write(body.Bytes())
 		}
-		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.inlineParts, pass.callees)
+		inline.add(names.symbol, fn.DeclTokens, g.body.FrameCost(), pass.inlineParts, pass.callees)
 		if library && fn.Export != nil {
 			inline.function(names.symbol).blocked = true
 		}
@@ -270,7 +249,6 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 
 type generator struct {
 	library       bool
-	columnFrames  map[string]bool
 	byteDepth     int                 // -1 means no byte operation.
 	hasAttempts   bool                // At least one emitted function uses attempt.
 	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
@@ -291,7 +269,7 @@ type generator struct {
 	paths          []string
 	stopBase       []int32
 	externSymbols  map[string]bool
-	runtimeSymbols map[string]bool
+	frames         map[string]Frame
 	runtimeMacros  map[string]runtimeMacro
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                              int
@@ -312,7 +290,6 @@ type generator struct {
 	inlineBytes                           map[string]bool
 	byteRuntime                           bool
 	pendingBytes                          strings.Builder
-	helperFrames                          map[string]bool
 	traceResources                        bool
 	traceLayouts                          map[check.Type]string
 	traceTypes                            strings.Builder
@@ -688,18 +665,6 @@ func (g *generator) emitType(t check.Type) {
 	g.assertLayout(name, t.Size(), t.Align())
 }
 
-func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind ResourceKind parameterKind
-	switch t.Underlying().Kind() {
-	case check.BoolKind, check.IntegerKind, check.FloatKind:
-		return true
-	case check.StructKind, check.ArrayKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind, check.LaneKind:
-		return false
-	default:
-		panic("unexpected constant type")
-	}
-}
-
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
 	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind LaneKind
@@ -755,333 +720,6 @@ func (g *generator) scalar(t check.Type, bits uint64) string {
 		return s
 	default:
 		panic("expected numeric scalar")
-	}
-}
-
-func (g *generator) emitGlobal(n *ast.Binding) {
-	t, v := g.program.Global(n)
-	name := g.topName(n.Name)
-	if scalarConstant(t) {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
-		return
-	}
-	if data := g.staticConstant(t, v); data != "" {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, data)
-		return
-	}
-	// Composite globals have static zero initialization. Populate nonzero
-	// values before entering user code, without expanding a filled array.
-	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
-	g.initialize(t, v, name)
-}
-
-const (
-	staticConstantEntries  = 16
-	staticInitializerBytes = 1 << 10
-	staticObjectBytes      = 4 << 10
-	staticZeroPayloadDepth = 16
-	// Each token occupies at least one source byte, except EOF and a
-	// possible final synthetic line ending. This caps the combined size of
-	// composite static objects and their initializer text at 12 bytes per
-	// source byte plus 24.
-	staticBytesPerToken = 12
-)
-
-func (g *generator) staticConstant(t check.Type, v check.Constant) string {
-	// Keep zeros in implicit storage and keep sparse objects from filling
-	// the executable. C compilers can recurse through types even with flat
-	// designators, so also bound type depth (14.5).
-	limit := min(staticInitializerBytes, g.staticBytes-int(t.Size()))
-	if v.IsZero() || t.Size() > staticObjectBytes || t.Depth() > 256 || limit < 2 {
-		return ""
-	}
-	var data, designator [staticInitializerBytes]byte
-	out := append(data[:0], '{')
-	limit-- // Leave room for the closing brace.
-	entries := staticConstantEntries
-	const assign, separator = " = ", ", "
-	const entryOverhead = len(assign) + len(separator)
-	// Check before extending a path. Flat designators avoid nesting C braces
-	// but can otherwise expand both deeply nested values and repeated copies.
-	extend := func(path []byte, prefix, suffix string) []byte {
-		if len(path)+len(prefix)+len(suffix)+entryOverhead+1 > limit-len(out) {
-			return nil
-		}
-		return append(append(path, prefix...), suffix...)
-	}
-	entry := func(path []byte, literal string) bool {
-		if len(path)+entryOverhead+len(literal) > limit-len(out) {
-			return false
-		}
-		out = append(out, path...)
-		out = append(out, assign...)
-		out = append(out, literal...)
-		out = append(out, separator...)
-		entries--
-		return true
-	}
-	var walk func(check.Type, check.Constant, []byte, bool) bool
-	walk = func(t check.Type, v check.Constant, path []byte, element bool) bool {
-		if path == nil || entries == 0 {
-			return false
-		}
-		if scalarConstant(t) {
-			return entry(path, g.formatScalarConstant(t, v))
-		}
-		if v.IsZero() {
-			// Only tagged payloads need an explicit zero initializer.
-			return t.Depth() <= staticZeroPayloadDepth && entry(path, "{0}")
-		}
-		// Each child costs at least one entry, even when a fill shares it.
-		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind SavesKind MapKind HandleKind ResourceKind parameterKind
-		switch t.Kind() {
-		case check.LaneKind:
-			if t.Length() > int64(entries) {
-				return false
-			}
-			for i := range int(t.Length()) {
-				member := extend(path, ".e[", strconv.Itoa(i)+"]")
-				if member == nil || !entry(member, g.laneLiteral(t, v, i)) {
-					return false
-				}
-			}
-		case check.StructKind:
-			if v.Len() > entries {
-				return false
-			}
-			for i := range v.Len() {
-				child := v.Element(i)
-				if entries == 0 {
-					return false
-				}
-				if child.IsZero() {
-					entries--
-					continue
-				}
-				field, typ := g.program.Field(t, i)
-				if !walk(typ, child, extend(path, ".", g.fieldName(t, field)), true) {
-					return false
-				}
-			}
-		case check.ArrayKind:
-			if t.Columns() {
-				return false // The initializer helper fills each column in a loop.
-			}
-			if t.Length() > int64(entries) {
-				return false
-			}
-			index := ".e["
-			if element {
-				index = "["
-			}
-			for i := range int(t.Length()) {
-				if entries == 0 {
-					return false
-				}
-				child := v.Repeated()
-				if child == (check.Constant{}) {
-					child = v.Element(i)
-				}
-				if child.IsZero() {
-					entries--
-					continue
-				}
-				if !walk(t.Elem(), child, extend(path, index, strconv.Itoa(i)+"]"), true) {
-					return false
-				}
-			}
-		case check.UnionKind, check.OptionKind, check.ResultKind:
-			tag := strconv.Itoa(v.Tag())
-			tagPath := extend(path, ".tag", "")
-			if tagPath == nil || !entry(tagPath, tag) {
-				return false
-			}
-			if v.Len() != 0 {
-				payload := g.taggedPayload(t, v.Tag())
-				return walk(payload.typ, v.Element(0), extend(path, ".", payload.access()), false)
-			}
-		default:
-			panic("unexpected composite constant")
-		}
-		return true
-	}
-	if !walk(t, v, designator[:0], false) {
-		return ""
-	}
-	out = append(out, '}')
-	// Only emitted objects and their initializers spend the program budget.
-	g.staticBytes -= int(t.Size()) + len(out)
-	return string(out)
-}
-
-// ConstantFiller records calls in the C as written, before inlining.
-type ConstantFiller struct {
-	Name  string
-	Calls []string
-}
-
-// Large straight-line initializers can keep constants live across many
-// stores and spill them all at once. Split at statement boundaries, keeping
-// the calls for each part with its own stack report.
-type fillerBody struct {
-	strings.Builder
-	name, params, arg string
-	calls, parts      []string
-}
-
-// Check before each new element and each replication loop. The last
-// statement can cross the threshold, but no statement spans two parts.
-func (g *generator) nextFill(b *fillerBody) {
-	if g.library && b.Len() >= 8<<10 {
-		g.splitFiller(b)
-	}
-}
-
-func (g *generator) splitFiller(b *fillerBody) {
-	name := fmt.Sprintf("chd_init_part_%d", len(g.fillers))
-	g.runtimeSymbols[name] = true
-	fmt.Fprintf(&g.initializers, "static "+noinlineAttribute+"void %s(%s) {\n%s}\n", name, b.params, b.String())
-	g.fillers = append(g.fillers, ConstantFiller{Name: name, Calls: b.calls})
-	b.parts = append(b.parts, name)
-	b.calls = nil
-	b.Reset()
-}
-
-func (g *generator) finishFiller(b *fillerBody) {
-	if len(b.parts) > 0 {
-		if b.Len() != 0 {
-			g.splitFiller(b)
-		}
-		for _, part := range b.parts {
-			fmt.Fprintf(b, "%s(%s);\n", part, b.arg)
-		}
-		b.calls = b.parts
-	}
-	if g.library {
-		g.fillers = append(g.fillers, ConstantFiller{Name: b.name, Calls: b.calls})
-	}
-}
-
-// Child types have strictly smaller depth. In libraries keep shared fillers
-// for the bottom eight levels. Above them write directly in chd_init_globals,
-// naming each destination once so C expressions stay short too. Even if
-// every body splits, start calls at most 2 * (1 + 8) functions on a path.
-func (g *generator) initialize(t check.Type, v check.Constant, place string) {
-	type frame struct {
-		typ         check.Type
-		val         check.Constant
-		next        int
-		body        *fillerBody
-		dst, repeat string
-	}
-	var inline [8]frame
-	stack := inline[:0]
-	add := func(parent *frame, t check.Type, v check.Constant, place cPlace) {
-		out := parent.body
-		g.nextFill(out)
-		if scalarConstant(t) {
-			fmt.Fprintln(out, place.store(g.formatScalarConstant(t, v)))
-			return
-		}
-		if v.IsZero() {
-			return
-		}
-		if t.Kind() == check.LaneKind {
-			for i := range int(t.Length()) {
-				fmt.Fprintf(out, "%s.e[%d] = %s;\n", place.lvalue(), i, g.laneLiteral(t, v, i))
-			}
-			return
-		}
-		addr := g.elementAddress(t, place, false)
-		name, seen := g.constants[v]
-		f := frame{typ: t, val: v}
-		if g.library && t.Depth() > 8 {
-			if seen {
-				// Constants are acyclic. The first occurrence is complete,
-				// in disjoint static storage, before any subsequent copy.
-				fmt.Fprintf(out, "__builtin_memcpy(%s, %s, sizeof *%s);\n", addr, name, name)
-				return
-			}
-			g.cType(t)
-			name = fmt.Sprintf("chd_dst_%d", len(g.constants))
-			// Later parts can still need this address.
-			fmt.Fprintf(&g.declarations, "static %s *%s;\n", g.elementType(t), name)
-			fmt.Fprintf(out, "%s = %s;\n", name, addr)
-			f.dst, f.body = name, out
-		} else {
-			if !seen {
-				name = fmt.Sprintf("chd_init_%d", len(g.constants))
-			}
-			fmt.Fprintf(out, "%s(%s);\n", name, addr)
-			if g.library {
-				out.calls = append(out.calls, name)
-			}
-			if seen {
-				return
-			}
-			g.cType(t)
-			f.dst, f.body = "chd_out", &fillerBody{name: name, params: g.elementType(t) + " *chd_out", arg: "chd_out"}
-		}
-		g.constants[v] = name
-		if v.Tag() != 0 {
-			fmt.Fprintf(f.body, "%s->tag = %d;\n", f.dst, v.Tag())
-		}
-		stack = append(stack, f)
-	}
-	add(&frame{body: &g.globalInit}, t, v, cLvalue(place))
-	for len(stack) != 0 {
-		i := len(stack) - 1
-		f := &stack[i]
-		t, v, next := f.typ, f.val, f.next
-		f.next++
-		// Finish nested writes to the first element before replicating it.
-		if f.repeat != "" {
-			g.nextFill(f.body)
-			fmt.Fprintf(f.body, "for (uint64_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) %s\n", t.Length(), f.repeat)
-			f.repeat = ""
-		}
-		count := v.Len()
-		if t.Columns() {
-			count = g.program.FieldCount(t.Elem())
-		} else if v.Repeated() != (check.Constant{}) {
-			count = 1
-		}
-		switch {
-		case next == count:
-			if f.body != &g.globalInit {
-				g.finishFiller(f.body)
-				g.runtimeSymbols[f.body.name] = true
-				attribute := ""
-				if g.library {
-					attribute = noinlineAttribute // Inlined, small fillers would undo the split.
-				}
-				fmt.Fprintf(&g.initializers, "static %svoid %s(%s) {\n%s}\n", attribute, f.body.name, f.body.params, f.body.String())
-			}
-			stack = stack[:i]
-		case t.Columns():
-			field, ft := g.program.Field(t.Elem(), next)
-			column := f.dst + "->" + user(field)
-			start := g.elementPlace(column+"[0]", ft)
-			f.repeat = g.elementPlace(column+"[chdt_0]", ft).copyFrom(start)
-			add(f, ft, v.Repeated().Element(next), start)
-		case t.Kind() == check.StructKind:
-			field, typ := g.program.Field(t, next)
-			add(f, typ, v.Element(next), g.elementPlace(f.dst+"->"+g.fieldName(t, field), typ))
-		case t.Kind() == check.ArrayKind:
-			array := "(*" + f.dst + ")"
-			if child := v.Repeated(); child != (check.Constant{}) {
-				start := g.elementPlace(array+"[0]", t.Elem())
-				f.repeat = g.elementPlace(array+"[chdt_0]", t.Elem()).copyFrom(start)
-				add(f, t.Elem(), child, start)
-			} else {
-				add(f, t.Elem(), v.Element(next), g.elementPlace(fmt.Sprintf("%s[%d]", array, next), t.Elem()))
-			}
-		case t.Kind() == check.UnionKind || t.Kind() == check.OptionKind || t.Kind() == check.ResultKind:
-			payload := g.taggedPayload(t, v.Tag())
-			add(f, payload.typ, v.Element(0), cLvalue(f.dst+"->"+payload.access()))
-		default:
-			panic("unexpected composite constant")
-		}
 	}
 }
 

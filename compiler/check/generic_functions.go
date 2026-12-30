@@ -199,7 +199,6 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 	}
 	node := arg.Value
 	sliceArg := sliceArgumentFor(param)
-	rows := sliceArg == plainSliceArgument
 	var e expression
 	if mutable {
 		e = c.mutArgumentPlace(node, nil, sliceArg)
@@ -216,15 +215,11 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 		return e
 	}
 	_, literal := ungroup(node).(*ast.ArrayLiteral)
-	if param.kind == sliceKind && e.typ.array() && e.typ.columns == param.columns && (e.place() || literal && rows && !mutable) ||
-		rows && e.place() && e.typ.kind == listKind {
-		if e.typ.kind == listKind {
-			c.proofs.columnLoop.listUse(e.local, node, false)
-		}
+	if elem := c.sliceBorrowElement(node, e, param, literal && !mutable); elem != nil {
 		if incompleteArguments(e.typ) {
 			return invalid()
 		}
-		view := *newSliceType(e.typ.elem)
+		view := *newSliceType(elem)
 		view.columns = param.columns
 		e.typ = c.internComposite(view)
 	}

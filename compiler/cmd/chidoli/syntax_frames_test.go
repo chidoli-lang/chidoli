@@ -222,7 +222,7 @@ func TestSyntaxFrames(t *testing.T) {
 							flags = append(flags, "-target", target.triple)
 						}
 						frame := checkWorkStackFrame(t, code, frames, true, cc, flags)
-						cost := frames.Costs["chdu_work"]
+						cost := frames.Symbols["chdu_work"].Limit / 4
 						if prev := previous[i]; prev.count == 0 {
 							t.Log("first count of this row: no growth to compare")
 						} else {

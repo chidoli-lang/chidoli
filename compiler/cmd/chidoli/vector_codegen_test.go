@@ -133,7 +133,7 @@ func TestVectorCompoundStackFrame(t *testing.T) {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
 	for name, want := range wantCosts {
-		if got := frames.Costs[name]; got != want {
+		if got := frames.Symbols[name].Limit / 4; got != want {
 			t.Errorf("%s frame cost = %d, want %d", name, got, want)
 		}
 	}

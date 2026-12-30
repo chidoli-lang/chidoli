@@ -71,6 +71,7 @@ Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 | `cgen/cbytes.go` | Byte sizing, writing and reading (§33) |
 | `cgen/cbytes_fixed.go` | Bytes of small types of a fixed form (§33.6) |
 | `cgen/ccolumns.go` | Column layout, access, borrows and loop functions (§21) |
+| `cgen/cconstants.go` | Static constants and startup initialization (§§14.5, 35.10) |
 | `cgen/cgen.go` | Translation entry point, declarations, statements, functions, and loops over columns (§§11, 14, 19, 21.9, 23–24) |
 | `cgen/clanes.go` | Lane and mask operators and memory transfers (§28.6) |
 | `cgen/cleave.go` | Scope exits, deferred calls and propagation (§§7.11–7.12, 14.15) |
@@ -87,6 +88,7 @@ Section numbers refer to the [v0.4.0 specification](../spec/v0.4.0/README.md).
 | `cgen/header.go` | External C header output (§§27.6, 35) |
 | `cgen/inline.go` | Inlining choices and C rewrites for the first compilation and stack retries (§11.8) |
 | `cgen/library.go` | Library translation and C boundary wrappers (§§35.4, 35.6–35.10) |
+| `cgen/stack_frames.go` | Stack report kinds, limits and requirements (§§11.8, 19.2, 35.10) |
 
 ## Command
 
