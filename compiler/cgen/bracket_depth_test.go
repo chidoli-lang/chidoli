@@ -137,7 +137,7 @@ fn main() {
 			arguments, covered = "fs, n", true
 		case builtin.LaneStore:
 			arguments, covered = "mut fs, n, lanes", true
-			if builtin.Types[b.LaneType].Lanes == 4 {
+			if b.LaneWidth == 4 {
 				arguments = "mut fs, n, quad"
 			}
 		}
@@ -175,13 +175,14 @@ func TestCLaneConditionAtBracketLimit(t *testing.T) {
 	source.WriteString(`fn main() {
     let a: [8]f32 = [1.0, 4.0, 9.0, 16.0, 25.0, 36.0, 49.0, 64.0]
     let x = load8(a, 0)
+    let v: i32x4 = filled(2)
     var k: i64 = 0
 `)
 	for depth := 1; depth <= levels; depth++ {
 		source.WriteString(strings.Repeat("    ", depth) + "if true {\n")
 	}
 	indent := strings.Repeat("    ", levels+1)
-	source.WriteString(indent + "for k < 3 and sqrt(x)[7] > 7.0 {\n")
+	source.WriteString(indent + "for k < 3 and sqrt(x)[7] > 7.0 and (v + v)[0] > 1 {\n")
 	source.WriteString(indent + "    k += 1\n")
 	source.WriteString(indent + "}\n")
 	for depth := levels; depth > 0; depth-- {

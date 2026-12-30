@@ -416,8 +416,9 @@ func (c *checker) assignment(n *ast.Assign) {
 	case "=":
 		c.useValue(n.Value, want)
 	case "<<=", ">>=":
-		c.shiftAmount(n.Op.Position, n.Value)
-		c.shiftLeft(n.Op, left)
+		op := n.BinaryOp()
+		c.shiftAmount(op.Position, left.typ, n.Value, op.Kind == ">>")
+		c.shiftLeft(op, left)
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
 		op := n.BinaryOp()
 		if left.known() && left.typ.vector() && (op.Kind == "*" || op.Kind == "/") {
@@ -436,17 +437,25 @@ func (c *checker) assignment(n *ast.Assign) {
 	}
 }
 
-func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {
+func (c *checker) shiftAmount(at lexer.Position, left *checkedType, node ast.Expr, laneShift bool) expression {
 	e := c.defaultExpr(node, primitives["u32"])
+	laneShift = laneShift && left.integerLanes()
 	if e.known() && (!e.typ.integer() || !e.typ.unsigned) {
-		c.error(at, "E4015", "shift amount must be unsigned", "")
+		help := ""
+		if laneShift && e.typ.integerLanes() {
+			help = "One amount serves all lanes. Give a single `u32`."
+		}
+		c.error(at, "E4015", "shift amount must be unsigned", help)
 		return invalid()
+	}
+	if laneShift && e.known() && !c.constantContext() {
+		c.function.body.checks[at] = shiftChecks(left.elem, c.expressionRange(node))
 	}
 	return e
 }
 
 func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
-	if e.known() && !e.typ.underlying().integer() {
+	if e.known() && !e.typ.underlying().integer() && !(op.Kind == ">>" && e.typ.integerLanes()) {
 		return c.badOperator(op, e)
 	}
 	return e

@@ -1,6 +1,8 @@
 package check
 
 import (
+	"fmt"
+
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
@@ -197,10 +199,10 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Sqrt:
 		arg := c.unmarkedArgument(n.Args[0], want, false)
 		if arg.known() {
-			if arg.typ.kind == floatKind || arg.typ.lanes() && !arg.typ.mask() {
+			if arg.typ.kind == floatKind || arg.typ.floatLanes() {
 				return expression{typ: arg.typ}
 			}
-			c.typeError(anchor(n.Args[0].Value), "f32, f64, f32x4 or f32x8 for sqrt", arg.typ, "")
+			c.typeError(anchor(n.Args[0].Value), "a floating-point number or float lanes for sqrt", arg.typ, "")
 		}
 	case builtin.OptionOr:
 		return c.constructor(n.Callee, n.Args, entry, want)
@@ -256,7 +258,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:
-		return c.integerPair(n, want)
+		return c.integerPair(n, want, entry.Op)
 	case builtin.Checked:
 		if want != nil && want != unknown {
 			if want.kind != optionKind {
@@ -266,18 +268,30 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			}
 			want = want.elem
 		}
-		if value := c.integerPair(n, want); value.known() {
+		if value := c.integerPair(n, want, entry.Op); value.known() {
 			return expression{typ: c.tagged(n.Position(), value.typ, nil)}
 		}
 	case builtin.Negate:
-		return c.integerArgument(n.Args[0].Value, c.builtinArgument(n, entry, 0, want, false))
+		arg := n.Args[0]
+		if !c.argumentMode(arg, false) {
+			return invalid()
+		}
+		node := arg.Value
+		operand := c.exprType(node, want)
+		e := c.recordBodyExpr(ungroup(node), c.require(node, operand, want))
+		result := c.integerArgument(node, e, entry.Op)
+		if operand.known() && operand.typ.integerLanes() {
+			c.replaceLaneHelp(anchor(node), "E4001", fmt.Sprintf(
+				"Declare `let zero: %s = zeroed()`, with the type of the lanes, and write `wrapping_sub(zero, v)`.", operand.typ.declaredName))
+		}
+		return result
 	case builtin.Shift:
 		a := c.builtinArgument(n, entry, 0, want, false)
 		b := invalid()
 		if c.argumentMode(n.Args[1], false) {
-			b = c.shiftAmount(n.Callee.Position, n.Args[1].Value)
+			b = c.shiftAmount(n.Callee.Position, a.typ, n.Args[1].Value, true)
 		}
-		a = c.integerArgument(n.Args[0].Value, a)
+		a = c.integerArgument(n.Args[0].Value, a, entry.Op)
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
@@ -482,21 +496,21 @@ func (c *checker) untypedAllocation(n *ast.Call, b builtin.Function, kind typeKi
 	}
 }
 
-func (c *checker) integerPair(n *ast.Call, want *checkedType) expression {
+func (c *checker) integerPair(n *ast.Call, want *checkedType, op builtin.Operation) expression {
 	a, b := c.argumentPair(n.Args[0], n.Args[1], want, false)
 	if !b.known() {
 		return invalid()
 	}
-	return c.integerArgument(n.Args[0].Value, a)
+	return c.integerArgument(n.Args[0].Value, a, op)
 }
 
-func (c *checker) integerArgument(node ast.Expr, e expression) expression {
+func (c *checker) integerArgument(node ast.Expr, e expression, op builtin.Operation) expression {
 	if !e.known() {
 		return invalid()
 	}
-	if !e.typ.underlying().integer() {
-		c.typeError(anchor(node), "an integer type", e.typ, "")
-		return invalid()
+	if e.typ.underlying().integer() || e.typ.integerLanes() && (op == builtin.Wrapping || op == builtin.Shift) {
+		return expression{typ: e.typ}
 	}
-	return expression{typ: e.typ}
+	c.typeError(anchor(node), "an integer type", e.typ, "")
+	return invalid()
 }

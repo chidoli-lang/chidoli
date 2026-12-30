@@ -21,21 +21,22 @@ func TestLaneCLayouts(t *testing.T) {
 			if ds != nil || err != nil {
 				t.Fatalf("translate: %v, %v", ds, err)
 			}
-			elem := "float"
-			if info.Mask {
-				elem = "int32_t"
+			elem := map[string]string{"f32": "float", "i32": "int32_t", "u32": "uint32_t", "f64": "double", "": "int32_t"}[info.LaneElement]
+			align := int64(4)
+			if info.LaneElement == "f64" {
+				align = 8
 			}
 			ctype := "chd_" + name
 			for _, want := range []string{
 				fmt.Sprintf("typedef struct { %s e[%d]; } %s;", elem, info.Lanes, ctype),
-				fmt.Sprintf("_Static_assert(sizeof(%s) == %d && _Alignof(%s) == 4", ctype, 4*info.Lanes, ctype),
+				fmt.Sprintf("_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d", ctype, align*info.Lanes, ctype, align),
 				"= chd_args->chdu_v;",
 			} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing C %q", want)
 				}
 			}
-			if got, want := frames["chdu_keep"], 256+3*4*info.Lanes; got != want {
+			if got, want := frames["chdu_keep"], 256+3*align*info.Lanes; got != want {
 				t.Errorf("frame cost = %d, want %d", got, want)
 			}
 		})
@@ -83,6 +84,28 @@ fn main() {}
 	for _, forbidden := range []string{"vector_size(32)", "fmaf("} {
 		if strings.Contains(code, forbidden) {
 			t.Errorf("found %q in generated C", forbidden)
+		}
+	}
+}
+
+// 28.6. Finish every group and reduce overflow before copying any result.
+func TestCheckedLaneCOperations(t *testing.T) {
+	code := translateConstantData(t, `fn add(a: mut i32x8, b: i32x8) {
+    a += b
+}
+
+fn sub(a: mut u32x8, b: u32x8) {
+    a -= b
+}
+
+fn main() {}
+`)
+	for _, name := range []string{"add", "sub"} {
+		body := generatedFunction(t, code, name)
+		before, after, ok := strings.Cut(body, `chd_stop("R0101"`)
+		if !ok || strings.Contains(after, `chd_stop("R0101"`) ||
+			strings.Count(before, " |= ") != 1 || strings.Count(after, "__builtin_memcpy(") != 2 {
+			t.Errorf("expected two groups, one check and then two copies in %s:\n%s", name, body)
 		}
 	}
 }

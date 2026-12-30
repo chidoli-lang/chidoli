@@ -230,6 +230,9 @@ func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...express
 		}
 	}
 	if !c.constantContext() {
+		if t.integerLanes() && (op.Kind == "+" || op.Kind == "-") {
+			c.function.body.checks[op.Position] = overflowCheck
+		}
 		return expression{typ: t}
 	}
 	return operationExpr(t, op, args...)
@@ -238,7 +241,7 @@ func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...express
 func operationExpr(t *checkedType, op lexer.Token, args ...expression) expression {
 	e := computed(t, args, func(v []*value) *value {
 		if t.lanes() {
-			return laneConstant(t, op.Kind, args, v)
+			return laneConstant(t, op, args, v)
 		}
 		if t.vector() {
 			return vectorConstant(t, op.Kind, args, v)

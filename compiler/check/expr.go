@@ -658,7 +658,7 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, first firstO
 		}
 		return c.operatorResult(t, op, a, b)
 	case "<<", ">>":
-		b := c.shiftAmount(op.Position, n.Right)
+		b := c.shiftAmount(op.Position, a.typ, n.Right, op.Kind == ">>")
 		a = c.shiftLeft(op, a)
 		return c.operatorResult(a.typ, op, a, b)
 	case "==", "!=", "<", "<=", ">", ">=":
@@ -692,6 +692,9 @@ func (c *checker) badOperator(op lexer.Token, operands ...expression) expression
 	}
 	help := ""
 	for _, operand := range operands {
+		if help = integerLaneOperatorHelp(op.Kind, operand.typ); help != "" {
+			break
+		}
 		if help = typeParameterHelp(operand.typ); help != "" {
 			break
 		}
@@ -708,25 +711,14 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 	}
 	t := args[0].typ.underlying()
 	if t.lanes() {
-		result := t
-		valid := false
-		switch op.Kind {
-		case "-", "+", "*", "/":
-			valid = !t.mask()
-		case "==", "!=", "<", "<=", ">", ">=":
-			valid = !t.mask()
-			result = maskTypes[t.length]
-			if valid {
-				c.registerLane(result)
-			}
-		case "&", "|", "~":
-			valid = t.mask()
-		case "%", "^":
-		default:
-			panic("unexpected lane operator")
-		}
-		if !valid {
+		if !t.allowsLaneOperator(op.Kind, len(args) == 1) {
 			return c.badOperator(op, args...)
+		}
+		result := t
+		switch op.Kind {
+		case "==", "!=", "<", "<=", ">", ">=":
+			result = maskTypes[t.length]
+			c.registerLane(result)
 		}
 		return c.operatorResult(result, op, args...)
 	}
