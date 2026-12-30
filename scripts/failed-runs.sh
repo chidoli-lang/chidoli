@@ -10,7 +10,7 @@
 # scripts/test-failed-runs.sh tests this script.
 set -euo pipefail
 
-repo="${CHIDOLI_REPO:-tkakkie/chidoli}"
+repo="${CHIDOLI_REPO:-chidoli-lang/chidoli}"
 
 # over_time <run>: did a job of any attempt go over its time limit?
 over_time() {

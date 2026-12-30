@@ -313,7 +313,7 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
   maintainer may bypass that approval but not `human-gate`, so the App opens
   `human/` pull requests, which they approve. The
   orchestrator updates any pull request behind `main`.
-- The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
+- The **project board** ([chidoli](https://github.com/orgs/chidoli-lang/projects/1))
   shows every issue and pull request by status: To do, In progress,
   In review, Needs human, Done. Whoever opens an issue or pull request adds
   it and moves it as its state changes; merged and closed items go to Done.
@@ -463,7 +463,7 @@ replies to the digest with the item's number and a choice. The digest body
 ends with the id of the last reply acted on. At the start of a session the
 orchestrator reads only the maintainer's replies newer than that, filtered
 before reading
-(`gh api --paginate repos/tkakkie/chidoli/issues/<n>/comments --jq '.[] | select(.user.login == "tkakkie" and .id > <last>)'`);
+(`gh api --paginate repos/{owner}/{repo}/issues/<n>/comments --jq '.[] | select(.user.login == "tkakkie" and .id > <last>)'`);
 other comments are never read, except a reply the App named as a decision,
 reread by its id. A reply decides what the orchestrator does
 next; except for closing a decided issue (above), it never stands in for
@@ -485,7 +485,7 @@ login. Its `comment` posts [`Tally:` lines](review-tiers.md#records). The token 
 inherit it, and `run-agent.sh` removes GitHub tokens from their
 environment.
 
-The App cannot change the user-owned project board, so board
+The App has no permission for the project board, so board
 commands run with the maintainer's login. Copilot does not review the App's
 pull requests on its own, so when the orchestrator marks a pull request
 ready it requests that review with the maintainer's login. Apart from these
