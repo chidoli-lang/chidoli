@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -2476,10 +2477,12 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 	return nil
 }
 
-// checkHelpEachNumber verifies the advice of 28.7 to work on single numbers in
-// a loop, in any of several wordings.
+// helpEachNumberRe matches the advice of 28.7 to work on single numbers in a
+// loop, in any of several wordings. A lone "for" says nothing about a loop.
+var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|each|every|single numbers|individual(?:ly)?|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|for \w+ in)\b`)
+
 func checkHelpEachNumber(help string) error {
-	if !hasAnyHelpWord(help, "loop", "loops", "looping", "for", "each", "iterate", "iterating", "one by one") {
+	if !helpEachNumberRe.MatchString(help) {
 		return fmt.Errorf("help text %q does not advise to go over the single numbers (28.7)", help)
 	}
 	return nil
@@ -2560,6 +2563,24 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, checkHelpContent("loop with for", []string{"or"}, nil, nil), `does not contain "or"`)
 	checkErrSubstr(t, checkHelpContent("use and2 instead", []string{"and"}, nil, nil), `does not contain "and"`)
 	checkErrSubstr(t, checkHelpContent(help, nil, nil, []string{"Green", "Red"}), `does not contain "Red" in order`)
+	for _, good := range []string{
+		"use wrapping_mul(a, b) or multiply single numbers in a loop",
+		"traverse the lanes, dividing one number at a time; v >> n rounds down",
+		"wrapping_shl(v, n) loses bits; shift each number by itself",
+		"write for i in 0..4 { ... }",
+	} {
+		if err := checkHelpEachNumber(good); err != nil {
+			t.Errorf("checkHelpEachNumber: %v", err)
+		}
+	}
+	for _, bad := range []string{
+		"use wrapping_mul(a, b) for integer lanes and filled(x) to spread a scalar",
+		"use v >> n for division by powers of two",
+		"Integer lanes have no division. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1.",
+		"use wrapping_shl(v, n) for integer lanes",
+	} {
+		checkErrSubstr(t, checkHelpEachNumber(bad), "does not advise")
+	}
 	if err := checkExclusiveRange("write a..(b + 1)"); err != nil {
 		t.Fatalf("checkExclusiveRange failed on valid help: %v", err)
 	}

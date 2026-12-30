@@ -680,7 +680,7 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, 
 	// The number of earlier structured programs whose lanesElem2 is an integer
 	// type; the pattern repeats every period indices.
 	period := 8 * len(otherElems)
-	for k := 0; k < period; k += 2 {
+	for k := 0; k < period && index > 0; k += 2 {
 		if k%8 != 0 && (k/2)%len(otherElems) != 2 {
 			g.intStructOrd += index / period
 			if k < index%period {

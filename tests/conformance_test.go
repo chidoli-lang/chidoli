@@ -1931,10 +1931,14 @@ func checkStopDiagnostics(stderr, baseName string, wantStops []expectedError) er
 }
 
 // laneNumberMentionRe matches wording that identifies which lane stopped in a
-// stop message (rule 28.2), while leaving the message text otherwise open per
-// D23 (for example generic words like "integer overflow", "lanes overflow" or
-// "a 4-lane 32-bit vector").
-var laneNumberMentionRe = regexp.MustCompile(`(?i)(?:(?:^|[^-\w])lane[\s:=#(\[]*(?:(?:no\.?|number|index)[\s:=#(\[]*)?\d+|\b(?:0th|1st|2nd|3rd|[4-9]th|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+lane\b)`)
+// stop message (rule 28.2), after laneWidthRe took out the numbers that say how
+// wide a vector or a lane is. A lane number is at most 8, counted from 1, so a
+// larger number is some other value. Other wording is open (D23), for example
+// "integer overflow", "lanes overflow" or "a 4-lane 32-bit vector".
+var (
+	laneNumberMentionRe = regexp.MustCompile(`(?i)(?:\blane[\s:=#(\[-]*(?:(?:no\.?|number|index|id)[\s:=#(\[-]*)?[0-8]\b|\b(?:\d+(?:th|st|nd|rd)|first|second|third|fourth|fifth|sixth|seventh|eighth|last|lowest|highest)\s+lane\b)`)
+	laneWidthRe         = regexp.MustCompile(`(?i)\b\d+[\s-]*(?:bits?|bytes?|lanes?)\b`)
+)
 
 func isLanesStopSection(relPath string) bool {
 	s := versionRelativePath(relPath)
@@ -1963,7 +1967,7 @@ func checkLanesStopMessages(stderr string) error {
 		if sub == nil {
 			continue
 		}
-		if m := laneNumberMentionRe.FindString(sub[1]); m != "" {
+		if m := laneNumberMentionRe.FindString(laneWidthRe.ReplaceAllString(sub[1], "wide")); m != "" {
 			return fmt.Errorf("stderr line %d stop message names a lane (%q in %q), forbidden by rule 28.2", i+1, m, line)
 		}
 	}

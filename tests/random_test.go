@@ -3050,26 +3050,33 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		}
 		if len(lanesRanges) > 0 {
 			var out bytes.Buffer
+			// A failed assertion in a function on lanes is a wrong value, also
+			// when an attempt catches it; a helper stops only inside an attempt.
+			checkStop := func(stop *interp.StopError, caught bool) {
+				for _, r := range lanesRanges {
+					if stop.Pos.Line < r.start || stop.Pos.Line > r.end {
+						continue
+					}
+					if stop.Code == "R0301" || r.helper && !caught {
+						t.Errorf("index %d: unexpected stop %s (caught: %v) at %d:%d in a function on lanes: %s\n%s",
+							i, stop.Code, caught, stop.Pos.Line, stop.Pos.Col, stop.Msg, src)
+					} else if !caught {
+						lanesStops[stop.Code]++
+					}
+					return
+				}
+			}
 			stop := interp.Run(cp, interp.RunOptions{
 				VirtualClock: true,
 				WriteLine: func(b []byte) error {
 					out.Write(b)
 					return nil
 				},
+				OnStop: func(stop *interp.StopError) { checkStop(stop, true) },
 			})
 			recordLanesTryOut(out.String())
 			if stop != nil && !stop.IsInternal && !stop.IsMemErr {
-				for _, r := range lanesRanges {
-					if stop.Pos.Line >= r.start && stop.Pos.Line <= r.end {
-						if r.helper || stop.Code == "R0301" {
-							t.Errorf("index %d: unexpected uncaught stop %s at %d:%d in a function on lanes: %s\n%s",
-								i, stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg, src)
-							break
-						}
-						lanesStops[stop.Code]++
-						break
-					}
-				}
+				checkStop(stop, false)
 			}
 		}
 		maskOrigin := map[string]string{}
