@@ -140,6 +140,49 @@ fn main() {
     let x: i32 = load4(b, 0)
 }
 `, "E3001@1:9")
+	checkDiagnostics(t, `let a = nope
+let b = a
+
+fn main() {
+    store4(mut b, 0, zeroed())
+}
+`, "E3001@1:9 E5003@5:16")
+	for _, tc := range []struct{ mode, call, extra string }{
+		{"ref", "let v = load4(cs.p, 0)", ""}, {"mut", "store4(mut cs.p, 0, zeroed())", ""},
+		{"ref", "store4(mut cs.p, 0, zeroed())", " E5003@10:16"},
+		{"ref", "store4(cs.p, 0, zeroed())", " E4021@10:12"},
+	} {
+		checkDiagnostics(t, `struct Part {
+    x: Nope
+}
+
+struct Cell {
+    p: Part
+}
+
+fn first(cs: `+tc.mode+` soa []Cell) {
+    `+tc.call+`
+}
+
+fn main() {}
+`, "E3001@2:8"+tc.extra)
+	}
+	checkDiagnostics(t, `let size: i64 = nope
+
+struct Grid {
+    xs: [size]i32
+}
+
+fn first(g: ref Grid) {
+    let v: f32x4 = load4(g.xs, 0)
+}
+
+fn fill(g: mut Grid) {
+    store4(mut g.xs, 0, filled(0.5))
+}
+
+fn main() {}
+`, "E3001@1:17 E4001@8:20 E4001@12:32")
 }
 
 // 28.1–28.5. Verify codes and anchors before declaration-level suppression.
