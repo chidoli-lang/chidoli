@@ -130,6 +130,16 @@ type layoutCoverage struct {
 	nestedStruct           int
 	columnArray            int
 	poolStruct             int
+	lanesInStruct          int
+	maskInStruct           int
+	lanesInArray           int
+	maskInArray            int
+	lanesInUnion           int
+	maskInUnion            int
+	lanesInSoa             int
+	maskInSoa              int
+	lanesSeen              [8]int
+	masksSeen              [2]int
 }
 
 func (c *layoutCoverage) add(o layoutCoverage) {
@@ -141,6 +151,60 @@ func (c *layoutCoverage) add(o layoutCoverage) {
 	c.nestedStruct += o.nestedStruct
 	c.columnArray += o.columnArray
 	c.poolStruct += o.poolStruct
+	c.lanesInStruct += o.lanesInStruct
+	c.maskInStruct += o.maskInStruct
+	c.lanesInArray += o.lanesInArray
+	c.maskInArray += o.maskInArray
+	c.lanesInUnion += o.lanesInUnion
+	c.maskInUnion += o.maskInUnion
+	c.lanesInSoa += o.lanesInSoa
+	c.maskInSoa += o.maskInSoa
+	for i := range c.lanesSeen {
+		c.lanesSeen[i] += o.lanesSeen[i]
+	}
+	for i := range c.masksSeen {
+		c.masksSeen[i] += o.masksSeen[i]
+	}
+}
+
+func (c *layoutCoverage) recordType(t genType, inStruct, inUnion, inSoa, inArr bool) {
+	switch t.kind {
+	case gkLanes:
+		c.lanesSeen[t.lanesIdx]++
+		if inStruct {
+			c.lanesInStruct++
+		}
+		if inUnion {
+			c.lanesInUnion++
+		}
+		if inSoa {
+			c.lanesInSoa++
+		}
+		if inArr {
+			c.lanesInArray++
+		}
+	case gkMask:
+		c.masksSeen[t.maskIdx]++
+		if inStruct {
+			c.maskInStruct++
+		}
+		if inUnion {
+			c.maskInUnion++
+		}
+		if inSoa {
+			c.maskInSoa++
+		}
+		if inArr {
+			c.maskInArray++
+		}
+	case gkArray:
+		c.recordType(*t.elem, inStruct, inUnion, inSoa, true)
+	case gkOption:
+		c.recordType(*t.elem, inStruct, true, inSoa, inArr)
+	case gkResult:
+		c.recordType(*t.elem, inStruct, true, inSoa, inArr)
+		c.recordType(*t.errTyp, inStruct, true, inSoa, inArr)
+	}
 }
 
 type layoutGroup struct {
@@ -171,6 +235,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 				if f.typ.kind == gkStruct {
 					hasNested = true
 				}
+				cov.recordType(f.typ, true, false, false, false)
 			}
 			fields[i] = typeLayout{fs, fa}
 			sumFieldSizes += fs
@@ -218,6 +283,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 				payloads = append(payloads, typeLayout{ps, pa})
 				maxPaySize = max(maxPaySize, ps)
 				maxPayAlign = max(maxPayAlign, pa)
+				cov.recordType(c.payload, false, true, false, false)
 			} else {
 				hasAnyEmpty = true
 			}
@@ -262,6 +328,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 			cs, ca := arrayLayout(int64(su.arrLen), fs, fa)
 			cols[i] = typeLayout{cs, ca}
 			sumColSizes += cs
+			cov.recordType(f.typ, false, false, true, false)
 		}
 		offs, totalSize, maxAlign := structOffsets(cols)
 		colLines := make([]string, len(fields))
@@ -442,11 +509,15 @@ func TestRandomLayout(t *testing.T) {
 	t.Logf("layout coverage over %d structured programs (with_lines=%d, seed=%d, count=%d): "+
 		"struct_with_padding=%d, struct_with_inner_padding=%d, nested_struct=%d, "+
 		"pool_struct=%d, union_with_payload=%d, union_with_empty_case=%d, "+
-		"union_without_payload=%d, column_array=%d",
+		"union_without_payload=%d, column_array=%d, "+
+		"lanes_struct=%d, mask_struct=%d, lanes_array=%d, mask_array=%d, "+
+		"lanes_union=%d, mask_union=%d, lanes_soa=%d, mask_soa=%d",
 		len(indices), withLines, cfg.seed, cfg.count,
 		totCov.structWithPadding, totCov.structWithInnerPadding, totCov.nestedStruct,
 		totCov.poolStruct, totCov.unionWithPayload, totCov.unionWithEmptyCase,
-		totCov.unionWithoutPayload, totCov.columnArray)
+		totCov.unionWithoutPayload, totCov.columnArray,
+		totCov.lanesInStruct, totCov.maskInStruct, totCov.lanesInArray, totCov.maskInArray,
+		totCov.lanesInUnion, totCov.maskInUnion, totCov.lanesInSoa, totCov.maskInSoa)
 
 	// With few programs, another seed can miss one of these.
 	if !cfg.hasOnly && cfg.seed == defaultRandomSeed && cfg.count >= defaultRandomCount {
@@ -468,7 +539,60 @@ func TestRandomLayout(t *testing.T) {
 		if totCov.columnArray == 0 {
 			t.Errorf("no column array appeared across %d structured programs", len(indices))
 		}
+		if totCov.lanesInStruct == 0 || totCov.maskInStruct == 0 {
+			t.Errorf("lanes/masks missing in random struct layouts (lanes=%d, mask=%d)", totCov.lanesInStruct, totCov.maskInStruct)
+		}
+		if totCov.lanesInSoa == 0 || totCov.maskInSoa == 0 {
+			t.Errorf("lanes/masks missing in random soa layouts (lanes=%d, mask=%d)", totCov.lanesInSoa, totCov.maskInSoa)
+		}
+		if totCov.lanesInUnion+totCov.maskInUnion == 0 {
+			t.Errorf("lanes/masks missing in random union layouts")
+		}
+		if totCov.lanesInArray+totCov.maskInArray == 0 {
+			t.Errorf("lanes/masks missing in random array layouts")
+		}
 	}
+
+	// Rule 36.2: also compare the layout model directly with `chidoli check --layout`
+	// on all eight lanes types and both masks in structs (including Cell, Mark,
+	// Both of 36.2), arrays, Option/Result, unions, and soa.
+	t.Run("all_lanes_and_masks_36_2", func(t *testing.T) {
+		t.Parallel()
+		src, structs, unions := buildAllLanesLayoutProgram()
+		model, err := newLayoutModel(src, structs, unions, 3)
+		if err != nil {
+			t.Fatalf("newLayoutModel: %v", err)
+		}
+		want, cov := expectedLayoutLines(model, "lanes_layout.chi")
+		for li, lt := range lanesTypes {
+			if cov.lanesSeen[li] == 0 {
+				t.Errorf("all_lanes_and_masks_36_2 missed lanes type %s", lt.name)
+			}
+		}
+		for mi, mt := range maskTypes {
+			if cov.masksSeen[mi] == 0 {
+				t.Errorf("all_lanes_and_masks_36_2 missed mask type %s", mt.name)
+			}
+		}
+		if cov.lanesInStruct == 0 || cov.maskInStruct == 0 || cov.lanesInArray == 0 || cov.maskInArray == 0 ||
+			cov.lanesInUnion == 0 || cov.maskInUnion == 0 || cov.lanesInSoa == 0 || cov.maskInSoa == 0 {
+			t.Errorf("all_lanes_and_masks_36_2 incomplete container coverage: %+v", cov)
+		}
+		workDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(workDir, "lanes_layout.chi"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := compRunner.execCmd(workDir, compBin, "check", "--layout", "lanes_layout.chi")
+		if err := compRunner.checkExecOK(res, 0, "check --layout", nil); err != nil {
+			t.Fatalf("%v\nprogram:\n%s", err, src)
+		}
+		if res.stderr != "" {
+			t.Fatalf("stderr = %q", res.stderr)
+		}
+		if err := compareLayoutOutput("lanes_layout.chi", res.stdout, want); err != nil {
+			t.Fatalf("%v\nprogram:\n%s", err, src)
+		}
+	})
 }
 
 // TestRandomLayoutFilter checks that compareLayoutOutput ignores 12.7 copy
@@ -583,6 +707,161 @@ fn main() {
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+
+	// Rule 36.2: check the 36.2 table examples (Cell, Mark, Both, Option[f64x4],
+	// Option[boolx4], [3]f64x8) and all lanes/mask types in expectedLayoutLines,
+	// plus verify that across 80 structured random programs every lanes and mask
+	// type appears in structs, arrays, unions, and soa.
+	allSrc, allSt, allUn := buildAllLanesLayoutProgram()
+	allModel, err := newLayoutModel(allSrc, allSt, allUn, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allGot, _ := expectedLayoutLines(allModel, "a.chi")
+	for _, must := range []string{
+		"struct Cell: size 64, alignment 8, padding 0",
+		"  field hit: offset 0, size 16",
+		"  field at: offset 16, size 32",
+		"  field n: offset 48, size 16",
+		"struct Mark36: size 40, alignment 8, padding 7",
+		"  field on: offset 0, size 1",
+		"  field at: offset 8, size 32",
+		"struct Both: size 104, alignment 8, padding 4",
+		"  field n: offset 0, size 4",
+		"  field at: offset 8, size 64",
+		"  field hit: offset 72, size 32",
+		"struct Tagged36: size 256, alignment 8, padding 4",
+		"  field opt_d: offset 0, size 40",
+		"  field arr_d: offset 40, size 192",
+		"  field opt_m: offset 232, size 20",
+	} {
+		found := false
+		for _, line := range allGot {
+			if strings.HasSuffix(line, ": "+must) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("36.2 expected layout line %q not found in:\n%s", must, strings.Join(allGot, "\n"))
+		}
+	}
+
+	var sampleCov layoutCoverage
+	for idx := 0; idx < 160; idx++ {
+		if idx%2 != 0 || idx%8 == 0 {
+			continue
+		}
+		pSrc, st := generateRandomProgramWithStats(defaultRandomSeed, idx)
+		pm, err := newLayoutModel(pSrc, st.structs, st.unions, st.gLen)
+		if err != nil {
+			t.Fatalf("idx=%d: %v", idx, err)
+		}
+		_, pc := expectedLayoutLines(pm, "a.chi")
+		sampleCov.add(pc)
+	}
+	for li, lt := range lanesTypes {
+		if sampleCov.lanesSeen[li] == 0 {
+			t.Errorf("random layout generator never drew lanes type %s across 160 indices", lt.name)
+		}
+	}
+	for mi, mt := range maskTypes {
+		if sampleCov.masksSeen[mi] == 0 {
+			t.Errorf("random layout generator never drew mask type %s across 160 indices", mt.name)
+		}
+	}
+	if sampleCov.lanesInStruct == 0 || sampleCov.maskInStruct == 0 ||
+		sampleCov.lanesInArray == 0 || sampleCov.maskInArray == 0 ||
+		sampleCov.lanesInUnion == 0 || sampleCov.maskInUnion == 0 ||
+		sampleCov.lanesInSoa == 0 || sampleCov.maskInSoa == 0 {
+		t.Errorf("random layout generator missed a lanes/mask container kind across 160 indices: %+v", sampleCov)
+	}
+}
+
+// buildAllLanesLayoutProgram constructs a valid Chidoli program and matching
+// genStruct/genUnion declarations containing every lanes type and both masks
+// in structs (including Cell, Mark, Both, Option[f64x4], Option[boolx4] and
+// [3]f64x8 of 36.2), arrays, unions, and soa.
+func buildAllLanesLayoutProgram() (string, []genStruct, []genUnion) {
+	u8T := genType{kind: gkPrim, prim: intPrims[4]}
+	boolT := genType{kind: gkPrim, prim: boolPrim}
+	i32T := genType{kind: gkPrim, prim: intPrims[2]}
+
+	var allTypes []genType
+	for li := range lanesTypes {
+		allTypes = append(allTypes, genType{kind: gkLanes, lanesIdx: li})
+	}
+	for mi := range maskTypes {
+		allTypes = append(allTypes, genType{kind: gkMask, maskIdx: mi})
+	}
+
+	var plainFields, arrFields []genField
+	var unionCases []genCase
+	unionCases = append(unionCases, genCase{name: "Empty"})
+	for i, tp := range allTypes {
+		elemCopy := tp
+		plainFields = append(plainFields,
+			genField{name: fmt.Sprintf("b%d", i), typ: u8T},
+			genField{name: fmt.Sprintf("v%d", i), typ: tp},
+		)
+		arrT := genType{kind: gkArray, elem: &elemCopy, arrLen: 3, arrLenStr: "3"}
+		arrFields = append(arrFields, genField{name: fmt.Sprintf("a%d", i), typ: arrT})
+		unionCases = append(unionCases,
+			genCase{name: fmt.Sprintf("P%d", i), hasPayload: true, payload: tp},
+			genCase{name: fmt.Sprintf("A%d", i), hasPayload: true, payload: arrT},
+		)
+	}
+
+	boolx4T := genType{kind: gkMask, maskIdx: 0}
+	boolx8T := genType{kind: gkMask, maskIdx: 1}
+	i32x4T := genType{kind: gkLanes, lanesIdx: 2}
+	f64x4T := genType{kind: gkLanes, lanesIdx: 6}
+	f64x8T := genType{kind: gkLanes, lanesIdx: 7}
+	optF64x4 := genType{kind: gkOption, elem: &f64x4T}
+	optBoolx4 := genType{kind: gkOption, elem: &boolx4T}
+	arr3F64x8 := genType{kind: gkArray, elem: &f64x8T, arrLen: 3, arrLenStr: "3"}
+	resF64x8Boolx8 := genType{kind: gkResult, elem: &f64x8T, errTyp: &boolx8T}
+
+	structs := []genStruct{
+		{name: "Cell", fields: []genField{{"hit", boolx4T}, {"at", f64x4T}, {"n", i32x4T}}},
+		{name: "Mark36", fields: []genField{{"on", boolT}, {"at", f64x4T}}},
+		{name: "Both", fields: []genField{{"n", i32T}, {"at", f64x8T}, {"hit", boolx8T}}},
+		{name: "Tagged36", fields: []genField{{"opt_d", optF64x4}, {"arr_d", arr3F64x8}, {"opt_m", optBoolx4}}},
+		{name: "Res36", fields: []genField{{"tag", u8T}, {"res", resF64x8Boolx8}}},
+		{name: "AllPlain", fields: plainFields},
+		{name: "AllArrays", fields: arrFields},
+	}
+	unions := []genUnion{
+		{name: "AllCases", cases: unionCases},
+	}
+
+	var b strings.Builder
+	for _, st := range structs {
+		fmt.Fprintf(&b, "struct %s {\n", st.name)
+		for _, f := range st.fields {
+			fmt.Fprintf(&b, "    %s: %s\n", f.name, f.typ.name(structs, unions...))
+		}
+		b.WriteString("}\n\n")
+	}
+	for _, un := range unions {
+		fmt.Fprintf(&b, "union %s {\n", un.name)
+		for _, c := range un.cases {
+			if c.hasPayload {
+				fmt.Fprintf(&b, "    %s(%s)\n", c.name, c.payload.name(structs, unions...))
+			} else {
+				fmt.Fprintf(&b, "    %s\n", c.name)
+			}
+		}
+		b.WriteString("}\n\n")
+	}
+	b.WriteString("fn main() {\n")
+	b.WriteString("    let c0: soa [3]Cell = zeroed()\n")
+	b.WriteString("    let c1: soa [3]AllPlain = zeroed()\n")
+	b.WriteString("    let c2: soa [2]AllArrays = zeroed()\n")
+	b.WriteString("    let c3: soa [0]Both = zeroed()\n")
+	b.WriteString("    print(c0.len + c1.len + c2.len + c3.len)\n")
+	b.WriteString("}\n")
+	return b.String(), structs, unions
 }
 
 func TestRandomLayoutSmallCount(t *testing.T) {

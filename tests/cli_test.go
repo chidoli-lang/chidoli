@@ -2,8 +2,10 @@ package tests
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -249,52 +251,247 @@ func TestCompilerCLI(t *testing.T) {
 		}
 	})
 
-	// Rules 12.2, 18.1, 23.3, 23.14: build -o, build --emit-c, and run --record
-	// naming an imported module file must exit 2 (usage error), even when a module
-	// has a phase 4 error, and leave the imported file unchanged.
+	checkCLIErrorOrder(t, runner)
+}
+
+type cliEntrySnap struct {
+	isDir   bool
+	content string
+}
+
+func snapshotCLIDir(t *testing.T, root string) map[string]cliEntrySnap {
+	t.Helper()
+	snap := make(map[string]cliEntrySnap)
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == root {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			snap[rel] = cliEntrySnap{isDir: true}
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		snap[rel] = cliEntrySnap{content: string(raw)}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshotCLIDir(%s): %v", root, err)
+	}
+	return snap
+}
+
+func assertCLIDirUnchanged(t *testing.T, root string, want map[string]cliEntrySnap) {
+	t.Helper()
+	got := snapshotCLIDir(t, root)
+	if !reflect.DeepEqual(got, want) {
+		for k, w := range want {
+			g, ok := got[k]
+			if !ok {
+				t.Fatalf("existing entry %q was removed", k)
+			}
+			if g != w {
+				t.Fatalf("existing entry %q changed: got isDir=%v content=%q, want isDir=%v content=%q",
+					k, g.isDir, g.content, w.isDir, w.content)
+			}
+		}
+		for k := range got {
+			if _, ok := want[k]; !ok {
+				t.Fatalf("new entry %q remained after command", k)
+			}
+		}
+	}
+}
+
+// checkCLIErrorOrder checks rules 12.2, 12.3, 12.8, 18.1, 23.3 and 23.14
+// (revision 3): the order of usage errors (exit code 2) and compile errors
+// (exit code 1) across build and run --record, and that existing files stay
+// unchanged and no new file remains afterwards.
+func checkCLIErrorOrder(t *testing.T, runner testRunner) {
+	t.Helper()
+
 	const (
-		modMainValid  = "import score\n\nfn main() {\n    print(score.value())\n}\n"
-		modMainPhase4 = "import score\n\nlet bad: i32 = true\n\nfn main() {\n    print(score.value())\n}\n"
-		modScoreSrc   = "pub fn value() -> i64 {\n    return 7\n}\n"
+		modScoreValid  = "pub fn value() -> i64 {\n    return 7\n}\n"
+		modScoreLex    = "pub let x = ;\n"
+		modScoreType4  = "pub let bad: i32 = true\n\npub fn value() -> i64 {\n    return 7\n}\n"
+		modScoreType5  = "pub fn value() -> i64 {\n    let bad: i32 = true\n    return 7\n}\n"
+		modOtherValid  = "pub fn extra() -> i64 {\n    return 3\n}\n"
+		modOtherLex    = "pub let y = ;\n"
+		modOtherType4  = "pub let bad: i32 = true\n\npub fn extra() -> i64 {\n    return 3\n}\n"
+		modOtherType5  = "pub fn extra() -> i64 {\n    let bad: i32 = true\n    return 3\n}\n"
+		mainOneValid   = "import score\n\nfn main() {\n    print(score.value())\n}\n"
+		mainOneLex     = "import score\n\nlet x = ;\n\nfn main() {\n    print(score.value())\n}\n"
+		mainOneType4   = "import score\n\nlet bad: i32 = true\n\nfn main() {\n    print(score.value())\n}\n"
+		mainOneType5   = "import score\n\nfn main() {\n    let bad: i32 = true\n    print(score.value())\n}\n"
+		mainTwoSOValid = "import score\nimport other\n\nfn main() {\n    print(score.value() + other.extra())\n}\n"
+		mainTwoOSValid = "import other\nimport score\n\nfn main() {\n    print(score.value() + other.extra())\n}\n"
+		mainTwoSOLex   = "import score\nimport other\n\nlet x = ;\n\nfn main() {}\n"
+		mainTwoSOType4 = "import score\nimport other\n\nlet bad: i32 = true\n\nfn main() {\n    print(score.value() + other.extra())\n}\n"
+		mainTwoSOType5 = "import score\nimport other\n\nfn main() {\n    let bad: i32 = true\n    print(score.value() + other.extra())\n}\n"
+		helperCSrc     = "int cli_helper_unused(int x) { return x + 1; }\n"
 	)
-	for _, variant := range []struct {
-		name    string
-		mainSrc string
-	}{
-		{"valid", modMainValid},
-		{"phase4_error", modMainPhase4},
-	} {
-		for _, alias := range []struct {
-			name string
-			args []string
-		}{
-			{"build_o", []string{"build", "main.chi", "-o", "score.chi"}},
-			{"build_emit_c", []string{"build", "main.chi", "--emit-c", "score.chi"}},
-			{"run_record", []string{"run", "main.chi", "--record", "score.chi"}},
-		} {
-			variant := variant
-			alias := alias
-			t.Run("rule_23_14/imported_module_alias/"+variant.name+"/"+alias.name, func(t *testing.T) {
-				t.Parallel()
-				dir := t.TempDir()
-				writeCLIFile(t, filepath.Join(dir, "main.chi"), variant.mainSrc)
-				scorePath := filepath.Join(dir, "score.chi")
-				writeCLIFile(t, scorePath, modScoreSrc)
-				res := runner.execCmd(dir, runner.bin, alias.args...)
-				if err := runner.checkExecOK(res, 2, alias.args[0], nil); err != nil {
-					t.Fatal(err)
-				}
+
+	type progSetup struct {
+		name  string
+		files map[string]string
+		lex   string // expected 13.1 prefix for lexical error
+		typ   string // expected 13.1 prefix for type error
+	}
+	type cmdAction struct {
+		name string
+		args []string
+	}
+
+	runCase := func(t *testing.T, name string, files map[string]string, args []string, wantExit int, wantDiagPrefix string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "existing_dir"), 0o755); err != nil {
+				t.Fatalf("creating existing_dir: %v", err)
+			}
+			writeCLIFile(t, filepath.Join(dir, "existing_dir", "keep.txt"), "keep\n")
+			writeCLIFile(t, filepath.Join(dir, "helper.c"), helperCSrc)
+			writeCLIFile(t, filepath.Join(dir, "keep_out"), "prior-out\n")
+			writeCLIFile(t, filepath.Join(dir, "keep.rec"), "prior-rec\n")
+			for fn, content := range files {
+				writeCLIFile(t, filepath.Join(dir, fn), content)
+			}
+			before := snapshotCLIDir(t, dir)
+
+			res := runner.execCmd(dir, runner.bin, args...)
+			if err := runner.checkExecOK(res, wantExit, args[0], nil); err != nil {
+				t.Fatal(err)
+			}
+			if res.stdout != "" {
+				t.Fatalf("expected empty stdout, got %q", res.stdout)
+			}
+			if wantExit == 2 {
 				if err := checkUsageStderr(res); err != nil {
 					t.Fatal(err)
 				}
-				if res.stdout != "" {
-					t.Fatalf("expected empty stdout, got %q", res.stdout)
+			} else {
+				if err := checkCompileErrorDiagnostic(res.stderr, wantDiagPrefix, false); err != nil {
+					t.Fatal(err)
 				}
-				got, err := os.ReadFile(scorePath)
-				if err != nil || string(got) != modScoreSrc {
-					t.Fatalf("imported module score.chi was modified or removed (err=%v, got=%q)", err, string(got))
-				}
-			})
+			}
+			assertCLIDirUnchanged(t, dir, before)
+		})
+	}
+
+	// 1. Checks of options, paths and same files found without creating any file
+	// and without reading other modules (12.2, 12.3, 12.8, 18.1, 23.14): exit 2
+	// even if main.chi or an imported file has a lexical error.
+	preLexProgs := []progSetup{
+		{"valid", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreValid}, "", ""},
+		{"main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}, "error[E1005] main.chi:3:9:", ""},
+		{"imported_lex_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreLex}, "error[E1005] score.chi:1:13:", ""},
+	}
+	preLexActions := []cmdAction{
+		{"build_o_source", []string{"build", "main.chi", "-o", "main.chi", "--emit-c", "out.c"}},
+		{"build_emit_c_source_default_o", []string{"build", "main.chi", "--emit-c", "main.chi"}},
+		{"build_emit_c_source_explicit_o", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", "main.chi"}},
+		{"build_equal_outputs_new", []string{"build", "main.chi", "-o", "same_out", "--emit-c", "same_out"}},
+		{"build_equal_outputs_existing", []string{"build", "main.chi", "-o", "keep_out", "--emit-c", "./keep_out"}},
+		{"build_o_link", []string{"build", "main.chi", "--link", "helper.c", "-o", "helper.c", "--emit-c", "out.c"}},
+		{"build_emit_c_link", []string{"build", "main.chi", "--link", "helper.c", "-o", "out_exe", "--emit-c", "helper.c"}},
+		{"build_o_dir", []string{"build", "main.chi", "-o", "existing_dir", "--emit-c", "out.c"}},
+		{"build_emit_c_dir", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", "existing_dir"}},
+		{"run_record_source", []string{"run", "main.chi", "--record", "main.chi"}},
+		{"run_record_link", []string{"run", "main.chi", "--link", "helper.c", "--record", "helper.c"}},
+		{"run_record_dir", []string{"run", "main.chi", "--record", "existing_dir"}},
+	}
+	for _, p := range preLexProgs {
+		for _, a := range preLexActions {
+			runCase(t, "rule_23_14/before_lex/"+a.name+"/"+p.name, p.files, a.args, 2, "")
+		}
+	}
+
+	// 2. Build output in a directory that does not exist (12.2, 12.3, 23.14):
+	// outputs that do not exist yet are created after phases 1..3 and before
+	// phase 4, so lexical errors (1) come first, and usage errors (2) come
+	// before type errors.
+	missingDirProgs := []struct {
+		name     string
+		files    map[string]string
+		wantExit int
+		wantDiag string
+	}{
+		{"valid", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreValid}, 2, ""},
+		{"main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}, 1, "error[E1005] main.chi:3:9:"},
+		{"imported_lex_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreLex}, 1, "error[E1005] score.chi:1:13:"},
+		{"main_phase4_type_err", map[string]string{"main.chi": mainOneType4, "score.chi": modScoreValid}, 2, ""},
+		{"main_phase5_type_err", map[string]string{"main.chi": mainOneType5, "score.chi": modScoreValid}, 2, ""},
+		{"imported_phase4_type_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreType4}, 2, ""},
+		{"imported_phase5_type_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreType5}, 2, ""},
+	}
+	missingDirBuildActions := []cmdAction{
+		{"build_o_missing_dir", []string{"build", "main.chi", "-o", filepath.Join("no_such_dir", "out_exe"), "--emit-c", "out.c"}},
+		{"build_emit_c_missing_dir", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", filepath.Join("no_such_dir", "out.c")}},
+		{"build_emit_c_missing_dir_keep_existing", []string{"build", "main.chi", "-o", "keep_out", "--emit-c", filepath.Join("no_such_dir", "out.c")}},
+	}
+	for _, p := range missingDirProgs {
+		for _, a := range missingDirBuildActions {
+			runCase(t, "rule_23_14/missing_dir/"+a.name+"/"+p.name, p.files, a.args, p.wantExit, p.wantDiag)
+		}
+	}
+
+	// By 18.1 and 23.14, the file of --record is created after the build, so a
+	// missing parent directory on --record exits 1 on both lexical and type
+	// errors (and an existing record stays unchanged when the build fails).
+	recordCreateProgs := []struct {
+		name     string
+		files    map[string]string
+		args     []string
+		wantExit int
+		wantDiag string
+	}{
+		{"missing_dir_valid", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreValid}, []string{"run", "main.chi", "--record", filepath.Join("no_such_dir", "out.rec")}, 2, ""},
+		{"missing_dir_main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}, []string{"run", "main.chi", "--record", filepath.Join("no_such_dir", "out.rec")}, 1, "error[E1005] main.chi:3:9:"},
+		{"missing_dir_imported_lex_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreLex}, []string{"run", "main.chi", "--record", filepath.Join("no_such_dir", "out.rec")}, 1, "error[E1005] score.chi:1:13:"},
+		{"missing_dir_main_type_err", map[string]string{"main.chi": mainOneType4, "score.chi": modScoreValid}, []string{"run", "main.chi", "--record", filepath.Join("no_such_dir", "out.rec")}, 1, "error[E4001] main.chi:3:16:"},
+		{"missing_dir_imported_type_err", map[string]string{"main.chi": mainOneValid, "score.chi": modScoreType4}, []string{"run", "main.chi", "--record", filepath.Join("no_such_dir", "out.rec")}, 1, "error[E4001] score.chi:1:20:"},
+		{"existing_rec_main_lex_err", map[string]string{"main.chi": mainOneLex, "score.chi": modScoreValid}, []string{"run", "main.chi", "--record", "keep.rec"}, 1, "error[E1005] main.chi:3:9:"},
+		{"existing_rec_main_type_err", map[string]string{"main.chi": mainOneType4, "score.chi": modScoreValid}, []string{"run", "main.chi", "--record", "keep.rec"}, 1, "error[E4001] main.chi:3:16:"},
+	}
+	for _, tc := range recordCreateProgs {
+		runCase(t, "rule_18_1_23_14/record_after_build/"+tc.name, tc.files, tc.args, tc.wantExit, tc.wantDiag)
+	}
+
+	// 3. Output or --record that is the file of an imported module (12.2, 18.1,
+	// 23.3, 23.14): all files are read and checked for phases 1..3 first, then
+	// imported-module aliasing is a usage error (2) before phase 4.
+	importedAliasProgs := []struct {
+		name     string
+		files    map[string]string
+		wantExit int
+		wantDiag string
+	}{
+		{"valid", map[string]string{"main.chi": mainTwoSOValid, "score.chi": modScoreValid, "other.chi": modOtherValid}, 2, ""},
+		{"main_phase4_type_err", map[string]string{"main.chi": mainTwoSOType4, "score.chi": modScoreValid, "other.chi": modOtherValid}, 2, ""},
+		{"main_phase5_type_err", map[string]string{"main.chi": mainTwoSOType5, "score.chi": modScoreValid, "other.chi": modOtherValid}, 2, ""},
+		{"other_imported_phase4_type_err", map[string]string{"main.chi": mainTwoOSValid, "score.chi": modScoreValid, "other.chi": modOtherType4}, 2, ""},
+		{"other_imported_phase5_type_err", map[string]string{"main.chi": mainTwoSOValid, "score.chi": modScoreValid, "other.chi": modOtherType5}, 2, ""},
+		{"lex_err_in_other_imported_before", map[string]string{"main.chi": mainTwoOSValid, "score.chi": modScoreValid, "other.chi": modOtherLex}, 1, "error[E1005] other.chi:1:13:"},
+		{"lex_err_in_other_imported_after", map[string]string{"main.chi": mainTwoSOValid, "score.chi": modScoreValid, "other.chi": modOtherLex}, 1, "error[E1005] other.chi:1:13:"},
+		{"lex_err_in_main", map[string]string{"main.chi": mainTwoSOLex, "score.chi": modScoreValid, "other.chi": modOtherValid}, 1, "error[E1005] main.chi:4:9:"},
+	}
+	importedAliasActions := []cmdAction{
+		{"build_o", []string{"build", "main.chi", "-o", "score.chi", "--emit-c", "out.c"}},
+		{"build_emit_c", []string{"build", "main.chi", "-o", "out_exe", "--emit-c", "score.chi"}},
+		{"run_record", []string{"run", "main.chi", "--record", "score.chi"}},
+	}
+	for _, p := range importedAliasProgs {
+		for _, a := range importedAliasActions {
+			runCase(t, "rule_23_14/imported_module_alias/"+a.name+"/"+p.name, p.files, a.args, p.wantExit, p.wantDiag)
 		}
 	}
 }

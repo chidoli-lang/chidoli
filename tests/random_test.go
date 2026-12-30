@@ -465,13 +465,13 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	seenWhole := make([]bool, len(requiredWhole))
 	progs := make([]string, sampleN)
 	stats := make([]genStats, sampleN)
-	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
+	structVariety := newProgramVarietyStats()
+	viewsVariety := newProgramVarietyStats()
 	var siblingFieldCalls, mixedModeCalls int
 	var untypedAllocFilledLet, untypedAllocFilledVar, typedAllocFilled int
 	var exportStructProgs, exportViewsProgs, exportStructFns, exportViewsFns int
 	var totCov genCoverage
 	var totV005 emittedV005
-	minStmts, maxStmts := 1<<30, 0
 	for i := 0; i < sampleN; i++ {
 		var st genStats
 		progs[i], st = generateRandomProgramWithStats(1, i)
@@ -509,37 +509,50 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				}
 			}
 			if nExp > 0 {
-				if i%2 == 0 {
+				if i%2 == 0 && i%8 != 0 {
 					exportStructProgs++
 					exportStructFns += nExp
-				} else {
+				} else if i%2 == 1 {
 					exportViewsProgs++
 					exportViewsFns += nExp
 				}
 			}
 		}
-		if i%8 != 0 {
-			structProgs++
-			st, fn, sr, gl, nest := measureProgramVariety(progs[i])
-			totStmts += st
-			totFuncs += fn
-			totStructs += sr
-			totGlobals += gl
-			if st < minStmts {
-				minStmts = st
-			}
-			if st > maxStmts {
-				maxStmts = st
-			}
-			if nest > maxNest {
-				maxNest = nest
-			}
+		switch {
+		case i%2 == 1:
+			viewsVariety.record(measureProgramVariety(progs[i]))
+		case i%8 != 0:
+			structVariety.record(measureProgramVariety(progs[i]))
 		}
 	}
-	t.Logf("structured variety over %d programs: stmts=%d..%d (avg %.1f), funcs avg %.1f, structs avg %.1f, globals avg %.1f, max nesting=%d",
-		structProgs, minStmts, maxStmts, float64(totStmts)/float64(structProgs),
-		float64(totFuncs)/float64(structProgs), float64(totStructs)/float64(structProgs),
-		float64(totGlobals)/float64(structProgs), maxNest)
+	structVariety.logAndCheck(t, "structured", programVarietyDemand{
+		wantProgs:      sampleN/2 - (sampleN+7)/8,
+		minAvgStmts:    250,
+		minStmtSpread:  150,
+		minFuncs:       6,
+		minAvgFuncs:    12,
+		requireFnRange: true,
+		minStructs:     1,
+		minMaxStructs:  3,
+		minAvgStructs:  1.8,
+		minGlobals:     3,
+		requireGlRange: true,
+		minMaxNest:     4,
+	})
+	viewsVariety.logAndCheck(t, "views", programVarietyDemand{
+		wantProgs:      sampleN / 2,
+		minAvgStmts:    120,
+		minStmtSpread:  50,
+		minFuncs:       5,
+		minAvgFuncs:    5,
+		requireFnRange: true,
+		minStructs:     2,
+		minMaxStructs:  2,
+		minAvgStructs:  2.0,
+		minGlobals:     3,
+		requireGlRange: true,
+		minMaxNest:     3,
+	})
 	for j, tok := range required {
 		if !seen[j] {
 			t.Errorf("construct %q never appeared in %d programs", tok, sampleN)
@@ -629,15 +642,18 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		{covSoaStopNoFit, "R0503"},
 		{covSoaStopBounds, "R0201"},
 	}
-	var stops atomic.Int64
+	var stops, structStops, viewsStops, subtestsRan atomic.Int64
 	var recFinVerified atomic.Int64
 	var colBoundsStops atomic.Int64
 	stopKinds := make([]atomic.Int64, len(stopCodes))
 	poolStopReached := make([]atomic.Int64, len(poolStopChecks))
+	spawned := 0
 	t.Run("stop_share", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
 			i := i
+			spawned++
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				subtestsRan.Add(1)
 				t.Parallel()
 				dir := t.TempDir()
 				fn := fmt.Sprintf("p_%d.chi", i)
@@ -665,6 +681,11 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				endLine := lines[max(0, len(lines)-2)]
 				if code != "" {
 					stops.Add(1)
+					if i%2 == 1 {
+						viewsStops.Add(1)
+					} else if i%8 != 0 {
+						structStops.Add(1)
+					}
 					if k, ok := stopCodeIndex[code]; ok {
 						stopKinds[k].Add(1)
 					}
@@ -718,13 +739,25 @@ func TestRandomGeneratorProperties(t *testing.T) {
 			})
 		}
 	})
+	if spawned != sampleN {
+		t.Fatalf("spawned %d stop_share subtests, want %d", spawned, sampleN)
+	}
+	if int(subtestsRan.Load()) < sampleN {
+		t.Logf("skipping whole-run stop_share demands (%d/%d subtests selected by -run)", subtestsRan.Load(), sampleN)
+		return
+	}
 	share := float64(stops.Load()) / float64(sampleN)
+	structShare := float64(structStops.Load()) / float64(structVariety.progs)
+	viewsShare := float64(viewsStops.Load()) / float64(viewsVariety.progs)
 	var stopParts []string
 	for k, code := range stopCodes {
 		stopParts = append(stopParts, fmt.Sprintf("%s=%d", code, stopKinds[k].Load()))
 	}
-	t.Logf("stop share over %d programs: %d/%d (%.1f%%) [%s]",
-		sampleN, stops.Load(), sampleN, share*100, strings.Join(stopParts, " "))
+	t.Logf("stop share over %d programs: %d/%d (%.1f%%, structured=%d/%d %.1f%%, views=%d/%d %.1f%%) [%s]",
+		sampleN, stops.Load(), sampleN, share*100,
+		structStops.Load(), structVariety.progs, structShare*100,
+		viewsStops.Load(), viewsVariety.progs, viewsShare*100,
+		strings.Join(stopParts, " "))
 	var poolStopParts []string
 	for j, ps := range poolStopChecks {
 		n := poolStopReached[j].Load()
@@ -744,10 +777,104 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	if share < 0.15 || share > 0.40 {
 		t.Fatalf("stop share %.1f%% out of [15%%, 40%%]", share*100)
 	}
+	if structShare < 0.40 || structShare > 0.75 {
+		t.Errorf("structured stop share %.1f%% out of [40%%, 75%%]", structShare*100)
+	}
+	if viewsShare < 0.15 || viewsShare > 0.40 {
+		t.Errorf("views stop share %.1f%% out of [15%%, 40%%]", viewsShare*100)
+	}
 	for k, code := range stopCodes {
 		if stopKinds[k].Load() == 0 {
 			t.Errorf("stop code %s never triggered in %d programs", code, sampleN)
 		}
+	}
+}
+
+type programVarietyStats struct {
+	progs                              int
+	totStmts, minStmts, maxStmts       int
+	totFuncs, minFuncs, maxFuncs       int
+	totStructs, minStructs, maxStructs int
+	totGlobals, minGlobals, maxGlobals int
+	maxNest                            int
+}
+
+type programVarietyDemand struct {
+	wantProgs      int
+	minAvgStmts    float64
+	minStmtSpread  int
+	minFuncs       int
+	minAvgFuncs    float64
+	requireFnRange bool
+	minStructs     int
+	minMaxStructs  int
+	minAvgStructs  float64
+	minGlobals     int
+	requireGlRange bool
+	minMaxNest     int
+}
+
+func newProgramVarietyStats() programVarietyStats {
+	const inf = 1 << 30
+	return programVarietyStats{
+		minStmts:   inf,
+		minFuncs:   inf,
+		minStructs: inf,
+		minGlobals: inf,
+	}
+}
+
+func (v *programVarietyStats) record(stmts, funcs, structs, globals, nest int) {
+	v.progs++
+	v.totStmts += stmts
+	v.totFuncs += funcs
+	v.totStructs += structs
+	v.totGlobals += globals
+	v.minStmts = min(v.minStmts, stmts)
+	v.maxStmts = max(v.maxStmts, stmts)
+	v.minFuncs = min(v.minFuncs, funcs)
+	v.maxFuncs = max(v.maxFuncs, funcs)
+	v.minStructs = min(v.minStructs, structs)
+	v.maxStructs = max(v.maxStructs, structs)
+	v.minGlobals = min(v.minGlobals, globals)
+	v.maxGlobals = max(v.maxGlobals, globals)
+	v.maxNest = max(v.maxNest, nest)
+}
+
+func (v programVarietyStats) logAndCheck(t *testing.T, kind string, d programVarietyDemand) {
+	t.Helper()
+	if v.progs != d.wantProgs || v.progs == 0 {
+		t.Fatalf("%s variety counted %d programs, want %d", kind, v.progs, d.wantProgs)
+	}
+	avgStmts := float64(v.totStmts) / float64(v.progs)
+	avgFuncs := float64(v.totFuncs) / float64(v.progs)
+	avgStructs := float64(v.totStructs) / float64(v.progs)
+	avgGlobals := float64(v.totGlobals) / float64(v.progs)
+	t.Logf("%s variety over %d programs: stmts=%d..%d (avg %.1f), funcs=%d..%d (avg %.1f), structs=%d..%d (avg %.1f), globals=%d..%d (avg %.1f), max nesting=%d",
+		kind, v.progs, v.minStmts, v.maxStmts, avgStmts,
+		v.minFuncs, v.maxFuncs, avgFuncs,
+		v.minStructs, v.maxStructs, avgStructs,
+		v.minGlobals, v.maxGlobals, avgGlobals, v.maxNest)
+	if avgStmts < d.minAvgStmts {
+		t.Errorf("%s avg stmts = %.1f, want >= %.1f", kind, avgStmts, d.minAvgStmts)
+	}
+	if v.maxStmts-v.minStmts < d.minStmtSpread {
+		t.Errorf("%s stmt spread = %d (%d..%d), want >= %d", kind, v.maxStmts-v.minStmts, v.minStmts, v.maxStmts, d.minStmtSpread)
+	}
+	if v.minFuncs < d.minFuncs || avgFuncs < d.minAvgFuncs || (d.requireFnRange && v.maxFuncs <= v.minFuncs) {
+		t.Errorf("%s funcs = %d..%d (avg %.1f), want min >= %d, avg >= %.1f, varied=%v",
+			kind, v.minFuncs, v.maxFuncs, avgFuncs, d.minFuncs, d.minAvgFuncs, d.requireFnRange)
+	}
+	if v.minStructs < d.minStructs || v.maxStructs < d.minMaxStructs || avgStructs < d.minAvgStructs {
+		t.Errorf("%s structs = %d..%d (avg %.1f), want min >= %d, max >= %d, avg >= %.1f",
+			kind, v.minStructs, v.maxStructs, avgStructs, d.minStructs, d.minMaxStructs, d.minAvgStructs)
+	}
+	if v.minGlobals < d.minGlobals || (d.requireGlRange && v.maxGlobals <= v.minGlobals) {
+		t.Errorf("%s globals = %d..%d, want min >= %d, varied=%v",
+			kind, v.minGlobals, v.maxGlobals, d.minGlobals, d.requireGlRange)
+	}
+	if v.maxNest < d.minMaxNest {
+		t.Errorf("%s max nesting = %d, want >= %d", kind, v.maxNest, d.minMaxNest)
 	}
 }
 
@@ -1463,9 +1590,11 @@ func parseSourceAligns(src string) func(string) int64 {
 			a = 1
 		case t == "i16" || t == "u16":
 			a = 2
-		case t == "i32" || t == "u32" || t == "f32" || t == "Vec2" || t == "Vec3" || t == "Vec4":
+		case t == "i32" || t == "u32" || t == "f32" || t == "Vec2" || t == "Vec3" || t == "Vec4" ||
+			t == "f32x4" || t == "f32x8" || t == "i32x4" || t == "i32x8" || t == "u32x4" || t == "u32x8" ||
+			t == "boolx4" || t == "boolx8":
 			a = 4
-		case t == "i64" || t == "u64" || t == "f64" || t == "str":
+		case t == "i64" || t == "u64" || t == "f64" || t == "str" || t == "f64x4" || t == "f64x8":
 			a = 8
 		case strings.HasPrefix(t, "soa ["):
 			if close := strings.IndexByte(t, ']'); close >= 5 {
@@ -1915,6 +2044,9 @@ union Shape {
 	}{
 		{"bool", 1}, {"u8", 1}, {"i16", 2}, {"f32", 4}, {"u64", 8}, {"str", 8},
 		{"Vec2", 4}, {"Vec3", 4}, {"Vec4", 4},
+		{"f32x4", 4}, {"f32x8", 4}, {"i32x4", 4}, {"i32x8", 4}, {"u32x4", 4}, {"u32x8", 4},
+		{"f64x4", 8}, {"f64x8", 8}, {"boolx4", 4}, {"boolx8", 4},
+		{"Option[f64x4]", 8}, {"Option[boolx4]", 4}, {"[3]f64x8", 8},
 		{"Meters", 8}, {"Small", 2}, {"Handle[Mixed]", 4},
 		{"Bytes", 1}, {"Mixed", 8}, {"Links", 4}, {"Shape", 8},
 		{"[]u8", 8}, {"[0]Mixed", 1}, {"[2]Small", 2}, {"[2][3]Links", 4},
@@ -2677,97 +2809,114 @@ func TestRandomViewsWritesObserved(t *testing.T) {
 func TestRandomDefaultV007Coverage(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{
-		"column_arg_ref":         0,
-		"column_arg_mut":         0,
-		"load4":                  0,
-		"load8":                  0,
-		"store4":                 0,
-		"store8":                 0,
-		"any_of":                 0,
-		"all_of":                 0,
-		"count_of":               0,
-		"mask_select":            0,
-		"cross_mask_select_4":    0,
-		"cross_mask_select_8":    0,
-		"noalloc":                0,
-		"lanes_float_add":        0,
-		"lanes_float_sub":        0,
-		"lanes_float_mul":        0,
-		"lanes_float_div":        0,
-		"lanes_float_neg":        0,
-		"lanes_sqrt":             0,
-		"lanes_f32_add_4":        0,
-		"lanes_f32_add_8":        0,
-		"lanes_f32_sub_4":        0,
-		"lanes_f32_sub_8":        0,
-		"lanes_f32_mul_4":        0,
-		"lanes_f32_mul_8":        0,
-		"lanes_f32_div_4":        0,
-		"lanes_f32_div_8":        0,
-		"lanes_f32_neg_4":        0,
-		"lanes_f32_neg_8":        0,
-		"lanes_f32_sqrt_4":       0,
-		"lanes_f32_sqrt_8":       0,
-		"lanes_f32_sqrt_neg_4":   0,
-		"lanes_f32_sqrt_neg_8":   0,
-		"lanes_f32_add_assign_4": 0,
-		"lanes_f32_add_assign_8": 0,
-		"lanes_f32_sub_assign_4": 0,
-		"lanes_f32_sub_assign_8": 0,
-		"lanes_f32_mul_assign_4": 0,
-		"lanes_f32_mul_assign_8": 0,
-		"lanes_f32_div_assign_4": 0,
-		"lanes_f32_div_assign_8": 0,
-		"lanes_f64_add_4":        0,
-		"lanes_f64_add_8":        0,
-		"lanes_f64_sub_4":        0,
-		"lanes_f64_sub_8":        0,
-		"lanes_f64_mul_4":        0,
-		"lanes_f64_mul_8":        0,
-		"lanes_f64_div_4":        0,
-		"lanes_f64_div_8":        0,
-		"lanes_f64_neg_4":        0,
-		"lanes_f64_neg_8":        0,
-		"lanes_f64_sqrt_4":       0,
-		"lanes_f64_sqrt_8":       0,
-		"lanes_f64_sqrt_neg_4":   0,
-		"lanes_f64_sqrt_neg_8":   0,
-		"lanes_f64_add_assign_4": 0,
-		"lanes_f64_add_assign_8": 0,
-		"lanes_f64_sub_assign_4": 0,
-		"lanes_f64_sub_assign_8": 0,
-		"lanes_f64_mul_assign_4": 0,
-		"lanes_f64_mul_assign_8": 0,
-		"lanes_f64_div_assign_4": 0,
-		"lanes_f64_div_assign_8": 0,
-		"lanes_int_add_4":        0,
-		"lanes_int_add_8":        0,
-		"lanes_int_sub_4":        0,
-		"lanes_int_sub_8":        0,
-		"lanes_i32_neg_4":        0,
-		"lanes_i32_neg_8":        0,
-		"lanes_int_and_4":        0,
-		"lanes_int_and_8":        0,
-		"lanes_int_or_4":         0,
-		"lanes_int_or_8":         0,
-		"lanes_int_xor_4":        0,
-		"lanes_int_xor_8":        0,
-		"lanes_int_not_4":        0,
-		"lanes_int_not_8":        0,
-		"lanes_int_shr_4":        0,
-		"lanes_int_shr_8":        0,
-		"lanes_wrapping_add_4":   0,
-		"lanes_wrapping_add_8":   0,
-		"lanes_wrapping_sub_4":   0,
-		"lanes_wrapping_sub_8":   0,
-		"lanes_wrapping_mul_4":   0,
-		"lanes_wrapping_mul_8":   0,
-		"lanes_wrapping_shl_4":   0,
-		"lanes_wrapping_shl_8":   0,
-		"lanes_cmp":              0,
-		"mask_and":               0,
-		"mask_or":                0,
-		"mask_not":               0,
+		"column_arg_ref":             0,
+		"column_arg_mut":             0,
+		"load4":                      0,
+		"load8":                      0,
+		"store4":                     0,
+		"store8":                     0,
+		"any_of":                     0,
+		"all_of":                     0,
+		"count_of":                   0,
+		"mask_select":                0,
+		"cross_mask_select_4":        0,
+		"cross_mask_select_8":        0,
+		"noalloc":                    0,
+		"lanes_float_add":            0,
+		"lanes_float_sub":            0,
+		"lanes_float_mul":            0,
+		"lanes_float_div":            0,
+		"lanes_float_neg":            0,
+		"lanes_sqrt":                 0,
+		"lanes_f32_add_4":            0,
+		"lanes_f32_add_8":            0,
+		"lanes_f32_sub_4":            0,
+		"lanes_f32_sub_8":            0,
+		"lanes_f32_mul_4":            0,
+		"lanes_f32_mul_8":            0,
+		"lanes_f32_div_4":            0,
+		"lanes_f32_div_8":            0,
+		"lanes_f32_neg_4":            0,
+		"lanes_f32_neg_8":            0,
+		"lanes_f32_sqrt_4":           0,
+		"lanes_f32_sqrt_8":           0,
+		"lanes_f32_sqrt_neg_4":       0,
+		"lanes_f32_sqrt_neg_8":       0,
+		"lanes_f32_add_assign_4":     0,
+		"lanes_f32_add_assign_8":     0,
+		"lanes_f32_sub_assign_4":     0,
+		"lanes_f32_sub_assign_8":     0,
+		"lanes_f32_mul_assign_4":     0,
+		"lanes_f32_mul_assign_8":     0,
+		"lanes_f32_div_assign_4":     0,
+		"lanes_f32_div_assign_8":     0,
+		"lanes_f64_add_4":            0,
+		"lanes_f64_add_8":            0,
+		"lanes_f64_sub_4":            0,
+		"lanes_f64_sub_8":            0,
+		"lanes_f64_mul_4":            0,
+		"lanes_f64_mul_8":            0,
+		"lanes_f64_div_4":            0,
+		"lanes_f64_div_8":            0,
+		"lanes_f64_neg_4":            0,
+		"lanes_f64_neg_8":            0,
+		"lanes_f64_sqrt_4":           0,
+		"lanes_f64_sqrt_8":           0,
+		"lanes_f64_sqrt_neg_4":       0,
+		"lanes_f64_sqrt_neg_8":       0,
+		"lanes_f64_add_assign_4":     0,
+		"lanes_f64_add_assign_8":     0,
+		"lanes_f64_sub_assign_4":     0,
+		"lanes_f64_sub_assign_8":     0,
+		"lanes_f64_mul_assign_4":     0,
+		"lanes_f64_mul_assign_8":     0,
+		"lanes_f64_div_assign_4":     0,
+		"lanes_f64_div_assign_8":     0,
+		"lanes_int_add_4":            0,
+		"lanes_int_add_8":            0,
+		"lanes_int_sub_4":            0,
+		"lanes_int_sub_8":            0,
+		"lanes_i32_neg_4":            0,
+		"lanes_i32_neg_8":            0,
+		"lanes_int_and_4":            0,
+		"lanes_int_and_8":            0,
+		"lanes_int_or_4":             0,
+		"lanes_int_or_8":             0,
+		"lanes_int_xor_4":            0,
+		"lanes_int_xor_8":            0,
+		"lanes_int_and_assign_4":     0,
+		"lanes_int_and_assign_8":     0,
+		"lanes_int_or_assign_4":      0,
+		"lanes_int_or_assign_8":      0,
+		"lanes_int_xor_assign_4":     0,
+		"lanes_int_xor_assign_8":     0,
+		"lanes_int_not_4":            0,
+		"lanes_int_not_8":            0,
+		"lanes_int_shr_4":            0,
+		"lanes_int_shr_8":            0,
+		"lanes_wrapping_add_4":       0,
+		"lanes_wrapping_add_8":       0,
+		"lanes_wrapping_sub_4":       0,
+		"lanes_wrapping_sub_8":       0,
+		"lanes_wrapping_mul_4":       0,
+		"lanes_wrapping_mul_8":       0,
+		"lanes_wrapping_shl_4":       0,
+		"lanes_wrapping_shl_8":       0,
+		"lanes_caught_load4_r0201":   0,
+		"lanes_caught_load8_r0201":   0,
+		"lanes_caught_store4_r0201":  0,
+		"lanes_caught_store8_r0201":  0,
+		"lanes_competing_r0201_wins": 0,
+		"lanes_competing_arith_wins": 0,
+		"lanes_select_untaken_r0101": 0,
+		"lanes_reduce_vs_scalar_f32": 0,
+		"lanes_reduce_vs_scalar_f64": 0,
+		"lanes_reduce_vs_scalar_i32": 0,
+		"lanes_reduce_vs_scalar_u32": 0,
+		"lanes_cmp":                  0,
+		"mask_and":                   0,
+		"mask_or":                    0,
+		"mask_not":                   0,
 	}
 	for _, lt := range lanesTypes {
 		counts[lt.name] = 0
@@ -2799,6 +2948,29 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 	lanesTryStop := map[lanesTryKey]map[string]int{}
 	recordLanesTryOut := func(out string) {
 		lines := strings.Split(out, "\n")
+		for _, line := range lines {
+			switch {
+			case line == "LMEM_ERR:load:4":
+				counts["lanes_caught_load4_r0201"]++
+			case line == "LMEM_ERR:load:8":
+				counts["lanes_caught_load8_r0201"]++
+			case line == "LMEM_ERR:store:4":
+				counts["lanes_caught_store4_r0201"]++
+			case line == "LMEM_ERR:store:8":
+				counts["lanes_caught_store8_r0201"]++
+			case line == "LSEL_OVF:101":
+				counts["lanes_select_untaken_r0101"]++
+			case strings.HasPrefix(line, "LCOMP:"):
+				if strings.HasSuffix(line, ":201") {
+					counts["lanes_competing_r0201_wins"]++
+				} else if strings.HasSuffix(line, ":101") || strings.HasSuffix(line, ":103") {
+					counts["lanes_competing_arith_wins"]++
+				}
+			case strings.HasPrefix(line, "LRED_OK:"):
+				el := strings.TrimPrefix(line, "LRED_OK:")
+				counts["lanes_reduce_vs_scalar_"+el]++
+			}
+		}
 		for li := 0; li+2 < len(lines); li++ {
 			line := lines[li]
 			var isOK bool
@@ -3137,11 +3309,11 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 							case interp.TokMinusEq:
 								counts[fmt.Sprintf("lanes_int_sub_%d", w)]++
 							case interp.TokAmpEq:
-								counts[fmt.Sprintf("lanes_int_and_%d", w)]++
+								counts[fmt.Sprintf("lanes_int_and_assign_%d", w)]++
 							case interp.TokPipeEq:
-								counts[fmt.Sprintf("lanes_int_or_%d", w)]++
+								counts[fmt.Sprintf("lanes_int_or_assign_%d", w)]++
 							case interp.TokCaretEq:
-								counts[fmt.Sprintf("lanes_int_xor_%d", w)]++
+								counts[fmt.Sprintf("lanes_int_xor_assign_%d", w)]++
 							case interp.TokShrEq:
 								counts[fmt.Sprintf("lanes_int_shr_%d", w)]++
 							}

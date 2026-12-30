@@ -113,6 +113,14 @@ const (
 	covSoaExactArena
 	covSoaUnalignedExact
 	covSoaUnalignedNoFit
+	covLanesIntAndAssign
+	covLanesIntOrAssign
+	covLanesIntXorAssign
+	covLanesCaughtLoadOOB
+	covLanesCaughtStoreOOB
+	covLanesCompetingStops
+	covLanesSelectUntakenOvf
+	covLanesReduceVsScalar
 	covCount
 )
 
@@ -136,6 +144,14 @@ var covNames = [covCount]string{
 	"soa exact arena",
 	"soa unaligned prefix exact arena",
 	"soa unaligned prefix no-fit arena",
+	"lanes int &=",
+	"lanes int |=",
+	"lanes int ^=",
+	"lanes caught load R0201",
+	"lanes caught store R0201",
+	"lanes competing stops (36.1, 6)",
+	"lanes select untaken overflow (36.1)",
+	"lanes reductions vs scalar loop",
 }
 
 // genCoverage records constructs emitted by the structured generator so tests
@@ -620,10 +636,17 @@ type structGen struct {
 	wantStopCol            int
 	printHelpers           strings.Builder
 	printHelperSeen        map[string][]string
+	lanesConstDecls        strings.Builder
+	lanesConstSeen         map[string]string
 	byteLits               bool
 	withExport             bool
 	index                  int
 	lanesElem2             string
+	lanesMemElem           string
+	lanesCompShape         int
+	lanesCompWant          int
+	lanesCompW             int
+	lanesSelW              int
 	lanesShrAmt            int
 	lanesStopMode          int
 	lanesStopUseParam      bool
@@ -639,6 +662,12 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, 
 	g := &structGen{rng: r, gLen: 2 + r.intn(2), soaStructIdx: -1, byteLits: byteLits, index: index}
 	otherElems := []string{"i32", "u32", "f64"}
 	g.lanesElem2 = otherElems[(index/2)%len(otherElems)]
+	allLanesElems := []string{"f32", "i32", "u32", "f64"}
+	structOrd := index/2 - index/8
+	if structOrd < 0 {
+		structOrd = 0
+	}
+	g.lanesMemElem = allLanesElems[structOrd%len(allLanesElems)]
 	roll := r.intn(100)
 	switch {
 	case roll < 14:
@@ -746,15 +775,71 @@ func (g *structGen) randVecType() genType {
 	return genType{kind: gkVec, vecLen: 2 + g.rng.intn(3)}
 }
 
+func (g *structGen) randLanesType() genType {
+	return genType{kind: gkLanes, lanesIdx: g.rng.intn(len(lanesTypes))}
+}
+
+func (g *structGen) randMaskType() genType {
+	return genType{kind: gkMask, maskIdx: g.rng.intn(len(maskTypes))}
+}
+
+func lanesElemPrim(lt lanesTypeInfo) primInfo {
+	switch lt.elem {
+	case "f32":
+		return floatPrims[0]
+	case "f64":
+		return floatPrims[1]
+	case "i32":
+		return intPrims[2]
+	case "u32":
+		return intPrims[6]
+	}
+	panic(fmt.Sprintf("unknown lane elem %q", lt.elem))
+}
+
+func (g *structGen) ensureLanesOrMaskConst(t genType) string {
+	tName := g.typeName(t)
+	if g.lanesConstSeen == nil {
+		g.lanesConstSeen = make(map[string]string)
+	}
+	if cname, ok := g.lanesConstSeen[tName]; ok {
+		return cname
+	}
+	cname := "g_lm_" + tName
+	var fillLit string
+	switch t.kind {
+	case gkLanes:
+		lt := lanesTypes[t.lanesIdx]
+		if lt.isInt {
+			fillLit = "1"
+		} else {
+			fillLit = "0.5"
+		}
+	case gkMask:
+		fillLit = "true"
+	default:
+		unhandledKind("ensureLanesOrMaskConst", t.kind)
+	}
+	fmt.Fprintf(&g.lanesConstDecls, "let %s: %s = filled(%s)\n", cname, tName, fillLit)
+	g.lanesConstSeen[tName] = cname
+	return cname
+}
+
 func (g *structGen) randType(maxStruct, arrDepth int) genType {
-	c := g.rng.intn(12)
-	if c < 5 || (maxStruct == 0 && arrDepth == 0 && c >= 7) {
+	c := g.rng.intn(16)
+	if c < 5 || (maxStruct == 0 && arrDepth == 0 && c >= 10) {
 		return g.randPrimType()
 	}
 	if c < 7 {
 		return g.randVecType()
 	}
-	if c < 9 && maxStruct > 0 {
+	if c < 9 {
+		return g.randLanesType()
+	}
+	if c == 9 {
+		return g.randMaskType()
+	}
+	if c < 12 && maxStruct > 0 {
 		return genType{kind: gkStruct, structIdx: g.rng.intn(maxStruct)}
 	}
 	if arrDepth > 0 {
@@ -886,12 +971,16 @@ func (g *structGen) buildDecls() {
 		hasArr := false
 		for j := 0; j < nFields; j++ {
 			var ft genType
-			switch g.rng.intn(5) {
+			switch g.rng.intn(7) {
 			case 0, 1:
 				ft = g.randPrimType()
 			case 2:
 				ft = g.randVecType()
 			case 3:
+				ft = g.randLanesType()
+			case 4:
+				ft = g.randMaskType()
+			case 5:
 				if allowArr {
 					ft = genType{kind: gkStruct, structIdx: g.rng.intn(baseStructs)}
 				} else if len(noArrStructs) > 0 {
@@ -902,8 +991,13 @@ func (g *structGen) buildDecls() {
 			default:
 				if allowArr {
 					elem := g.randPrimType()
-					if g.rng.chance(1, 3) {
+					switch g.rng.intn(4) {
+					case 1:
 						elem = g.randVecType()
+					case 2:
+						elem = g.randLanesType()
+					case 3:
+						elem = g.randMaskType()
 					}
 					n := 1 + g.rng.intn(3)
 					nStr := fmt.Sprintf("%d", n)
@@ -980,6 +1074,17 @@ func (g *structGen) constExpr(t genType) string {
 			parts[i] = fmt.Sprintf("%s: %s", vecFieldNames[i], pickPrimLit(g.rng, floatPrims[0], false))
 		}
 		return fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(parts, ", "))
+	case gkLanes:
+		if g.rng.chance(1, 3) {
+			return "zeroed()"
+		}
+		p := lanesElemPrim(lanesTypes[t.lanesIdx])
+		return fmt.Sprintf("filled(%s)", pickPrimLit(g.rng, p, false))
+	case gkMask:
+		if g.rng.chance(1, 3) {
+			return "zeroed()"
+		}
+		return fmt.Sprintf("filled(%s)", pickPrimLit(g.rng, boolPrim, false))
 	case gkArray, gkSoaArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
@@ -1050,6 +1155,7 @@ func (g *structGen) emitTopLevel() {
 		g.wf("}\n\n")
 	}
 	g.wf("let g_len: i64 = g_base + 1\nlet g_base: i64 = %d\n", g.gLen-1)
+	constsInsertOff := g.buf.Len()
 	for _, gv := range g.globals[2:] {
 		g.wf("let %s: %s = %s\n", gv.name, g.typeName(gv.typ), g.constExpr(gv.typ))
 	}
@@ -1109,7 +1215,11 @@ func (g *structGen) emitTopLevel() {
 	g.emitVecHelper()
 	g.emitLanesHelper("lanes_step", "f32", g.withExport)
 	g.emitLanesHelper("lanes_step_"+g.lanesElem2, g.lanesElem2, false)
+	g.emitLanesReduceHelper("f32")
+	g.emitLanesReduceHelper(g.lanesElem2)
+	g.emitLanesMemTryHelpers(g.lanesMemElem)
 	g.emitLanesTryHelpers(g.lanesElem2)
+	g.emitLanesIntExtrasHelpers(g.lanesElem2)
 	if g.lanesStopMode != 0 {
 		g.emitLanesStopHelper(g.lanesElem2, g.lanesStopMode)
 	}
@@ -1200,6 +1310,17 @@ func (g *structGen) emitTopLevel() {
 		g.buf.WriteString(all[:helpersStart])
 		g.buf.WriteString(h)
 		g.buf.WriteString(all[helpersStart:])
+	}
+	if g.lanesConstDecls.Len() > 0 {
+		lc := g.lanesConstDecls.String()
+		all := g.buf.String()
+		if g.wantStopLine > strings.Count(all[:constsInsertOff], "\n") {
+			g.wantStopLine += strings.Count(lc, "\n")
+		}
+		g.buf.Reset()
+		g.buf.WriteString(all[:constsInsertOff])
+		g.buf.WriteString(lc)
+		g.buf.WriteString(all[constsInsertOff:])
 	}
 }
 
@@ -1365,6 +1486,23 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 	case gkPrim:
 	case gkVec:
 		return g.genVecExpr(scope, t, depth, hasExp)
+	case gkLanes:
+		if hasExp && g.rng.chance(1, 2) {
+			if g.rng.chance(1, 3) {
+				return rExpr{"zeroed()", precAtom, true}
+			}
+			p := lanesElemPrim(lanesTypes[t.lanesIdx])
+			return rExpr{fmt.Sprintf("filled(%s)", g.genExpr(scope, genType{kind: gkPrim, prim: p}, depth-1, true).code), precAtom, true}
+		}
+		return g.genLeaf(scope, t, hasExp)
+	case gkMask:
+		if hasExp && g.rng.chance(1, 2) {
+			if g.rng.chance(1, 3) {
+				return rExpr{"zeroed()", precAtom, true}
+			}
+			return rExpr{fmt.Sprintf("filled(%s)", g.genExpr(scope, genType{kind: gkPrim, prim: boolPrim}, depth-1, true).code), precAtom, true}
+		}
+		return g.genLeaf(scope, t, hasExp)
 	case gkArray, gkStruct, gkSoaArray:
 		if hasExp && g.rng.chance(1, 3) {
 			if (t.kind == gkArray || t.kind == gkSoaArray) && g.rng.chance(1, 2) {
@@ -1457,6 +1595,23 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 			return rExpr{"zeroed()", precAtom, true}
 		}
 		return rExpr{fmt.Sprintf("filled(%s)", g.genLeaf(scope, *t.elem, true).code), precAtom, true}
+	case gkLanes:
+		if hasExp {
+			if g.rng.chance(1, 3) {
+				return rExpr{"zeroed()", precAtom, true}
+			}
+			p := lanesElemPrim(lanesTypes[t.lanesIdx])
+			return rExpr{fmt.Sprintf("filled(%s)", g.genLeaf(scope, genType{kind: gkPrim, prim: p}, true).code), precAtom, true}
+		}
+		return rExpr{g.ensureLanesOrMaskConst(t), precAtom, true}
+	case gkMask:
+		if hasExp {
+			if g.rng.chance(1, 3) {
+				return rExpr{"zeroed()", precAtom, true}
+			}
+			return rExpr{fmt.Sprintf("filled(%s)", g.genLeaf(scope, genType{kind: gkPrim, prim: boolPrim}, true).code), precAtom, true}
+		}
+		return rExpr{g.ensureLanesOrMaskConst(t), precAtom, true}
 	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {
@@ -1883,6 +2038,8 @@ func (g *structGen) emitUseValue(expr string, t genType, ind string) {
 		for i := 0; i < t.vecLen; i++ {
 			g.wf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i])
 		}
+	case gkLanes, gkMask:
+		g.wf("%sprint(%s[0])\n", ind, expr)
 	case gkArray, gkSoaArray:
 		if t.arrLen == 0 {
 			g.wf("%sprint(%s.len)\n", ind, expr)
@@ -2385,6 +2542,13 @@ func (g *structGen) distinctLitPair(t genType) (string, string) {
 		}
 		return fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(fa, ", ")),
 			fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(fb, ", "))
+	case gkLanes:
+		if lanesTypes[t.lanesIdx].isInt {
+			return "filled(1)", "filled(2)"
+		}
+		return "filled(1.0)", "filled(2.0)"
+	case gkMask:
+		return "filled(false)", "filled(true)"
 	case gkArray, gkSoaArray:
 		a, b := g.distinctLitPair(*t.elem)
 		return fmt.Sprintf("filled(%s)", a), fmt.Sprintf("filled(%s)", b)
@@ -2770,6 +2934,16 @@ func (g *structGen) emitPrintFieldsRaw(expr string, t genType, ind string, out *
 		for i := 0; i < t.vecLen; i++ {
 			*out = append(*out, fmt.Sprintf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i]))
 		}
+	case gkLanes:
+		n := lanesTypes[t.lanesIdx].lanes
+		*out = append(*out,
+			fmt.Sprintf("%sprint(%s[0])\n", ind, expr),
+			fmt.Sprintf("%sprint(%s[%d])\n", ind, expr, n-1))
+	case gkMask:
+		n := maskTypes[t.maskIdx].lanes
+		*out = append(*out,
+			fmt.Sprintf("%sprint(%s[0])\n", ind, expr),
+			fmt.Sprintf("%sprint(%s[%d])\n", ind, expr, n-1))
 	case gkStruct:
 		for _, f := range g.structs[t.structIdx].fields {
 			g.emitPrintFieldsRaw(expr+"."+f.name, f.typ, ind, out)
@@ -2859,6 +3033,14 @@ func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
 			parts[i] = fmt.Sprintf("%s: 0.5", vecFieldNames[i])
 		}
 		g.wf("%s%s %s Vec%d{%s}\n", ind, name, []string{"+=", "-="}[g.rng.intn(2)], t.vecLen, strings.Join(parts, ", "))
+	case gkLanes:
+		if lanesTypes[t.lanesIdx].isInt {
+			g.wf("%s%s = wrapping_add(%s, filled(1))\n", ind, name, name)
+		} else {
+			g.wf("%s%s += filled(1.25)\n", ind, name)
+		}
+	case gkMask:
+		g.wf("%s%s = ~%s\n", ind, name, name)
 	case gkArray, gkSoaArray:
 		if t.arrLen > 0 {
 			g.emitMutFieldBody(name+"[0]", *t.elem, ind)
@@ -2875,7 +3057,7 @@ func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
 
 func (g *structGen) canSeedByIndex(t genType) bool {
 	switch t.kind {
-	case gkPrim, gkVec:
+	case gkPrim, gkVec, gkLanes, gkMask:
 		return true
 	case gkArray, gkSoaArray:
 		return t.arrLen > 0 && g.canSeedByIndex(*t.elem)
@@ -2909,6 +3091,15 @@ func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, i
 			parts[i] = fmt.Sprintf("%s: f32(%s + %s) + %.1f", vecFieldNames[i], idxVar, baseVar, float64(i)+0.5)
 		}
 		g.wf("%s%s += Vec%d{%s}\n", ind, name, t.vecLen, strings.Join(parts, ", "))
+	case gkLanes:
+		lt := lanesTypes[t.lanesIdx]
+		if lt.isInt {
+			g.wf("%s%s = wrapping_add(%s, filled(%s(%s + %s)))\n", ind, name, name, lt.elem, idxVar, baseVar)
+		} else {
+			g.wf("%s%s += filled(%s(%s + %s) + 0.25)\n", ind, name, lt.elem, idxVar, baseVar)
+		}
+	case gkMask:
+		g.wf("%sif ((%s + %s) & 1) == 1 {\n%s    %s = ~%s\n%s}\n", ind, idxVar, baseVar, ind, name, name, ind)
 	case gkArray, gkSoaArray:
 		if t.arrLen > 0 {
 			g.emitIndexMutField(name+"[0]", *t.elem, idxVar, baseVar, ind)
@@ -2951,7 +3142,22 @@ func (g *structGen) emitPrintAll(seq string, elemT genType, isSoa bool, ind stri
 // it (E5009). A value of another type can be equal to that of place, so a write
 // of it is not always visible in the output.
 func (g *structGen) distinctExpr(place string, t genType, scope []rVar, ind string) string {
+	if t.kind == gkMask {
+		w := g.freshVar()
+		g.wf("%slet %s: %s = ~%s\n", ind, w, g.typeName(t), place)
+		return w
+	}
 	e := g.genExpr(scope, t, 1, true).code
+	if t.kind == gkLanes {
+		v, w := g.freshVar(), g.freshVar()
+		g.wf("%slet %s: %s = %s\n", ind, v, g.typeName(t), e)
+		if lanesTypes[t.lanesIdx].isInt {
+			g.wf("%slet %s: %s = select(%s == %s, wrapping_add(%s, filled(1)), %s)\n", ind, w, g.typeName(t), place, v, v, v)
+		} else {
+			g.wf("%slet %s: %s = select(%s == %s, %s + filled(1.0), %s)\n", ind, w, g.typeName(t), place, v, v, v)
+		}
+		return w
+	}
 	if t.kind != gkPrim {
 		return e
 	}
@@ -3386,8 +3592,26 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 		g.wf("    r4 += filled(5)\n")
 		g.wf("    r4 -= filled(2)\n")
 	}
+	intBitAssignOps := []string{"&=", "|=", "^="}
+	qInt := (g.index / 2) / 3
+	bOp4a := intBitAssignOps[qInt%3]
+	bOp4b := intBitAssignOps[(qInt+1+g.rng.intn(2))%3]
+	bOp8a := intBitAssignOps[(qInt+1)%3]
+	bOp8b := intBitAssignOps[(qInt+2+g.rng.intn(2))%3]
+	for _, bop := range []string{bOp4a, bOp4b, bOp8a, bOp8b} {
+		switch bop {
+		case "&=":
+			g.cov[covLanesIntAndAssign]++
+		case "|=":
+			g.cov[covLanesIntOrAssign]++
+		case "^=":
+			g.cov[covLanesIntXorAssign]++
+		}
+	}
 	g.wf("    var bw4: %s = ((a4 & b4) | (a4 ^ s4)) >> sh_p\n", l4.name)
 	g.wf("    bw4 >>= sh2\n")
+	g.wf("    bw4 %s (b4 | filled(7))\n", bOp4a)
+	g.wf("    bw4 %s (s4 ^ filled(3))\n", bOp4b)
 	g.wf("    let w4: %s = wrapping_add(wrapping_sub(a4, b4), wrapping_mul(wrapping_shl(s4, shl1), b4)) ^ ~bw4\n", l4.name)
 	g.wf("    for k in 0..4 {\n")
 	g.wf("        print(w4[k])\n")
@@ -3416,6 +3640,8 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 	}
 	g.wf("    var bw8: %s = ((a8 & b8) | (a8 ^ s8)) >> sh_p\n", l8.name)
 	g.wf("    bw8 >>= sh2\n")
+	g.wf("    bw8 %s (b8 | filled(7))\n", bOp8a)
+	g.wf("    bw8 %s (s8 ^ filled(3))\n", bOp8b)
 	g.wf("    let w8: %s = wrapping_add(wrapping_sub(a8, b8), wrapping_mul(wrapping_shl(s8, shl1), b8)) ^ ~bw8\n", l8.name)
 	g.wf("    for k in 0..8 {\n")
 	g.wf("        print(w8[k])\n")
@@ -3570,6 +3796,7 @@ func (g *structGen) emitLanesMain() {
 		g.wf("        %s[i].y = f32(i) * %s + 1.0\n", lv, stepY)
 		g.wf("    }\n")
 		g.wf("    print(lanes_step(mut %s.x, %s.y, %s))\n", lv, lv, scale)
+		g.wf("    lanes_reduce_f32(%s.x, %s.y)\n", lv, lv)
 		g.wf("    for i in 0..%s.len {\n", lv)
 		g.wf("        print(%s[i].x)\n", lv)
 		g.wf("    }\n")
@@ -3577,6 +3804,7 @@ func (g *structGen) emitLanesMain() {
 
 	// Second helper: rotated by index among i32, u32, f64.
 	fn2 := "lanes_step_" + g.lanesElem2
+	var lx2, ly2 string
 	switch g.lanesElem2 {
 	case "f64":
 		biases := []string{"1.5", "2.5", "3.5"}
@@ -3588,6 +3816,7 @@ func (g *structGen) emitLanesMain() {
 
 		lx := g.freshVar()
 		ly := g.freshVar()
+		lx2, ly2 = lx, ly
 		g.wf("    var %s: [8]f64 = zeroed()\n", lx)
 		g.wf("    var %s: [8]f64 = zeroed()\n", ly)
 		g.wf("    for i in 0..%s.len {\n", lx)
@@ -3603,6 +3832,7 @@ func (g *structGen) emitLanesMain() {
 		scale := scales[g.rng.intn(len(scales))]
 		lx := g.freshVar()
 		ly := g.freshVar()
+		lx2, ly2 = lx, ly
 		g.lanesStopSlice = lx
 		g.wf("    var %s: [8]i32 = [-2147483648, -7, 0, 2147483647, -2147483647, 5, 13, 2147483646]\n", lx)
 		g.wf("    var %s: [8]i32 = [11, 2147483647, -2147483648, -3, 7, 19, -1, 42]\n", ly)
@@ -3615,6 +3845,7 @@ func (g *structGen) emitLanesMain() {
 		scale := scales[g.rng.intn(len(scales))]
 		lx := g.freshVar()
 		ly := g.freshVar()
+		lx2, ly2 = lx, ly
 		g.lanesStopSlice = lx
 		g.wf("    var %s: [8]u32 = [0, 240, 2147483648, 4294967295, 1, 31, 1024, 4294967294]\n", lx)
 		g.wf("    var %s: [8]u32 = [15, 4294967295, 0, 7, 255, 2147483647, 3, 99]\n", ly)
@@ -3625,7 +3856,355 @@ func (g *structGen) emitLanesMain() {
 	default:
 		panic(fmt.Sprintf("unknown lanesElem2 %q", g.lanesElem2))
 	}
+	g.wf("    lanes_reduce_%s(%s, %s)\n", g.lanesElem2, lx2, ly2)
+	g.wf("    lanes_mem_run()\n")
 	g.emitLanesTryMain(g.lanesElem2)
+	if g.lanesElem2 != "f64" {
+		g.wf("    lanes_int_extras()\n")
+	}
+}
+
+// emitLanesReduceHelper emits a @noalloc helper comparing mask reductions
+// (any_of, all_of, count_of) and a sum over lanes (checked and wrapping for
+// integer lanes, exact dyadic values for float lanes) against scalar loops
+// over single values (28.5, 36.1).
+func (g *structGen) emitLanesReduceHelper(elem string) {
+	g.cov[covLanesReduceVsScalar]++
+	l4 := lanesTypeForElemAndWidth(elem, 4)
+	l8 := lanesTypeForElemAndWidth(elem, 8)
+	cmpOp := cmpOps[g.rng.intn(len(cmpOps))]
+	dyadic := []string{"-3.5", "-2.25", "-1.0", "-0.5", "0.0", "0.25", "0.75", "1.5", "2.5", "3.25"}
+	sxElems := make([]string, 16)
+	zeroLit := "0.0"
+	if l4.isInt {
+		zeroLit = "0"
+		for i := range sxElems {
+			if l4.signed {
+				sxElems[i] = fmt.Sprintf("%d", g.rng.intn(1001)-500)
+			} else {
+				sxElems[i] = fmt.Sprintf("%d", g.rng.intn(1001))
+			}
+		}
+	} else {
+		for i := range sxElems {
+			sxElems[i] = dyadic[g.rng.intn(len(dyadic))]
+		}
+	}
+	g.wf("@noalloc\n")
+	g.wf("fn lanes_reduce_%s(xs: ref []%s, ys: ref []%s) {\n", elem, elem, elem)
+	g.wf("    var lane_any4: bool = false\n")
+	g.wf("    var lane_all4: bool = true\n")
+	g.wf("    var lane_cnt4: i64 = 0\n")
+	g.wf("    for b in 0..2 {\n")
+	g.wf("        let m4: %s = load4(xs, b * 4) %s load4(ys, b * 4)\n", l4.mask, cmpOp)
+	g.wf("        var b_any: bool = false\n")
+	g.wf("        var b_all: bool = true\n")
+	g.wf("        var b_cnt: i64 = 0\n")
+	g.wf("        for k in 0..4 {\n")
+	g.wf("            if xs[b * 4 + k] %s ys[b * 4 + k] {\n", cmpOp)
+	g.wf("                b_any = true\n")
+	g.wf("                b_cnt += 1\n")
+	g.wf("            } else {\n")
+	g.wf("                b_all = false\n")
+	g.wf("            }\n")
+	g.wf("        }\n")
+	g.wf("        assert(any_of(m4) == b_any)\n")
+	g.wf("        assert(all_of(m4) == b_all)\n")
+	g.wf("        assert(count_of(m4) == b_cnt)\n")
+	g.wf("        lane_any4 = lane_any4 or any_of(m4)\n")
+	g.wf("        lane_all4 = lane_all4 and all_of(m4)\n")
+	g.wf("        lane_cnt4 += count_of(m4)\n")
+	g.wf("    }\n")
+	g.wf("    let m8: %s = load8(xs, 0) %s load8(ys, 0)\n", l8.mask, cmpOp)
+	g.wf("    var sc_any: bool = false\n")
+	g.wf("    var sc_all: bool = true\n")
+	g.wf("    var sc_cnt: i64 = 0\n")
+	g.wf("    for i in 0..8 {\n")
+	g.wf("        if xs[i] %s ys[i] {\n", cmpOp)
+	g.wf("            sc_any = true\n")
+	g.wf("            sc_cnt += 1\n")
+	g.wf("        } else {\n")
+	g.wf("            sc_all = false\n")
+	g.wf("        }\n")
+	g.wf("    }\n")
+	g.wf("    assert(any_of(m8) == sc_any)\n")
+	g.wf("    assert(all_of(m8) == sc_all)\n")
+	g.wf("    assert(count_of(m8) == sc_cnt)\n")
+	g.wf("    assert(lane_any4 == sc_any)\n")
+	g.wf("    assert(lane_all4 == sc_all)\n")
+	g.wf("    assert(lane_cnt4 == sc_cnt)\n")
+	g.wf("    let sx: [16]%s = [%s]\n", elem, strings.Join(sxElems, ", "))
+	g.wf("    var sums4: %s = zeroed()\n", l4.name)
+	g.wf("    for b in 0..4 {\n")
+	g.wf("        sums4 += load4(sx, b * 4)\n")
+	g.wf("    }\n")
+	g.wf("    var lsum4: %s = %s\n", elem, zeroLit)
+	g.wf("    for k in 0..4 {\n")
+	g.wf("        lsum4 += sums4[k]\n")
+	g.wf("    }\n")
+	g.wf("    var sums8: %s = zeroed()\n", l8.name)
+	g.wf("    for b in 0..2 {\n")
+	g.wf("        sums8 += load8(sx, b * 8)\n")
+	g.wf("    }\n")
+	g.wf("    var lsum8: %s = %s\n", elem, zeroLit)
+	g.wf("    for k in 0..8 {\n")
+	g.wf("        lsum8 += sums8[k]\n")
+	g.wf("    }\n")
+	g.wf("    var ssum: %s = %s\n", elem, zeroLit)
+	g.wf("    for i in 0..sx.len {\n")
+	g.wf("        ssum += sx[i]\n")
+	g.wf("    }\n")
+	g.wf("    assert(lsum4 == ssum)\n")
+	g.wf("    assert(lsum8 == ssum)\n")
+	if l4.isInt {
+		g.wf("    var wsums4: %s = zeroed()\n", l4.name)
+		g.wf("    for b in 0..2 {\n")
+		g.wf("        wsums4 = wrapping_add(wsums4, load4(xs, b * 4))\n")
+		g.wf("    }\n")
+		g.wf("    var lwsum4: %s = 0\n", elem)
+		g.wf("    for k in 0..4 {\n")
+		g.wf("        lwsum4 = wrapping_add(lwsum4, wsums4[k])\n")
+		g.wf("    }\n")
+		g.wf("    var swsum: %s = 0\n", elem)
+		g.wf("    for i in 0..8 {\n")
+		g.wf("        swsum = wrapping_add(swsum, xs[i])\n")
+		g.wf("    }\n")
+		g.wf("    assert(lwsum4 == swsum)\n")
+	}
+	g.wf("    print(\"LRED_OK:%s\")\n", elem)
+	g.wf("    print(lsum4)\n")
+	g.wf("}\n\n")
+}
+
+// emitLanesMemTryHelpers emits @noalloc load4/load8 and store4/store8 helpers
+// plus lanes_mem_run, exercising failing loads and stores (R0201) caught by
+// attempt (28.4, 34.4, 34.5) alongside valid boundary accesses.
+func (g *structGen) emitLanesMemTryHelpers(elem string) {
+	l4 := lanesTypeForElemAndWidth(elem, 4)
+	initLit, fillLit, markLit := "1.5", "3.25", "9.5"
+	if l4.isInt {
+		initLit, fillLit, markLit = "7", "19", "43"
+	}
+	for _, w := range []int{4, 8} {
+		lt := lanesTypeForElemAndWidth(elem, w)
+		g.wf("@noalloc\n")
+		g.wf("fn lanes_mem_load_%d(xs: ref []%s, idx: i64) -> %s {\n", w, elem, elem)
+		g.wf("    let v: %s = load%d(xs, idx)\n", lt.name, w)
+		g.wf("    return v[0]\n")
+		g.wf("}\n\n")
+		g.wf("@noalloc\n")
+		g.wf("fn lanes_mem_store_%d(xs: mut []%s, idx: i64, fill_v: %s, mark: %s) -> i64 {\n", w, elem, elem, elem)
+		g.wf("    if xs.len > 0 {\n")
+		g.wf("        xs[0] = mark\n")
+		g.wf("    }\n")
+		g.wf("    let v: %s = filled(fill_v)\n", lt.name)
+		g.wf("    store%d(mut xs, idx, v)\n", w)
+		g.wf("    return xs.len\n")
+		g.wf("}\n\n")
+	}
+
+	g.wf("fn lanes_mem_run() {\n")
+	g.wf("    arena room(256) {\n")
+	for _, w := range []int{4, 8} {
+		g.cov[covLanesCaughtLoadOOB]++
+		g.cov[covLanesCaughtStoreOOB]++
+		badIndices := []string{"-1", "2", "9223372036854775807"}
+		useShortLoad := g.rng.chance(1, 4)
+		useShortStore := g.rng.chance(1, 4)
+		badLoadIdx := badIndices[g.rng.intn(len(badIndices))]
+		badStoreIdx := badIndices[g.rng.intn(len(badIndices))]
+		g.wf("        var buf%d: [%d]%s = filled(%s)\n", w, w+1, elem, initLit)
+		g.wf("        var sbuf%d: [%d]%s = filled(%s)\n", w, w-1, elem, initLit)
+		loadCall := fmt.Sprintf("lanes_mem_load_%d(buf%d, %s)", w, w, badLoadIdx)
+		if useShortLoad {
+			loadCall = fmt.Sprintf("lanes_mem_load_%d(sbuf%d, 0)", w, w)
+		}
+		g.wf("        match attempt(mut room, %s) {\n", loadCall)
+		g.wf("            Ok(unused) {\n")
+		g.wf("                assert(false)\n")
+		g.wf("            }\n")
+		g.wf("            Err(stop) {\n")
+		g.wf("                assert(stop.code == 201)\n")
+		g.wf("                print(\"LMEM_ERR:load:%d\")\n", w)
+		g.wf("            }\n")
+		g.wf("        }\n")
+		g.wf("        match attempt(mut room, lanes_mem_load_%d(buf%d, 1)) {\n", w, w)
+		g.wf("            Ok(v) {\n")
+		g.wf("                assert(v == %s)\n", initLit)
+		g.wf("            }\n")
+		g.wf("            Err(unused) {\n")
+		g.wf("                assert(false)\n")
+		g.wf("            }\n")
+		g.wf("        }\n")
+		storeTarget := fmt.Sprintf("buf%d", w)
+		storeIdx := badStoreIdx
+		if useShortStore {
+			storeTarget = fmt.Sprintf("sbuf%d", w)
+			storeIdx = "0"
+		}
+		g.wf("        match attempt(mut room, lanes_mem_store_%d(mut %s, %s, %s, %s)) {\n", w, storeTarget, storeIdx, fillLit, markLit)
+		g.wf("            Ok(unused) {\n")
+		g.wf("                assert(false)\n")
+		g.wf("            }\n")
+		g.wf("            Err(stop) {\n")
+		g.wf("                assert(stop.code == 201)\n")
+		g.wf("                assert(%s[0] == %s)\n", storeTarget, initLit)
+		g.wf("                print(\"LMEM_ERR:store:%d\")\n", w)
+		g.wf("            }\n")
+		g.wf("        }\n")
+		g.wf("        match attempt(mut room, lanes_mem_store_%d(mut buf%d, 1, %s, %s)) {\n", w, w, fillLit, markLit)
+		g.wf("            Ok(n) {\n")
+		g.wf("                assert(n == %d)\n", w+1)
+		g.wf("                assert(buf%d[0] == %s)\n", w, markLit)
+		g.wf("                assert(buf%d[%d] == %s)\n", w, w, fillLit)
+		g.wf("            }\n")
+		g.wf("            Err(unused) {\n")
+		g.wf("                assert(false)\n")
+		g.wf("            }\n")
+		g.wf("        }\n")
+	}
+	g.wf("    }\n")
+	g.wf("}\n\n")
+}
+
+// emitLanesIntExtrasHelpers emits @noalloc helpers for competing stops in one
+// statement (36.1, 6.17, 6.18) and overflow in an untaken select operand
+// (28.5, 36.1), plus lanes_int_extras which runs both under attempt.
+func (g *structGen) emitLanesIntExtrasHelpers(elem string) {
+	if elem == "f64" {
+		return
+	}
+	g.cov[covLanesCompetingStops]++
+	g.cov[covLanesSelectUntakenOvf]++
+
+	compW := 4
+	if g.rng.chance(1, 2) {
+		compW = 8
+	}
+	selW := 4
+	if g.rng.chance(1, 2) {
+		selW = 8
+	}
+	g.lanesCompW = compW
+	g.lanesSelW = selW
+	lc := lanesTypeForElemAndWidth(elem, compW)
+	ls := lanesTypeForElemAndWidth(elem, selW)
+
+	maxLit, minLit := "2147483647", "-2147483648"
+	if !lc.signed {
+		maxLit, minLit = "4294967295", "0"
+	}
+
+	// Rotate + draw among the 5 single-statement competing-stops shapes so both
+	// 36.1 R0201-before-R0101 and section 6 left-to-right rules appear in the
+	// default run.
+	qInt := (g.index / 2) / 3
+	shape := (qInt*2 + g.rng.intn(2)) % 5
+	g.lanesCompShape = shape
+	g.wf("@noalloc\n")
+	g.wf("fn lanes_compete(edge: ref []%s, short: ref []%s, ys: mut []%s, bad_i: i64, bad_sh: u32) -> i64 {\n", elem, elem, elem)
+	switch shape {
+	case 0:
+		// 36.1, 6.17: second load's missing element (R0201) stops before + computes lane 0 overflow (R0101).
+		g.lanesCompWant = 201
+		g.wf("    let v: %s = load%d(edge, 0) + load%d(short, 1)\n", lc.name, compW, compW)
+		g.wf("    return i64(v[0])\n")
+	case 1:
+		// 36.1, 6.17, 28.4: 3rd argument overflow (R0101) stops before store checks bad_i (R0201).
+		g.lanesCompWant = 101
+		g.wf("    store%d(mut ys, bad_i, load%d(edge, 0) + filled(1))\n", compW, compW)
+		g.wf("    return ys.len\n")
+	case 2:
+		// 6.18: target index bounds check (R0201) stops before RHS shift >= 32 (R0103).
+		g.lanesCompWant = 201
+		g.wf("    var slots: [1]%s = zeroed()\n", lc.name)
+		g.wf("    slots[bad_i] = load%d(edge, 0) >> bad_sh\n", compW)
+		g.wf("    return i64(slots[0][0])\n")
+	case 3:
+		// 6.17: left operand shift >= 32 (R0103) stops before right operand overflow (R0101).
+		g.lanesCompWant = 103
+		g.wf("    let v: %s = (load%d(short, 0) >> bad_sh) + (load%d(edge, 0) + filled(1))\n", lc.name, compW, compW)
+		g.wf("    return i64(v[0])\n")
+	default:
+		// 36.1, 6.17: inner overflow (R0101) stops before outer shift (R0103) and lane index (R0201).
+		g.lanesCompWant = 101
+		g.wf("    let one: %s = filled(1)\n", lc.name)
+		g.wf("    let x: %s = ((load%d(edge, 0) + one) >> bad_sh)[bad_i]\n", elem, compW)
+		g.wf("    return i64(x)\n")
+	}
+	g.wf("}\n\n")
+
+	// 28.5, 36.1: overflow in an operand of select that no lane chooses still stops with R0101.
+	selBadLane := g.rng.intn(selW)
+	selVariant := g.rng.intn(3)
+	useSubMin := selVariant == 1 && g.rng.chance(1, 2)
+	g.wf("@noalloc\n")
+	g.wf("fn lanes_sel_ovf(base: ref []%s, edge: ref []%s) -> i64 {\n", elem, elem)
+	g.wf("    let v: %s = load%d(base, 0)\n", ls.name, selW)
+	g.wf("    let ev: %s = load%d(edge, 0)\n", ls.name, selW)
+	switch selVariant {
+	case 0:
+		// Runtime mask v < v is false in every lane; 2nd argument is taken by 0 lanes.
+		g.wf("    let r: %s = select(v < v, ev + filled(1), v)\n", ls.name)
+	case 1:
+		// Runtime mask v == v is true in every lane; 3rd argument is taken by 0 lanes.
+		if useSubMin {
+			g.wf("    let r: %s = select(v == v, v, ev - filled(1))\n", ls.name)
+		} else {
+			g.wf("    let r: %s = select(v == v, v, ev + filled(1))\n", ls.name)
+		}
+	default:
+		// Mask is true only where ev < 10 (all lanes except selBadLane, where ev == max).
+		g.wf("    let lim: %s = filled(10)\n", ls.name)
+		g.wf("    let r: %s = select(ev < lim, ev + filled(1), v)\n", ls.name)
+	}
+	g.wf("    return i64(r[0])\n")
+	g.wf("}\n\n")
+
+	compEdge := make([]string, compW)
+	for i := range compEdge {
+		compEdge[i] = "1"
+	}
+	compEdge[0] = maxLit
+
+	selEdge := make([]string, selW)
+	for i := range selEdge {
+		selEdge[i] = "2"
+	}
+	if useSubMin {
+		selEdge[selBadLane] = minLit
+	} else {
+		selEdge[selBadLane] = maxLit
+	}
+
+	g.wf("fn lanes_int_extras() {\n")
+	g.wf("    let c_edge: [%d]%s = [%s]\n", compW, elem, strings.Join(compEdge, ", "))
+	g.wf("    let c_short: [%d]%s = filled(2)\n", compW, elem)
+	g.wf("    var c_ys: [%d]%s = filled(7)\n", compW, elem)
+	g.wf("    let s_base: [%d]%s = filled(5)\n", selW, elem)
+	g.wf("    let s_edge: [%d]%s = [%s]\n", selW, elem, strings.Join(selEdge, ", "))
+	g.wf("    arena room(256) {\n")
+	g.wf("        match attempt(mut room, lanes_compete(c_edge, c_short, mut c_ys, 9, 32)) {\n")
+	g.wf("            Ok(unused) {\n")
+	g.wf("                assert(false)\n")
+	g.wf("            }\n")
+	g.wf("            Err(stop) {\n")
+	g.wf("                assert(stop.code == %d)\n", g.lanesCompWant)
+	g.wf("                assert(c_ys[0] == 7)\n")
+	g.wf("                print(\"LCOMP:%d:%d\")\n", g.lanesCompShape, g.lanesCompWant)
+	g.wf("            }\n")
+	g.wf("        }\n")
+	g.wf("        match attempt(mut room, lanes_sel_ovf(s_base, s_edge)) {\n")
+	g.wf("            Ok(unused) {\n")
+	g.wf("                assert(false)\n")
+	g.wf("            }\n")
+	g.wf("            Err(stop) {\n")
+	g.wf("                assert(stop.code == 101)\n")
+	g.wf("                print(\"LSEL_OVF:101\")\n")
+	g.wf("            }\n")
+	g.wf("        }\n")
+	g.wf("    }\n")
+	g.wf("}\n\n")
 }
 
 // lanesTryOp is one integer operation that can stop in a lane (28.2, 28.5),

@@ -17,37 +17,43 @@ import (
 // lanesTypeInfo describes one predeclared lanes type (section 28.1): its name,
 // element type, number of lanes, matching mask type, and interpreter type kinds.
 type lanesTypeInfo struct {
-	name     string
-	elem     string
-	lanes    int
-	mask     string
-	isInt    bool
-	signed   bool
-	elemBits int
-	kind     interp.TypeKind
-	maskKind interp.TypeKind
+	name      string
+	elem      string
+	lanes     int
+	mask      string
+	isInt     bool
+	signed    bool
+	elemBits  int
+	size      int64
+	align     int64
+	laneBytes int64
+	kind      interp.TypeKind
+	maskKind  interp.TypeKind
 }
 
 var lanesTypes = []lanesTypeInfo{
-	{name: "f32x4", elem: "f32", lanes: 4, mask: "boolx4", elemBits: 32, kind: interp.TyF32x4, maskKind: interp.TyBoolx4},
-	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", elemBits: 32, kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
-	{name: "i32x4", elem: "i32", lanes: 4, mask: "boolx4", isInt: true, signed: true, elemBits: 32, kind: interp.TyI32x4, maskKind: interp.TyBoolx4},
-	{name: "i32x8", elem: "i32", lanes: 8, mask: "boolx8", isInt: true, signed: true, elemBits: 32, kind: interp.TyI32x8, maskKind: interp.TyBoolx8},
-	{name: "u32x4", elem: "u32", lanes: 4, mask: "boolx4", isInt: true, signed: false, elemBits: 32, kind: interp.TyU32x4, maskKind: interp.TyBoolx4},
-	{name: "u32x8", elem: "u32", lanes: 8, mask: "boolx8", isInt: true, signed: false, elemBits: 32, kind: interp.TyU32x8, maskKind: interp.TyBoolx8},
-	{name: "f64x4", elem: "f64", lanes: 4, mask: "boolx4", elemBits: 64, kind: interp.TyF64x4, maskKind: interp.TyBoolx4},
-	{name: "f64x8", elem: "f64", lanes: 8, mask: "boolx8", elemBits: 64, kind: interp.TyF64x8, maskKind: interp.TyBoolx8},
+	{name: "f32x4", elem: "f32", lanes: 4, mask: "boolx4", elemBits: 32, size: 16, align: 4, laneBytes: 4, kind: interp.TyF32x4, maskKind: interp.TyBoolx4},
+	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", elemBits: 32, size: 32, align: 4, laneBytes: 4, kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
+	{name: "i32x4", elem: "i32", lanes: 4, mask: "boolx4", isInt: true, signed: true, elemBits: 32, size: 16, align: 4, laneBytes: 4, kind: interp.TyI32x4, maskKind: interp.TyBoolx4},
+	{name: "i32x8", elem: "i32", lanes: 8, mask: "boolx8", isInt: true, signed: true, elemBits: 32, size: 32, align: 4, laneBytes: 4, kind: interp.TyI32x8, maskKind: interp.TyBoolx8},
+	{name: "u32x4", elem: "u32", lanes: 4, mask: "boolx4", isInt: true, signed: false, elemBits: 32, size: 16, align: 4, laneBytes: 4, kind: interp.TyU32x4, maskKind: interp.TyBoolx4},
+	{name: "u32x8", elem: "u32", lanes: 8, mask: "boolx8", isInt: true, signed: false, elemBits: 32, size: 32, align: 4, laneBytes: 4, kind: interp.TyU32x8, maskKind: interp.TyBoolx8},
+	{name: "f64x4", elem: "f64", lanes: 4, mask: "boolx4", elemBits: 64, size: 32, align: 8, laneBytes: 8, kind: interp.TyF64x4, maskKind: interp.TyBoolx4},
+	{name: "f64x8", elem: "f64", lanes: 8, mask: "boolx8", elemBits: 64, size: 64, align: 8, laneBytes: 8, kind: interp.TyF64x8, maskKind: interp.TyBoolx8},
 }
 
 type maskTypeInfo struct {
-	name  string
-	lanes int
-	kind  interp.TypeKind
+	name      string
+	lanes     int
+	size      int64
+	align     int64
+	laneBytes int64
+	kind      interp.TypeKind
 }
 
 var maskTypes = []maskTypeInfo{
-	{name: "boolx4", lanes: 4, kind: interp.TyBoolx4},
-	{name: "boolx8", lanes: 8, kind: interp.TyBoolx8},
+	{name: "boolx4", lanes: 4, size: 16, align: 4, laneBytes: 4, kind: interp.TyBoolx4},
+	{name: "boolx8", lanes: 8, size: 32, align: 4, laneBytes: 4, kind: interp.TyBoolx8},
 }
 
 func lanesTypeNamed(name string) lanesTypeInfo {
@@ -153,11 +159,14 @@ const (
 	gkVec
 	gkSoaArray
 	gkSoaSlice
+	gkLanes
+	gkMask
 )
 
 var genKindNames = [...]string{
 	"prim", "array", "struct", "slice", "list", "str", "Arena",
 	"union", "Option", "Result", "vec", "soa_array", "soa_slice",
+	"lanes", "mask",
 }
 
 func (k genKind) String() string {
@@ -180,6 +189,7 @@ type (
 		arrLen, structIdx int
 		unionIdx          int
 		vecLen            int
+		lanesIdx, maskIdx int
 		arrLenStr         string
 	}
 	genField struct {
@@ -202,7 +212,7 @@ type (
 )
 
 func (t genType) isValue() bool {
-	return t.kind == gkPrim || t.kind == gkArray || t.kind == gkStruct || t.kind == gkVec || t.kind == gkSoaArray || t.isTagged()
+	return t.kind == gkPrim || t.kind == gkArray || t.kind == gkStruct || t.kind == gkVec || t.kind == gkLanes || t.kind == gkMask || t.kind == gkSoaArray || t.isTagged()
 }
 func (t genType) isTagged() bool {
 	return t.kind == gkUnion || t.kind == gkOption || t.kind == gkResult
@@ -211,6 +221,8 @@ func (t genType) isView() bool {
 	return t.kind == gkSlice || t.kind == gkList || t.kind == gkStr || t.kind == gkSoaSlice
 }
 func (t genType) isVec() bool       { return t.kind == gkVec }
+func (t genType) isLanes() bool     { return t.kind == gkLanes }
+func (t genType) isMask() bool      { return t.kind == gkMask }
 func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
 func (t genType) isFloat() bool     { return t.kind == gkPrim && t.prim.isFloat }
 func (t genType) isInt() bool       { return t.kind == gkPrim && !t.prim.isFloat && t.prim.name != "bool" }
@@ -220,7 +232,7 @@ func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {
 	for _, k := range []genKind{t.kind, o.kind} {
-		if k < gkPrim || k > gkSoaSlice {
+		if k < gkPrim || k > gkMask {
 			unhandledKind("equal", k)
 		}
 	}
@@ -244,6 +256,10 @@ func (t genType) equal(o genType) bool {
 		return t.elem.equal(*o.elem) && t.errTyp.equal(*o.errTyp)
 	case gkVec:
 		return t.vecLen == o.vecLen
+	case gkLanes:
+		return t.lanesIdx == o.lanesIdx
+	case gkMask:
+		return t.maskIdx == o.maskIdx
 	}
 	unhandledKind("equal", t.kind)
 	return false
@@ -278,18 +294,22 @@ func (t genType) name(structs []genStruct, unions ...genUnion) string {
 		return fmt.Sprintf("soa [%s]%s", t.arrLenStr, t.elem.name(structs, unions...))
 	case gkSoaSlice:
 		return "soa []" + t.elem.name(structs, unions...)
+	case gkLanes:
+		return lanesTypes[t.lanesIdx].name
+	case gkMask:
+		return maskTypes[t.maskIdx].name
 	}
 	unhandledKind("name", t.kind)
 	return ""
 }
 
-// explicitCopy reports whether t is an explicit-copy type (5.7, 21.1): an array,
-// a column array, a struct with a field of an explicit-copy type, or a union,
-// Option or Result with any payload of an explicit-copy type. Views and Arena
-// are not (they are never copied, 9.6, 21.4).
+// explicitCopy reports whether t is an explicit-copy type (5.7, 21.1, 28.1):
+// an array, a column array, a struct with a field of an explicit-copy type, or
+// a union, Option or Result with any payload of an explicit-copy type. Lanes,
+// masks, vectors, views and Arena are not (9.6, 21.4, 28.1).
 func (t genType) explicitCopy(structs []genStruct, unions ...genUnion) bool {
 	switch t.kind {
-	case gkPrim, gkVec, gkSlice, gkList, gkStr, gkArena, gkSoaSlice:
+	case gkPrim, gkVec, gkLanes, gkMask, gkSlice, gkList, gkStr, gkArena, gkSoaSlice:
 		return false
 	case gkArray, gkSoaArray:
 		return true
@@ -485,11 +505,39 @@ func (t genType) layout(structs []genStruct, unions ...genUnion) (size, align in
 		return 24, 8
 	case gkVec:
 		return int64(t.vecLen) * 4, 4
+	case gkLanes:
+		lt := lanesTypes[t.lanesIdx]
+		return lt.size, lt.align
+	case gkMask:
+		mt := maskTypes[t.maskIdx]
+		return mt.size, mt.align
 	case gkSoaArray:
 		return soaArrayLayout(int64(t.arrLen), *t.elem, structs, unions)
 	}
 	unhandledKind("layout", t.kind)
 	return 0, 0
+}
+
+// laneOffset returns the byte offset of lane k from the start of a lanes or
+// mask value (rule 36.2).
+func (t genType) laneOffset(k int) int64 {
+	switch t.kind {
+	case gkLanes:
+		lt := lanesTypes[t.lanesIdx]
+		if k < 0 || k >= lt.lanes {
+			panic(fmt.Sprintf("laneOffset: lane %d out of range for %s", k, lt.name))
+		}
+		return int64(k) * lt.laneBytes
+	case gkMask:
+		mt := maskTypes[t.maskIdx]
+		if k < 0 || k >= mt.lanes {
+			panic(fmt.Sprintf("laneOffset: lane %d out of range for %s", k, mt.name))
+		}
+		return int64(k) * mt.laneBytes
+	default:
+		unhandledKind("laneOffset", t.kind)
+		return 0
+	}
 }
 
 // TestRandomTypeRules checks the shared type rules on hand-made types: names
@@ -590,14 +638,41 @@ func TestRandomTypeRules(t *testing.T) {
 		}
 	}
 
-	bad := genType{kind: gkSoaSlice + 1}
-	expectKindPanic(t, "name", "genKind(13)", func() { bad.name(structs, unions...) })
-	expectKindPanic(t, "equal", "genKind(13)", func() { bad.equal(bad) })
-	expectKindPanic(t, "equal", "genKind(13)", func() { bad.equal(i32) })
-	expectKindPanic(t, "equal", "genKind(13)", func() { i32.equal(bad) })
-	expectKindPanic(t, "explicitCopy", "genKind(13)", func() { bad.explicitCopy(structs, unions...) })
-	expectKindPanic(t, "layout", "genKind(13)", func() { bad.layout(structs, unions...) })
+	bad := genType{kind: gkMask + 1}
+	expectKindPanic(t, "name", "genKind(15)", func() { bad.name(structs, unions...) })
+	expectKindPanic(t, "equal", "genKind(15)", func() { bad.equal(bad) })
+	expectKindPanic(t, "equal", "genKind(15)", func() { bad.equal(i32) })
+	expectKindPanic(t, "equal", "genKind(15)", func() { i32.equal(bad) })
+	expectKindPanic(t, "explicitCopy", "genKind(15)", func() { bad.explicitCopy(structs, unions...) })
+	expectKindPanic(t, "layout", "genKind(15)", func() { bad.layout(structs, unions...) })
 	expectKindPanic(t, "layout", "Arena", func() { arena.layout(structs, unions...) })
+	expectKindPanic(t, "laneOffset", "prim", func() { i32.laneOffset(0) })
+	for li, lt := range lanesTypes {
+		lTyp := genType{kind: gkLanes, lanesIdx: li}
+		if got := lTyp.name(structs, unions...); got != lt.name {
+			t.Errorf("lanes name: got %q, want %q", got, lt.name)
+		}
+		if !lTyp.equal(lTyp) || lTyp.equal(genType{kind: gkLanes, lanesIdx: (li + 1) % len(lanesTypes)}) || lTyp.equal(genType{kind: gkMask, maskIdx: 0}) {
+			t.Errorf("5.8: lanes equality wrong for %s", lt.name)
+		}
+		if lTyp.explicitCopy(structs, unions...) || lTyp.placeAsValue("v", structs, unions...) != "v" {
+			t.Errorf("28.1: %s should be an implicit-copy value type", lt.name)
+		}
+		expectKindPanic(t, "elemFields", "lanes", func() { elemFields(lTyp, structs) })
+	}
+	for mi, mt := range maskTypes {
+		mTyp := genType{kind: gkMask, maskIdx: mi}
+		if got := mTyp.name(structs, unions...); got != mt.name {
+			t.Errorf("mask name: got %q, want %q", got, mt.name)
+		}
+		if !mTyp.equal(mTyp) || mTyp.equal(genType{kind: gkMask, maskIdx: 1 - mi}) {
+			t.Errorf("5.8: mask equality wrong for %s", mt.name)
+		}
+		if mTyp.explicitCopy(structs, unions...) || mTyp.placeAsValue("v", structs, unions...) != "v" {
+			t.Errorf("28.1: %s should be an implicit-copy value type", mt.name)
+		}
+		expectKindPanic(t, "elemFields", "mask", func() { elemFields(mTyp, structs) })
+	}
 
 	// 5.5, 5.11, 21.2, 22.2: sizes and alignments.
 	u8 := genType{kind: gkPrim, prim: intPrims[4]}
@@ -785,6 +860,135 @@ func TestLayoutModel(t *testing.T) {
 		if gotS != tc.wantSize || gotA != tc.wantAlgn {
 			t.Errorf("5.5: mType.layout(%s) = (%d, %d), want (%d, %d)",
 				tc.name, gotS, gotA, tc.wantSize, tc.wantAlgn)
+		}
+	}
+
+	// Rule 28.1, 36.2: sizes, alignments and places (lane offsets, struct field
+	// offsets, array element offsets, union/Option/Result payload offsets, and
+	// soa column offsets) for all eight lanes types and both masks.
+	u8T := genType{kind: gkPrim, prim: intPrims[4]}
+	boolT := genType{kind: gkPrim, prim: boolPrim}
+	i32T := genType{kind: gkPrim, prim: intPrims[2]}
+	var allLanesAndMasks []struct {
+		typ                        genType
+		name                       string
+		lanes                      int
+		wantSize, wantAlign, lStep int64
+	}
+	for li, lt := range lanesTypes {
+		step := int64(4)
+		if lt.elem == "f64" {
+			step = 8
+		}
+		wS := int64(lt.lanes) * step
+		wA := step
+		allLanesAndMasks = append(allLanesAndMasks, struct {
+			typ                        genType
+			name                       string
+			lanes                      int
+			wantSize, wantAlign, lStep int64
+		}{genType{kind: gkLanes, lanesIdx: li}, lt.name, lt.lanes, wS, wA, step})
+	}
+	for mi, mt := range maskTypes {
+		allLanesAndMasks = append(allLanesAndMasks, struct {
+			typ                        genType
+			name                       string
+			lanes                      int
+			wantSize, wantAlign, lStep int64
+		}{genType{kind: gkMask, maskIdx: mi}, mt.name, mt.lanes, int64(mt.lanes) * 4, 4, 4})
+	}
+	var allFields []genField
+	for idx, item := range allLanesAndMasks {
+		// Alone: size, alignment, and lane k offset.
+		gotS, gotA := item.typ.layout(nil)
+		if gotS != item.wantSize || gotA != item.wantAlign {
+			t.Errorf("36.2: layout(%s) = (%d, %d), want (%d, %d)",
+				item.name, gotS, gotA, item.wantSize, item.wantAlign)
+		}
+		for k := 0; k < item.lanes; k++ {
+			if gotOff := item.typ.laneOffset(k); gotOff != int64(k)*item.lStep {
+				t.Errorf("36.2: %s lane %d offset = %d, want %d", item.name, k, gotOff, int64(k)*item.lStep)
+			}
+		}
+		// In arrays: [0]T and [3]T.
+		elemCopy := item.typ
+		arr0T := genType{kind: gkArray, elem: &elemCopy, arrLen: 0, arrLenStr: "0"}
+		if s0, a0 := arr0T.layout(nil); s0 != 1 || a0 != 1 {
+			t.Errorf("36.2: layout([0]%s) = (%d, %d), want (1, 1)", item.name, s0, a0)
+		}
+		arr3T := genType{kind: gkArray, elem: &elemCopy, arrLen: 3, arrLenStr: "3"}
+		if s3, a3 := arr3T.layout(nil); s3 != 3*item.wantSize || a3 != item.wantAlign {
+			t.Errorf("36.2: layout([3]%s) = (%d, %d), want (%d, %d)", item.name, s3, a3, 3*item.wantSize, item.wantAlign)
+		}
+		// In structs (after a 1-byte u8 and followed by a 1-byte u8).
+		st := []genStruct{{name: "Wrap", fields: []genField{{"head", u8T}, {"mid", item.typ}, {"tail", u8T}}}}
+		offs, stS, stA := structOffsets([]typeLayout{{1, 1}, {item.wantSize, item.wantAlign}, {1, 1}})
+		gotStS, gotStA := (genType{kind: gkStruct, structIdx: 0}).layout(st)
+		wantMidOff := item.wantAlign // 4 for alignment-4 types, 8 for f64x4/f64x8
+		wantStS := alignUp(wantMidOff+item.wantSize+1, item.wantAlign)
+		if gotStS != wantStS || gotStA != item.wantAlign || stS != wantStS || stA != item.wantAlign || offs[1] != wantMidOff {
+			t.Errorf("36.2: struct{u8, %s, u8} = (size=%d, align=%d, offs=%v), want (size=%d, align=%d, midOff=%d)",
+				item.name, gotStS, gotStA, offs, wantStS, item.wantAlign, wantMidOff)
+		}
+		// In Option, Result, and union.
+		optT := genType{kind: gkOption, elem: &elemCopy}
+		wantPayOff := alignUp(4, item.wantAlign)
+		wantTagS := alignUp(wantPayOff+item.wantSize, item.wantAlign)
+		if os, oa := optT.layout(nil); os != wantTagS || oa != item.wantAlign {
+			t.Errorf("36.2: layout(Option[%s]) = (%d, %d), want (%d, %d)", item.name, os, oa, wantTagS, item.wantAlign)
+		}
+		resT := genType{kind: gkResult, elem: &u8T, errTyp: &elemCopy}
+		if rs, ra := resT.layout(nil); rs != wantTagS || ra != item.wantAlign {
+			t.Errorf("36.2: layout(Result[u8, %s]) = (%d, %d), want (%d, %d)", item.name, rs, ra, wantTagS, item.wantAlign)
+		}
+		un := []genUnion{{name: "U", cases: []genCase{{name: "Empty"}, {name: "Val", hasPayload: true, payload: item.typ}}}}
+		if us, ua := (genType{kind: gkUnion, unionIdx: 0}).layout(nil, un...); us != wantTagS || ua != item.wantAlign {
+			t.Errorf("36.2: layout(union(%s)) = (%d, %d), want (%d, %d)", item.name, us, ua, wantTagS, item.wantAlign)
+		}
+		allFields = append(allFields, genField{name: fmt.Sprintf("f%d", idx), typ: item.typ})
+	}
+	// In soa: soa [3]AllLanes with all 8 lanes types and both masks as columns.
+	allSt := []genStruct{{name: "AllLanes", fields: allFields}}
+	allElem := genType{kind: gkStruct, structIdx: 0}
+	soaAll3 := genType{kind: gkSoaArray, elem: &allElem, arrLen: 3, arrLenStr: "3"}
+	// Column sizes for N=3: f32x4=48, f32x8=96, i32x4=48, i32x8=96, u32x4=48, u32x8=96 (sum 432, multiple of 8!),
+	// f64x4=96 (off 432), f64x8=192 (off 528), boolx4=48 (off 720), boolx8=96 (off 768..864), align 8 -> total 864.
+	if ss, sa := soaAll3.layout(allSt); ss != 864 || sa != 8 {
+		t.Errorf("36.2: layout(soa [3]AllLanes) = (%d, %d), want (864, 8)", ss, sa)
+	}
+	soaAll0 := genType{kind: gkSoaArray, elem: &allElem, arrLen: 0, arrLenStr: "0"}
+	if ss0, sa0 := soaAll0.layout(allSt); ss0 != 10 || sa0 != 1 {
+		t.Errorf("36.2: layout(soa [0]AllLanes) = (%d, %d), want (10, 1)", ss0, sa0)
+	}
+	// Exact table rows of 36.2: Cell (64, 8; 0, 16, 48), Mark (40, 8; 0, 8), Both (104, 8; 0, 8, 72).
+	boolx4T := genType{kind: gkMask, maskIdx: 0}
+	boolx8T := genType{kind: gkMask, maskIdx: 1}
+	i32x4T := genType{kind: gkLanes, lanesIdx: 2}
+	f64x4T := genType{kind: gkLanes, lanesIdx: 6}
+	f64x8T := genType{kind: gkLanes, lanesIdx: 7}
+	specStructs := []genStruct{
+		{name: "Cell", fields: []genField{{"hit", boolx4T}, {"at", f64x4T}, {"n", i32x4T}}},
+		{name: "Mark", fields: []genField{{"on", boolT}, {"at", f64x4T}}},
+		{name: "Both", fields: []genField{{"n", i32T}, {"at", f64x8T}, {"hit", boolx8T}}},
+	}
+	for i, want := range []struct {
+		size, align int64
+		offs        []int64
+	}{
+		{64, 8, []int64{0, 16, 48}},
+		{40, 8, []int64{0, 8}},
+		{104, 8, []int64{0, 8, 72}},
+	} {
+		fs := specStructs[i].fields
+		tls := make([]typeLayout, len(fs))
+		for j, f := range fs {
+			s, a := f.typ.layout(specStructs)
+			tls[j] = typeLayout{s, a}
+		}
+		offs, sz, al := structOffsets(tls)
+		if sz != want.size || al != want.align || fmt.Sprint(offs) != fmt.Sprint(want.offs) {
+			t.Errorf("36.2 table %s: got (size=%d, align=%d, offs=%v), want (size=%d, align=%d, offs=%v)",
+				specStructs[i].name, sz, al, offs, want.size, want.align, want.offs)
 		}
 	}
 }
