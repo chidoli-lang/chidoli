@@ -1653,9 +1653,10 @@ func TestNoallocE5018HelpPath(t *testing.T) {
 
 // TestCheckRefusedLaneOperatorsAndMutations checks rules 28.2, 28.3, 28.7 and
 // 6.4/6.20 for the six v0.5.0 lanes types (i32x4, i32x8, u32x4, u32x8, f64x4,
-// f64x8): logical operators not, and, or (E4002 at the operator) and single-lane mutation via v[i] = x, v[i] += x and a mut
-// argument (E5008 at the first token of the target or argument after mut, with
-// the 28.7 help line). i32x4 v[i] = x already exists as
+// f64x8): logical operators not, and, or (E4002 at the operator) and
+// single-lane mutation via v[i] = x, v[i] += x and a mut argument (E5008 at
+// the first token of the target or argument after mut, with the 28.7 help
+// line). i32x4 v[i] = x already exists as
 // tests/v0.5.0/28/lane_assign_i32x4_e5008.chi and is omitted here.
 func TestCheckRefusedLaneOperatorsAndMutations(t *testing.T) {
 	runner := setupCLITest(t, implConfig{
