@@ -381,13 +381,14 @@ fn main() {
 }
 
 func TestAppendixSamples(t *testing.T) {
-	for _, tc := range []struct{ file, stdout string }{
-		{"appendix-a-particle-sample.md", "799.200378\n"},
-		{"appendix-b-flocking-sample.md", "mean velocity at the start\n-0.0299999993\n0\n" +
+	for _, tc := range []struct{ version, file, stdout string }{
+		{"v0.0.2", "appendix-a-particle-sample.md", "799.200378\n"},
+		{"v0.0.2", "appendix-b-flocking-sample.md", "mean velocity at the start\n-0.0299999993\n0\n" +
 			"mean velocity after 100 steps\n-0.0358538516\n0.0204267167\n"},
+		{"v0.5.0", "appendix-n-picture-sample.md", "158880\n158880\n3978275672\n3978275672\n77.578125\n77.578125\n4004.259521484375\n4004.259521484375\ntrue\n"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "v0.0.2", tc.file))
+			data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", tc.version, tc.file))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -397,6 +398,16 @@ func TestAppendixSamples(t *testing.T) {
 				t.Fatal("cannot locate the appendix program")
 			}
 			runProgram(t, source+"\n", tc.stdout, "", "--sanitize")
+			if tc.version == "v0.5.0" {
+				path := filepath.Join(t.TempDir(), "picture.chi")
+				if err := os.WriteFile(path, []byte(source+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				var stderr bytes.Buffer
+				if code := run([]string{"fmt", "--check", path}, &stderr); code != 0 {
+					t.Fatalf("fmt --check exited %d: %s", code, &stderr)
+				}
+			}
 		})
 	}
 }
