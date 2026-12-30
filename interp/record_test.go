@@ -1099,7 +1099,7 @@ func TestReplayNumberAllocsAndForm(t *testing.T) {
 	numData := []byte("call root 123456789012345 0x4002000000000000 = 0x3ff8000000000000\n")
 	numRS := bytes.NewReader(numData)
 	numRec := &Record{rs: numRS, lines: bufio.NewReader(numRS)}
-	f64Allocs := testing.AllocsPerRun(100, func() {
+	numAllocs := testing.AllocsPerRun(100, func() {
 		numRec.seekTo(0)
 		numRec.line = 2
 		v := numRec.call(pos, numExt, numVals, nil)
@@ -1107,7 +1107,7 @@ func TestReplayNumberAllocsAndForm(t *testing.T) {
 			t.Fatalf("got %#x", v.u)
 		}
 	})
-	t.Logf("f64 replay allocs/call: %.1f", f64Allocs)
+	t.Logf("number call replay allocs/call: %.1f", numAllocs)
 
 	resType := NewResourceType("File", "")
 	resExt := &ExternDecl{
@@ -1141,8 +1141,8 @@ func TestReplayNumberAllocsAndForm(t *testing.T) {
 	if i64Allocs != 0 {
 		t.Errorf("i64 replay allocated %.1f times/call, want 0", i64Allocs)
 	}
-	if f64Allocs != 0 {
-		t.Errorf("f64 replay allocated %.1f times/call, want 0", f64Allocs)
+	if numAllocs != 0 {
+		t.Errorf("number call replay allocated %.1f times/call, want 0", numAllocs)
 	}
 	if resAllocs != 0 {
 		t.Errorf("resource replay allocated %.1f times/call, want 0", resAllocs)

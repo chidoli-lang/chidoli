@@ -586,6 +586,8 @@ func (l *lowerer) lowerCallArgs(args []Expr, params []Param, paramTypes []*Type,
 		pt := paramTypes[i]
 		if paramArgMode(mode) == argValue {
 			l.lowerExpr(arg)
+			// Never so for an external function (27.1): opCallExtern takes
+			// these arguments from the operands.
 			if pt.storage() != storeScalar {
 				l.emit(instr{op: opPushArgVal, typ: pt})
 			}

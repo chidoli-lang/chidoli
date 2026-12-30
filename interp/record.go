@@ -298,6 +298,8 @@ func isLowerHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f'
 }
 
+// parseDecimalBounded reads a decimal number from 1 to limit, without a leading
+// zero. The limit is at least 9.
 func parseDecimalBounded(digits []byte, limit uint64) (uint64, bool) {
 	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
 		return 0, false
@@ -308,7 +310,7 @@ func parseDecimalBounded(digits []byte, limit uint64) (uint64, bool) {
 			return 0, false
 		}
 		d := uint64(c - '0')
-		if d > limit || n > (limit-d)/10 {
+		if n > (limit-d)/10 {
 			return 0, false
 		}
 		n = n*10 + d
