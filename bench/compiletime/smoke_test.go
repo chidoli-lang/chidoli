@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -57,25 +58,31 @@ func TestCompileTimeSmoke(t *testing.T) {
 		return measureBuildFile(bin, tmpDir, "p10k.chi", p10k, 1, 0, "")
 	})
 
-	// 4: C expansion ratio on 1,000 and 10,000 lines.
-	baseC, err := emitCSize(bin, tmpDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "")
+	// 4: C expansion ratio on Appendix K, Appendix L, 1,000 and 10,000 lines.
+	baseC, err := emitCSize(bin, tmpDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "", false)
 	if err != nil {
 		t.Fatalf("4 baseline: %v", err)
 	}
 	for _, tc := range []struct {
-		name string
-		file string
-		src  []byte
+		name    string
+		dir     string
+		files   []gen.File
+		library bool
 	}{
-		{"4 C ratio Appendix K", "cappk.chi", appK},
-		{"4 C ratio 1k", "c1k.chi", p1k},
-		{"4 C ratio 10k", "c10k.chi", p10k},
+		{"4 C ratio Appendix K", tmpDir, []gen.File{{Name: "cappk.chi", Src: appK}}, false},
+		{"4 C ratio Appendix L", filepath.Join(tmpDir, "cappl"), gen.AppendixL(), true},
+		{"4 C ratio 1k", tmpDir, []gen.File{{Name: "c1k.chi", Src: p1k}}, false},
+		{"4 C ratio 10k", tmpDir, []gen.File{{Name: "c10k.chi", Src: p10k}}, false},
 	} {
-		cBytes, err := emitCSize(bin, tmpDir, []gen.File{{Name: tc.file, Src: tc.src}}, nil, "")
+		cBytes, err := emitCSize(bin, tc.dir, tc.files, nil, "", tc.library)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		ratio := float64(cBytes-baseC) / float64(len(tc.src))
+		srcBytes := 0
+		for _, f := range tc.files {
+			srcBytes += len(f.Src)
+		}
+		ratio := float64(cBytes-baseC) / float64(srcBytes)
 		t.Logf("%s: %.2fx (limit %.0fx)", tc.name, ratio, target4Ratio)
 		if ratio > target4Ratio {
 			t.Errorf("%s: %.2fx exceeds target %.0fx", tc.name, ratio, target4Ratio)
