@@ -29,17 +29,19 @@ func accepted(t *testing.T, source string) *ast.Program {
 
 // 11.8. The export keyword and C name are part of the declaration.
 func TestExportInlineTokenLimit(t *testing.T) {
-	const prefix = "export \"f\" fn f() {\n"
+	const header = "export \"f\" fn f() {\n"
 	for _, tc := range []struct {
-		last string
-		want int
+		marks, last string
+		want        int
 	}{
-		{"    print(1)\n", 100},
-		{"    print(-1)\n", 101},
+		{"", "    print(1)\n", 100},
+		{"", "    print(-1)\n", 101},
+		{"pub ", "    print(1)\n", 101},
+		{"@noalloc\n", "    print(1)\n", 101},
 	} {
-		tree := accepted(t, prefix+strings.Repeat("    print(1)\n", 22)+tc.last+"}\n")
+		tree := accepted(t, tc.marks+header+strings.Repeat("    print(1)\n", 22)+tc.last+"}\n")
 		if got := tree.Decls[0].(*ast.Function).DeclTokens; got != tc.want {
-			t.Errorf("got %d declaration tokens, want %d", got, tc.want)
+			t.Errorf("%q: got %d declaration tokens, want %d", tc.marks+tc.last, got, tc.want)
 		}
 	}
 }

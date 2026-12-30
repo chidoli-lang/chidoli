@@ -72,6 +72,21 @@ fn main() {
 	if frames.Symbols["chdu_run"].Limit != 4*(256+16+16+16+16+8+512) || len(frames.Inline) != 0 || len(attempts) != 1 {
 		t.Fatalf("%v %v %v", frames.Symbols["chdu_run"], frames.Inline, attempts)
 	}
+	// 11.8 item 1: a copy or a piece does not stand in for the report of a user
+	// function or of the attempts in it, and a missing report stops the build.
+	exact := 0
+	for name, frame := range frames.Symbols {
+		if frame.Kind != FrameUser && frame.Kind != FrameAttempt {
+			continue
+		}
+		exact++
+		if frame.Report != ExactReport {
+			t.Errorf("%s: report requirement %d, want an exact report", name, frame.Report)
+		}
+	}
+	if exact != 4 {
+		t.Errorf("%d functions need an exact report, want step, run, main and the attempt", exact)
+	}
 	missing, err := WriteStackRetry(strings.NewReader(unoptimized.String()), &retry, frames, marked)
 	if missing || err != nil {
 		t.Fatalf("%v %v", missing, err)
