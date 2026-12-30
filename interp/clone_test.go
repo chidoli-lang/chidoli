@@ -255,6 +255,7 @@ func TestCloneASTReflection(t *testing.T) {
 		&PoolTypeExpr{},
 		&MapTypeExpr{},
 		&HandleTypeExpr{},
+		&SavesTypeExpr{},
 	}
 	for _, te := range typeExprs {
 		fillNonZero(t, reflect.ValueOf(te).Elem(), &seq)

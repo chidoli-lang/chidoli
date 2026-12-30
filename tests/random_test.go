@@ -2789,6 +2789,49 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 	}
 	lanesStops := map[string]int{}
 	lanesTotal := 0
+	type lanesTryKey struct {
+		elem  string
+		op    string
+		width int
+		lane  int
+	}
+	lanesTryOK := map[lanesTryKey]int{}
+	lanesTryStop := map[lanesTryKey]map[string]int{}
+	recordLanesTryOut := func(out string) {
+		lines := strings.Split(out, "\n")
+		for li := 0; li+2 < len(lines); li++ {
+			line := lines[li]
+			var isOK bool
+			var rest string
+			switch {
+			case strings.HasPrefix(line, "LTRY_OK:"):
+				isOK, rest = true, strings.TrimPrefix(line, "LTRY_OK:")
+			case strings.HasPrefix(line, "LTRY_ERR:"):
+				isOK, rest = false, strings.TrimPrefix(line, "LTRY_ERR:")
+			default:
+				continue
+			}
+			parts := strings.Split(rest, ":")
+			if len(parts) != 3 {
+				t.Fatalf("malformed LTRY marker %q", line)
+			}
+			w, errW := strconv.Atoi(parts[2])
+			lane, errK := strconv.Atoi(lines[li+1])
+			if errW != nil || errK != nil {
+				t.Fatalf("malformed LTRY numbers %q / %q", line, lines[li+1])
+			}
+			key := lanesTryKey{elem: parts[0], op: parts[1], width: w, lane: lane}
+			if isOK {
+				lanesTryOK[key]++
+			} else {
+				if lanesTryStop[key] == nil {
+					lanesTryStop[key] = map[string]int{}
+				}
+				lanesTryStop[key][lines[li+2]]++
+			}
+			li += 2
+		}
+	}
 	for i := 0; i < defaultRandomCount; i++ {
 		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
 		if strings.Contains(src, "\n@noalloc\n") || strings.HasPrefix(src, "@noalloc\n") {
@@ -2823,7 +2866,15 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			}
 		}
 		if len(lanesRanges) > 0 {
-			stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func([]byte) error { return nil }})
+			var out bytes.Buffer
+			stop := interp.Run(cp, interp.RunOptions{
+				VirtualClock: true,
+				WriteLine: func(b []byte) error {
+					out.Write(b)
+					return nil
+				},
+			})
+			recordLanesTryOut(out.String())
 			if stop != nil && !stop.IsInternal && !stop.IsMemErr {
 				for _, r := range lanesRanges {
 					if stop.Pos.Line >= r.start && stop.Pos.Line <= r.end {
@@ -3145,9 +3196,87 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			t.Errorf("default random programs (count=%d) never emitted %s", defaultRandomCount, k)
 		}
 	}
+
+	// Every lane of w4 and w8 in lanes_step_i32 and lanes_step_u32 is seen in
+	// the output, also one that a select drops later: one changed bit in one
+	// lane changes it.
+	var sawI32Mut, sawU32Mut bool
+	for i := 0; i < defaultRandomCount; i += 2 {
+		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
+		var elem string
+		switch {
+		case strings.Contains(src, "fn lanes_step_i32("):
+			elem = "i32"
+		case strings.Contains(src, "fn lanes_step_u32("):
+			elem = "u32"
+		default:
+			continue
+		}
+		_, baseOut := runObserved(t, src, nil)
+		if baseOut == "rejected" || !strings.Contains(baseOut, "LTRY_OK:"+elem+":") {
+			continue // program stopped before reaching lanes_step_<elem>
+		}
+		for _, width := range []int{4, 8} {
+			old := fmt.Sprintf("^ ~bw%d\n", width)
+			if strings.Count(src, old) != 1 {
+				t.Fatalf("index %d: want one %q in the generated source", i, old)
+			}
+			for lane := range width {
+				bits := make([]string, width)
+				for k := range bits {
+					bits[k] = "0"
+				}
+				bits[lane] = "1"
+				repl := fmt.Sprintf("^ ~bw%[1]d ^ load%[1]d([%[2]s], 0)\n", width, strings.Join(bits, ", "))
+				_, mutOut := runObserved(t, strings.Replace(src, old, repl, 1), nil)
+				if mutOut == "rejected" {
+					t.Fatalf("index %d: program with lane %d of w%d changed is rejected", i, lane, width)
+				}
+				if mutOut == baseOut {
+					t.Errorf("index %d (%s): lane %d of w%d is not seen in the output", i, elem, lane, width)
+				}
+			}
+		}
+		if elem == "i32" {
+			sawI32Mut = true
+		} else {
+			sawU32Mut = true
+		}
+	}
+	if !sawI32Mut || !sawU32Mut {
+		t.Errorf("did not find non-stopping i32/u32 lanes programs in default sample (i32=%v, u32=%v)", sawI32Mut, sawU32Mut)
+	}
 	for _, code := range []string{"R0101", "R0103"} {
 		if lanesStops[code] == 0 {
 			t.Errorf("default random programs (count=%d) never stopped in lanes with %s", defaultRandomCount, code)
+		}
+	}
+	for _, elem := range []string{"i32", "u32"} {
+		for _, w := range []int{4, 8} {
+			for _, op := range lanesTryOps(elem) {
+				wantCode := "101"
+				if op.shift {
+					wantCode = "103"
+				}
+				for k := 0; k < w; k++ {
+					key := lanesTryKey{elem: elem, op: op.name, width: w, lane: k}
+					if lanesTryOK[key] == 0 {
+						t.Errorf("default random programs (count=%d) never ran a succeeding lanes_try_%s_%d(%s) on lane %d",
+							defaultRandomCount, op.name, w, elem, k)
+					}
+					stops := lanesTryStop[key]
+					if stops[wantCode] == 0 {
+						t.Errorf("default random programs (count=%d) never caught stop R0%s from lanes_try_%s_%d(%s) on lane %d (got %v)",
+							defaultRandomCount, wantCode, op.name, w, elem, k, stops)
+					}
+					for gotCode := range stops {
+						if gotCode != wantCode {
+							t.Errorf("lanes_try_%s_%d(%s) on lane %d caught unexpected stop code %q, want %q",
+								op.name, w, elem, k, gotCode, wantCode)
+						}
+					}
+				}
+			}
 		}
 	}
 }

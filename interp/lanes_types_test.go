@@ -162,14 +162,42 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 		i32Val(7),
 		i32Val(math.MaxInt32),
 	}
+	// Bounded inputs whose lane-wise unary -, +, and - never overflow, so
+	// non-stopping result comparisons run for i32x8 as well as i32x4.
+	i32SafeA := []Value{
+		i32Val(-1073741824),
+		i32Val(-1000000),
+		i32Val(-7),
+		i32Val(-1),
+		i32Val(0),
+		i32Val(1),
+		i32Val(7),
+		i32Val(1073741823),
+	}
+	i32SafeB := []Value{
+		i32Val(500),
+		i32Val(-1073741824),
+		i32Val(1073741823),
+		i32Val(-1),
+		i32Val(42),
+		i32Val(-99),
+		i32Val(1000000),
+		i32Val(-1073741824),
+	}
 	for _, typ := range []*Type{TypeI32x4, TypeI32x8} {
 		n := int(typ.Len)
-		for shift := range len(i32Edges) {
+		var i32NegClean, i32AddClean, i32SubClean int
+		for shift := range len(i32Edges) + 1 {
 			la := make([]Value, n)
 			lb := make([]Value, n)
-			for i := range n {
-				la[i] = i32Edges[(i+shift)%len(i32Edges)]
-				lb[i] = i32Edges[(i*3+shift)%len(i32Edges)]
+			if shift < len(i32Edges) {
+				for i := range n {
+					la[i] = i32Edges[(i+shift)%len(i32Edges)]
+					lb[i] = i32Edges[(i*3+shift)%len(i32Edges)]
+				}
+			} else {
+				copy(la, i32SafeA[:n])
+				copy(lb, i32SafeB[:n])
 			}
 			va, vb := packLanes(typ, la), packLanes(typ, lb)
 
@@ -195,6 +223,7 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 				t.Fatalf("%s unary -: stop=%q, want %q", typ.Name, negStop, wantNegStop)
 			}
 			if negStop == "" {
+				i32NegClean++
 				for i := range n {
 					if g := readVal(gotNeg.bytes(), int64(i)*4, TypeI32); g.u != wantNeg[i].u {
 						t.Fatalf("%s unary - lane %d: got %d, want %d", typ.Name, i, int64(g.u), int64(wantNeg[i].u))
@@ -218,6 +247,12 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 					t.Fatalf("%s op %d: stop=%q, want %q", typ.Name, op, gotStop, wantStop)
 				}
 				if gotStop == "" {
+					switch op {
+					case TokPlus:
+						i32AddClean++
+					case TokMinus:
+						i32SubClean++
+					}
 					for i := range n {
 						if g := readVal(gotV.bytes(), int64(i)*4, TypeI32); g.u != wantVals[i].u {
 							t.Fatalf("%s op %d lane %d: got %d, want %d", typ.Name, op, i, int64(g.u), int64(wantVals[i].u))
@@ -279,20 +314,35 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 				checkMask(t, op, typ, la, lb)
 			}
 		}
+		if i32NegClean == 0 || i32AddClean == 0 || i32SubClean == 0 {
+			t.Fatalf("%s clean runs: neg=%d add=%d sub=%d, want all > 0", typ.Name, i32NegClean, i32AddClean, i32SubClean)
+		}
 	}
 
 	// u32x4 and u32x8
 	u32Edges := []Value{
 		{u: 0}, {u: 1}, {u: 7}, {u: 0x7fffffff}, {u: 0x80000000}, {u: 0xfffffffe}, {u: 0xffffffff}, {u: 0x12345678},
 	}
+	u32SafeA := []Value{
+		{u: 15}, {u: 240}, {u: 0x7fffffff}, {u: 0x80000000}, {u: 1000}, {u: 0x7ffffffe}, {u: 0x12345678}, {u: 0xffffff00},
+	}
+	u32SafeB := []Value{
+		{u: 0}, {u: 15}, {u: 0x7fffffff}, {u: 0x7fffffff}, {u: 999}, {u: 1}, {u: 0x12345000}, {u: 0xff},
+	}
 	for _, typ := range []*Type{TypeU32x4, TypeU32x8} {
 		n := int(typ.Len)
-		for shift := range len(u32Edges) {
+		var u32AddClean, u32SubClean int
+		for shift := range len(u32Edges) + 1 {
 			la := make([]Value, n)
 			lb := make([]Value, n)
-			for i := range n {
-				la[i] = u32Edges[(i+shift)%len(u32Edges)]
-				lb[i] = u32Edges[(i*3+shift)%len(u32Edges)]
+			if shift < len(u32Edges) {
+				for i := range n {
+					la[i] = u32Edges[(i+shift)%len(u32Edges)]
+					lb[i] = u32Edges[(i*3+shift)%len(u32Edges)]
+				}
+			} else {
+				copy(la, u32SafeA[:n])
+				copy(lb, u32SafeB[:n])
 			}
 			va, vb := packLanes(typ, la), packLanes(typ, lb)
 
@@ -318,6 +368,12 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 					t.Fatalf("%s op %d: stop=%q, want %q", typ.Name, op, gotStop, wantStop)
 				}
 				if gotStop == "" {
+					switch op {
+					case TokPlus:
+						u32AddClean++
+					case TokMinus:
+						u32SubClean++
+					}
 					for i := range n {
 						if g := readVal(gotV.bytes(), int64(i)*4, TypeU32); g.u != wantVals[i].u {
 							t.Fatalf("%s op %d lane %d: got %d, want %d", typ.Name, op, i, g.u, wantVals[i].u)
@@ -373,6 +429,9 @@ func TestLanesOpsMatchScalarEdges(t *testing.T) {
 			for _, op := range cmpOps {
 				checkMask(t, op, typ, la, lb)
 			}
+		}
+		if u32AddClean == 0 || u32SubClean == 0 {
+			t.Fatalf("%s clean runs: add=%d sub=%d, want all > 0", typ.Name, u32AddClean, u32SubClean)
 		}
 	}
 

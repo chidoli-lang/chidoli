@@ -58,17 +58,18 @@ tmp="${CHIDOLI_CC_STDERR_LOG}.$$"
 rc=$?
 if [ -s "$tmp" ]; then
     cat "$tmp" >&2
-    cat "$tmp" >>"$CHIDOLI_CC_STDERR_LOG"
 fi
+cat "$tmp" >>"$CHIDOLI_CC_STDERR_LOG"
 rm -f "$tmp"
 exit $rc
 `
 
 // writeCCWarningWrapper writes the CC wrapper script into dir and returns its
 // path. The wrapper runs $CHIDOLI_REAL_CC with the same arguments, passes on
-// its output and exit code, and appends any stderr to $CHIDOLI_CC_STDERR_LOG.
-// A lone --version invocation is passed straight through with exec. The
-// compiler stores no result of a build with a script as CC (12.9).
+// its output and exit code, and creates or appends to $CHIDOLI_CC_STDERR_LOG
+// on every non-version invocation (empty when clean). A lone --version
+// invocation is passed straight through with exec. The compiler stores no
+// result of a build with a script as CC (12.9).
 func writeCCWarningWrapper(dir string) (string, error) {
 	path := filepath.Join(dir, "cc-warn-wrapper")
 	return path, writeScript(path, ccWarningWrapperScript)
@@ -376,10 +377,26 @@ exit "${FAKE_EXIT:-0}"
 		t.Fatalf("--version should not create stderr log, got stat err=%v", err)
 	}
 
+	// 1b. A clean compile (no stderr) still creates an empty log file.
+	out, errOut, code := runWrapper(nil, "-O2", "clean.c", "-o", "clean.out")
+	if code != 0 || errOut != "" || out != "args: [-O2] [clean.c] [-o] [clean.out]\n" {
+		t.Fatalf("clean compile: code=%d out=%q err=%q", code, out, errOut)
+	}
+	loggedClean, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("clean compile must create stderr log: %v", err)
+	}
+	if string(loggedClean) != "" {
+		t.Fatalf("clean compile stderr log = %q, want empty", string(loggedClean))
+	}
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
+
 	// 2. Arguments with spaces, stdout, stderr, and exit code are passed on,
 	//    and stderr is also appended to the log.
 	const warnLine = "a b.c:1:5: warning: shift count >= width of type [-Wshift-count-overflow]"
-	out, errOut, code := runWrapper(
+	out, errOut, code = runWrapper(
 		[]string{"FAKE_STDERR=" + warnLine, "FAKE_EXIT=0"},
 		"-O2", "file with spaces.c", "-o", "out dir/my prog",
 	)
@@ -527,5 +544,26 @@ exit $rc
 		r := testRunner{kind: implCompiler, bin: bin, cc: realCC, ccWrapper: wrapper, ccKind: kind, knownWarnings: known, timeout: processTimeout}
 		err := r.runTest(workDir, relPath, src, hdr)
 		checkErrSubstr(t, err, "did not emit")
+	})
+
+	t.Run("missing_log_from_misrouted_wrapper_fails", func(t *testing.T) {
+		t.Parallel()
+		workDir := filepath.Join(t.TempDir(), "work dir")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.stderr")
+		if err := os.MkdirAll(workDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		misroutedWrapper := filepath.Join(wrapDir, "cc-misrouted-wrapper")
+		misroutedScript := fmt.Sprintf("#!/bin/sh\nCHIDOLI_CC_STDERR_LOG=%s\nexport CHIDOLI_CC_STDERR_LOG\nexec %s \"$@\"\n",
+			quote(elsewhere), quote(wrapper))
+		if err := writeScript(misroutedWrapper, misroutedScript); err != nil {
+			t.Fatal(err)
+		}
+		r := testRunner{kind: implCompiler, bin: bin, cc: realCC, ccWrapper: misroutedWrapper, ccKind: kind, timeout: processTimeout}
+		err := r.runTest(workDir, relPath, src, hdr)
+		checkErrSubstr(t, err, "reading CC stderr log")
+		if _, statErr := os.Stat(elsewhere); statErr != nil {
+			t.Fatalf("expected misrouted wrapper to write %s: %v", elsewhere, statErr)
+		}
 	})
 }

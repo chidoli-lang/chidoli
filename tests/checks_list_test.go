@@ -641,6 +641,55 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:4:20: shift check\n" +
 				"a.chi:5:13: zero check\n",
 		},
+		{
+			// Rule 12.10, 28.2, 28.5, 30.2 item 4: integer lanes (i32x8 and u32x4)
+			// always list overflow checks on +, -, +=, -=, and unary -, omit shift
+			// checks on >>, >>=, and wrapping_shl when bh < 32, and keep them when
+			// the shift amount is unknown.
+			name: "rule_30_2/integer_lanes_i32x8_u32x4",
+			src: "fn f(a: i32x8, b: i32x8, n: u32, p: u32x4, q: u32x4, m: u8) {\n" +
+				"    var x: i32x8 = a + b\n" +
+				"    let y: i32x8 = x - b\n" +
+				"    let z: i32x8 = -y\n" +
+				"    x += z\n" +
+				"    x -= b\n" +
+				"    let s1: i32x8 = x >> 31\n" +
+				"    let s2: i32x8 = wrapping_shl(s1, 31)\n" +
+				"    var s3: i32x8 = s2 >> n\n" +
+				"    s3 >>= 31\n" +
+				"    s3 >>= n\n" +
+				"    let s4: i32x8 = wrapping_shl(s3, n)\n" +
+				"    print(s4[0])\n" +
+				"    var u: u32x4 = p + q\n" +
+				"    let v: u32x4 = u - q\n" +
+				"    u += v\n" +
+				"    u -= q\n" +
+				"    let t1: u32x4 = u >> 31\n" +
+				"    let t2: u32x4 = wrapping_shl(t1, 31)\n" +
+				"    var t3: u32x4 = t2 >> m\n" +
+				"    t3 >>= 31\n" +
+				"    t3 >>= m\n" +
+				"    let t4: u32x4 = wrapping_shl(t3, m)\n" +
+				"    print(t4[3])\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:2:22: overflow check\n" +
+				"a.chi:3:22: overflow check\n" +
+				"a.chi:4:20: overflow check\n" +
+				"a.chi:5:7: overflow check\n" +
+				"a.chi:6:7: overflow check\n" +
+				"a.chi:9:24: shift check\n" +
+				"a.chi:11:8: shift check\n" +
+				"a.chi:12:21: shift check\n" +
+				"a.chi:14:22: overflow check\n" +
+				"a.chi:15:22: overflow check\n" +
+				"a.chi:16:7: overflow check\n" +
+				"a.chi:17:7: overflow check\n" +
+				"a.chi:20:24: shift check\n" +
+				"a.chi:22:8: shift check\n" +
+				"a.chi:23:21: shift check\n",
+		},
 	}
 
 	for _, tc := range cases {
