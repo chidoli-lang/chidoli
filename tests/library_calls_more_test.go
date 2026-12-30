@@ -2504,13 +2504,26 @@ int main(void) {
 	buildDeepBytesLibraryCase(),
 
 	// Case 7 (Item 7): Rules 35.8, 35.10, 12.4.
-	// With a locale whose decimal point is a comma, printed f32 and f64 have a
-	// point. If none is installed, on Linux runProgramCheckingLocale generates
-	// one with localedef; on Linux CI it fails if none can be had, and
-	// elsewhere it logs with t.Log and omits the check.
-	{
-		name:               "locale_decimal_point_35_8",
-		allowNoCommaLocale: true,
+	// With a locale whose decimal point is not a point, printed f32 and f64
+	// have a point: a comma, and one that takes two bytes (U+066B;
+	// ps_AF is the only such locale of glibc). See needsLocale for systems
+	// without such a locale.
+	buildLocaleLibraryCase("locale_decimal_point_35_8", "de_DE", ",",
+		"de_DE", "fr_FR", "es_ES", "it_IT", "pt_BR", "nl_NL", "pl_PL"),
+	buildLocaleLibraryCase("locale_long_decimal_point_35_8", "ps_AF", "\u066b",
+		"ps_AF", "fa_IR", "ar_SA", "ar_EG"),
+}
+
+// buildLocaleLibraryCase returns a case that prints floats from a library
+// under the first of the locales whose decimal point is point.
+func buildLocaleLibraryCase(name, needsLocale, point string, locales ...string) libraryCallCase {
+	var candidates strings.Builder
+	for _, l := range locales {
+		fmt.Fprintf(&candidates, "        \"%s.UTF-8\",\n        \"%s.utf8\",\n        \"%s\",\n", l, l, l)
+	}
+	return libraryCallCase{
+		name:        name,
+		needsLocale: needsLocale,
 		libs: []librarySource{
 			{
 				fileName:    "loc.chi",
@@ -2540,32 +2553,19 @@ int32_t loc_print(float a, double b);
 
 int main(void) {
     static const char *const candidates[] = {
-        "de_DE.UTF-8",
-        "de_DE.utf8",
-        "fr_FR.UTF-8",
-        "fr_FR.utf8",
-        "es_ES.UTF-8",
-        "es_ES.utf8",
-        "it_IT.UTF-8",
-        "it_IT.utf8",
-        "pt_BR.UTF-8",
-        "nl_NL.UTF-8",
-        "pl_PL.UTF-8",
-        "de_DE",
-        "fr_FR",
-    };
+` + candidates.String() + `    };
     int found = 0;
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         if (setlocale(LC_ALL, candidates[i]) != NULL) {
             struct lconv *lc = localeconv();
-            if (lc != NULL && lc->decimal_point != NULL && lc->decimal_point[0] == ',') {
+            if (lc != NULL && lc->decimal_point != NULL && strcmp(lc->decimal_point, "` + point + `") == 0) {
                 found = 1;
                 break;
             }
         }
     }
     if (!found) {
-        printf("NO_COMMA_LOCALE\n");
+        printf("NO_LOCALE\n");
         return 0;
     }
 
@@ -2575,18 +2575,21 @@ int main(void) {
     printf("%s %d\n", cbuf, (int)rc1);
     fflush(stdout);
     int32_t rc2 = loc_print(1.5f, 1.25);
-    printf("%d\n", (int)rc2);
+    int32_t rc3 = loc_print(-0.5f, -0x1p100);
+    printf("%d %d\n", (int)rc2, (int)rc3);
     return 0;
 }
 `,
 		wantStdout: "" +
-			"1,25 0\n" +
+			"1" + point + "25 0\n" +
 			"1.5\n" +
 			"1.25\n" +
-			"0\n",
+			"-0.5\n" +
+			"-1.2676506002282294e+30\n" +
+			"0 0\n",
 		wantStops: nil,
 		wantExit:  0,
-	},
+	}
 }
 
 // TestLibraryMoreTestProgramsCompile verifies every .chi library and C test
