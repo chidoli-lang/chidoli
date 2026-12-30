@@ -1,7 +1,7 @@
 # Threat model
 
 What Chidoli claims, what that rests on, and what it does not cover. The rules
-are in the specification, and this page points to them. It describes v0.4.0 as of 2026-12-30.
+are in the specification, and this page points to them. It describes v0.5.0 as of 2026-12-31.
 
 Two subjects, whose attackers and harms differ:
 
@@ -48,8 +48,9 @@ assuming that everything in 1.2 is correct:
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
-  is out of bounds. Types alone make some of these checks needless, and the compiler
-  leaves out others only where 30.2 proves they never fail. The results of wrapping, checked and saturating built-ins
+  is out of bounds. Lanes are checked together, before any is written or used
+  (28.2, 28.4). A check is left out only if types or 30.2 prove it
+  needless. Results of wrapping, checked and saturating built-ins
   (section 10) and of floating-point division (14.1) are defined; of these only
   `wrapping_shl` stops, for a shift not less than the bit width (R0103).
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
@@ -190,7 +191,7 @@ lets it (27.3); the promised stack, with room for callbacks and handlers; callba
 
 ## Known holes and bugs
 
-On 2026-12-30 no `safety-hole` issue is open. The audit (#397) names the risks left.
+On 2026-12-31 no `safety-hole` issue is open. The audit (#397) names the risks left.
 
 ## How it has been tested
 
