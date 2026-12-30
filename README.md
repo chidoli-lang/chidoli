@@ -112,8 +112,9 @@ small 2D game of five modules whose C file draws into memory; it goes back to
 earlier frames and writes its world into bytes. The
 [order book sample](spec/v0.3.0/appendix-k-order-book-sample.md) discards wrong
 messages and ends with the same book as without them. The newest is the
-[screen sample](spec/v0.4.0/appendix-l-screen-sample.md), the same game as a
-library, to play in a window that a C program opens with SDL3.
+[screen sample](spec/v0.4.0/appendix-l-screen-sample.md), the same game,
+without going back or saving, as a library, to play in a window that a C program
+opens with SDL3.
 
 ## An AI-built language
 
