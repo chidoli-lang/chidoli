@@ -2479,7 +2479,7 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 
 // helpEachNumberRe matches the advice of 28.7 to work on single numbers in a
 // loop, in any of several wordings. A lone "for" says nothing about a loop.
-var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|each|every|single numbers|individual(?:ly)?|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|for \w+ in)\b`)
+var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|(?:each|every) (?:single )?(?:number|value|element)|single numbers|individual(?:ly)?|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|for \w+ in)\b`)
 
 func checkHelpEachNumber(help string) error {
 	if !helpEachNumberRe.MatchString(help) {
@@ -2578,6 +2578,7 @@ func TestCheckHelpContent(t *testing.T) {
 		"use v >> n for division by powers of two",
 		"Integer lanes have no division. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1.",
 		"use wrapping_shl(v, n) for integer lanes",
+		"Integer lanes have no division. v >> n divides every lane by a power of two and rounds down.",
 	} {
 		checkErrSubstr(t, checkHelpEachNumber(bad), "does not advise")
 	}
