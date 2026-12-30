@@ -21,13 +21,33 @@ type lanesTypeInfo struct {
 	elem     string
 	lanes    int
 	mask     string
+	isInt    bool
+	signed   bool
+	elemBits int
 	kind     interp.TypeKind
 	maskKind interp.TypeKind
 }
 
 var lanesTypes = []lanesTypeInfo{
-	{name: "f32x4", elem: "f32", lanes: 4, mask: "boolx4", kind: interp.TyF32x4, maskKind: interp.TyBoolx4},
-	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
+	{name: "f32x4", elem: "f32", lanes: 4, mask: "boolx4", elemBits: 32, kind: interp.TyF32x4, maskKind: interp.TyBoolx4},
+	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", elemBits: 32, kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
+	{name: "i32x4", elem: "i32", lanes: 4, mask: "boolx4", isInt: true, signed: true, elemBits: 32, kind: interp.TyI32x4, maskKind: interp.TyBoolx4},
+	{name: "i32x8", elem: "i32", lanes: 8, mask: "boolx8", isInt: true, signed: true, elemBits: 32, kind: interp.TyI32x8, maskKind: interp.TyBoolx8},
+	{name: "u32x4", elem: "u32", lanes: 4, mask: "boolx4", isInt: true, signed: false, elemBits: 32, kind: interp.TyU32x4, maskKind: interp.TyBoolx4},
+	{name: "u32x8", elem: "u32", lanes: 8, mask: "boolx8", isInt: true, signed: false, elemBits: 32, kind: interp.TyU32x8, maskKind: interp.TyBoolx8},
+	{name: "f64x4", elem: "f64", lanes: 4, mask: "boolx4", elemBits: 64, kind: interp.TyF64x4, maskKind: interp.TyBoolx4},
+	{name: "f64x8", elem: "f64", lanes: 8, mask: "boolx8", elemBits: 64, kind: interp.TyF64x8, maskKind: interp.TyBoolx8},
+}
+
+type maskTypeInfo struct {
+	name  string
+	lanes int
+	kind  interp.TypeKind
+}
+
+var maskTypes = []maskTypeInfo{
+	{name: "boolx4", lanes: 4, kind: interp.TyBoolx4},
+	{name: "boolx8", lanes: 8, kind: interp.TyBoolx8},
 }
 
 func lanesTypeNamed(name string) lanesTypeInfo {
@@ -39,13 +59,35 @@ func lanesTypeNamed(name string) lanesTypeInfo {
 	panic(fmt.Sprintf("unknown lanes type %q", name))
 }
 
-func lanesTypeForMask(maskName string) lanesTypeInfo {
+func lanesTypeForElemAndWidth(elem string, lanes int) lanesTypeInfo {
 	for _, lt := range lanesTypes {
-		if lt.mask == maskName {
+		if lt.elem == elem && lt.lanes == lanes {
 			return lt
 		}
 	}
-	panic(fmt.Sprintf("unknown mask type %q", maskName))
+	panic(fmt.Sprintf("unknown lanes type for elem %q width %d", elem, lanes))
+}
+
+func lanesTypesForMask(maskName string) []lanesTypeInfo {
+	var out []lanesTypeInfo
+	for _, lt := range lanesTypes {
+		if lt.mask == maskName {
+			out = append(out, lt)
+		}
+	}
+	if len(out) == 0 {
+		panic(fmt.Sprintf("unknown mask type %q", maskName))
+	}
+	return out
+}
+
+func lanesTypeForKind(k interp.TypeKind) (lanesTypeInfo, bool) {
+	for _, lt := range lanesTypes {
+		if k == lt.kind {
+			return lt, true
+		}
+	}
+	return lanesTypeInfo{}, false
 }
 
 func lanesOrMaskTypeName(k interp.TypeKind) (string, bool) {
@@ -53,26 +95,43 @@ func lanesOrMaskTypeName(k interp.TypeKind) (string, bool) {
 		if k == lt.kind {
 			return lt.name, true
 		}
-		if k == lt.maskKind {
-			return lt.mask, true
+	}
+	for _, mt := range maskTypes {
+		if k == mt.kind {
+			return mt.name, true
 		}
 	}
 	return "", false
 }
 
 func isMaskTypeKind(k interp.TypeKind) bool {
-	for _, lt := range lanesTypes {
-		if k == lt.maskKind {
+	for _, mt := range maskTypes {
+		if k == mt.kind {
 			return true
 		}
 	}
 	return false
 }
 
+func isIntLanesTypeKind(k interp.TypeKind) bool {
+	lt, ok := lanesTypeForKind(k)
+	return ok && lt.isInt
+}
+
+func isFloatLanesTypeKind(k interp.TypeKind) bool {
+	lt, ok := lanesTypeForKind(k)
+	return ok && !lt.isInt
+}
+
 func lanesCountForKind(k interp.TypeKind) (int, bool) {
 	for _, lt := range lanesTypes {
-		if k == lt.kind || k == lt.maskKind {
+		if k == lt.kind {
 			return lt.lanes, true
+		}
+	}
+	for _, mt := range maskTypes {
+		if k == mt.kind {
+			return mt.lanes, true
 		}
 	}
 	return 0, false
