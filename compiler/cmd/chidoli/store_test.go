@@ -709,7 +709,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.4.0/5 %s %q %q %q false false false false [] [\"-O2\" \"-mno-outline\"]",
+		fmt.Fprintf(h, "Chidoli v0.5.0/5 %s %q %q %q false false false false [] [\"-O2\" \"-mno-outline\"]",
 			tools.target, tools.cc, cwd, buildEnvironment())
 		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
