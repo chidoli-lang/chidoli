@@ -3167,6 +3167,7 @@ v0.5.0/28/layout_arena_over_boolx4_r0503.chi
 v0.5.0/28/layout_arena_over_boolx8_r0503.chi
 v0.5.0/28/layout_arena_over_f32x4_r0503.chi
 v0.5.0/28/layout_arena_over_f32x8_r0503.chi
+v0.5.0/28/load4_call_source_run.chi
 v0.5.0/28/load4_empty_slice_r0201.chi
 v0.5.0/28/load4_eval_order_run.chi
 v0.5.0/28/load4_i8_max_run.chi

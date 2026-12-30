@@ -1,0 +1,15 @@
+// rule: 28.4, 10.2, 10.5
+// expect: run
+// stdout:
+// 0
+// 1.5
+// end
+fn main() {
+    arena a(64) {
+        // Nothing gives alloc_zeroed a type here, so it makes numbers of f32.
+        let z = load4(alloc_zeroed(mut a, 4), 0)
+        print(z[3])
+        let w: f32x4 = z + filled(1.5)
+        print(w[0])
+    }
+}
