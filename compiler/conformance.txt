@@ -6486,6 +6486,8 @@ v0.5.0/08/whole_init_struct_field.chi
 v0.5.0/08/whole_init_struct_ok.chi
 v0.5.0/09/arena_e6003_as_value.chi
 v0.5.0/09/copy_field_elem_nested_and_global_valid.chi
+v0.5.0/09/copy_filled_zero_len_nested_r0201.chi
+v0.5.0/09/copy_filled_zero_len_run.chi
 v0.5.0/09/copy_for_filled_and_append_valid.chi
 v0.5.0/09/copy_independence_runtime_valid.chi
 v0.5.0/09/copy_zeroed_no_e6002.chi
