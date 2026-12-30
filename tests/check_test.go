@@ -115,6 +115,8 @@ var knownCopySizes = map[string][]int{
 	"07/match_payload_is_copy_array_valid.chi":                   {12, 12},
 	"07/question_explicit_copy_valid.chi":                        {12},
 	"09/copy_field_elem_nested_and_global_valid.chi":             {8, 8, 8, 8, 8, 1, 8, 8, 8},
+	"09/copy_filled_zero_len_nested_r0201.chi":                   {16, 16},
+	"09/copy_filled_zero_len_run.chi":                            {16, 16, 16, 16, 16},
 	"09/copy_for_filled_and_append_valid.chi":                    {8, 8, 8},
 	"09/copy_independence_runtime_valid.chi":                     {8, 8, 8, 8},
 	"09/explicit_copy_array_and_struct_valid.chi":                {8, 8, 8, 8, 8, 8, 8, 8},
