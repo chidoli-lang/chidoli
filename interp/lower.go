@@ -579,14 +579,16 @@ func (l *lowerer) lowerCasePart(x *CaseValueExpr, off int) {
 	}
 }
 
-func (l *lowerer) lowerCallArgs(args []Expr, params []Param, paramTypes []*Type, callName string, isUser bool) int {
+func (l *lowerer) lowerCallArgs(args []Expr, params []Param, paramTypes []*Type, callName string) int {
 	borrows := 0
 	for i, arg := range args {
 		mode := params[i].Mode
 		pt := paramTypes[i]
 		if paramArgMode(mode) == argValue {
 			l.lowerExpr(arg)
-			if isUser && pt.storage() != storeScalar {
+			// Never so for an external function (27.1): opCallExtern takes
+			// these arguments from the operands.
+			if pt.storage() != storeScalar {
 				l.emit(instr{op: opPushArgVal, typ: pt})
 			}
 			continue
@@ -607,9 +609,8 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 	switch call.Kind {
 	case CallUser, CallExtern:
 		params, paramTypes := callSignature(call)
-		isUser := call.Kind == CallUser
-		borrows := l.lowerCallArgs(call.Args, params, paramTypes, call.Name, isUser)
-		if isUser {
+		borrows := l.lowerCallArgs(call.Args, params, paramTypes, call.Name)
+		if call.Kind == CallUser {
 			l.emit(instr{op: opCallUser, arg: borrows, extra: &instrExtra{fn: call.Fn, pos: call.NamePos}})
 		} else {
 			l.emit(instr{op: opCallExtern, arg: borrows, extra: &instrExtra{ext: call.Extern, pos: call.NamePos}})
@@ -619,7 +620,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		params, paramTypes := callSignature(inner)
 		l.lowerPlace(call.Args[0])
 		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, extra: &instrExtra{name: "attempt"}})
-		borrows := 1 + l.lowerCallArgs(inner.Args, params, paramTypes, inner.Name, true)
+		borrows := 1 + l.lowerCallArgs(inner.Args, params, paramTypes, inner.Name)
 		l.emit(instr{
 			op:  opAttempt,
 			arg: borrows,
