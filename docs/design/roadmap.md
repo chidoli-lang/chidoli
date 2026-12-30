@@ -32,17 +32,18 @@ Later samples include audio effects.
 
 | Version | Sample | Notes |
 | --- | --- | --- |
-| v0.0.1 | Particle simulation | Output and timing are compiler built-ins |
+| v0.0.1 | Particle simulation | Output and timing are built-ins |
 | v0.0.2 | Flocking (boids) | Measures how inconvenient the no-view-return and no-double-`mut` rules are |
 | v0.0.3 | Parsing a map definition from an embedded string | File reading comes after FFI, so input is embedded |
-| v0.0.4 | Spawning and deleting objects | Includes deleting parents and children |
+| v0.0.4 | Spawning and deleting objects | Also parents and children |
 | v0.0.5 | AoS versus SoA performance | Same computation in both layouts |
-| v0.0.6 | Loading a level from a file | Three modules; one generic function removes rows from two pools |
-| v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
+| v0.0.6 | Loading a level from a file | Three modules; one generic function for two pools |
+| v0.0.7 | Particles in columns among round obstacles | `@noalloc`; a search, a count and a sum, with lanes and without |
 | v0.1.0, v0.1.1 | Top-down 2D action game | Draws into memory through FFI |
 | v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
 | v0.3.0 | A small order book | Puts back a pool, a map and a list |
 | v0.4.0 | The game of v0.1.0, to play on the screen | C owns the window (SDL3) and the loop |
+| v0.5.0 | A small picture | Lanes; Appendix N |
 
 ## Compiler architecture
 
