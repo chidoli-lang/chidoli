@@ -1605,6 +1605,178 @@ int main(void) {
 		wantExit:  0,
 	},
 
+	// Rules 35.7, 35.12. Each refusal, by each parameter that can give it, leaves
+	// everything that C passed as it was: all of it is compared, the blocks of
+	// both worlds included, and a valid call with the same places follows.
+	{
+		name: "refusals_change_nothing",
+		libs: []librarySource{
+			{
+				fileName:       "keep.chi",
+				headerName:     "keep.h",
+				wantDefined:    []string{"kp_start", "kp_open", "kp_all", "kp_out"},
+				allowedExterns: []string{"kp_inside"},
+				chiSrc: `struct W {
+    p: Pool[i64]
+    hits: i64
+}
+
+extern "kp_inside" fn inside()
+
+export "kp_start"
+
+export "kp_open" fn open_w(mem: mut Arena) -> W {
+    return W{p: alloc_pool(mut mem, 1), hits: 0}
+}
+
+export "kp_all" fn all(s: ref str, b: mut []i64, n: mut i64, w: mut W, v: mut W) -> i64 {
+    b[0] += 1
+    n += 1
+    w.hits += 1
+    v.hits += 1
+    return s.len + b[0] + n + w.hits + v.hits
+}
+
+export "kp_out" fn out() {
+    inside()
+}
+`,
+				handHeader: `#ifndef CHIDOLI_HEADER_kp_start
+#define CHIDOLI_HEADER_kp_start
+#include <stdbool.h>
+#include <stdint.h>
+struct W;
+void kp_inside(void);
+int32_t kp_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t kp_open(void *mem, int64_t mem_len_, struct W **result_);
+int32_t kp_all(const uint8_t *s, int64_t s_len_, int64_t *b, int64_t b_len_, int64_t *n, struct W *w, struct W *v, int64_t *result_);
+int32_t kp_out(void);
+#endif
+`,
+			},
+		},
+		cSrc: `#include "keep.h"
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+// All that C passes. The comparison also sees what lies between the places.
+struct State {
+    _Alignas(16) uint8_t block_w[256];
+    _Alignas(16) uint8_t block_v[256];
+    _Alignas(16) uint8_t closed[256];
+    int64_t b[2];
+    int64_t n;
+    int64_t r;
+    uint8_t s[2];
+    uint8_t bad_text[1];
+};
+
+static struct State st, saved;
+static struct W *w, *v;
+static int64_t calls = 0;
+static int32_t inside_rc = 0;
+
+static int32_t all(void) {
+    return kp_all(st.s, 2, st.b, 2, &st.n, w, v, &st.r);
+}
+
+void kp_inside(void) {
+    inside_rc = all();
+}
+
+// Prints the number, whether nothing was changed, and whether a valid call
+// then gives 0 and the right result.
+static void refused(const char *name, int32_t rc) {
+    int same = memcmp(&st, &saved, sizeof(st)) == 0;
+    int32_t ok = all();
+    calls += 1;
+    printf("%s: %d %d %d\n", name, (int)rc, same, ok == 0 && st.r == 32 + 4 * calls);
+    memcpy(&saved, &st, sizeof(st));
+}
+
+int main(void) {
+    memset(&st, 0, sizeof(st));
+    st.b[0] = 10;
+    st.b[1] = 20;
+    st.n = 20;
+    st.s[0] = 'o';
+    st.s[1] = 'k';
+    st.bad_text[0] = 0x80;
+    w = (struct W *)st.block_w;
+    v = (struct W *)st.block_v;
+
+    // Before the start no world is open.
+    memcpy(&saved, &st, sizeof(st));
+    int32_t rc = all();
+    printf("no start: %d %d\n", (int)rc, memcmp(&st, &saved, sizeof(st)) == 0);
+
+    int32_t rc0 = kp_start(NULL, 0, 1048576);
+    int32_t rc1 = kp_open(st.block_w, 256, &w);
+    int32_t rc2 = kp_open(st.block_v, 256, &v);
+    printf("open: %d %d %d\n", (int)rc0, (int)rc1, (int)rc2);
+    memcpy(&saved, &st, sizeof(st));
+
+    rc = kp_out();
+    printf("out: %d\n", (int)rc);
+    refused("inside", inside_rc);
+
+    refused("-4 s", kp_all(st.s, -1, st.b, 2, &st.n, w, v, &st.r));
+    refused("-4 b", kp_all(st.s, 2, st.b, -1, &st.n, w, v, &st.r));
+    refused("-4 n", kp_all(st.s, 2, st.b, 2, (int64_t *)(UINTPTR_MAX - 7), w, v, &st.r));
+    refused("-4 w", kp_all(st.s, 2, st.b, 2, &st.n, (struct W *)(UINTPTR_MAX - 15), v, &st.r));
+    refused("-4 v", kp_all(st.s, 2, st.b, 2, &st.n, w, (struct W *)(UINTPTR_MAX - 15), &st.r));
+    refused("-4 result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, (int64_t *)(UINTPTR_MAX - 7)));
+
+    refused("-3 s", kp_all(NULL, 2, st.b, 2, &st.n, w, v, &st.r));
+    refused("-3 b", kp_all(st.s, 2, NULL, 2, &st.n, w, v, &st.r));
+    refused("-3 n", kp_all(st.s, 2, st.b, 2, NULL, w, v, &st.r));
+    refused("-3 w", kp_all(st.s, 2, st.b, 2, &st.n, NULL, v, &st.r));
+    refused("-3 v", kp_all(st.s, 2, st.b, 2, &st.n, w, NULL, &st.r));
+    refused("-3 result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, NULL));
+
+    refused("-5 s", kp_all(st.bad_text, 1, st.b, 2, &st.n, w, v, &st.r));
+
+    refused("-7 w", kp_all(st.s, 2, st.b, 2, &st.n, (struct W *)st.closed, v, &st.r));
+    refused("-7 v", kp_all(st.s, 2, st.b, 2, &st.n, w, (struct W *)st.closed, &st.r));
+
+    refused("-6 s b", kp_all((const uint8_t *)st.b, 2, st.b, 2, &st.n, w, v, &st.r));
+    refused("-6 b n", kp_all(st.s, 2, st.b, 2, &st.b[1], w, v, &st.r));
+    refused("-6 n w", kp_all(st.s, 2, st.b, 2, (int64_t *)&st.block_w[248], w, v, &st.r));
+    refused("-6 w v", kp_all(st.s, 2, st.b, 2, &st.n, w, w, &st.r));
+    refused("-6 v result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, (int64_t *)&st.block_v[248]));
+    return 0;
+}
+`,
+		wantStdout: "" +
+			"no start: -2 1\n" +
+			"open: 0 0 0\n" +
+			"out: 0\n" +
+			"inside: -1 1 1\n" +
+			"-4 s: -4 1 1\n" +
+			"-4 b: -4 1 1\n" +
+			"-4 n: -4 1 1\n" +
+			"-4 w: -4 1 1\n" +
+			"-4 v: -4 1 1\n" +
+			"-4 result: -4 1 1\n" +
+			"-3 s: -3 1 1\n" +
+			"-3 b: -3 1 1\n" +
+			"-3 n: -3 1 1\n" +
+			"-3 w: -3 1 1\n" +
+			"-3 v: -3 1 1\n" +
+			"-3 result: -3 1 1\n" +
+			"-5 s: -5 1 1\n" +
+			"-7 w: -7 1 1\n" +
+			"-7 v: -7 1 1\n" +
+			"-6 s b: -6 1 1\n" +
+			"-6 b n: -6 1 1\n" +
+			"-6 n w: -6 1 1\n" +
+			"-6 w v: -6 1 1\n" +
+			"-6 v result: -6 1 1\n",
+		wantStops: nil,
+		wantExit:  0,
+	},
+
 	// Case 4: Rule 35.6 (exact example: 66,915 / 66,916 and depths 711 / 712).
 	// Not run with AddressSanitizer (14.7, 35.12).
 	{

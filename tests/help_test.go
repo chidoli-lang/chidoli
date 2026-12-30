@@ -2325,6 +2325,24 @@ func hasAnyHelpWord(help string, words ...string) bool {
 	return false
 }
 
+// adviseHelp says whether a part of help, up to a mark such as a period, tells
+// the reader to do one of verbs with one of things, and no part that names one
+// of things has a negation. It would rather refuse good advice than accept the
+// opposite.
+func adviseHelp(help string, verbs, things []string) bool {
+	advised := false
+	for _, part := range strings.FieldsFunc(help, func(r rune) bool { return strings.ContainsRune(".:;", r) }) {
+		if !slices.ContainsFunc(things, func(s string) bool { return helpTokenIndex(part, s) >= 0 }) {
+			continue
+		}
+		if hasAnyHelpWord(part, "not", "no", "never", "don't", "cannot", "can't", "avoid", "without", "instead") {
+			return false
+		}
+		advised = advised || hasAnyHelpWord(part, verbs...)
+	}
+	return advised
+}
+
 // checkExportArenaHelp verifies the meaning of the 35.11 help text for an
 // Arena parameter on a non-opening export: use an `arena` statement (whose
 // memory comes from the work block), allowing alternative wording.
@@ -2332,11 +2350,7 @@ func checkExportArenaHelp(help string) error {
 	if !hasAnyHelpWord(help, "statement", "block", "work") {
 		return fmt.Errorf("help text %q must explain using an arena statement or work block (13.5, 35.11)", help)
 	}
-	lower := strings.ToLower(help)
-	against := slices.ContainsFunc([]string{"not use", "never use", "don't use", "avoid"}, func(s string) bool {
-		return strings.Contains(lower, s)
-	})
-	if against || !hasAnyHelpWord(help, "use", "open", "declare", "write", "inside", "comes") {
+	if !adviseHelp(help, []string{"use", "open", "declare", "write"}, []string{"arena"}) {
 		return fmt.Errorf("help text %q must suggest using an arena statement (13.5, 35.11)", help)
 	}
 	return nil
@@ -2346,10 +2360,11 @@ func checkExportArenaHelp(help string) error {
 // parameter with a mode on an export: pass numbers/integers and compare or
 // convert them, allowing alternative wording.
 func checkExportBoolHelp(help string) error {
-	if !hasAnyHelpWord(help, "number", "numbers", "integer", "integers", "u8", "i32") {
+	if !adviseHelp(help, []string{"pass", "use", "take"}, []string{"number", "numbers", "integer", "integers", "u8", "i32"}) {
 		return fmt.Errorf("help text %q must suggest passing numbers/integers (13.5, 35.11)", help)
 	}
-	if !hasAnyHelpWord(help, "compare", "convert") {
+	verbs := []string{"compare", "convert"}
+	if !adviseHelp(help, verbs, verbs) {
 		return fmt.Errorf("help text %q must suggest comparing or converting them (13.5, 35.11)", help)
 	}
 	return nil
@@ -2398,7 +2413,23 @@ func TestCheckHelpContent(t *testing.T) {
 		t.Fatalf("checkExportBoolHelp failed on alternative wording: %v", err)
 	}
 	checkErrSubstr(t, checkExportBoolHelp("ignore bool"), "must suggest passing numbers")
-	checkErrSubstr(t, checkExportBoolHelp("Do not use a bool or a number."), "must suggest comparing or converting")
+	for _, help := range []string{
+		"Do not open an `arena` statement here.",
+		"Do not write an `arena` statement; its memory never comes from the work block.",
+		"Use an `Arena` parameter, not an arena statement.",
+		"Use the work block instead of an arena statement.",
+	} {
+		checkErrSubstr(t, checkExportArenaHelp(help), "must suggest using an arena statement")
+	}
+	for _, help := range []string{
+		"Do not use a bool or a number.",
+		"Do not pass numbers and compare them: pass a `bool`.",
+		"Never pass numbers; convert them to `bool` first.",
+		"A number is wrong here. Use `bool` and compare it.",
+	} {
+		checkErrSubstr(t, checkExportBoolHelp(help), "must suggest passing numbers")
+	}
+	checkErrSubstr(t, checkExportBoolHelp("Pass numbers. Never compare them."), "must suggest comparing or converting")
 	_, _, missingErr := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\n", 0)
 	checkErrSubstr(t, missingErr, "has no help line")
 	for _, tc := range helpContentCases {
