@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
 func (g *generator) fixedByteHelpers(t check.Type, name string, size int64) {

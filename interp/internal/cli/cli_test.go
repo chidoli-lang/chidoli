@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 func TestRunCaughtStopFollowedByFinalStop(t *testing.T) {

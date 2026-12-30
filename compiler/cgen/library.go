@@ -6,8 +6,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
 // TranslateLibrary checks and translates a library with the C interface of section 35.

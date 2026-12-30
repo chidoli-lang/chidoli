@@ -1,6 +1,6 @@
 package parser
 
-import "github.com/tkakkie/chidoli/compiler/lexer"
+import "github.com/chidoli-lang/chidoli/compiler/lexer"
 
 // Layout flags record the grammar's layout decisions by token index.
 type Layout uint16

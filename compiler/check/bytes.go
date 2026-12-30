@@ -1,6 +1,6 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import "github.com/chidoli-lang/chidoli/compiler/ast"
 
 // In increasing diagnostic priority (33.7). Follow storage, including
 // zero-length arrays, but never the unused arguments of a generic type.

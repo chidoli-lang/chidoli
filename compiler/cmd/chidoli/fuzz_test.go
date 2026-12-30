@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/internal/fuzzseed"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/internal/fuzzseed"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.

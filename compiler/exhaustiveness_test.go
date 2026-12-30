@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-const compilerPath = "github.com/tkakkie/chidoli/compiler"
+const compilerPath = "github.com/chidoli-lang/chidoli/compiler"
 const omissionPrefix = "// exhaustiveness: omit "
 
 // TestSwitchExhaustiveness checks type switches on the named node interfaces

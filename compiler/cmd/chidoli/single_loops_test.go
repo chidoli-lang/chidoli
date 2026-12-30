@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 const singleLoopHeader = "for (int64_t chdu_i = "

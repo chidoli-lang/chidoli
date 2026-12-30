@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 func runCLIWithBuffers(args []string) (code int, stdout, stderr string) {

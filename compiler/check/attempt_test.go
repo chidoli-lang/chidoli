@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 const resourceHelp = "A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`."

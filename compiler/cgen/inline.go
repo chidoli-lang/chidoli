@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 // Rule 11.8, item 3. Only a small function can be marked at multiple call sites.

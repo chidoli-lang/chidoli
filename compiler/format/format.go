@@ -4,8 +4,8 @@ package format
 import (
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
-	"github.com/tkakkie/chidoli/compiler/parser"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/parser"
 )
 
 // Format returns the canonical bytes, a phase 1–3 diagnostic, or E9001 if

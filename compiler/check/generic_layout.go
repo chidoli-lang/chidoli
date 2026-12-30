@@ -3,8 +3,8 @@ package check
 import (
 	"slices"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // Finish substituted storage dependencies before using the ordinary layout

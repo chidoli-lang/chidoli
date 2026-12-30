@@ -3,7 +3,7 @@ package check
 import (
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // 28.7. Check the selected diagnostic after the other operand is known.

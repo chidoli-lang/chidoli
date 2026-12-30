@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
 func TestLaneCLayouts(t *testing.T) {

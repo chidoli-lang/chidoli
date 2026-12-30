@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 func TestGenericPerUseFrameCostR0401(t *testing.T) {

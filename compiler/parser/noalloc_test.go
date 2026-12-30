@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func TestNoAllocSyntaxHelp(t *testing.T) {

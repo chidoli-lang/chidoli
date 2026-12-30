@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
 // fakeVersions writes 3*numPlaces programs that log their name and shift to

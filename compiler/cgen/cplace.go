@@ -1,8 +1,8 @@
 package cgen
 
 import (
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // cPlace is a lowered location. Access lowering evaluates its indices and

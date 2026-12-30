@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 func (c *checker) exported(fn *ast.Function) bool {

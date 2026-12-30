@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 // TestCompileTimeSmoke checks that the smoke measurements succeed and C size

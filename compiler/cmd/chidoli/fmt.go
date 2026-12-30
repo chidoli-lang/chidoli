@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/tkakkie/chidoli/compiler/format"
+	"github.com/chidoli-lang/chidoli/compiler/format"
 )
 
 func formatSource(opts options, source []byte, info os.FileInfo, stderr io.Writer, signals interrupts) (code int) {

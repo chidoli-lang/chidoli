@@ -3,8 +3,8 @@ package cgen
 import (
 	"fmt"
 
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func (g *generator) fieldName(t check.Type, name string) string {

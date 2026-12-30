@@ -3,9 +3,9 @@ package parser
 import (
 	"fmt"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 const (

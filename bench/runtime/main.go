@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
 func main() {

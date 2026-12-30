@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 // 34.3-5, 35.7-8 and 35.10. Cross the six-word boundary on each call path.

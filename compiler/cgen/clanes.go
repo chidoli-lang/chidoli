@@ -4,9 +4,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func lane(value, index string) string { return value + ".e[" + index + "]" }
