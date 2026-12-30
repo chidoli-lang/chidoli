@@ -63,7 +63,7 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 		switch {
 		case target.Builtin.Op == builtin.Shift:
 			b := c.expressionRange(n.Args[1].Value)
-			c.function.body.checks[n.Callee.Position] = shiftChecks(t, b)
+			c.function.body.checks[n.Callee.Position] = shiftChecks(t.typ, b)
 		case target.Builtin.Op == builtin.Select:
 			a, b := c.expressionRange(n.Args[1].Value), c.expressionRange(n.Args[2].Value)
 			// Both operands have the result type. Without a saved
@@ -117,8 +117,8 @@ func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	}
 }
 
-func shiftChecks(t, b integerRange) runtimeChecks {
-	if b.typ == nil || b.high >= uint64(t.typ.bits) {
+func shiftChecks(t *checkedType, b integerRange) runtimeChecks {
+	if b.typ == nil || b.high >= uint64(t.bits) {
 		return shiftCheck
 	}
 	return 0
@@ -137,7 +137,7 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t, a, b integ
 			checks |= overflowCheck
 		}
 	case "<<", ">>":
-		checks = shiftChecks(t, b)
+		checks = shiftChecks(t.typ, b)
 		if op == "<<" {
 			// A rejected signed shift amount can still have a saved range.
 			// Prove both endpoints safe before passing them to big.Int.Lsh.
