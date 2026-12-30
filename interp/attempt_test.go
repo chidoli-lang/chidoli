@@ -748,6 +748,35 @@ fn main() {
 	}
 }
 
+// A kept attempt that took nothing from the arena leaves the arena's current
+// memory and its list of memories as they were, so what the outer attempt
+// takes afterwards is still marked when the outer one is discarded.
+func TestAttemptKeptWithoutAllocation(t *testing.T) {
+	t.Parallel()
+
+	ev := &evaluator{}
+	ar := newTestArena(64)
+	outer := newArenaAttemptSnap(ar)
+	outer.activateArena()
+	mem, listed := ar.mem, len(ar.mems)
+
+	inner := newArenaAttemptSnap(ar)
+	inner.activateArena()
+	inner.finishKept()
+	if ar.mem != mem {
+		t.Error("the kept attempt left another current memory")
+	}
+	if len(ar.mems) != listed {
+		t.Errorf("%d memories in the list, want %d", len(ar.mems), listed)
+	}
+
+	taken, _ := ev.allocArena(ar, 1, 8, 8, Pos{})
+	outer.restore()
+	if !taken.discarded {
+		t.Error("memory taken after the kept attempt is not discarded with the outer one")
+	}
+}
+
 func TestAttemptDeepNestingStackBudget(t *testing.T) {
 	t.Parallel()
 

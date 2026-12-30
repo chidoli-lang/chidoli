@@ -1071,7 +1071,7 @@ func TestReplayNumberAllocsAndForm(t *testing.T) {
 		}
 	}
 
-	// Allocation checks for replaying i64 and f64.
+	// Allocation checks for replaying i64, f64, and resources (18.2, 18.4, 27.4).
 	pos := Pos{Line: 1, Col: 1}
 	i64Data := []byte("clock 123456789012345\n")
 	i64RS := bytes.NewReader(i64Data)
@@ -1086,24 +1086,65 @@ func TestReplayNumberAllocsAndForm(t *testing.T) {
 	})
 	t.Logf("i64 replay allocs/call: %.1f", i64Allocs)
 
-	f64Ext := &ExternDecl{CName: "root", ReturnType: TypeF64}
-	f64Data := []byte("call root = 0x3ff8000000000000\n")
-	f64RS := bytes.NewReader(f64Data)
-	f64Rec := &Record{rs: f64RS, lines: bufio.NewReader(f64RS)}
-	f64Allocs := testing.AllocsPerRun(100, func() {
-		f64Rec.seekTo(0)
-		f64Rec.line = 2
-		v := f64Rec.call(pos, f64Ext, nil, nil)
+	numExt := &ExternDecl{
+		CName: "root",
+		Params: []Param{
+			{Name: "n", Mode: ModeNone},
+			{Name: "x", Mode: ModeNone},
+		},
+		ParamTypes: []*Type{TypeI64, TypeF64},
+		ReturnType: TypeF64,
+	}
+	numVals := []Value{{u: 123456789012345}, {u: 0x4002000000000000}}
+	numData := []byte("call root 123456789012345 0x4002000000000000 = 0x3ff8000000000000\n")
+	numRS := bytes.NewReader(numData)
+	numRec := &Record{rs: numRS, lines: bufio.NewReader(numRS)}
+	numAllocs := testing.AllocsPerRun(100, func() {
+		numRec.seekTo(0)
+		numRec.line = 2
+		v := numRec.call(pos, numExt, numVals, nil)
 		if v.u != 0x3ff8000000000000 {
 			t.Fatalf("got %#x", v.u)
 		}
 	})
-	t.Logf("f64 replay allocs/call: %.1f", f64Allocs)
+	t.Logf("number call replay allocs/call: %.1f", numAllocs)
+
+	resType := NewResourceType("File", "")
+	resExt := &ExternDecl{
+		CName: "use_res",
+		Params: []Param{
+			{Name: "a", Mode: ModeMove},
+			{Name: "b", Mode: ModeRef},
+			{Name: "c", Mode: ModeMut},
+		},
+		ParamTypes: []*Type{resType, resType, resType},
+		ReturnType: TypeI64,
+	}
+	resVals := []Value{{u: 123}}
+	resMem := newScalarMem(2)
+	resMem.setScalar(0, resType, Value{u: 234})
+	resMem.setScalar(1, resType, Value{u: 345})
+	resSlots := []localSlot{{mem: resMem, off: 0}, {mem: resMem, off: 8}}
+	resData := []byte("call use_res #123 #234 #345 = 7\n")
+	resRS := bytes.NewReader(resData)
+	resRec := &Record{rs: resRS, lines: bufio.NewReader(resRS)}
+	resAllocs := testing.AllocsPerRun(100, func() {
+		resRec.seekTo(0)
+		resRec.line = 2
+		v := resRec.call(pos, resExt, resVals, resSlots)
+		if v.u != 7 {
+			t.Fatalf("got %d", v.u)
+		}
+	})
+	t.Logf("resource replay allocs/call: %.1f", resAllocs)
 
 	if i64Allocs != 0 {
 		t.Errorf("i64 replay allocated %.1f times/call, want 0", i64Allocs)
 	}
-	if f64Allocs != 0 {
-		t.Errorf("f64 replay allocated %.1f times/call, want 0", f64Allocs)
+	if numAllocs != 0 {
+		t.Errorf("number call replay allocated %.1f times/call, want 0", numAllocs)
+	}
+	if resAllocs != 0 {
+		t.Errorf("resource replay allocated %.1f times/call, want 0", resAllocs)
 	}
 }

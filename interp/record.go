@@ -298,19 +298,24 @@ func isLowerHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f'
 }
 
-func parseDecimalBounded(digits []byte, limit uint64) bool {
+// parseDecimalBounded reads a decimal number from 1 to limit, without a leading
+// zero. The limit is at least 9.
+func parseDecimalBounded(digits []byte, limit uint64) (uint64, bool) {
+	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
+		return 0, false
+	}
 	var n uint64
 	for _, c := range digits {
 		if c < '0' || c > '9' {
-			return false
+			return 0, false
 		}
 		d := uint64(c - '0')
 		if n > (limit-d)/10 {
-			return false
+			return 0, false
 		}
 		n = n*10 + d
 	}
-	return true
+	return n, true
 }
 
 func parseLowerHexUint(digits []byte) (uint64, bool) {
@@ -326,10 +331,8 @@ func parseLowerHexUint(digits []byte) (uint64, bool) {
 }
 
 func isResourceNumber(digits []byte) bool {
-	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
-		return false
-	}
-	return parseDecimalBounded(digits, math.MaxInt64)
+	_, ok := parseDecimalBounded(digits, math.MaxInt64)
+	return ok
 }
 
 func isCName(s []byte) bool {
@@ -380,10 +383,8 @@ func isRecordValue(text []byte) bool {
 		digits = text[1:]
 		limit = 1 << 63
 	}
-	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
-		return false
-	}
-	return parseDecimalBounded(digits, limit)
+	_, ok := parseDecimalBounded(digits, limit)
+	return ok
 }
 
 // appendRecorded appends a value formatted as the table of 18.2 says.
@@ -425,24 +426,6 @@ func formatRecorded(typ *Type, v Value) string {
 	return string(appendRecorded(buf[:0], typ, v))
 }
 
-func parseRecordedDecimal(digits []byte, limit uint64) (uint64, bool) {
-	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
-		return 0, false
-	}
-	var mag uint64
-	for _, c := range digits {
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		d := uint64(c - '0')
-		if mag > (limit-d)/10 {
-			return 0, false
-		}
-		mag = mag*10 + d
-	}
-	return mag, true
-}
-
 // parseRecordedBytes parses a recorded value word directly without allocating,
 // enforcing the exact canonical form and range of 18.2 and 18.4.
 func parseRecordedBytes(typ *Type, text []byte) (Value, bool) {
@@ -462,7 +445,7 @@ func parseRecordedBytes(typ *Type, text []byte) (Value, bool) {
 			digits = text[1:]
 			limit = uint64(1) << (w - 1)
 		}
-		mag, ok := parseRecordedDecimal(digits, limit)
+		mag, ok := parseDecimalBounded(digits, limit)
 		if !ok {
 			return Value{}, false
 		}
@@ -478,7 +461,7 @@ func parseRecordedBytes(typ *Type, text []byte) (Value, bool) {
 			return Value{}, true
 		}
 		limit := uint64(math.MaxUint64) >> (64 - typ.BitWidth())
-		mag, ok := parseRecordedDecimal(text, limit)
+		mag, ok := parseDecimalBounded(text, limit)
 		if !ok {
 			return Value{}, false
 		}
@@ -502,13 +485,9 @@ func parseRecordedBytes(typ *Type, text []byte) (Value, bool) {
 		if len(text) != wantLen || text[0] != '0' || text[1] != 'x' {
 			return Value{}, false
 		}
-		var bits uint64
-		for _, c := range text[2:] {
-			d, ok := fromLowerHex(c)
-			if !ok {
-				return Value{}, false
-			}
-			bits = bits<<4 | uint64(d)
+		bits, ok := parseLowerHexUint(text[2:])
+		if !ok {
+			return Value{}, false
 		}
 		if typ.Kind == TyF32 {
 			if uint32(bits)&0x7fffffff > 0x7f800000 {
@@ -833,11 +812,11 @@ func (rec *Record) clockNs(pos Pos) Value {
 	panic("unreachable")
 }
 
-func resourceWord(num uint64) string {
+func appendResourceWord(dst []byte, num uint64) []byte {
 	if num == 0 {
 		internalf("invalid resource number 0")
 	}
-	return "#" + strconv.FormatUint(num, 10)
+	return strconv.AppendUint(append(dst, '#'), num, 10)
 }
 
 func slotResourceNum(slot localSlot) uint64 {
@@ -893,12 +872,12 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			}
 			vi++
 		} else if p.Mode == ModeMove {
-			if !rec.matchLiteral(resourceWord(vals[vi].u)) {
+			if !rec.matchBytes(appendResourceWord(argBuf[:0], vals[vi].u)) {
 				rec.badCall(pos, x.CName)
 			}
 			vi++
 		} else if pt.Kind == TyResource {
-			if !rec.matchLiteral(resourceWord(slotResourceNum(slots[si]))) {
+			if !rec.matchBytes(appendResourceWord(argBuf[:0], slotResourceNum(slots[si]))) {
 				rec.badCall(pos, x.CName)
 			}
 			si++
@@ -933,7 +912,7 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if x.ReturnType.Kind == TyOption && x.ReturnType.Elem.Kind == TyResource {
 			if string(word) == "none" {
 				res = makeCase(x.ReturnType, 0, Value{})
-			} else if next := nextRes + 1; next <= math.MaxInt64 && bytes.Equal(word, strconv.AppendUint(append(argBuf[:0], '#'), next, 10)) {
+			} else if next := nextRes + 1; next <= math.MaxInt64 && bytes.Equal(word, appendResourceWord(argBuf[:0], next)) {
 				nextRes = next
 				res = makeCase(x.ReturnType, 1, Value{u: next})
 			} else {
