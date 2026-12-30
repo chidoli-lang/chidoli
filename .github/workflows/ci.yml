@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [command, stack, conformance, stops, tests, rest]
+        part: [command, stack, inline, conformance, stops, corpus, tests, rest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,16 +78,30 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           # The tests of ./tests that the parts "conformance" and "stops"
-          # run. The part "tests" skips exactly these, so each test runs in
-          # one of them. The one in "stops" takes more than half of the time
+          # run. The parts "corpus" and "tests" skip exactly these, so each test
+          # runs in one of them. The one in "stops" takes more than half of the time
           # of all that are not in "conformance" (#1079).
           CONFORMANCE: ^Test(Compiler|Interp)Conformance$
           STOPS: ^TestCompilerStopAgreement$
-          # The tests of the command about stack frames and inlining, about
-          # half of its time, run in the part "stack". The part "command"
-          # skips exactly these, so each test runs in one of them.
-          STACK: Frame|Inlin|Slot|Stack|ThirdAttempt
+          # The other tests of ./tests with one of these words in the name,
+          # about half of their time, run in the part "corpus". The part
+          # "tests" skips exactly these (#1266).
+          CORPUS: Corpus|CValues|Random
+          # The tests of the command with one of these words run in the part
+          # "inline"; those with one of STACK and none of INLINE in "stack".
+          # Each part has about half of their time (#1266). The part
+          # "command" skips both, so each test runs in one of the three.
+          INLINE: Inlin|Slot|ThirdAttempt
+          STACK: Frame|Stack
         run: |
+          # Runs the tests of a package whose names match $only and not $skip.
+          # go test passes when that leaves nothing, so this looks first.
+          only=. skip='^$'
+          run_part() {
+            chosen=$(grep -E "$only" <<< "$names" | grep -vE "$skip")
+            echo "$(wc -l <<< "$chosen") of $(wc -l <<< "$names") tests"
+            go test -run "$only" -skip "$skip" "$1"
+          }
           case "$PART" in
             rest)
               go vet ./...
@@ -99,23 +113,20 @@ jobs:
               # shellcheck disable=SC2086
               go test $rest
               ;;
-            command | stack)
+            command | stack | inline)
               listed=$(go test -list . ./compiler/cmd/chidoli)
               names=$(grep -E '^(Test|Fuzz|Example)[[:alnum:]_]*$' <<< "$listed")
-              if [ "$PART" = command ]; then
-                # Fails if every test is in the other part.
-                rest=$(grep -vE "^Test.*($STACK)" <<< "$names")
-                echo "$(wc -l <<< "$rest") of $(wc -l <<< "$names") tests"
-                go test -skip "^Test.*($STACK)" ./compiler/cmd/chidoli
-              else
-                # Tests that get other names run in "command". This part
-                # fails once one of the words matches no test at all.
-                for word in ${STACK//|/ }; do
-                  grep -q "^Test.*$word" <<< "$names" || { echo "No test named $word"; exit 1; }
-                done
-                echo "$(grep -cE "^Test.*($STACK)" <<< "$names") of $(wc -l <<< "$names") tests"
-                go test -run "^Test.*($STACK)" ./compiler/cmd/chidoli
-              fi
+              # Tests that get other names run in "command". These parts
+              # fail once one of the words matches no test at all.
+              for word in ${STACK//|/ } ${INLINE//|/ }; do
+                grep -q "^Test.*$word" <<< "$names" || { echo "No test named $word"; exit 1; }
+              done
+              case "$PART" in
+                command) skip="^Test.*($STACK|$INLINE)" ;;
+                stack) only="^Test.*($STACK)" skip="^Test.*($INLINE)" ;;
+                inline) only="^Test.*($INLINE)" ;;
+              esac
+              run_part ./compiler/cmd/chidoli
               ;;
             conformance | stops)
               only=$CONFORMANCE count=2
@@ -127,7 +138,19 @@ jobs:
               [ "$(wc -l <<< "$names")" -eq "$count" ] || { echo "Not $count: $names"; exit 1; }
               go test -run "$only" ./tests
               ;;
-            tests) go test -skip "$CONFORMANCE|$STOPS" ./tests ;;
+            corpus | tests)
+              listed=$(go test -list . ./tests)
+              names=$(grep -E '^(Test|Fuzz|Example)[[:alnum:]_]*$' <<< "$listed")
+              for word in ${CORPUS//|/ }; do
+                grep -q "^Test.*$word" <<< "$names" || { echo "No test named $word"; exit 1; }
+              done
+              if [ "$PART" = corpus ]; then
+                only="^Test.*($CORPUS)" skip="$CONFORMANCE|$STOPS"
+              else
+                skip="$CONFORMANCE|$STOPS|^Test.*($CORPUS)"
+              fi
+              run_part ./tests
+              ;;
             *) echo "Unknown part: $PART"; exit 1 ;;
           esac
 
