@@ -28,6 +28,10 @@ func TestUsageBeforeLexing(t *testing.T) {
 			if err := os.Symlink("loop", loop); err != nil {
 				t.Fatal(err)
 			}
+			old, hard := testFile(t, filepath.Join(dir, "old"), "old output\n", 0600), filepath.Join(dir, "hard")
+			if err := os.Link(old, hard); err != nil {
+				t.Fatal(err)
+			}
 			for _, row := range []struct {
 				name, command, diagnostic string
 				flags                     []string
@@ -35,6 +39,8 @@ func TestUsageBeforeLexing(t *testing.T) {
 				{"source-exe", "build", "distinct", []string{"-o", source}},
 				{"source-c", "build", "distinct", []string{"-o", out, "--emit-c", source}},
 				{"equal-outputs", "build", "distinct", []string{"-o", out, "--emit-c", out}},
+				{"equal-existing-outputs", "build", "distinct", []string{"-o", old, "--emit-c", hard}},
+				{"missing-exe-source-c", "build", "distinct", []string{"-o", filepath.Join(dir, "missing", "out"), "--emit-c", source}},
 				{"link-output", "build", "distinct", []string{"-o", out, "--emit-c", link, "--link", link}},
 				{"loop-output", "build", "symbolic links", []string{"-o", loop}},
 				{"directory-output", "build", "output must be a regular file", []string{"-o", dir}},
@@ -48,6 +54,7 @@ func TestUsageBeforeLexing(t *testing.T) {
 						requireFileContents(t, filepath.Join(dir, name+".chi"), contents)
 					}
 					requireFileContents(t, link, "/* link input */\n")
+					requireFileContents(t, old, "old output\n")
 					checkAbsent(t, out)
 				})
 			}
