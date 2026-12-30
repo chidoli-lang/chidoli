@@ -3064,6 +3064,10 @@ v0.5.0/28/arith_assign_i32x4_run.chi
 v0.5.0/28/arith_assign_i32x8_run.chi
 v0.5.0/28/arith_assign_u32x4_run.chi
 v0.5.0/28/arith_assign_u32x8_run.chi
+v0.5.0/28/arith_edges_i32x4_run.chi
+v0.5.0/28/arith_edges_i32x8_run.chi
+v0.5.0/28/arith_edges_u32x4_run.chi
+v0.5.0/28/arith_edges_u32x8_run.chi
 v0.5.0/28/arith_f32x4_run.chi
 v0.5.0/28/arith_f32x8_run.chi
 v0.5.0/28/arith_f64x4_run.chi
@@ -3773,6 +3777,7 @@ v0.5.0/35/start_line_no_name_run.chi
 v0.5.0/35/world_open_two_pools_paren_run.chi
 v0.5.0/36/bytes_f64_refused_run.chi
 v0.5.0/36/bytes_lanes_masks_run.chi
+v0.5.0/36/cutoff_lanes_run.chi
 v0.5.0/36/layout_arena_fit_run.chi
 v0.5.0/36/layout_arena_over_array_f64x8_r0503.chi
 v0.5.0/36/layout_arena_over_both_r0503.chi

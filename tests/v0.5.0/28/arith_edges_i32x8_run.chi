@@ -1,0 +1,157 @@
+// rule: 28.2, 6.5, 7.3
+// expect: run
+// stdout:
+// 2147483647
+// -2147483648
+// 2147483647
+// -2147483648
+// 2147483647
+// -2147483648
+// 0
+// 42
+// 2147483647
+// -2147483648
+// 2147483647
+// -2147483648
+// 2147483647
+// -2147483648
+// 0
+// 0
+// end
+fn check_add_i8(lhs: ref [8]i32, rhs: ref [8]i32, want: ref [8]i32) {
+    let a = load8(lhs, 0)
+    let b = load8(rhs, 0)
+    let s = a + b
+    var acc = a
+    acc += b
+    for k in 0..8 {
+        assert(s[k] == want[k])
+        assert(acc[k] == want[k])
+    }
+}
+
+fn check_sub_i8(lhs: ref [8]i32, rhs: ref [8]i32, want: ref [8]i32) {
+    let a = load8(lhs, 0)
+    let b = load8(rhs, 0)
+    let d = a - b
+    var acc = a
+    acc -= b
+    for k in 0..8 {
+        assert(d[k] == want[k])
+        assert(acc[k] == want[k])
+    }
+}
+
+fn main() {
+    let max_i: i32 = 2147483647
+    let min_i: i32 = -2147483648
+
+    for k in 0..8 {
+        var a1: [8]i32 = [10, -20, 30, -40, 50, -60, 70, -80]
+        var b1: [8]i32 = [1, -2, 3, -4, 5, -6, 7, -8]
+        var w1: [8]i32 = [11, -22, 33, -44, 55, -66, 77, -88]
+
+        // Sum == 2147483647 in lane k.
+        a1[k] = 1073741823
+        b1[k] = 1073741824
+        w1[k] = max_i
+        check_add_i8(a1, b1, w1)
+        check_add_i8(b1, a1, w1)
+
+        a1[k] = max_i
+        b1[k] = 0
+        w1[k] = max_i
+        check_add_i8(a1, b1, w1)
+        check_add_i8(b1, a1, w1)
+
+        // Sum == -2147483648 in lane k.
+        a1[k] = -1073741824
+        b1[k] = -1073741824
+        w1[k] = min_i
+        check_add_i8(a1, b1, w1)
+
+        a1[k] = -2147483647
+        b1[k] = -1
+        w1[k] = min_i
+        check_add_i8(a1, b1, w1)
+        check_add_i8(b1, a1, w1)
+
+        a1[k] = min_i
+        b1[k] = 0
+        w1[k] = min_i
+        check_add_i8(a1, b1, w1)
+        check_add_i8(b1, a1, w1)
+
+        a1[k] = 0
+        b1[k] = 0
+        w1[k] = 0
+        check_add_i8(a1, b1, w1)
+    }
+
+    for k in 0..8 {
+        var a2: [8]i32 = [50, -60, 70, -80, 90, -100, 110, -120]
+        var b2: [8]i32 = [5, -6, 7, -8, 9, -10, 11, -12]
+        var w2: [8]i32 = [45, -54, 63, -72, 81, -90, 99, -108]
+
+        // Difference == 2147483647 in lane k.
+        a2[k] = 1073741823
+        b2[k] = -1073741824
+        w2[k] = max_i
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = -1
+        b2[k] = min_i
+        w2[k] = max_i
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = max_i
+        b2[k] = 0
+        w2[k] = max_i
+        check_sub_i8(a2, b2, w2)
+
+        // Difference == -2147483648 in lane k.
+        a2[k] = -1073741824
+        b2[k] = 1073741824
+        w2[k] = min_i
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = -1
+        b2[k] = max_i
+        w2[k] = min_i
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = min_i
+        b2[k] = 0
+        w2[k] = min_i
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = min_i
+        b2[k] = min_i
+        w2[k] = 0
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = max_i
+        b2[k] = max_i
+        w2[k] = 0
+        check_sub_i8(a2, b2, w2)
+
+        a2[k] = 0
+        b2[k] = 0
+        w2[k] = 0
+        check_sub_i8(a2, b2, w2)
+    }
+
+    let mix_a: [8]i32 = [1073741823, -1073741824, max_i, 0, 2147483600, -2147483647, 0, 42]
+    let mix_b: [8]i32 = [1073741824, -1073741824, 0, min_i, 47, -1, 0, 0]
+    let mix_sum = load8(mix_a, 0) + load8(mix_b, 0)
+    for k in 0..8 {
+        print(mix_sum[k])
+    }
+
+    let sub_a: [8]i32 = [1073741823, -1073741824, -1, -1, max_i, min_i, min_i, 0]
+    let sub_b: [8]i32 = [-1073741824, 1073741824, min_i, max_i, 0, 0, min_i, 0]
+    let sub_res = load8(sub_a, 0) - load8(sub_b, 0)
+    for k in 0..8 {
+        print(sub_res[k])
+    }
+}

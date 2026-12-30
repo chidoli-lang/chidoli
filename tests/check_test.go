@@ -1650,3 +1650,133 @@ func TestNoallocE5018HelpPath(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckRefusedLaneOperatorsAndMutations checks rules 28.2, 28.3, 28.7 and
+// 6.4/6.20 for the six v0.5.0 lanes types (i32x4, i32x8, u32x4, u32x8, f64x4,
+// f64x8): logical operators not, and, or (E4002 at the operator) and
+// single-lane mutation via v[i] = x, v[i] += x and a mut argument (E5008 at
+// the first token of the target or argument after mut, with the 28.7 help
+// line). i32x4 v[i] = x already exists as
+// tests/v0.5.0/28/lane_assign_i32x4_e5008.chi and is omitted here.
+func TestCheckRefusedLaneOperatorsAndMutations(t *testing.T) {
+	runner := setupCLITest(t, implConfig{
+		name: "compiler", kind: implCompiler,
+		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
+	})
+
+	type laneInfo struct {
+		lanes string
+		elem  string
+		lit   string
+	}
+	types := []laneInfo{
+		{lanes: "i32x4", elem: "i32", lit: "1"},
+		{lanes: "i32x8", elem: "i32", lit: "1"},
+		{lanes: "u32x4", elem: "u32", lit: "1"},
+		{lanes: "u32x8", elem: "u32", lit: "1"},
+		{lanes: "f64x4", elem: "f64", lit: "1.0"},
+		{lanes: "f64x8", elem: "f64", lit: "1.0"},
+	}
+
+	type tableCase struct {
+		name     string
+		src      string
+		code     string
+		line     int
+		col      int
+		wantHelp bool
+	}
+	var cases []tableCase
+	for _, ty := range types {
+		cases = append(cases,
+			tableCase{
+				name: ty.lanes + "/not_e4002",
+				src: "// rule: 28.2, 6.4\n" +
+					"fn main() {\n" +
+					"    let v: " + ty.lanes + " = zeroed()\n" +
+					"    let r = not v\n" +
+					"}\n",
+				code: "E4002", line: 4, col: 13, wantHelp: false,
+			},
+			tableCase{
+				name: ty.lanes + "/and_e4002",
+				src: "// rule: 28.2, 6.4\n" +
+					"fn main() {\n" +
+					"    let v: " + ty.lanes + " = zeroed()\n" +
+					"    let r = v and v\n" +
+					"}\n",
+				code: "E4002", line: 4, col: 15, wantHelp: false,
+			},
+			tableCase{
+				name: ty.lanes + "/or_e4002",
+				src: "// rule: 28.2, 6.4\n" +
+					"fn main() {\n" +
+					"    let v: " + ty.lanes + " = zeroed()\n" +
+					"    let r = v or v\n" +
+					"}\n",
+				code: "E4002", line: 4, col: 15, wantHelp: false,
+			},
+		)
+		if ty.lanes != "i32x4" {
+			cases = append(cases, tableCase{
+				name: ty.lanes + "/lane_assign_e5008",
+				src: "// rule: 28.3\n" +
+					"fn main() {\n" +
+					"    var v: " + ty.lanes + " = zeroed()\n" +
+					"    v[1] = " + ty.lit + "\n" +
+					"}\n",
+				code: "E5008", line: 4, col: 5, wantHelp: true,
+			})
+		}
+		cases = append(cases,
+			tableCase{
+				name: ty.lanes + "/lane_add_assign_e5008",
+				src: "// rule: 28.3\n" +
+					"fn main() {\n" +
+					"    var v: " + ty.lanes + " = zeroed()\n" +
+					"    v[1] += " + ty.lit + "\n" +
+					"}\n",
+				code: "E5008", line: 4, col: 5, wantHelp: true,
+			},
+			tableCase{
+				name: ty.lanes + "/lane_mut_arg_e5008",
+				src: "// rule: 28.3, 6.20\n" +
+					"fn bump(x: mut " + ty.elem + ") {\n" +
+					"    x += " + ty.lit + "\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    var v: " + ty.lanes + " = zeroed()\n" +
+					"    bump(mut v[1])\n" +
+					"}\n",
+				code: "E5008", line: 8, col: 14, wantHelp: true,
+			},
+		)
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
+
+			fmtRes := runner.execCmd(dir, runner.bin, "fmt", "--check", "a.chi")
+			if err := runner.checkExecOK(fmtRes, 0, "fmt --check", nil); err != nil {
+				t.Fatal(err)
+			}
+
+			checkRes := runner.execCmd(dir, runner.bin, "check", "a.chi")
+			if err := runner.checkExecOK(checkRes, 1, "check", nil); err != nil {
+				t.Fatal(err)
+			}
+			if checkRes.stdout != "" {
+				t.Fatal(formatFailure("check: expected empty stdout", checkRes, nil))
+			}
+
+			wantPrefix := fmt.Sprintf("error[%s] a.chi:%d:%d:", tc.code, tc.line, tc.col)
+			if err := checkCompileErrorDiagnostic(checkRes.stderr, wantPrefix, tc.wantHelp); err != nil {
+				t.Fatal(formatFailure(err.Error(), checkRes, nil))
+			}
+		})
+	}
+}
