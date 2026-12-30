@@ -3039,6 +3039,9 @@ v0.5.0/28/add_assign_high_lane3_u32x8_r0101.chi
 v0.5.0/28/add_assign_high_lane5_i32x8_r0101.chi
 v0.5.0/28/add_assign_high_lane5_u32x8_r0101.chi
 v0.5.0/28/add_assign_high_lane7_u32x8_r0101.chi
+v0.5.0/28/add_assign_low_lane3_i32x4_r0101.chi
+v0.5.0/28/add_assign_low_lane3_i32x8_r0101.chi
+v0.5.0/28/add_assign_low_lane7_i32x8_r0101.chi
 v0.5.0/28/add_high_lane0_i32x4_r0101.chi
 v0.5.0/28/add_high_lane0_i32x8_r0101.chi
 v0.5.0/28/add_high_lane0_u32x4_r0101.chi
@@ -3182,6 +3185,9 @@ v0.5.0/28/load4_store4_column_run.chi
 v0.5.0/28/load4_store4_f64_run.chi
 v0.5.0/28/load4_store4_i32_run.chi
 v0.5.0/28/load4_store4_list_run.chi
+v0.5.0/28/load4_store4_rows_f64_run.chi
+v0.5.0/28/load4_store4_rows_i32_run.chi
+v0.5.0/28/load4_store4_rows_u32_run.chi
 v0.5.0/28/load4_store4_slice_run.chi
 v0.5.0/28/load4_store4_sources_run.chi
 v0.5.0/28/load4_store4_u32_run.chi
@@ -3206,6 +3212,9 @@ v0.5.0/28/load8_store8_column_run.chi
 v0.5.0/28/load8_store8_f64_run.chi
 v0.5.0/28/load8_store8_i32_run.chi
 v0.5.0/28/load8_store8_list_run.chi
+v0.5.0/28/load8_store8_rows_f64_run.chi
+v0.5.0/28/load8_store8_rows_i32_run.chi
+v0.5.0/28/load8_store8_rows_u32_run.chi
 v0.5.0/28/load8_store8_slice_run.chi
 v0.5.0/28/load8_store8_sources_run.chi
 v0.5.0/28/load8_store8_u32_run.chi
@@ -3218,10 +3227,14 @@ v0.5.0/28/mask_ops_boolx4_run.chi
 v0.5.0/28/mask_ops_boolx8_run.chi
 v0.5.0/28/mask_reduce_boolx4_run.chi
 v0.5.0/28/mask_reduce_boolx8_run.chi
+v0.5.0/28/neg_high_lane0_i32x4_r0101.chi
+v0.5.0/28/neg_high_lane0_i32x8_r0101.chi
 v0.5.0/28/neg_high_lane3_i32x4_r0101.chi
 v0.5.0/28/neg_high_lane3_i32x8_r0101.chi
+v0.5.0/28/neg_high_lane4_i32x8_r0101.chi
 v0.5.0/28/neg_high_lane7_i32x8_r0101.chi
 v0.5.0/28/no_fma_lanes_run.chi
+v0.5.0/28/op_assign_place_once_run.chi
 v0.5.0/28/params_modes_f32x4_run.chi
 v0.5.0/28/params_modes_f32x8_run.chi
 v0.5.0/28/precision_f32x4_run.chi
@@ -3312,6 +3325,8 @@ v0.5.0/28/store8_pool_spare_cap_r0201.chi
 v0.5.0/28/store8_short_slice_r0201.chi
 v0.5.0/28/store8_u64_max_r0201.chi
 v0.5.0/28/store8_u64_wrap_r0201.chi
+v0.5.0/28/sub_assign_high_lane0_i32x4_r0101.chi
+v0.5.0/28/sub_assign_high_lane4_i32x8_r0101.chi
 v0.5.0/28/sub_assign_low_lane1_i32x4_r0101.chi
 v0.5.0/28/sub_assign_low_lane1_i32x8_r0101.chi
 v0.5.0/28/sub_assign_low_lane1_u32x4_r0101.chi
@@ -3755,8 +3770,10 @@ v0.5.0/35/name_accepted_run.chi
 v0.5.0/35/params_127_run.chi
 v0.5.0/35/start_line_no_name_run.chi
 v0.5.0/35/world_open_two_pools_paren_run.chi
+v0.5.0/36/bytes_f64_refused_run.chi
 v0.5.0/36/bytes_lanes_masks_run.chi
 v0.5.0/36/layout_arena_fit_run.chi
+v0.5.0/36/layout_arena_over_array_f64x8_r0503.chi
 v0.5.0/36/layout_arena_over_both_r0503.chi
 v0.5.0/36/layout_arena_over_cell_r0503.chi
 v0.5.0/36/layout_arena_over_f64x4_r0503.chi
@@ -3764,6 +3781,8 @@ v0.5.0/36/layout_arena_over_f64x8_r0503.chi
 v0.5.0/36/layout_arena_over_i32x4_r0503.chi
 v0.5.0/36/layout_arena_over_i32x8_r0503.chi
 v0.5.0/36/layout_arena_over_mark_r0503.chi
+v0.5.0/36/layout_arena_over_option_boolx4_r0503.chi
+v0.5.0/36/layout_arena_over_option_f64x4_r0503.chi
 v0.5.0/36/layout_arena_over_u32x4_r0503.chi
 v0.5.0/36/layout_arena_over_u32x8_r0503.chi
 v0.5.0/36/load4_stops_before_overflow_r0201.chi

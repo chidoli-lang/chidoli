@@ -1,7 +1,7 @@
 // rule: 36.1, 34.4, 34.5, 34.6
 // expect: run
 // caught: stop R0101 line 21 column 23
-// caught: stop R0101 line 29 column 36
+// caught: stop R0101 line 31 column 36
 // stdout:
 // 2
 // 3
@@ -24,6 +24,8 @@ fn copy_single(ys: mut []i32, xs: ref []i32) -> i64 {
     return 0
 }
 
+// A caught stop puts mut places back (34.5), so this shows the values after
+// it, not that nothing was written before it.
 fn copy_lanes(ys: mut []i32, xs: ref []i32) -> i64 {
     let one: i32x4 = filled(1)
     store4(mut ys, 0, load4(xs, 0) + one)

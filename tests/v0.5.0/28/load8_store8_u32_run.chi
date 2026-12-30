@@ -2,7 +2,15 @@
 // expect: run
 // stdout:
 // 10
+// 20
+// 30
 // 25
+// 35
+// 45
+// 55
+// 65
+// 75
+// 85
 // 95
 // 120
 // 10
@@ -28,10 +36,9 @@ fn main() {
     var arr: [12]u32 = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
     let v_arr = load8(arr, 1) + delta
     store8(mut arr, 3, v_arr)
-    print(arr[0])
-    print(arr[3])
-    print(arr[10])
-    print(arr[11])
+    for i in 0..12 {
+        print(arr[i])
+    }
 
     arena mem(4096) {
         var sl: []u32 = alloc_zeroed(mut mem, 12)

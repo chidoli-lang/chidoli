@@ -1,7 +1,7 @@
 // rule: 36.1, 28.2, 34.4, 34.5
 // expect: run
-// caught: stop R0101 line 18 column 7
-// caught: stop R0101 line 23 column 7
+// caught: stop R0101 line 20 column 7
+// caught: stop R0101 line 25 column 7
 // stdout:
 // 101
 // 10
@@ -14,6 +14,8 @@
 // 7
 // 8
 // end
+// A caught stop puts mut places back (34.5), so this shows the values after
+// it, not that nothing was written before it.
 fn bump_i32(v: mut i32x4, d: i32x4) -> i64 {
     v += d
     return 0
