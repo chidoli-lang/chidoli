@@ -134,14 +134,16 @@ Pass rules:
   1. `fn work(a: f64x8, k: f64x8) -> f64x8` begins with `var x: f64x8 = a`,
      repeats `x = select(x < k, x * k, x + k)` and returns `x`. `main` passes
      `filled(1.5)` and `filled(1.25)` and prints one lane.
-  2. `fn h0(k: i64) -> i64` returns `k`, each next function returns
-     `h0(k) + h0(k + 1)` of the one before it, and `main` prints `h3(1)`.
+  2. `fn h0(k: i64) -> i64` returns `k`, `h1` returns `h0(k) + h0(k + 1)`,
+     `h2` returns `h1(k) + h1(k + 1)`, and so on. The table counts `h1` to
+     the last one, and `main` prints `h3(1)`.
   3. `fn work(ps: mut soa []P)`, where `P` has the `f32` fields `x` and `y`,
      repeats the loop `for i in 0..ps.len { ps[i].x += ps[i].y }`. `main`
      passes a `soa [8]P` of zeros.
   4. `fn work(xs: mut []i32)` repeats a loop `for i in 0..xs.len / 8` that
-     loads an `i32x8` at `i * 8`, adds `filled(1)` and stores it there.
-     `main` passes a `[16]i32` of zeros.
+     has the statements `let v: i32x8 = load8(xs, i * 8)` and
+     `store8(mut xs, i * 8, v + one)`, where `one` is `filled(1)`. `main`
+     passes a `[16]i32` of zeros.
 
   | Shape | Build | Slowest pass of Clang, and its share |
   | --- | --- | --- |
@@ -152,10 +154,11 @@ Pass rules:
   | 3 | 125 loops: 0.29 s, 250: 0.82 s, 500: 4.8 s | `ConstraintEliminationPass`, 3.6 of 5.3 s |
   | 4 | 125 loops: 0.26 s, 250: 0.84 s, 500: 5.2 s | `ConstraintEliminationPass`, 3.6 of 5.5 s |
 
-  The shares are of the largest size, from one run of Clang with
-  `-ftime-report` on four files at once, so they are slower than the builds.
-  With the 500 loops of shape 4 in four functions, 125 in each, the build
-  takes 0.88 s.
+  The builds are processor time. The shares are elapsed time, of the largest
+  size, from one run of Clang with `-ftime-report` while the other three
+  files were compiled too; compare them only with each other.
+  With the 500 loops of shape 4 in four functions, 125 in each, which `main`
+  calls in turn with the same array, the build takes 0.88 s.
 - **Many instances of generic functions.** The ceiling of 12.6 on time and
   memory leaves out the C compiler. In this program `f0` returns 1, each of
   `f1` to `f13` adds the results of two calls of the function before it, with

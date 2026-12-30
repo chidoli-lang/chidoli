@@ -63,11 +63,11 @@ behavior on the C side, argument evaluation order is fixed with temporaries,
 and tests confirm that integer arithmetic, bounds, aliasing and alignment
 behave as the language specifies. LLVM IR is considered only when needed (D11).
 
-Integer arithmetic is emitted with Clang's checked builtins such as
+Checked `+`, `-` and `*` of integers use Clang's builtins such as
 `__builtin_add_overflow`. Emitting a plain `a + b` and checking afterwards
-lets the optimizer delete the check. Integer lanes are added as unsigned
-numbers, which wrap, and checked before the result is used (28.6). Clang always gets
-`-fwrapv -fno-strict-aliasing`. The conformance suite also runs with the
+lets the optimizer delete the check. `+` on integer lanes adds unsigned
+numbers, which wrap, and stops on overflow before the result is used (28.6).
+Clang always gets `-fwrapv -fno-strict-aliasing`. The conformance suite also runs with the
 undefined behavior sanitizer (UBSan).
 
 Because the compiler is written by agents, three extra checks are added:
