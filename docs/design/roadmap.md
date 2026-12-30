@@ -66,7 +66,7 @@ behave as the language specifies. LLVM IR is considered only when needed (D11).
 Integer arithmetic is emitted with Clang's checked builtins such as
 `__builtin_add_overflow`. Emitting a plain `a + b` and checking afterwards
 lets the optimizer delete the check. Integer lanes are added as unsigned
-numbers, which wrap, so a check may follow (28.6). Clang always gets
+numbers, which wrap, and checked before the result is used (28.6). Clang always gets
 `-fwrapv -fno-strict-aliasing`. The conformance suite also runs with the
 undefined behavior sanitizer (UBSan).
 

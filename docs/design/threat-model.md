@@ -48,8 +48,9 @@ assuming that everything in 1.2 is correct:
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
-  is out of bounds. Types alone make some of these checks needless, and the compiler
-  leaves out others only where 30.2 proves they never fail. The results of wrapping, checked and saturating built-ins
+  is out of bounds. Lanes are checked together, before any is used or
+  written (28.2, 28.4). The compiler leaves out a check only where types or 30.2
+  prove it never fails. The results of wrapping, checked and saturating built-ins
   (section 10) and of floating-point division (14.1) are defined; of these only
   `wrapping_shl` stops, for a shift not less than the bit width (R0103).
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
