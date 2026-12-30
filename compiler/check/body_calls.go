@@ -98,20 +98,24 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	opening := userFunction && c.opening(fn)
+	unknownOpening := userFunction && c.unknownOpening(fn)
 	if opening {
 		c.error(n.Callee.Position, "E4038", "only C can open a world", "Write the literal in a `let` or `var` in the program: this function is for C.")
-	} else if statement && !noResult {
+	} else if statement && !noResult && !unknownOpening {
 		arity := int(b.Arity)
 		if userFunction {
 			arity = len(fn.Params)
 		} else if conversion != nil {
 			arity = 1
 		}
-		help := ""
 		if len(n.Args) == arity && !c.stmt.inDefer && !b.NeedsResultType() {
-			help = c.bindResultHelp(n.Callee.File)
+			locals := c.diagnosticLocals()
+			c.errorWithLazyHelp(n.Callee.Position, "E4017", "call result cannot be discarded", func() string {
+				return c.bindResultHelp(n.Callee.File, locals)
+			})
+		} else {
+			c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "")
 		}
-		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", help)
 		return invalid()
 	}
 	if !statement && noResult {
@@ -440,9 +444,6 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 				return invalid()
 			}
 			want = c.registerBodyComposite(c.sliceType(v.typ))
-			if c.genericBody() {
-				c.function.body.noteLayout(want)
-			}
 		}
 		v = c.checkCopy(n.Args[2].Value, v, elem)
 		valid = valid && v.known()

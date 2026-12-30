@@ -235,3 +235,71 @@ func TestExportTypes(t *testing.T) {
 	frontCase(t, head+") {}", "", "")
 	frontCase(t, head+", ^last: i64) {}", "E9001", "")
 }
+
+// 17.2 and 35.3. The bad struct hides the result type of the export.
+func TestUnknownExportWorld(t *testing.T) {
+	const bad = "struct Bad {\n    x: Missing\n    items: Pool[i64]\n}\n\n" + gameStart
+	const opener = "export \"open_bad\" fn open(a: mut Arena%s) -> Bad {}\n"
+	for _, tc := range []struct{ name, params, caller string }{
+		{"let", "", "    let w = open(mut a)\n"},
+		{"statement", "", "    open(mut a)\n"},
+		{"two blocks", ", b: mut Arena", ""},
+		{"one block", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := bad + fmt.Sprintf(opener, tc.params)
+			if tc.caller != "" {
+				src += "fn use(a: mut Arena) {\n" + tc.caller + "}\n"
+			}
+			checkDiagnostics(t, src, "E3001@2:8")
+		})
+	}
+}
+
+// 17.2 and 35.3. The literal may be the world that the function opens.
+func TestUnknownExportWorldLiteral(t *testing.T) {
+	const src = "struct Bad {\n    x: Missing\n    items: Pool[i64]\n}\n\nstruct Good {\n    items: Pool[i64]\n}\n\n" + gameStart
+	const open = `export "open_bad" fn open(a: mut Arena) -> Bad {
+    return Good{items: alloc_pool(mut a, 3)}
+}
+`
+	checkDiagnostics(t, src+open, "E3001@2:8")
+	noBlock := strings.Replace(open, "a: mut Arena", "", 1) // then a is not defined either
+	checkDiagnostics(t, src+noBlock, "E3001@2:8 E3001@12:39")
+}
+
+// 7.4, 13.3 and 17.2. Without a block the export opens no world, so its
+// result is discarded whatever its type is, and arguments are not checked.
+func TestUnknownExportResultDiscarded(t *testing.T) {
+	const id = "type Id = distinct Missing\n"
+	const number = "struct i64 {\n    x: i32\n}\n"
+	for _, tc := range []struct{ name, head, result, call, want string }{
+		{"distinct", id, "Id", "f(1)", "E3001@1:20 E4017@%d:5"},
+		{"doubtful name", number, "i64", "f(1)", "E3002@1:8 E4017@%d:5"},
+		{"defer", id, "Id", "defer f(1)", "E3001@1:20 E4017@%d:11"},
+		{"argument", id, "Id", "f(true + 1)", "E3001@1:20 E4017@%d:5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.head + gameStart + "export \"f\" fn f(x: i32) -> " + tc.result + " {}\nfn use() {\n    "
+			line := strings.Count(src, "\n") + 1
+			checkDiagnostics(t, src+tc.call+"\n}\n", fmt.Sprintf(tc.want, line))
+		})
+	}
+}
+
+func TestExportGenericWorldResultHelp(t *testing.T) {
+	const world = "struct World[T] {\n    shots: Pool[T]\n}\n\n"
+	frontCase(t, world+gameStart+`export "open_world" fn open(a: mut Arena) -> ^World[i64] {}`,
+		"E4020", "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter.")
+}
+
+func TestExportInvalidBorrowDoesNotGetBoolHelp(t *testing.T) {
+	for _, typ := range []string{"mut ^[]Handle[Shot]", "ref ^Option[i64]"} {
+		src := gameTypes + gameStart + `export "take_value" fn take(x: ` + typ + ") {}"
+		frontCase(t, src, "E4020", "")
+		_, ds := analyzeAll(parse(t, strings.Replace(src, "^", "", 1)))
+		if strings.Contains(ds.Help, "a byte that is no `bool`") {
+			t.Errorf("%s: unexpected bool help %q", typ, ds.Help)
+		}
+	}
+}
