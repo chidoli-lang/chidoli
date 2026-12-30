@@ -440,7 +440,7 @@ func TestRecordValidation(t *testing.T) {
 		testFile(t, "r", strings.Replace(header(src), "v0.5.0", "v0.4.0", 1), 0600)
 		var stderr bytes.Buffer
 		if code := run([]string{"run", "--replay", "r", "p.chi"}, &stderr); code != 2 || stderr.String() != "usage error: invalid Chidoli record\n" {
-			t.Fatalf("replay of v0.2.0 record: exit %d: %s", code, &stderr)
+			t.Fatalf("replay of v0.4.0 record: exit %d: %s", code, &stderr)
 		}
 	})
 	h := header("")
