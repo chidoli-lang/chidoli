@@ -130,10 +130,25 @@ static inline int32_t check_slice_i64(const int64_t *p, int64_t len) {
 static inline int is_valid_utf8(const uint8_t *p, int64_t n) {
     int64_t i = 0;
     while (i < n) {
-        uint8_t b0 = p[i];
-        if (b0 <= 0x7Fu) {
+        if (i <= n - 8) {
+            uint64_t word;
+            memcpy(&word, p + i, sizeof(word));
+            uint64_t high = word & UINT64_C(0x8080808080808080);
+            if (high == 0) {
+                i += 8;
+                continue;
+            }
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            i += __builtin_clzll(high) / 8;
+#else
+            i += __builtin_ctzll(high) / 8;
+#endif
+        } else if (p[i] <= 0x7Fu) {
             i += 1;
-        } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
+            continue;
+        }
+        uint8_t b0 = p[i];
+        if (b0 >= 0xC2u && b0 <= 0xDFu) {
             if (i + 1 >= n) return 0;
             uint8_t b1 = p[i + 1];
             if ((b1 & 0xC0u) != 0x80u) return 0;

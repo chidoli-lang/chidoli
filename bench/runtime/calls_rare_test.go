@@ -189,6 +189,14 @@ func TestCallsRareRefusalsAndCodes(t *testing.T) {
 #include <stdlib.h>
 #include <string.h>
 
+static int64_t expect_text_hash(const uint8_t *p, int64_t n, int64_t salt) {
+    uint64_t h = (uint64_t)salt;
+    for (int64_t i = 0; i < n; i++) {
+        h = (h + (uint64_t)p[i]) * 6364136223846793005ULL;
+    }
+    return (int64_t)(h + (uint64_t)n);
+}
+
 int main(void) {
     void *work = malloc(4096);
     void *block = malloc(4096);
@@ -275,6 +283,82 @@ int main(void) {
     if (calls_rare_text(overlap_buf, 16, 0, (int64_t *)overlap_buf) != -6) return 49;
     if (calls_rare_text(NULL, 0, 42, &out) != 0 || out != 42) return 50;
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 7, &out) != 0) return 51;
+
+    /* UTF-8 8-byte ASCII steps: heap-sized texts of every length 1..17 (valid
+       and with a bad last byte, so ASan checks exact bounds), each byte lane
+       of an 8-byte word, and multi-byte characters across an 8-byte border. */
+    for (int64_t len = 1; len <= 17; len++) {
+        uint8_t *buf = malloc((size_t)len);
+        if (!buf) return 2;
+        for (int64_t k = 0; k < len; k++) {
+            buf[k] = (k == len - 1) ? 0x7Fu : (uint8_t)('a' + (k % 26));
+        }
+        if (calls_rare_text(buf, len, len, &out) != 0 || out != expect_text_hash(buf, len, len)) {
+            free(buf);
+            return 92;
+        }
+        buf[len - 1] = 0x80u;
+        if (calls_rare_text(buf, len, 0, &out) != -5) {
+            free(buf);
+            return 93;
+        }
+        buf[len - 1] = 0xC3u;
+        if (calls_rare_text(buf, len, 0, &out) != -5) {
+            free(buf);
+            return 103;
+        }
+        free(buf);
+    }
+
+    for (int pos = 0; pos < 8; pos++) {
+        uint8_t lane_bad[8];
+        memset(lane_bad, 'a', sizeof(lane_bad));
+        lane_bad[pos] = 0x80u;
+        if (calls_rare_text(lane_bad, 8, 0, &out) != -5) return 94;
+
+        uint8_t lane_ok[9];
+        memset(lane_ok, 'a', sizeof(lane_ok));
+        lane_ok[pos] = 0xC3u;
+        lane_ok[pos + 1] = 0xA9u;
+        if (calls_rare_text(lane_ok, 9, pos, &out) != 0 || out != expect_text_hash(lane_ok, 9, pos)) return 104;
+    }
+
+    const uint8_t cross_ok_2[] = "1234567\xc3\xa9" "123456789";
+    const uint8_t cross_ok_3a[] = "123456\xe2\x82\xac" "123456789";
+    const uint8_t cross_ok_3b[] = "1234567\xe2\x82\xac" "123456789";
+    const uint8_t cross_ok_4a[] = "12345\xf0\x9f\x98\x80" "123456789";
+    const uint8_t cross_ok_4b[] = "123456\xf0\x9f\x98\x80" "123456789";
+    const uint8_t cross_ok_4c[] = "1234567\xf0\x9f\x98\x80" "123456789";
+    int64_t n2 = (int64_t)(sizeof(cross_ok_2) - 1);
+    int64_t n3a = (int64_t)(sizeof(cross_ok_3a) - 1);
+    int64_t n3b = (int64_t)(sizeof(cross_ok_3b) - 1);
+    int64_t n4a = (int64_t)(sizeof(cross_ok_4a) - 1);
+    int64_t n4b = (int64_t)(sizeof(cross_ok_4b) - 1);
+    int64_t n4c = (int64_t)(sizeof(cross_ok_4c) - 1);
+    if (calls_rare_text(cross_ok_2, n2, 3, &out) != 0 || out != expect_text_hash(cross_ok_2, n2, 3)) return 95;
+    if (calls_rare_text(cross_ok_3a, n3a, 3, &out) != 0 || out != expect_text_hash(cross_ok_3a, n3a, 3)) return 96;
+    if (calls_rare_text(cross_ok_3b, n3b, 3, &out) != 0 || out != expect_text_hash(cross_ok_3b, n3b, 3)) return 97;
+    if (calls_rare_text(cross_ok_4a, n4a, 3, &out) != 0 || out != expect_text_hash(cross_ok_4a, n4a, 3)) return 98;
+    if (calls_rare_text(cross_ok_4b, n4b, 3, &out) != 0 || out != expect_text_hash(cross_ok_4b, n4b, 3)) return 99;
+    if (calls_rare_text(cross_ok_4c, n4c, 3, &out) != 0 || out != expect_text_hash(cross_ok_4c, n4c, 3)) return 100;
+
+    const uint8_t cross_bad_cont[] = "1234567\xc3" "a12345678";
+    const uint8_t tail_bad_trunc[] = "1234567812345678\xe2\x82";
+    const uint8_t resumed_group_bad[] = "caf\xc3\xa9" "123123456781234567\xc3";
+    if (calls_rare_text(cross_bad_cont, (int64_t)(sizeof(cross_bad_cont) - 1), 0, &out) != -5) return 102;
+    if (calls_rare_text(tail_bad_trunc, (int64_t)(sizeof(tail_bad_trunc) - 1), 0, &out) != -5) return 105;
+    if (calls_rare_text(resumed_group_bad, (int64_t)(sizeof(resumed_group_bad) - 1), 0, &out) != -5) return 107;
+
+    /* The decoder: first bytes EF and F1, a first byte C1, a bad third byte
+       after E1, and a 4-byte character cut at the end of its array. */
+    const uint8_t ok_ef_f1[7] = {0xEFu, 0xBFu, 0xBFu, 0xF1u, 0x80u, 0x80u, 0x80u};
+    const uint8_t bad_c1[2] = {0xC1u, 0xBFu};
+    const uint8_t bad_e1[3] = {0xE1u, 0x80u, 0x41u};
+    const uint8_t cut_f0[3] = {0xF0u, 0x9Fu, 0x98u};
+    if (calls_rare_text(ok_ef_f1, 7, 3, &out) != 0 || out != expect_text_hash(ok_ef_f1, 7, 3)) return 108;
+    if (calls_rare_text(bad_c1, 2, 0, &out) != -5) return 109;
+    if (calls_rare_text(bad_e1, 3, 0, &out) != -5) return 110;
+    if (calls_rare_text(cut_f0, 3, 0, &out) != -5) return 111;
 
     /* 5. calls_rare_wide checks: -4, -3, -6, and valid call (>6 words). */
     int64_t *a = malloc(8 * sizeof(int64_t));
