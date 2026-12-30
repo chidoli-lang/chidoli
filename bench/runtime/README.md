@@ -31,7 +31,24 @@ v0.4.0 calls from C into a library (`chidoli build --library`): a shared C host
 holds two worlds (each with a 32-element pool and handles that C never sees) and
 calls exported functions in turn (6 calls per step: `mut` world and numbers, `ref`
 world with result, 8-element `ref` and `mut` slices, and `mut` numbers). It does
-not measure a call that stops, opening a world, or two threads.
+not measure a call that stops, opening a world, or two threads. `calls_rare`
+complements `calls` by timing five rarer FFI paths in every step of a shared C
+host (`calls_rare_host.c`): (1) `ref str` arguments of 39–43 bytes with
+non-ASCII UTF-8 letters (64 calls/step), (2) an 8-word parameter list (>6 words:
+two slices and four `i64`s, 256 calls/step), (3) refused calls with misaligned/null
+pointers (`-3`) and overlapping slices (`-6`, 256 pairs/step), (4) a call that
+stops with `R0201` (writing its stop line to standard error and closing its `mut`
+world) followed by a refused call (`-7`) on the closed world (1 pair/step), and
+(5) closing and reopening the world in the same block (256 calls/step plus a
+verification peek). The per-step repetition counts (64, 256, 256, 1, 256)
+balance the five paths: none takes more than about a quarter of Chidoli's step time. In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
+null/alignment (`-3`) and slice-overlap (`-6`) guards needed to avoid undefined
+behavior and return the same refusal codes, and kind 4 keeps only the index check
+(`201` closing `head->open`) and open-flag check (`-7`) without writing to
+standard error, using `_setjmp`, taking the atomic busy flag, validating UTF-8,
+or checking work-block overlaps and full world headers; the ratio against
+unchecked C therefore measures the cost of the full FFI safety boundary and stop
+reporting while keeping identical host control flow and checksums.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -52,6 +69,7 @@ not measure a call that stops, opening a world, or two threads.
 | `bytes` | Ten passes of `append_bytes` and `read_bytes` over 10,000 records (36 serialized bytes, 40 in memory) | 100,000 | 1.05x | 1.50x |
 | `attempts` | Steps on a pool (64), a list (128) and a slice (32), each in an `attempt`, 1 in 8 discarded | 2,400 | 1.05x | 1.50x |
 | `calls` | C host calling exported library functions across two worlds (32-element pools with hidden handles), mixing `mut`/`ref` worlds, 8-element `ref`/`mut` slices, and `mut` numbers (does not measure stops, opening a world, or two threads) | 32,000 | 1.05x | 1.50x |
+| `calls_rare` | C host exercising rarer FFI paths each step: `ref str` with non-ASCII UTF-8, >6-word parameters (slices + numbers), refused calls (`-3`, `-6`), stop (`R0201`) closing a world + closed-world refusal (`-7`), and reopening a world in the same block | 32 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -75,11 +93,11 @@ version is built at four shifts (+0, +16, +32, +48 bytes) via a `-include`
 assembly pad (directly for C, via a `CC` wrapper for `chidoli build`). The
 symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
-fails (exit `2`). For `calls`, both the host object (`calls_host.c`, `bench_main`)
-and the library object (`calls_step`) get separate pads and both are checked. On ELF, the first function after the pad is checked instead
-(GCC aligns loops itself so they keep the same place); for the library object, `calls_step` as well,
+fails (exit `2`). For `calls` and `calls_rare`, both the host object (`calls_host.c` / `calls_rare_host.c`, `bench_main`)
+and the library object (`calls_step` / `calls_rare_wide`) get separate pads and both are checked. On ELF, the first function after the pad is checked instead
+(GCC aligns loops itself so they keep the same place); for the library object, `calls_step` or `calls_rare_wide` as well,
 so `calls` cannot be measured with GCC on ELF: in the C of `calls.chi` GCC leaves
-`calls_step` at two places instead of four, and the run ends with exit `2`. In `attempts`
+`calls_step` at two places instead of four, and the run ends with exit `2`; `calls_rare` has not been tried there yet. In `attempts`
 Chidoli may align the two functions of an attempt to 64 bytes itself, which keeps its code at one
 place in all four builds. If the places are not different there, each build must have the pad of its
 own size and both functions must be aligned (exit `2` otherwise); the C versions always need four
