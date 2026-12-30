@@ -37,6 +37,7 @@ func TestUsageBeforeLexing(t *testing.T) {
 				{"equal-outputs", "build", "distinct", []string{"-o", out, "--emit-c", out}},
 				{"link-output", "build", "distinct", []string{"-o", out, "--emit-c", link, "--link", link}},
 				{"loop-output", "build", "symbolic links", []string{"-o", loop}},
+				{"directory-output", "build", "output must be a regular file", []string{"-o", dir}},
 				{"source-record", "run", "distinct", []string{"--record", source}},
 				{"link-record", "run", "distinct", []string{"--record", link, "--link", link}},
 				{"loop-record", "run", "usage error:", []string{"--record", loop}},
