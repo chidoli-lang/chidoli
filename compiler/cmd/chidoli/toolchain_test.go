@@ -31,8 +31,7 @@ func TestResultInventory(t *testing.T) {
 			if err := os.Symlink(target, filepath.Join(tree, "link.h")); err != nil {
 				t.Fatal(err)
 			}
-			roots := toolchainRoots{trees: []string{tree}, absent: []string{"clang.cfg"}}
-			roots.addShim(filepath.Join(sdks, "MacOSX.sdk"), temp)
+			roots := toolchainRoots{files: []string{sdks}, trees: []string{tree}, absent: []string{"clang.cfg"}, database: db}
 			owner := func(uid uint32) bool { return uid == uint32(os.Geteuid()) }
 			inventory = func(h hash.Hash, _ string, cutoff time.Time) bool {
 				return toolchain(h, roots, owner, cutoff)
@@ -133,6 +132,123 @@ func TestResultInventoryRecord(t *testing.T) {
 	}
 }
 
+// Rule 12.9. The shim can use SDK files outside the selected developer
+// directory. Exercise both installations without depending on host versions.
+func TestResultAppleSDKInventory(t *testing.T) {
+	dir := t.TempDir()
+	xcode, clt := filepath.Join(dir, "Xcode", "SDKs"), filepath.Join(dir, "CLT", "SDKs")
+	sdkFiles := []string{"usr/include/stdio.h", "usr/lib/system/libc.tbd",
+		"usr/lib/libSystem.tbd", "usr/lib/libm.tbd", "SDKSettings.json", "SDKSettings.plist"}
+	makeSDK := func(dir, name string) string {
+		sdk := filepath.Join(dir, name)
+		for _, path := range sdkFiles {
+			file := filepath.Join(sdk, path)
+			makeResultsTestDir(t, filepath.Dir(file))
+			testFile(t, file, path, 0600)
+		}
+		return sdk
+	}
+	digest := func(want bool) []byte {
+		t.Helper()
+		var roots toolchainRoots
+		h := sha256.New()
+		ok := roots.addShimSDKs(xcode, clt) &&
+			toolchain(h, roots, func(uid uint32) bool { return uid == uint32(os.Geteuid()) }, time.Now().Add(time.Hour))
+		if ok != want {
+			t.Fatalf("SDK inventory usable = %v, want %v", ok, want)
+		}
+		return h.Sum(nil)
+	}
+	digest(false)
+	xcodeSDK := makeSDK(xcode, "MacOSX.sdk")
+	xcodeOnly := digest(true)
+	cltSDK := makeSDK(clt, "MacOSX27.2.sdk")
+	linkResultsTestPath(t, "MacOSX27.2.sdk", filepath.Join(clt, "MacOSX.sdk"))
+	linkResultsTestPath(t, "MacOSX.sdk", filepath.Join(clt, "MacOSX27.sdk"))
+	both := digest(true)
+	if bytes.Equal(xcodeOnly, both) || !bytes.Equal(both, digest(true)) {
+		t.Fatal("adding the CLT SDK must change the stable inventory")
+	}
+	for _, path := range sdkFiles {
+		testFile(t, filepath.Join(cltSDK, path), "updated", 0600)
+		updated := digest(true)
+		if bytes.Equal(both, updated) {
+			t.Fatalf("CLT SDK change not tracked for %s", path)
+		}
+		both = updated
+	}
+	// The shim can choose an SDK of any name.
+	other := filepath.Join(makeSDK(clt, "Aoo.sdk"), "usr/include/stdio.h")
+	both = digest(true)
+	testFile(t, other, "updated", 0600)
+	if bytes.Equal(both, digest(true)) {
+		t.Fatal("a change in an SDK with another name must change the inventory")
+	}
+	newSDK := makeSDK(clt, "MacOSX27.3.sdk")
+	beforeRetarget := digest(true)
+	alias := filepath.Join(clt, "MacOSX.sdk")
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	linkResultsTestPath(t, filepath.Base(newSDK), alias)
+	if bytes.Equal(beforeRetarget, digest(true)) {
+		t.Fatal("retargeting the default SDK must change the inventory")
+	}
+	local := filepath.Join(cltSDK, "usr/local/include")
+	makeResultsTestDir(t, local)
+	digest(false)
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	both = digest(true)
+	if err := os.RemoveAll(filepath.Dir(xcode)); err != nil {
+		t.Fatal(err)
+	}
+	cltOnly := digest(true)
+	if bytes.Equal(both, cltOnly) {
+		t.Fatal("removing the Xcode SDK must change the inventory")
+	}
+	if err := os.RemoveAll(newSDK); err != nil {
+		t.Fatal(err)
+	}
+	digest(false) // The current default points at a missing SDK.
+	if err := os.RemoveAll(filepath.Dir(clt)); err != nil {
+		t.Fatal(err)
+	}
+	makeResultsTestDir(t, xcodeSDK)
+	digest(false) // An incomplete SDK cannot establish a usable inventory.
+}
+
+// Rule 12.9. The shim's two links are watched, and must agree.
+func TestResultAppleSelectors(t *testing.T) {
+	if _, ok := appleRoots("/usr/bin/clang"); runtime.GOOS != "darwin" || !ok {
+		t.Skip("needs the Apple tools")
+	}
+	real, dir := xcodeSelectors, t.TempDir()
+	t.Cleanup(func() { xcodeSelectors = real })
+	target, err := os.Readlink(real[0])
+	if err != nil {
+		target, err = os.Readlink(real[1])
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	xcodeSelectors = []string{first, second}
+	if _, ok := appleRoots("/usr/bin/clang"); ok {
+		t.Error("tools without a selection must not be used")
+	}
+	linkResultsTestPath(t, target, second)
+	roots, ok := appleRoots("/usr/bin/clang")
+	if !ok || !slices.Contains(roots.absent, first) || !slices.Contains(roots.files, second) {
+		t.Errorf("one link: usable %v, absent %q", ok, roots.absent)
+	}
+	linkResultsTestPath(t, "/elsewhere", first)
+	if _, ok := appleRoots("/usr/bin/clang"); ok {
+		t.Error("links that differ must not be used")
+	}
+}
+
 // Rule 12.9. Compare the shim's roots with the driver's actual search lists.
 func TestResultAppleRoots(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -143,9 +259,22 @@ func TestResultAppleRoots(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Apple roots")
 	}
-	temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
-	if err != nil || roots.database != filepath.Join(strings.TrimSpace(string(temp)), "xcrun_db") {
-		t.Errorf("shim database %q, getconf error %v", roots.database, err)
+	db := os.Getenv("xcrun_db")
+	if db == "" {
+		temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db = filepath.Join(strings.TrimSpace(string(temp)), "xcrun_db")
+	}
+	for _, dir := range []string{"/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs",
+		"/Library/Developer/CommandLineTools/SDKs"} {
+		if !slices.Contains(roots.files, dir) && !slices.Contains(roots.absent, dir) {
+			t.Errorf("SDKs of %s not watched", dir)
+		}
+	}
+	if roots.database != db {
+		t.Errorf("shim database %q, want %q", roots.database, db)
 	}
 	cmd := exec.Command(cc, "-v", "-Wl,-v", "-x", "c", "-", "-o", filepath.Join(t.TempDir(), "program"))
 	cmd.Stdin = strings.NewReader("int main(void) { return 0; }\n")
