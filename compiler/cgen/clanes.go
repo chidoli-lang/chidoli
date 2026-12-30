@@ -80,7 +80,7 @@ const laneVectorBytes = 16
 
 const (
 	floatLaneForm = iota
-	maskLaneForm
+	maskLaneForm  // Both masks and i32 lanes use this form.
 	unsignedLaneForm
 	doubleLaneForm
 	wideMaskLaneForm

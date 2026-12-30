@@ -191,8 +191,12 @@ func TestStoredResultsRechecksResolvedCachePath(t *testing.T) {
 	requireCaseInsensitiveResults(t, dir)
 	makeResultsTestDir(t, filepath.Join(dir, "good"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "missing")+"/../good")
-	source := testFile(t, filepath.Join(dir, "bad.chi"), "let x = ;\n", 0600)
 	output := filepath.Join(dir, "good", "CHIDOLI")
+	// The case alias is discovered on reservation, after lexing (23.14).
+	bad := testFile(t, filepath.Join(dir, "bad.chi"), "let x = ;\n", 0600)
+	requireUsageOrderExit(t, 1, "error[E1005]", "build", bad, "--no-cache", "-o", output)
+	checkAbsent(t, output)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
 	checkStoredResultsError(t, "build", source, "--no-cache", "-o", output)
 	checkAbsent(t, output)
 	checkAbsent(t, filepath.Join(dir, "missing"))

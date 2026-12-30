@@ -18,6 +18,8 @@ const (
 
 // Rule 12.10. Plan checks while typing function bodies. Consumers read the
 // body's plan after all pending list proofs are resolved.
+// Lane overflow, shift and transfer bounds checks are planned in eval.go,
+// body.go and lanes.go, respectively.
 
 func (c *checker) runtimeType(e ast.Expr) *checkedType {
 	return c.function.body.expression(ungroup(e)).typ

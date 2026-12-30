@@ -19,7 +19,7 @@ import (
 // Rules 12.9 and 15.7. Move the build start forward instead of sleeping
 // until the test files are old enough to stamp.
 func TestResultInventory(t *testing.T) {
-	for _, change := range []string{"rewrite", "writable", "target", "walk", "absent", "recent", "owner", "xcrun_db", "SDKs"} {
+	for _, change := range []string{"rewrite", "writable", "target", "file-target", "walk", "absent", "recent", "owner", "xcrun_db", "SDKs"} {
 		t.Run(change, func(t *testing.T) {
 			dir := setupResults(t)
 			tree := t.TempDir()
@@ -28,10 +28,14 @@ func TestResultInventory(t *testing.T) {
 			db := testFile(t, filepath.Join(temp, "xcrun_db"), "data", 0600)
 			header := testFile(t, filepath.Join(tree, "stdio.h"), "header", 0600)
 			target := testFile(t, filepath.Join(temp, "outside.h"), "outside", 0600)
-			if err := os.Symlink(target, filepath.Join(tree, "link.h")); err != nil {
-				t.Fatal(err)
-			}
 			roots := toolchainRoots{files: []string{sdks}, trees: []string{tree}, absent: []string{"clang.cfg"}, database: db}
+			if change == "file-target" {
+				link := filepath.Join(t.TempDir(), "ld")
+				linkResultsTestPath(t, target, link)
+				roots.files = append(roots.files, link)
+			} else {
+				linkResultsTestPath(t, target, filepath.Join(tree, "link.h"))
+			}
 			owner := func(uid uint32) bool { return uid == uint32(os.Geteuid()) }
 			inventory = func(h hash.Hash, _ string, cutoff time.Time) bool {
 				return toolchain(h, roots, owner, cutoff)
@@ -51,7 +55,7 @@ func TestResultInventory(t *testing.T) {
 				if err := os.Chmod(db, 0620); err != nil {
 					t.Fatal(err)
 				}
-			case "target":
+			case "target", "file-target":
 				testFile(t, target, "new target", 0600)
 			case "walk":
 				testFile(t, filepath.Join(tree, "new.h"), "new", 0600)
@@ -78,6 +82,34 @@ func TestResultInventory(t *testing.T) {
 				resultEntries(t, dir, 2)
 			}
 		})
+	}
+}
+
+// Rule 12.9. A direct compiler invocation watches the SDK directory as
+// well as the chosen SDK, since a new sibling may affect SDK selection.
+func TestResultAppleDirectRoots(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Apple driver")
+	}
+	const dev = "/Library/Developer/CommandLineTools"
+	cc, sdks := dev+"/usr/bin/clang", dev+"/SDKs"
+	sdk := sdks + "/MacOSX.sdk"
+	if _, err := os.Stat(cc); os.IsNotExist(err) {
+		t.Skip("needs Apple Command Line Tools")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CC", cc)
+	t.Setenv("SDKROOT", sdk)
+	roots, ok := appleRoots(compilerName())
+	if !ok {
+		t.Fatal("direct Apple driver has no inventory")
+	}
+	if !slices.Contains(roots.files, sdks) {
+		t.Errorf("SDK directory %s is missing from the inventory", sdks)
+	}
+	if roots.database != "" || !slices.Contains(roots.trees, sdk+"/usr/include") {
+		t.Errorf("direct driver must watch the chosen SDK, with no shim database: %+v", roots)
 	}
 }
 
