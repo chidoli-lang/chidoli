@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 const (

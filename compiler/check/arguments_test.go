@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func TestArgumentHelp(t *testing.T) {

@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/gen"
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/cgen"
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/lexer"
-	"github.com/tkakkie/chidoli/compiler/parser"
+	"github.com/chidoli-lang/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/parser"
 )
 
 const (

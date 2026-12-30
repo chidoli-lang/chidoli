@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 var inventory = appleToolchain

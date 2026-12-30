@@ -3,7 +3,7 @@ package parser_test
 import (
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 func TestDenseExpressionIDs(t *testing.T) {

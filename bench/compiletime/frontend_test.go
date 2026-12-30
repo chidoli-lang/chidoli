@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 const feOutput = `goos: darwin
 goarch: arm64
-pkg: github.com/tkakkie/chidoli/compiler
+pkg: github.com/chidoli-lang/chidoli/compiler
 cpu: Apple M5
 BenchmarkFrontEnd/Program/1000-10         	      40	   3100000 ns/op	  322580 lines/s	 3000000 B/op	   55000 allocs/op
 BenchmarkFrontEnd/Program/5000-10         	       8	  15500000 ns/op	  322580 lines/s	15000000 B/op	  275000 allocs/op
@@ -30,7 +30,7 @@ BenchmarkFrontEnd/Program/50000-10        	       1	 160000000 ns/op	  312500 li
 BenchmarkFrontEnd/LongFunction/300-10     	     100	   1000000 ns/op	  300000 lines/s	  900000 B/op	   16000 allocs/op
 BenchmarkFrontEnd/LongFunction/3000-10    	      10	  10500000 ns/op	  285714 lines/s	 9000000 B/op	  160000 allocs/op
 PASS
-ok  	github.com/tkakkie/chidoli/compiler	12.345s
+ok  	github.com/chidoli-lang/chidoli/compiler	12.345s
 `
 
 func TestParseFrontEnd(t *testing.T) {
@@ -648,7 +648,7 @@ func writeGenModule(t *testing.T, gens ...feGenerator) string {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"go.mod":           "module github.com/tkakkie/chidoli\n\ngo 1.21\n",
+		"go.mod":           "module github.com/chidoli-lang/chidoli\n\ngo 1.21\n",
 		"bench/gen/gen.go": src,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {

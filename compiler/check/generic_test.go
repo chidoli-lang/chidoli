@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // Rule 24.6 allows two independent budgets for reachable and unused types.

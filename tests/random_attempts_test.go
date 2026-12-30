@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 // Random program generator for section 34 (attempts), compared between the

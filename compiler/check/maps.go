@@ -1,6 +1,6 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import "github.com/chidoli-lang/chidoli/compiler/ast"
 
 func (c *checker) mapType(n *ast.AppliedType, position typePosition) *checkedType {
 	if position == valueTypeOnly || position == fieldType {

@@ -1,6 +1,6 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/lexer"
+import "github.com/chidoli-lang/chidoli/compiler/lexer"
 
 type resourcePosition uint8
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 // 21.9. An element borrow leaves the header stable, as does a ref slice.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
 // TestCallsCheckedRefusals checks rules 35.6, 35.7, and 35.8 in calls_checked.c:

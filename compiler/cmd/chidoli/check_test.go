@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 const nestedGlobalCopy = `let nested: [3][2]i32 = filled(copy(base))

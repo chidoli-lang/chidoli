@@ -11,10 +11,10 @@ import (
 	"testing"
 	"text/scanner"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/lexer"
-	"github.com/tkakkie/chidoli/compiler/parser"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/parser"
 )
 
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {

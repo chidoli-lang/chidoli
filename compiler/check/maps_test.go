@@ -3,7 +3,7 @@ package check
 import (
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // Rules 25.1 to 25.3 and 13.3. Capture raw errors before the compiler

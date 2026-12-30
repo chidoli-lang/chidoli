@@ -3,8 +3,8 @@ package check
 import (
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
 func (c *checker) match(n *ast.Match) {

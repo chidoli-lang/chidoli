@@ -3,9 +3,9 @@ package check
 import (
 	"slices"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func (c *checker) call(n *ast.Call, want *checkedType) expression {
