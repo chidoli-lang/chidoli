@@ -69,6 +69,9 @@ sections 14.7 and 14.9 not replicated in C:
   header from `chidoli check --c-header`) with a separately compiled library
   object (`chidoli build --library` or `-c`), so the compiler sees no body
   across the call. Checked C does the 35.6–35.8 checks, `_setjmp`, and (in `calls_rare`)
-  standard-error stop lines (one `write` of a constant, without retrying after
-  `EINTR` or a short write), and keeps each body `noinline` (35.10).
+  standard-error stop lines (the timed one with one `write` of a constant, without retrying after
+  `EINTR` or a short write; the number in the untimed R0503 differs for a pool
+  over 1 GiB), and keeps each body `noinline` (35.10).
+  In `calls_rare` it also tests the slots and rows of the pool in one step and writes
+  the world in place; Chidoli makes two tests and builds it from temporaries (35.10).
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

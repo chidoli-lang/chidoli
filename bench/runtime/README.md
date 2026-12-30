@@ -41,7 +41,7 @@ stops with `R0201` (writing its stop line to standard error and closing its `mut
 world) followed by a refused call (`-7`) on the closed world (1 pair/step), and
 (5) closing and reopening the world in the same block (256 calls/step plus a
 verification peek). The per-step repetition counts (64, 256, 256, 1, 256)
-balance the five paths so each takes roughly 10–40% of Chidoli's step time. In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
+balance the five paths: none takes more than about a quarter of Chidoli's step time. In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
 null/alignment (`-3`) and slice-overlap (`-6`) guards needed to avoid undefined
 behavior and return the same refusal codes, and kind 4 keeps only the index check
 (`201` closing `head->open`) and open-flag check (`-7`) without writing to
@@ -95,9 +95,9 @@ symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
 fails (exit `2`). For `calls` and `calls_rare`, both the host object (`calls_host.c` / `calls_rare_host.c`, `bench_main`)
 and the library object (`calls_step` / `calls_rare_wide`) get separate pads and both are checked. On ELF, the first function after the pad is checked instead
-(GCC aligns loops itself so they keep the same place); for the library object, `calls_step` as well,
+(GCC aligns loops itself so they keep the same place); for the library object, `calls_step` or `calls_rare_wide` as well,
 so `calls` cannot be measured with GCC on ELF: in the C of `calls.chi` GCC leaves
-`calls_step` at two places instead of four, and the run ends with exit `2`. In `attempts`
+`calls_step` at two places instead of four, and the run ends with exit `2`; `calls_rare` has not been tried there yet. In `attempts`
 Chidoli may align the two functions of an attempt to 64 bytes itself, which keeps its code at one
 place in all four builds. If the places are not different there, each build must have the pad of its
 own size and both functions must be aligned (exit `2` otherwise); the C versions always need four
