@@ -548,6 +548,18 @@ func (g *generator) binaryCode(op lexer.Token, t, right check.Type, a, b string)
 func (g *generator) shiftCode(t check.Type, at lexer.Position, a, b string, right bool) string {
 	t = t.Underlying()
 	checks := g.body.Checks(at)
+	if t.Kind() == check.LaneKind {
+		amount := g.temp()
+		g.emit(at, "uint64_t %s = (uint64_t)%s;", amount, b)
+		if checks&check.ShiftCheck != 0 {
+			g.guard(fmt.Sprintf("%s >= %d", amount, t.Elem().Bits()), "R0103", at, "shift amount out of range")
+		}
+		op := "<<"
+		if right {
+			op = ">>"
+		}
+		return g.laneGroups(at, t, t, op, a, amount, "", false)
+	}
 	if checks&check.ShiftCheck != 0 {
 		g.guard(fmt.Sprintf("%s >= %d", b, t.Bits()), "R0103", at, "shift amount out of range")
 	}
@@ -755,7 +767,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		return g.maskReduce(at, t, g.body.Expression(n.Args[0].Value).Type.Length(), b.Operator, args[0])
 	case builtin.Select:
 		if g.body.Expression(n.Args[0].Value).Type.Mask() {
-			return g.laneGroups(at, t, t, "", args[1], args[2], args[0])
+			return g.laneGroups(at, t, t, "", args[1], args[2], args[0], false)
 		}
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
 	case builtin.Copy:
@@ -792,6 +804,9 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 	case builtin.Negate:
 		return g.storage(at, t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
 	case builtin.Wrapping:
+		if t.Kind() == check.LaneKind {
+			return g.laneGroups(at, t, t, b.Operator, args[0], args[1], "", false)
+		}
 		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], b.Operator, args[1]))
 	case builtin.Shift:
 		return g.shiftCode(t, at, args[0], args[1], false)

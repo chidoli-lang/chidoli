@@ -53,8 +53,12 @@ func TestBuiltinTypes(t *testing.T) {
 				t.Errorf("resolved as %q, want %q", got, name)
 			}
 			if meta := builtin.Types[name]; meta.Lanes != 0 {
+				align := int64(4)
+				if meta.LaneElement == "f64" {
+					align = 8
+				}
 				if typeSpelling(typ, 80) != name || typ.argumentCount() != 0 ||
-					typ.length != meta.Lanes || typ.mask() != meta.Mask || typ.size != 4*meta.Lanes || typ.align != 4 || typ.depth != 0 {
+					typ.length != meta.Lanes || typ.mask() != meta.Mask || typ.size != align*meta.Lanes || typ.align != align || typ.depth != 0 {
 					t.Errorf("invalid lane type facts for %s", name)
 				}
 				c := newChecker(tree, nil)
