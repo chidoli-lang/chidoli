@@ -14,7 +14,7 @@ Every value of a byte type has one row of **bytes**, the same on every machine:
 | `[N]T` | Those of its elements in order; none if `N` is 0 |
 | `soa [N]T` | Those of a `[N]T` with the same elements: element by element, not column by column |
 | A union, `Option[T]`, `Result[T, E]` | The number of its case (5.5) as a `u32`, then those of the payload of that case, if it has one |
-| `f32x4`, `f32x8`, `boolx4`, `boolx8` | Those of its lanes in order, each an `f32` or a `bool` |
+| A lanes or a mask type (28.1) | Those of its lanes in order, each as one value of the lane type or as a `bool` |
 
 There is nothing between them and nothing around them: no padding, no length, no name of the type. The number of bytes can depend on the value, since the cases of a union can differ. It is never more than the size of the type (5.5).
 Two values of the same byte type have the same bytes only if they are the same value, where `-0.0` and `0.0` differ and every NaN counts as the same one.

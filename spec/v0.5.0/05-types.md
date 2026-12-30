@@ -91,8 +91,10 @@ way:
 | union, `Option[T]`, `Result[T, E]` | see below | the larger of 4 and the largest payload alignment |
 | distinct type | as the type after `distinct` | the same |
 | `Handle[T]` | 12 | 4 |
-| `f32x4`, `boolx4` | 16 | 4 |
-| `f32x8`, `boolx8` | 32 | 4 |
+| `f32x4`, `i32x4`, `u32x4`, `boolx4` | 16 | 4 |
+| `f32x8`, `i32x8`, `u32x8`, `boolx8` | 32 | 4 |
+| `f64x4` | 32 | 8 |
+| `f64x8` | 64 | 8 |
 
 A struct's fields are placed in declaration order; each field starts at the
 smallest offset at or after the end of the previous field that is a multiple

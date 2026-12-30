@@ -29,13 +29,14 @@ The **range of the type** goes from its smallest value to its largest. A distinc
 1. R0101 of `a + b`, `a - b`, `a * b` and `-a`, if the range in the table, before it is cut, lies in the range of the type; and of `a << b` if `bh` is less than the bit width, `bl` is not negative, and `al * 2^bl`, `al * 2^bh`, `ah * 2^bl` and `ah * 2^bh` lie in it.
 2. R0102 of `a / b` and `a % b`, if `bl > 0` or `bh < 0`.
 3. R0101 of `a / b` and `a % b` with a signed type, if `al` is greater than its smallest value, or if -1 is not from `bl` to `bh`.
-4. R0103 of `a << b`, `a >> b` and `wrapping_shl(a, b)`, if `bh` is less than the bit width.
+4. R0103 of `a << b`, `a >> b` and `wrapping_shl(a, b)`, if `bh` is less than the bit width, which is 32 if `a` has an integer lanes type (28.1).
 5. R0104 of a conversion of an integer to an integer type, if the range of the argument lies in that of the type.
 6. R0201 of `x[i]`, if `x` has an array type, a column array type, a lanes or a mask type with `N` elements or lanes, and the range of `i` lies from 0 to `N - 1`; also if `N` is above 0 and `i` is the loop variable
    of a `for i in a..b` around it with `al >= 0` and `bh <= N`, even if the loop never runs.
 7. R0201 of `x[i]`, if `x` is the name of a slice, a column slice, a list or a string, `i` is the loop variable of a `for i in a..x.len` around it, of the same `x`, with `al >= 0`, and, if `x` is a list, the body of this `for` has no `mut` argument that is this `x`.
 
 For an operator, the same holds for its `op=`. Parentheses around any part change nothing. Leaving a check out changes nothing that a program does, since it can never fail.
+Lanes have no range, so an R0101 of an operation on lanes (28.2) is never left out.
 In a generic function the ranges are the same for every use, since no expression of the type of a type parameter has one.
 
 Accepted, `chidoli check --checks a.chi` writes only `a.chi:13:16: bounds check`:
