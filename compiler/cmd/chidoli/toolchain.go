@@ -29,27 +29,29 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	return ok && toolchain(h, roots, rootOwner, cutoff)
 }
 
+// The links that hold the selected developer directory, in the shim's order.
+var xcodeSelectors = []string{"/var/select/developer_dir", "/var/db/xcode_select_link"}
+
 func appleRoots(cc string) (toolchainRoots, bool) {
 	const xcode = "/Applications/Xcode.app/Contents/Developer"
 	const clt = "/Library/Developer/CommandLineTools"
-	const selector = "/var/db/xcode_select_link"
 	dev := xcode
 	var tools []string
 	var absent []string
 	if cc == "/usr/bin/clang" {
-		selected, err := os.Readlink(selector)
-		if os.IsNotExist(err) {
-			// A single installation can be selected automatically.
-			path, err := exec.Command("/usr/bin/xcode-select", "-p").Output()
-			if err != nil {
+		// The shim reads the first link that exists. Both must name one place.
+		selected := ""
+		for _, link := range xcodeSelectors {
+			target, err := os.Readlink(link)
+			if os.IsNotExist(err) {
+				absent = append(absent, link)
+				continue
+			}
+			if err != nil || selected != "" && target != selected {
 				return toolchainRoots{}, false
 			}
-			selected = strings.TrimSuffix(string(path), "\n")
-			absent = append(absent, selector)
-		} else if err != nil {
-			return toolchainRoots{}, false
-		} else {
-			tools = append(tools, selector)
+			selected = target
+			tools = append(tools, link)
 		}
 		if selected != xcode && selected != clt {
 			return toolchainRoots{}, false
@@ -150,7 +152,8 @@ func (r *toolchainRoots) addShimSDKs(dirs ...string) bool {
 		r.files = append(r.files, dir)
 		for _, entry := range entries {
 			name := entry.Name()
-			if !strings.HasPrefix(name, "MacOSX") || !strings.HasSuffix(name, ".sdk") {
+			// The shim goes by what an SDK says of itself, not by its name.
+			if !strings.HasSuffix(name, ".sdk") {
 				continue
 			}
 			sdk := filepath.Join(dir, name)
