@@ -58,6 +58,9 @@ func compareStopRuns(r testRunner, program string, hdr testHeader, runs []stopRu
 		if err := r.checkRuntime(run.res, baseName, hdr); err != nil {
 			return fmt.Errorf("%s: %s: %w", program, run.config, err)
 		}
+		if err := checkSectionStopMessages(program, run.res.stderr, hdr); err != nil {
+			return fmt.Errorf("%s: %s: %w", program, run.config, err)
+		}
 	}
 	if len(runs) < 2 {
 		return nil

@@ -881,6 +881,7 @@ var helpNotDueEntries = map[string]bool{
 	// E4020 (17.2): of a doubtful name it is known only that it is no primitive type, so no row matches
 	"17/doubtful_resource_in_external_function.chi:15:28": true,
 	"17/doubtful_resource_in_external_function.chi:17:30": true,
+	"17/doubtful_struct_extern_export_option.chi":         true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
@@ -2316,6 +2317,11 @@ var helpContentCases = []helpContentCase{
 
 	// Rule 28.7
 	{"28.7", "lanes_scalar_op_e4001", "E4001", "28/mul_scalar_right_e4001.chi", "", []string{"filled"}, nil, nil, nil},
+	{"28.7", "int_lanes_mul_e4002", "E4002", "28/mul_i32x4_e4002.chi", "", []string{"wrapping_mul", "loop", "filled"}, nil, nil, nil},
+	{"28.7", "int_lanes_div_e4002", "E4002", "28/div_i32x8_e4002.chi", "", []string{"loop", ">>"}, nil, nil, nil},
+	{"28.7", "int_lanes_shl_e4002", "E4002", "28/shl_i32x8_e4002.chi", "", []string{"wrapping_shl", "loop"}, nil, nil, nil},
+	{"28.7", "int_lanes_shr_lanes_amount_e4015", "E4015", "28/shr_lanes_i32x8_e4015.chi", "", []string{"u32"}, nil, nil, nil},
+	{"28.7", "int_lanes_wrapping_neg_e4001", "E4001", "28/wrapping_neg_i32x4_e4001.chi", "", []string{"zeroed", "wrapping_sub"}, nil, nil, nil},
 	{"28.7", "conv_f32_to_lanes_e3005", "E3005", "28/conv_f32_to_lanes_e3005.chi", "", []string{"filled"}, nil, nil, nil},
 	{"28.7", "conv_bool_to_mask_e3005", "E3005", "28/conv_bool_to_mask_e3005.chi", "", []string{"filled"}, nil, nil, nil},
 	{"28.7", "lt_filled_e4009", "E4009", "28/lt_filled_e4009.chi", "", []string{"filled"}, nil, nil, nil},

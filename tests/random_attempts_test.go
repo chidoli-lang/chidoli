@@ -1269,6 +1269,10 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				return nil
 			},
 		})
+		wantUncaught := cov[attCovRoomShortUncaught] > 0
+		if err := checkAttemptRunStop(stop, wantUncaught); err != nil {
+			t.Fatalf("index %d: %v\n%s", i, err, src)
+		}
 		if stop == nil {
 			cleanExits++
 		} else {
@@ -1327,6 +1331,7 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 		sampleN, cleanExits, stopExits, keptCount, discRetCount, discStopCount, defKeptCount, defKeptHandleCount)
 
 	checkAttProfileRooms(t)
+	checkAttemptRunStopCases(t)
 
 	if defKeptCount == 0 {
 		t.Errorf("default attempts sample (seed=%d, indices 0..%d step 4) never reached a kept attempt", defaultRandomSeed, defaultRandomCount-1)
@@ -1462,6 +1467,61 @@ struct World {
 						prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
 				}
 			}
+		}
+	}
+}
+
+func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
+	if stop == nil {
+		if wantUncaught {
+			return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got clean exit")
+		}
+		return nil
+	}
+	if stop.IsInternal {
+		return fmt.Errorf("unexpected internal error: %s", stop.Msg)
+	}
+	if stop.IsMemErr {
+		return fmt.Errorf("unexpected memory error: %s", stop.Msg)
+	}
+	if stop.IsWriteErr || stop.IsReadErr || stop.IsExtern {
+		return fmt.Errorf("unexpected special stop (write=%v read=%v extern=%v): %s",
+			stop.IsWriteErr, stop.IsReadErr, stop.IsExtern, stop.Msg)
+	}
+	if !wantUncaught {
+		return fmt.Errorf("unexpected uncaught stop %s at %d:%d: %s", stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+	}
+	if stop.Code != "R0503" {
+		return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got %q at %d:%d: %s",
+			stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+	}
+	return nil
+}
+
+func checkAttemptRunStopCases(t *testing.T) {
+	t.Helper()
+	if err := checkAttemptRunStop(nil, false); err != nil {
+		t.Fatalf("clean exit without tail short failed: %v", err)
+	}
+	if err := checkAttemptRunStop(&interp.StopError{Code: "R0503"}, true); err != nil {
+		t.Fatalf("R0503 with tail short failed: %v", err)
+	}
+	for _, bad := range []struct {
+		name         string
+		stop         *interp.StopError
+		wantUncaught bool
+	}{
+		{"clean_when_tail_short_expected", nil, true},
+		{"uncaught_r0503_when_clean_expected", &interp.StopError{Code: "R0503"}, false},
+		{"wrong_code_r0301_assert_false", &interp.StopError{Code: "R0301"}, true},
+		{"wrong_code_r0301_without_tail_short", &interp.StopError{Code: "R0301"}, false},
+		{"internal_error", &interp.StopError{IsInternal: true, Code: "R0503", Msg: "bug"}, true},
+		{"internal_error_clean_expected", &interp.StopError{IsInternal: true, Msg: "bug"}, false},
+		{"mem_error", &interp.StopError{IsMemErr: true, Code: "R0503"}, true},
+		{"mem_error_clean_expected", &interp.StopError{IsMemErr: true}, false},
+	} {
+		if err := checkAttemptRunStop(bad.stop, bad.wantUncaught); err == nil {
+			t.Fatalf("%s: expected checkAttemptRunStop to fail", bad.name)
 		}
 	}
 }
