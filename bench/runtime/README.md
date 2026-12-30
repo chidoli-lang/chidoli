@@ -79,7 +79,12 @@ fails (exit `2`). For `calls`, both the host object (`calls_host.c`, `bench_main
 and the library object (`calls_step`) get separate pads and both are checked. On ELF, the first function after the pad is checked instead
 (GCC aligns loops itself so they keep the same place); for the library object, `calls_step` as well,
 so `calls` cannot be measured with GCC on ELF: in the C of `calls.chi` GCC leaves
-`calls_step` at two places instead of four, and the run ends with exit `2`. `-runs N` sets
+`calls_step` at two places instead of four, and the run ends with exit `2`. In `attempts`
+Chidoli may align the two functions of an attempt to 64 bytes itself, which keeps its code at one
+place in all four builds. If the places are not different there, each build must have the pad of its
+own size and both functions must be aligned (exit `2` otherwise); the C versions always need four
+places. The loop that calls the attempt is not aligned: its place depends on the size of the code of
+the attempt, and then the mean of the four builds does not even that out. `-runs N` sets
 repetitions per place (default `1`, 1 to 1000; `-accept` uses `3`, so that one disturbed
 run does not move a median); each visits all four places and rotates which
 version starts. A version's figure is the arithmetic mean of
