@@ -137,7 +137,7 @@ fn main() {
 			arguments, covered = "fs, n", true
 		case builtin.LaneStore:
 			arguments, covered = "mut fs, n, lanes", true
-			if b.Lanes == 4 {
+			if builtin.Types[b.LaneType].Lanes == 4 {
 				arguments = "mut fs, n, quad"
 			}
 		}

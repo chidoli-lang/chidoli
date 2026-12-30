@@ -134,8 +134,8 @@ var namedBuiltinTypes = func() map[string]*checkedType {
 	for _, t := range vectors[2:] {
 		types[t.record.Name.Text] = t
 	}
-	for _, t := range laneTypes {
-		types[t.declaredName] = t
+	for name, t := range laneTypes {
+		types[name] = t
 	}
 	return types
 }()
@@ -181,8 +181,8 @@ type Program struct {
 	fields         map[*ast.Struct][]*ast.Member
 	fieldIndex     map[*ast.Struct]map[string]int
 	types          map[ast.Type]*checkedType
-	byteSlice      *checkedType // Set only for translation. Analysis uses byteSliceType().
-	floatSlice     *checkedType // Interned on first use of a lane transfer.
+	byteSlice      *checkedType                  // Set only for translation. Analysis uses byteSliceType().
+	laneSlices     map[*checkedType]*checkedType // Indexed by the lane element type.
 	usedLanes      map[*checkedType]bool
 	externs        []*ast.Extern
 	globals        map[*ast.Binding]*global

@@ -25,11 +25,11 @@
 | `copy_string(mut a, b)` | `a: mut Arena`, `b: ref []u8` → `str` | A string with the bytes of `b` (10.7) |
 | `is_utf8(b)` | `b: ref []u8` → `bool` | Whether the bytes of `b` are valid UTF-8 (5.12) |
 | `clock_ns()` | → `i64` | Nanoseconds from a monotonic clock (10.4) |
-| `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The mathematical result modulo 2^bits, as a `T`; never stops |
+| `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | `a`, `b`: same integer type `T` → `T`; integer lanes: 28.5 | The mathematical result modulo 2^bits, as a `T`; never stops |
 | `checked_add(a, b)`, `checked_sub(a, b)`, `checked_mul(a, b)`, `checked_div(a, b)`, `checked_rem(a, b)` | `a`, `b`: same integer type `T` → `Option[T]` | `Some` of the result, or `None` if there is none (10.8) |
 | `saturating_add(a, b)`, `saturating_sub(a, b)`, `saturating_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The result, or the limit of `T` nearest to it (10.8) |
 | `wrapping_neg(a)` | integer `T` → `T` | `0 - a` modulo 2^bits; never stops |
-| `wrapping_shl(a, n)` | integer `T`, unsigned `n` → `T` | `a × 2^n` modulo 2^bits; stops with **R0103** if `n` ≥ bit width |
+| `wrapping_shl(a, n)` | integer `T`, unsigned `n` → `T`; integer lanes: 28.5 | `a × 2^n` modulo 2^bits; stops with **R0103** if `n` ≥ bit width |
 
 Accepted: `assert(1 < 2)`, `print(wrapping_shl(x, 7))` with `x: u8`.
 Stops (R0301): `assert(1 > 2)`. Stops (R0103): `print(wrapping_shl(x, 8))`
