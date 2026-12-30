@@ -1938,12 +1938,15 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	compRunner, interpRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}, testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
 	var kindHits [7]atomic.Int64
-	var k5R0501, k5Tiny, k5ExactBad, mapRowWriteRan atomic.Int64
+	var k5R0501, k5Tiny, k5ExactBad, mapRowWriteRan, subtestsRan atomic.Int64
 	reExactBadArena := regexp.MustCompile(`arena exact_bad\(([0-9]+)\) \{`)
+	spawned := 0
 	t.Run("check_fmt_and_stops", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
 			i, idx := i, i*4
+			spawned++
 			t.Run(strconv.Itoa(idx), func(t *testing.T) {
+				subtestsRan.Add(1)
 				t.Parallel()
 				p, dir := progs[i], t.TempDir()
 				for fn, src := range map[string]string{"main.chi": p.mainSrc, p.modFile: p.modSrc} {
@@ -2017,6 +2020,13 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 			})
 		}
 	})
+	if spawned != sampleN {
+		t.Fatalf("spawned %d check_fmt_and_stops subtests, want %d", spawned, sampleN)
+	}
+	if int(subtestsRan.Load()) < sampleN {
+		t.Logf("skipping whole-run module stop demands (%d/%d subtests selected by -run or -skip)", subtestsRan.Load(), sampleN)
+		return
+	}
 	if ran := mapRowWriteRan.Load(); ran < 80 {
 		t.Errorf("executed map_row_write branch in %d/%d programs (want >= 80)", ran, sampleN)
 	}
