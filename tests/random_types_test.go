@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 // Type rules shared by the random program generators (random_gen_test.go and
@@ -11,6 +13,70 @@ import (
 // compare (5.8), how one is written in Chidoli, and whether using a place of
 // it as a value needs `copy` (9.1, 9.3, 9.6). A kind that a rule does not
 // handle panics with its name instead of producing a wrong program.
+
+// lanesTypeInfo describes one predeclared lanes type (section 28.1): its name,
+// element type, number of lanes, matching mask type, and interpreter type kinds.
+type lanesTypeInfo struct {
+	name     string
+	elem     string
+	lanes    int
+	mask     string
+	kind     interp.TypeKind
+	maskKind interp.TypeKind
+}
+
+var lanesTypes = []lanesTypeInfo{
+	{name: "f32x4", elem: "f32", lanes: 4, mask: "boolx4", kind: interp.TyF32x4, maskKind: interp.TyBoolx4},
+	{name: "f32x8", elem: "f32", lanes: 8, mask: "boolx8", kind: interp.TyF32x8, maskKind: interp.TyBoolx8},
+}
+
+func lanesTypeNamed(name string) lanesTypeInfo {
+	for _, lt := range lanesTypes {
+		if lt.name == name {
+			return lt
+		}
+	}
+	panic(fmt.Sprintf("unknown lanes type %q", name))
+}
+
+func lanesTypeForMask(maskName string) lanesTypeInfo {
+	for _, lt := range lanesTypes {
+		if lt.mask == maskName {
+			return lt
+		}
+	}
+	panic(fmt.Sprintf("unknown mask type %q", maskName))
+}
+
+func lanesOrMaskTypeName(k interp.TypeKind) (string, bool) {
+	for _, lt := range lanesTypes {
+		if k == lt.kind {
+			return lt.name, true
+		}
+		if k == lt.maskKind {
+			return lt.mask, true
+		}
+	}
+	return "", false
+}
+
+func isMaskTypeKind(k interp.TypeKind) bool {
+	for _, lt := range lanesTypes {
+		if k == lt.maskKind {
+			return true
+		}
+	}
+	return false
+}
+
+func lanesCountForKind(k interp.TypeKind) (int, bool) {
+	for _, lt := range lanesTypes {
+		if k == lt.kind || k == lt.maskKind {
+			return lt.lanes, true
+		}
+	}
+	return 0, false
+}
 
 type genKind int
 
