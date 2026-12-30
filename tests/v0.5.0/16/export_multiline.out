@@ -1,0 +1,12 @@
+export "lib_start"  // start
+
+@noalloc  // no heap
+// between
+
+export "lib_mix" fn mix(
+    a: i64,
+    b: ref []f32,
+) -> i64 {
+    return a +
+        b.len
+}

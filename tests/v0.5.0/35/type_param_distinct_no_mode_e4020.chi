@@ -1,0 +1,9 @@
+// rule: 35.2
+// expect: compile-error E4020 line 7 column 22
+type Meters = distinct f32
+
+export "a_start"
+
+export "a_f" fn f(x: Meters) {}
+
+fn main() {}

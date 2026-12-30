@@ -1,0 +1,37 @@
+// rule: 35.1, 35.3, 8.7, 20.2
+// expect: run
+// stdout:
+// 10
+// 2
+// end
+pub struct World {
+    a: Pool[i64]
+    b: Pool[i32]
+    frame: i64
+}
+
+export "two_start"
+
+export "two_open" fn open(storage: mut Arena, cap: i64) -> World {
+    return (World{a: (alloc_pool(mut storage, cap)), b: alloc_pool(mut storage, cap), frame: 0})
+}
+
+pub export "two_add" fn add(world: mut World, x: i64, y: i32) -> i64 {
+    let ha = insert(mut world.a, x)
+    let hb = insert(mut world.b, y)
+    world.frame += 1
+    return x + i64(y)
+}
+
+@noalloc
+pub export "two_count" fn count(world: ref World) -> i64 {
+    return world.a.rows.len + world.b.rows.len
+}
+
+fn main() {
+    arena mem(4096) {
+        var world = World{a: alloc_pool(mut mem, 4), b: alloc_pool(mut mem, 4), frame: 0}
+        print(add(mut world, 7, 3))
+        print(count(world))
+    }
+}

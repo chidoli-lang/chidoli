@@ -1,0 +1,15 @@
+// rule: 35.3, 20.1
+// expect: compile-error E4020 line 11 column 17
+struct Shot {
+    at: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+}
+
+fn copy_of() -> World {
+    for {}
+}
+
+fn main() {}

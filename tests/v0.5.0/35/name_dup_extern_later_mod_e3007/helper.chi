@@ -1,0 +1,1 @@
+extern "ext_fn" fn h()

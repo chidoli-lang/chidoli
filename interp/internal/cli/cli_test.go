@@ -39,7 +39,7 @@ fn main() {
 	}
 
 	var stderr bytes.Buffer
-	code := Run([]string{path}, "v0.4.0", interp.RunOptions{
+	code := Run([]string{path}, "v0.5.0", interp.RunOptions{
 		WriteLine: func([]byte) error { return nil },
 	}, &stderr)
 	if code != 101 {

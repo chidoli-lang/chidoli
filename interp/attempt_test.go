@@ -458,7 +458,7 @@ fn main() {
 
 	// 1. Valid replay across a caught stop.
 	t.Run("replay_across_caught_stop", func(t *testing.T) {
-		recData := "chidoli-record v0.4.0\nprogram " + hash + "\ncall abs -3 = 3\ncall abs -7 = 7\n"
+		recData := "chidoli-record v0.5.0\nprogram " + hash + "\ncall abs -3 = 3\ncall abs -7 = 7\n"
 		rec, err := openRecord(t, src, recData)
 		if err != nil {
 			t.Fatalf("openRecord: %v", err)
@@ -490,7 +490,7 @@ fn main() {
 
 	// 2. R0601 inside attempt is NOT caught (34.6).
 	t.Run("r0601_not_caught", func(t *testing.T) {
-		recData := "chidoli-record v0.4.0\nprogram " + hash + "\ncall abs -4 = 4\n"
+		recData := "chidoli-record v0.5.0\nprogram " + hash + "\ncall abs -4 = 4\n"
 		rec, err := openRecord(t, src, recData)
 		if err != nil {
 			t.Fatalf("openRecord: %v", err)
@@ -519,7 +519,7 @@ fn main() {
 
 	// 3. R0602 at end of main after attempts is NOT caught (34.6).
 	t.Run("r0602_not_caught", func(t *testing.T) {
-		recData := "chidoli-record v0.4.0\nprogram " + hash + "\ncall abs -3 = 3\ncall abs -7 = 7\ncall abs -1 = 1\n"
+		recData := "chidoli-record v0.5.0\nprogram " + hash + "\ncall abs -3 = 3\ncall abs -7 = 7\ncall abs -1 = 1\n"
 		rec, err := openRecord(t, src, recData)
 		if err != nil {
 			t.Fatalf("openRecord: %v", err)

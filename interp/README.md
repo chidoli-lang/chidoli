@@ -4,7 +4,7 @@ A simple interpreter written only from the specification, used to compare
 results with the compiler. Written by a different model from the compiler's.
 
 Section and rule numbers below refer to the
-[v0.4.0 specification](../spec/v0.4.0/README.md).
+[v0.5.0 specification](../spec/v0.5.0/README.md).
 
 | File | Rules |
 | --- | --- |

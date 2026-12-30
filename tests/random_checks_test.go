@@ -1603,7 +1603,7 @@ var predeclaredNames = strings.Fields(`
 		alloc_pool insert get set remove handle_at
 		Map alloc_map put
 		dot cross sqrt
-		f32x4 f32x8 boolx4 boolx8 load4 load8 store4 store8
+		f32x4 f32x8 i32x4 i32x8 u32x4 u32x8 f64x4 f64x8 boolx4 boolx8 load4 load8 store4 store8
 		any_of all_of count_of
 		Saves alloc_saves save restore
 		append_bytes read_bytes

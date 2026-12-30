@@ -1,0 +1,125 @@
+// rule: 10.2, 5.9
+// expect: run
+// stdout:
+// 4
+// 0
+// 0
+// 7
+// 65
+// true
+// 3
+// 4
+// 1
+// 2
+// 2.5
+// 7.5
+// 1.5
+// true
+// 3
+// 9
+// 12
+// end
+struct Point {
+    x: i32
+    y: i32
+}
+
+union Shape {
+    Empty
+    Circle(f64)
+}
+
+type Meters = distinct f64
+
+fn sum_i64(xs: ref []i64) -> i64 {
+    return xs[0]
+}
+
+fn first_f64(xs: ref []f64) -> f64 {
+    return xs[0]
+}
+
+fn first_u8(xs: ref []u8) -> u8 {
+    return xs[0]
+}
+
+fn first_bool(xs: ref []bool) -> bool {
+    return xs[0]
+}
+
+fn main() {
+    arena a(1024) {
+        let xs = alloc_filled(mut a, 4, 0)
+        print(xs.len)
+        print(sum_i64(xs))
+
+        let ys = alloc_filled(mut a, 2, 0.0)
+        print(first_f64(ys))
+
+        let flag: u8 = 7
+        let zs = alloc_filled(mut a, 2, flag)
+        print(first_u8(zs))
+
+        let bs = alloc_filled(mut a, 2, 'A')
+        print(first_u8(bs))
+
+        let flags = alloc_filled(mut a, 2, true)
+        print(first_bool(flags))
+
+        let pts = alloc_filled(mut a, 2, Point{x: 3, y: 4})
+        print(pts[0].x)
+        print(pts[1].y)
+
+        let rows = alloc_filled(mut a, 2, [1.0, 2.0])
+        print(rows[0][0])
+        print(rows[1][1])
+
+        let shapes = alloc_filled(mut a, 2, Shape.Circle(2.5))
+        match shapes[0] {
+            Shape.Empty {}
+            Shape.Circle(r) {
+                print(r)
+            }
+        }
+
+        let dists = alloc_filled(mut a, 2, Meters(7.5))
+        print(f64(dists[0]))
+
+        let v: f32x4 = filled(1.5)
+        let vs = alloc_filled(mut a, 2, v)
+        print(vs[0][0])
+
+        let m: boolx4 = filled(true)
+        let ms = alloc_filled(mut a, 2, m)
+        print(ms[0][0])
+
+        var pool: Pool[Point] = alloc_pool(mut a, 4)
+        let h = insert(mut pool, Point{x: 3, y: 4})
+        let hs = alloc_filled(mut a, 2, h)
+        match get(pool, hs[0]) {
+            Some(p) {
+                print(p.x)
+            }
+            None {}
+        }
+
+        let opts = alloc_filled(mut a, 2, Some(9))
+        match opts[0] {
+            Some(n) {
+                print(n)
+            }
+            None {}
+        }
+
+        let r: Result[i32, i32] = Ok(12)
+        let ress = alloc_filled(mut a, 2, r)
+        match ress[0] {
+            Ok(n) {
+                print(n)
+            }
+            Err(e) {
+                print(e)
+            }
+        }
+    }
+}

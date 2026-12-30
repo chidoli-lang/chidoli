@@ -15,11 +15,11 @@ var (
 	predeclaredNames map[string]bool
 	predeclaredErr   error
 	// Absolute, since a test may change the directory first.
-	predeclaredPath, predeclaredPathErr = filepath.Abs("../spec/v0.4.0/02-source-text-and-tokens.md")
+	predeclaredPath, predeclaredPathErr = filepath.Abs("../spec/v0.5.0/02-source-text-and-tokens.md")
 )
 
 // loadPredeclaredNames parses the predeclared names block from section 2.6 of
-// the current specification (spec/v0.4.0/02-source-text-and-tokens.md).
+// the current specification (spec/v0.5.0/02-source-text-and-tokens.md).
 func loadPredeclaredNames(t testing.TB) map[string]bool {
 	t.Helper()
 	predeclaredOnce.Do(func() {
@@ -34,7 +34,7 @@ func loadPredeclaredNames(t testing.TB) map[string]bool {
 		}
 		_, rest, ok := strings.Cut(string(raw), "**2.6**")
 		if !ok {
-			predeclaredErr = fmt.Errorf("section 2.6 not found in spec/v0.4.0/02-source-text-and-tokens.md")
+			predeclaredErr = fmt.Errorf("section 2.6 not found in spec/v0.5.0/02-source-text-and-tokens.md")
 			return
 		}
 		_, rest, ok = strings.Cut(rest, "```text\n")

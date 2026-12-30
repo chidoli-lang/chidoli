@@ -1,0 +1,13 @@
+// rule: 35.2, 13.5
+// expect: compile-error E4020 line 9 column 24
+struct Bag[T] {
+    items: Pool[T]
+}
+
+export "a_start"
+
+export "a_f" fn f() -> Bag[i64] {
+    for {}
+}
+
+fn main() {}

@@ -1,0 +1,7 @@
+// rule: 35.1, 4.8
+// expect: compile-error E3007 line 3 column 8
+export "CHIDOLI_HEADER_s"
+
+export "a_f" fn f() {}
+
+fn main() {}

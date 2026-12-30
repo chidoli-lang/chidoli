@@ -1,0 +1,11 @@
+// rule: 35.2
+// expect: compile-error E4020 line 9 column 26
+union Shape {
+    Nothing
+}
+
+export "a_start"
+
+export "a_f" fn f(x: ref Shape) {}
+
+fn main() {}

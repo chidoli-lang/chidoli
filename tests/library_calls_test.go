@@ -3061,7 +3061,6 @@ func TestLibraryTestProgramsCompile(t *testing.T) {
 // stderr and exit code.
 func TestCompilerLibraryCalls(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
-	needsLibrary(t)
 	ccs := requireCCompilers(t)
 
 	for _, tc := range libraryCallCases {

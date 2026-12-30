@@ -351,15 +351,15 @@ func TestInterpCLI(t *testing.T) {
 		}, []string{"--sanitize", "ok.chi"}},
 		{"unknown_option_record_version", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
-		}, []string{"--record-version", "v0.3.0", "ok.chi"}},
+		}, []string{"--record-version", "v0.4.0", "ok.chi"}},
 		{"unknown_option_record_version_with_replay", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 			writeCLIFile(t, filepath.Join(dir, "ok.rec"), recordHead([]byte(cliValidProgram)))
-		}, []string{"--record-version", "v0.3.0", "ok.chi", "--replay", "ok.rec"}},
+		}, []string{"--record-version", "v0.4.0", "ok.chi", "--replay", "ok.rec"}},
 		{"unknown_option_record_version_with_matching_replay", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
-			writeCLIFile(t, filepath.Join(dir, "ok.rec"), recordHeadFor("v0.3.0", []byte(cliValidProgram)))
-		}, []string{"--record-version", "v0.3.0", "ok.chi", "--replay", "ok.rec"}},
+			writeCLIFile(t, filepath.Join(dir, "ok.rec"), recordHeadFor("v0.4.0", []byte(cliValidProgram)))
+		}, []string{"--record-version", "v0.4.0", "ok.chi", "--replay", "ok.rec"}},
 		{"unknown_short_option", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 		}, []string{"-o", "ok.chi"}},

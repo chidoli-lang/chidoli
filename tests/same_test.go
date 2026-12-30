@@ -22,19 +22,19 @@ type knownSameProgramPair struct {
 
 var knownSameProgramPairs = []knownSameProgramPair{
 	// Both test E1001 using an illegal byte placed inside a // comment on line 4.
-	{version: "v0.3.0", a: "02/control_char.chi", b: "02/invalid_utf8.chi", reason: "different illegal byte (control char vs invalid UTF-8) inside a comment"},
 	{version: "v0.4.0", a: "02/control_char.chi", b: "02/invalid_utf8.chi", reason: "different illegal byte (control char vs invalid UTF-8) inside a comment"},
+	{version: "v0.5.0", a: "02/control_char.chi", b: "02/invalid_utf8.chi", reason: "different illegal byte (control char vs invalid UTF-8) inside a comment"},
 	// The four duplicate pairs kept as-is (programs under tests/v*/ are not removed).
-	{version: "v0.3.0", a: "06/call_void_as_value.chi", b: "07/call_stmt_void_fn_as_value_let.chi", reason: "known duplicate covering void call as value under rules 6 and 7"},
 	{version: "v0.4.0", a: "06/call_void_as_value.chi", b: "07/call_stmt_void_fn_as_value_let.chi", reason: "known duplicate covering void call as value under rules 6 and 7"},
-	{version: "v0.3.0", a: "07/assign_let_with_init.chi", b: "08/immut_let_with_init.chi", reason: "known duplicate covering assignment to let under rules 7 and 8"},
+	{version: "v0.5.0", a: "06/call_void_as_value.chi", b: "07/call_stmt_void_fn_as_value_let.chi", reason: "known duplicate covering void call as value under rules 6 and 7"},
 	{version: "v0.4.0", a: "07/assign_let_with_init.chi", b: "08/immut_let_with_init.chi", reason: "known duplicate covering assignment to let under rules 7 and 8"},
-	{version: "v0.3.0", a: "07/assign_let_with_init_compound.chi", b: "08/immut_let_compound_assign_init.chi", reason: "known duplicate covering compound assignment to let under rules 7 and 8"},
+	{version: "v0.5.0", a: "07/assign_let_with_init.chi", b: "08/immut_let_with_init.chi", reason: "known duplicate covering assignment to let under rules 7 and 8"},
 	{version: "v0.4.0", a: "07/assign_let_with_init_compound.chi", b: "08/immut_let_compound_assign_init.chi", reason: "known duplicate covering compound assignment to let under rules 7 and 8"},
-	{version: "v0.3.0", a: "07/assign_loop_var_compound.chi", b: "08/immut_loop_var.chi", reason: "known duplicate covering compound assignment to loop variable under rules 7 and 8"},
+	{version: "v0.5.0", a: "07/assign_let_with_init_compound.chi", b: "08/immut_let_compound_assign_init.chi", reason: "known duplicate covering compound assignment to let under rules 7 and 8"},
 	{version: "v0.4.0", a: "07/assign_loop_var_compound.chi", b: "08/immut_loop_var.chi", reason: "known duplicate covering compound assignment to loop variable under rules 7 and 8"},
-	{version: "v0.3.0", a: "02/disallowed_single_quote.chi", b: "31/not_closed_e1009.chi", reason: "same unclosed byte literal test kept under both rules 2.10 and 31.1"},
+	{version: "v0.5.0", a: "07/assign_loop_var_compound.chi", b: "08/immut_loop_var.chi", reason: "known duplicate covering compound assignment to loop variable under rules 7 and 8"},
 	{version: "v0.4.0", a: "02/disallowed_single_quote.chi", b: "31/not_closed_e1009.chi", reason: "same unclosed byte literal test kept under both rules 2.10 and 31.1"},
+	{version: "v0.5.0", a: "02/disallowed_single_quote.chi", b: "31/not_closed_e1009.chi", reason: "same unclosed byte literal test kept under both rules 2.10 and 31.1"},
 }
 
 // stripCommentsAndBlankLines removes comments (2.2), but not in a string or
@@ -181,7 +181,7 @@ func TestSameProgramPairs(t *testing.T) {
 func TestNormalizedProgramSectionMain(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	secDir := filepath.Join(root, "v0.3.0", "03")
+	secDir := filepath.Join(root, "v0.4.0", "03")
 	if err := os.MkdirAll(secDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestNormalizedProgramSectionMain(t *testing.T) {
 		t.Fatalf("normalizedProgram(section/main.chi) = %q, want %q", got, "fn main() {}")
 	}
 
-	modDir := filepath.Join(root, "v0.3.0", "23", "pair_test")
+	modDir := filepath.Join(root, "v0.4.0", "23", "pair_test")
 	if err := os.MkdirAll(modDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,9 @@
+// rule: 10.2
+// expect: compile-error E4020 line 6 column 18
+fn main() {
+    arena a(128) {
+        let sl: []i64 = alloc_zeroed(mut a, 2)
+        let xs = alloc_filled(mut a, 4, sl)
+        print(xs.len)
+    }
+}

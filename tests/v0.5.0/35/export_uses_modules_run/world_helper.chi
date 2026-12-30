@@ -1,0 +1,4 @@
+pub struct World {
+    scores: Pool[i64]
+    total: i64
+}

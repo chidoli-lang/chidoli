@@ -1,0 +1,11 @@
+// rule: 10.2
+// expect: run
+// stdout:
+// 4
+// end
+fn main() {
+    arena a(64) {
+        let z = alloc_filled(mut a, 4, 0)
+        print(z.len)
+    }
+}
