@@ -33,18 +33,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Together the parts of a build run every test of tests/ once. The
-        # builds with a sanitizer are slow, so their random programs run in two
-        # jobs (#997): "plain" has those named idx, "other" all the rest.
+        # Together the parts of a build run every test of tests/ once.
+        # TestCompilerConformance takes most of the time that is not for the
+        # random programs, so it has a job of its own (#1235). The builds with a
+        # sanitizer are slow, so their random programs run in two jobs (#997):
+        # "plain" has those named idx, "other" all the rest.
         include:
-          - { build: clang, cc: clang, sanitize: "0", part: suite }
+          - { build: clang, cc: clang, sanitize: "0", part: compiler conformance }
+          - { build: clang, cc: clang, sanitize: "0", part: other tests }
           - { build: clang, cc: clang, sanitize: "0", part: random programs }
-          - { build: gcc, cc: gcc, sanitize: "0", part: suite }
+          - { build: gcc, cc: gcc, sanitize: "0", part: compiler conformance }
+          - { build: gcc, cc: gcc, sanitize: "0", part: other tests }
           - { build: gcc, cc: gcc, sanitize: "0", part: random programs }
-          - { build: undefined behavior, cc: clang, sanitize: "1", part: suite }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: compiler conformance }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: other tests }
           - { build: undefined behavior, cc: clang, sanitize: "1", part: plain random programs }
           - { build: undefined behavior, cc: clang, sanitize: "1", part: other random programs }
-          - { build: addresses, cc: clang, sanitize: address, part: suite }
+          - { build: addresses, cc: clang, sanitize: address, part: compiler conformance }
+          - { build: addresses, cc: clang, sanitize: address, part: other tests }
           - { build: addresses, cc: clang, sanitize: address, part: plain random programs }
           - { build: addresses, cc: clang, sanitize: address, part: other random programs }
     name: checks (${{ matrix.build }}, ${{ matrix.part }})
@@ -53,7 +59,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Conformance suite or random programs
+      - name: Compiler conformance, other tests or random programs
         env:
           CC: ${{ matrix.cc }}
           CHIDOLI_SANITIZE: ${{ matrix.sanitize }}
@@ -67,9 +73,17 @@ jobs:
           grep -q '^v0' interp/conformance.txt
           all='^TestRandomDifferential$'
           plain="$all/^seed_[0-9]+\$/^idx_"
+          conformance='^TestCompilerConformance$'
+          # go test passes when a filter matches nothing, so the first two parts
+          # look first whether theirs matches.
           case "$PART" in
-            suite)
-              go test -count=1 -timeout 9m -skip "$all" ./tests/
+            "compiler conformance")
+              test "$(go test -list "$conformance" ./tests/ | grep -c '^Test')" = 1
+              go test -count=1 -timeout 9m -run "$conformance" ./tests/
+              exit ;;
+            "other tests")
+              go test -list . ./tests/ | grep '^Test' | grep -qvE "$all|$conformance"
+              go test -count=1 -timeout 9m -skip "$all|$conformance" ./tests/
               exit ;;
             "random programs") filter=(-run "$all") kinds="idx checks mod attempt" ;;
             "plain random programs") filter=(-run "$plain") kinds="idx" ;;
