@@ -1,0 +1,14 @@
+// rule: 35.3, 17.2, 13.3
+// expect: compile-error E3001 line 5 column 10
+struct World {
+    shots: Pool[i64]
+    bad: Missing
+}
+
+export "game_start"
+
+export "game_open" fn open(a: mut Arena, b: mut Arena) -> World {
+    return World{shots: alloc_pool(mut a, 4), bad: 0}
+}
+
+fn main() {}

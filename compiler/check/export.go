@@ -1,6 +1,7 @@
 package check
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -75,10 +76,12 @@ func (c *checker) exportSignature(fn *ast.Function) {
 	if fn.Result != nil {
 		c.external(fn.Result, "", true)
 	}
+	result := b.types[fn.Result]
+	world := result != nil && result.poolStruct
 	for i := range fn.Params {
 		p := &fn.Params[i]
 		c.external(p.Type, p.Mode.Kind, false)
-		if b.types[p.Type] == arenaType {
+		if world && b.types[p.Type] == arenaType {
 			if b.blockParam != nil {
 				c.error(p.Type.Position(), "E4037", "a world needs just one block", "")
 			} else {
@@ -86,11 +89,26 @@ func (c *checker) exportSignature(fn *ast.Function) {
 			}
 		}
 	}
-	if t := b.types[fn.Result]; t != nil && t.poolStruct && b.blockParam == nil {
+	if world && b.blockParam == nil {
 		c.error(fn.Result.Position(), "E4037", "opening a world requires a mut Arena parameter", "")
 	}
 }
 
 func (c *checker) opening(fn *ast.Function) bool {
-	return c.exported(fn) && c.bodies[fn].blockParam != nil
+	if !c.exported(fn) {
+		return false
+	}
+	result := c.bodies[fn].types[fn.Result]
+	return result != nil && result.poolStruct
+}
+
+// An export with a block and an unknown result may open a world (17.2).
+func (c *checker) unknownOpening(fn *ast.Function) bool {
+	if !c.exported(fn) {
+		return false
+	}
+	types := c.bodies[fn].types
+	return types[fn.Result] == unknown && slices.ContainsFunc(fn.Params, func(p ast.Member) bool {
+		return types[p.Type] == arenaType
+	})
 }

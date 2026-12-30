@@ -612,7 +612,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString, TokByte,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
-		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokAtNoalloc,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokExport, TokAtNoalloc,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,

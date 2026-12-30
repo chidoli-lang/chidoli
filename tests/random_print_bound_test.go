@@ -23,6 +23,39 @@ type printBlockStat struct {
 	maxFuncName       string
 }
 
+// parseFnDeclHeader returns the function name if trimmed line t begins a
+// top-level function declaration (with optional pub and export "c_name", 35.1).
+// @noalloc stands on the line before it (29.1).
+func parseFnDeclHeader(t string) (string, bool) {
+	decl := t
+	for {
+		switch {
+		case strings.HasPrefix(decl, "pub "):
+			decl = strings.TrimSpace(strings.TrimPrefix(decl, "pub "))
+		case strings.HasPrefix(decl, "export "):
+			rest := strings.TrimSpace(strings.TrimPrefix(decl, "export "))
+			if len(rest) == 0 || rest[0] != '"' {
+				return "", false
+			}
+			end, ok := skipChidoliLiteralOrComment([]byte(rest), 0)
+			if !ok {
+				return "", false
+			}
+			decl = strings.TrimSpace(rest[end:])
+		default:
+			if !strings.HasPrefix(decl, "fn ") {
+				return "", false
+			}
+			rest := strings.TrimSpace(strings.TrimPrefix(decl, "fn "))
+			name := rest
+			if idx := strings.IndexAny(rest, "([ "); idx >= 0 {
+				name = rest[:idx]
+			}
+			return name, name != ""
+		}
+	}
+}
+
 // scanPrintBlocks finds the largest consecutive run of direct print statements
 // in any block, the largest number of prints in any loop body, and the largest
 // number of prints in any function.
@@ -36,6 +69,8 @@ func scanPrintBlocks(src string) printBlockStat {
 	}
 	var st printBlockStat
 	var stack []frame
+	var pendingFnName string
+	var pendingFnLine int
 	lines := strings.Split(src, "\n")
 
 	for i, raw := range lines {
@@ -43,6 +78,12 @@ func scanPrintBlocks(src string) printBlockStat {
 		t := strings.TrimSpace(raw)
 		if t == "" || strings.HasPrefix(t, "//") {
 			continue
+		}
+		if len(stack) == 0 && pendingFnName == "" {
+			if name, ok := parseFnDeclHeader(t); ok {
+				pendingFnName = name
+				pendingFnLine = ln
+			}
 		}
 		isPrint := strings.HasPrefix(t, "print(") || strings.HasPrefix(t, "defer print(")
 		if len(stack) > 0 {
@@ -94,14 +135,13 @@ func scanPrintBlocks(src string) printBlockStat {
 		for k := 0; k < opens; k++ {
 			f := frame{kind: "block", line: ln}
 			if k == 0 {
-				decl := strings.TrimPrefix(t, "pub ")
 				switch {
-				case strings.HasPrefix(decl, "fn "):
+				case len(stack) == 0 && pendingFnName != "":
 					f.kind = "fn"
-					rest := strings.TrimPrefix(decl, "fn ")
-					if idx := strings.IndexAny(rest, "( "); idx >= 0 {
-						f.name = rest[:idx]
-					}
+					f.name = pendingFnName
+					f.line = pendingFnLine
+					pendingFnName = ""
+					pendingFnLine = 0
 				case strings.HasPrefix(t, "for "):
 					f.kind = "for"
 				}
@@ -168,6 +208,53 @@ func TestScanPrintBlocks(t *testing.T) {
 	if st.maxFuncPrints != 4 || st.maxDirectPrintRun != 4 {
 		t.Fatalf("quoted braces: got maxFuncPrints=%d maxDirectPrintRun=%d, want 4 and 4", st.maxFuncPrints, st.maxDirectPrintRun)
 	}
+
+	const exportSrc = `export "c_start"
+
+export "c_work" fn work(x: i64) -> i64 {
+    print(x)
+    print(x + 1)
+    return x
+}
+`
+	st = scanPrintBlocks(exportSrc)
+	if st.maxFuncPrints != 2 || st.maxFuncName != "work" || st.maxFuncLn != 3 {
+		t.Fatalf("export fn: got prints=%d name=%q line=%d, want 2, \"work\", 3",
+			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
+	}
+
+	const noallocSrc = `@noalloc
+pub export "c_fast" fn fast(x: i64) {
+    print(x)
+    print(x)
+    print(x)
+}
+`
+	st = scanPrintBlocks(noallocSrc)
+	if st.maxFuncPrints != 3 || st.maxFuncName != "fast" || st.maxFuncLn != 2 {
+		t.Fatalf("@noalloc pub export fn: got prints=%d name=%q line=%d, want 3, \"fast\", 2",
+			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
+	}
+
+	const multilineSrc = `@noalloc
+export "c_multi" fn multi(
+    a: i64,
+    b: i64,
+)
+    -> i64
+{
+    print(a)
+    print(b)
+    print(a + b)
+    print(a - b)
+    return a
+}
+`
+	st = scanPrintBlocks(multilineSrc)
+	if st.maxFuncPrints != 4 || st.maxFuncName != "multi" || st.maxFuncLn != 2 {
+		t.Fatalf("multiline fn: got prints=%d name=%q line=%d, want 4, \"multi\", 2",
+			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
+	}
 }
 
 // Long bodies take a C compiler with a sanitizer minutes (#957).
@@ -189,6 +276,8 @@ func TestRandomPrintBlockBound(t *testing.T) {
 			check("program", seed, idx, generateRandomProgram(seed, idx))
 			check("checks", seed, idx, generateChecksProgram(seed, idx))
 			check("resources", seed, idx, generateRandomResourceProgram(seed, idx).src)
+			check("attempts", seed, idx, generateRandomAttemptProgram(seed, idx))
+			check("saves_bytes", seed, idx, generateSavesBytesProgram(seed, idx).src)
 			m := generateRandomModuleProgram(seed, idx)
 			check("main of modules", seed, idx, m.mainSrc)
 			check("module", seed, idx, m.modSrc)

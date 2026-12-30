@@ -1443,6 +1443,40 @@ static int check_pair(int32_t rc_ov, int32_t rc_adj) {
     return rc_ov == -6 && rc_adj == 0;
 }
 
+struct ov_snap {
+    int32_t i32a[6];
+    struct Pair p_arr[4];
+    uint8_t u8a[16];
+    uint8_t misc[256];
+    int32_t r32;
+    int64_t r64;
+    uint8_t r8;
+    struct W *w3;
+};
+
+static void snap_take(struct ov_snap *s, const int32_t i32a[6], const struct Pair p_arr[4],
+                      const uint8_t u8a[16], const uint8_t *misc,
+                      int32_t r32, int64_t r64, uint8_t r8, struct W *w3) {
+    memcpy(s->i32a, i32a, sizeof(s->i32a));
+    memcpy(s->p_arr, p_arr, sizeof(s->p_arr));
+    memcpy(s->u8a, u8a, sizeof(s->u8a));
+    memcpy(s->misc, misc, sizeof(s->misc));
+    s->r32 = r32;
+    s->r64 = r64;
+    s->r8 = r8;
+    s->w3 = w3;
+}
+
+static int snap_eq(const struct ov_snap *s, const int32_t i32a[6], const struct Pair p_arr[4],
+                   const uint8_t u8a[16], const uint8_t *misc,
+                   int32_t r32, int64_t r64, uint8_t r8, struct W *w3) {
+    return memcmp(s->i32a, i32a, sizeof(s->i32a)) == 0 &&
+           memcmp(s->p_arr, p_arr, sizeof(s->p_arr)) == 0 &&
+           memcmp(s->u8a, u8a, sizeof(s->u8a)) == 0 &&
+           memcmp(s->misc, misc, sizeof(s->misc)) == 0 &&
+           s->r32 == r32 && s->r64 == r64 && s->r8 == r8 && s->w3 == w3;
+}
+
 int main(void) {
     // One 2048-byte malloc region for worlds/blocks/work so adjacent addresses
     // belong to the same allocation and obey C11 6.5.6 and 35.9.
@@ -1499,57 +1533,90 @@ int main(void) {
     int32_t r32 = 0;
     int64_t r64 = 0;
     uint8_t r8 = 0;
+    struct ov_snap snap;
+    uint8_t saved_buf[128];
+
+#define SNAP() snap_take(&snap, i32a, p_arr, u8a, misc, r32, r64, r8, w3)
+#define UNCHANGED() snap_eq(&snap, i32a, p_arr, u8a, misc, r32, r64, r8, w3)
 
     // 1. NM + NM, NM + RS (4 bytes / directly adjacent 0 bytes).
+    SNAP();
     int32_t ov = ov_nm_nm(&i32a[0], &i32a[0], &r32);
+    int ok1 = UNCHANGED();
     int32_t ad = ov_nm_nm(&i32a[0], &i32a[1], &r32);
-    int ok1 = check_pair(ov, ad);
+    ok1 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_nm(&i32a[0], &i32a[1], &i32a[1]);
+    ok1 &= UNCHANGED();
     ad = ov_nm_nm(&i32a[0], &i32a[1], &i32a[2]);
     ok1 &= check_pair(ov, ad);
 
     // 2. NM + SR, NM + SM, NM + ST, SR + RS, SM + RS, ST + RS (1 byte / directly adjacent 0 bytes).
     int32_t *m_nm = (int32_t *)(void *)(misc + 0);
     *m_nm = 0x61616161;
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, misc + 3, 2, u8a + 0, 2, u8a + 4, 2, &r8);
+    int ok2 = UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, misc + 4, 2, u8a + 0, 2, u8a + 4, 2, &r8);
-    int ok2 = check_pair(ov, ad);
+    ok2 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, misc + 3, 2, u8a + 4, 2, &r8);
+    ok2 &= UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, misc + 4, 2, u8a + 4, 2, &r8);
     ok2 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, misc + 3, 2, &r8);
+    ok2 &= UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, misc + 4, 2, &r8);
     ok2 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 1);
+    ok2 &= UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 2);
     ok2 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 5);
+    ok2 &= UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 6);
     ok2 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 9);
+    ok2 &= UNCHANGED();
     ad = ov_nm_sr_sm_st(m_nm, u8a + 0, 2, u8a + 4, 2, u8a + 8, 2, u8a + 10);
     ok2 &= check_pair(ov, ad);
 
     // 3. NM + CV (ref & mut, 4 bytes / directly adjacent 0 bytes),
     // CV + CV (ref+mut & mut+mut, 4 bytes / directly adjacent),
     // CV + RS (ref & mut, 1 byte via uint8_t* / directly adjacent).
+    SNAP();
     ov = ov_nm_cv(&p_arr[0].b, &p_arr[0], &p_arr[2], &r32);
+    int ok3 = UNCHANGED();
     ad = ov_nm_cv(&p_arr[1].a, &p_arr[0], &p_arr[2], &r32);
-    int ok3 = check_pair(ov, ad);
+    ok3 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_nm_cv(&p_arr[2].b, &p_arr[0], &p_arr[2], &r32);
+    ok3 &= UNCHANGED();
     ad = ov_nm_cv(&p_arr[3].a, &p_arr[0], &p_arr[2], &r32);
     ok3 &= check_pair(ov, ad);
     struct Pair *p_shift = (struct Pair *)((uintptr_t)&p_arr[0] + 4);
+    SNAP();
     ov = ov_cv_cv(&p_arr[0], p_shift, &p_arr[3], &r8);
+    ok3 &= UNCHANGED();
     ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[3], &r8);
     ok3 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_cv_cv(&p_arr[3], &p_arr[0], p_shift, &r8);
+    ok3 &= UNCHANGED();
     ad = ov_cv_cv(&p_arr[3], &p_arr[0], &p_arr[1], &r8);
     ok3 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_cv_cv(&p_arr[2], &p_arr[0], &p_arr[1], (uint8_t *)&p_arr[2] + 7);
+    ok3 &= UNCHANGED();
     ad = ov_cv_cv(&p_arr[2], &p_arr[0], &p_arr[1], (uint8_t *)&p_arr[3]);
     ok3 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], (uint8_t *)&p_arr[2] + 7);
+    ok3 &= UNCHANGED();
     ad = ov_cv_cv(&p_arr[0], &p_arr[1], &p_arr[2], (uint8_t *)&p_arr[3]);
     ok3 &= check_pair(ov, ad);
 
@@ -1557,25 +1624,37 @@ int main(void) {
     // malloc int32_t[2], mut -6), SM + SM, SM + ST, SM + CV (ref & mut), ST + CV (mut).
     int32_t ro_sr_st = ov_sr_st_cv(ro_ascii, 1, (const uint8_t *)ro_ascii, 4, &p_arr[0], &p_arr[1], &r32);
     int32_t ro_sr_cv = ov_sr_st_cv(ro_pair, 2, u8a, 2, (const struct Pair *)(const void *)ro_pair, &p_arr[1], &r32);
+    SNAP();
     ov = ov_sr_st_cv(&p_arr[1].b, 1, u8a, 2, &p_arr[0], &p_arr[1], &r32);
+    int ok4 = (ro_sr_st == 0 && ro_sr_cv == 0) && UNCHANGED();
     ad = ov_sr_st_cv(&p_arr[2].a, 1, u8a, 2, &p_arr[0], &p_arr[1], &r32);
-    int ok4 = (ro_sr_st == 0 && ro_sr_cv == 0) && check_pair(ov, ad);
+    ok4 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 2, 3, u8a + 8, 2, &p_arr[0], &p_arr[1], &r8);
+    ok4 &= UNCHANGED();
     ad = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 3, 3, u8a + 8, 2, &p_arr[0], &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 6, 2, u8a + 2, 2, &p_arr[0], &p_arr[1], &r8);
+    ok4 &= UNCHANGED();
     ad = ov_sm_sm_st_cv(u8a + 0, 3, u8a + 6, 2, u8a + 3, 2, &p_arr[0], &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
     struct Pair *mp1 = (struct Pair *)(void *)(misc + 16);
     mp1->a = 0x61616161;
     mp1->b = 0x61616161;
+    SNAP();
     ov = ov_sm_sm_st_cv(misc + 23, 2, u8a + 0, 2, u8a + 4, 2, mp1, &p_arr[1], &r8);
+    ok4 &= UNCHANGED();
     ad = ov_sm_sm_st_cv(misc + 24, 2, u8a + 0, 2, u8a + 4, 2, mp1, &p_arr[1], &r8);
     ok4 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_sm_sm_st_cv(misc + 23, 2, u8a + 0, 2, u8a + 4, 2, &p_arr[0], mp1, &r8);
+    ok4 &= UNCHANGED();
     ad = ov_sm_sm_st_cv(misc + 24, 2, u8a + 0, 2, u8a + 4, 2, &p_arr[0], mp1, &r8);
     ok4 &= check_pair(ov, ad);
+    SNAP();
     ov = ov_sm_sm_st_cv(u8a + 0, 2, u8a + 4, 2, misc + 23, 2, &p_arr[0], mp1, &r8);
+    ok4 &= UNCHANGED();
     ad = ov_sm_sm_st_cv(u8a + 0, 2, u8a + 4, 2, misc + 24, 2, &p_arr[0], mp1, &r8);
     ok4 &= check_pair(ov, ad);
 
@@ -1585,15 +1664,27 @@ int main(void) {
     int32_t r129_1 = ov_open(b_w1, 129, 10, &w1);
     int32_t r129_2 = ov_open(b_w2, 129, 20, &w2);
     int ok5 = (r129_1 == 0 && r129_2 == 0);
-    // All 1-byte overlap checks against 129-byte worlds:
+    // All 1-byte overlap checks against 129-byte worlds (check non-world bytes unchanged):
+    uint8_t saved_g1[63], saved_g2[63];
+    memcpy(saved_g1, b_g1 + 1, sizeof(saved_g1));
+    memcpy(saved_g2, b_g2 + 1, sizeof(saved_g2));
+    SNAP();
     int32_t ov_wl_nm = ov_wl_all(w1, w2, (int32_t *)(void *)b_g2, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g2 + 1, saved_g2, sizeof(saved_g2)) == 0;
     int32_t ov_wl_sr = ov_wl_all(w1, w2, &i32a[0], b_g2, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g2 + 1, saved_g2, sizeof(saved_g2)) == 0;
     int32_t ov_wlr_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g1, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g1 + 1, saved_g1, sizeof(saved_g1)) == 0;
     int32_t ov_wlm_sm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, b_g2, 2, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g2 + 1, saved_g2, sizeof(saved_g2)) == 0;
     int32_t ov_wlm_cvr = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (const struct Pair *)(void *)b_g2, &p_arr[1], &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g2 + 1, saved_g2, sizeof(saved_g2)) == 0;
     int32_t ov_wlr_cvm = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], (struct Pair *)(void *)b_g1, &r64);
+    ok5 &= UNCHANGED() && memcmp(b_g1 + 1, saved_g1, sizeof(saved_g1)) == 0;
     int32_t ov_wlm_rs = ov_wl_all(w1, w2, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], (int64_t *)(void *)b_g2);
+    ok5 &= UNCHANGED() && memcmp(b_g2 + 1, saved_g2, sizeof(saved_g2)) == 0;
     int32_t ov_wlr_rs = ov_wl_u8(w1, b_g1);
+    ok5 &= UNCHANGED() && memcmp(b_g1 + 1, saved_g1, sizeof(saved_g1)) == 0;
     // Reopen w1 and w2 with 128 bytes so b_g1 and b_g2 are directly adjacent (0 bytes).
     int32_t r128_1 = ov_open(b_w1, 128, 10, &w1);
     int32_t r128_2 = ov_open(b_w2, 128, 20, &w2);
@@ -1619,14 +1710,18 @@ int main(void) {
     // WL(ref) + WL(mut) same world -> -6; WL(ref) + WL(ref) same world -> 0;
     // WL(mut) + WL(mut) same world -> -6; directly adjacent open worlds
     // [1200..1328) and [1328..1456) succeed for mut/mut, ref/mut and ref/ref.
+    SNAP();
     ov = ov_wl_all(w1, w1, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64);
+    ok5 &= UNCHANGED();
     ad = ov_wl_wl(w1, w1, &r64);
     ok5 &= check_pair(ov, ad);
     struct W *wa = NULL, *wb = NULL;
     int32_t r_wa = ov_open(b_wa, 128, 40, &wa);
     int32_t r_wb = ov_open(b_wb, 128, 50, &wb);
     ok5 &= (r_wa == 0 && r_wb == 0);
+    SNAP();
     ov = ov_wl_mm(w1, w1, &r64);
+    ok5 &= UNCHANGED();
     ad = ov_wl_mm(wa, wb, &r64);
     ok5 &= check_pair(ov, ad);
     ok5 &= (ov_wl_all(wa, wb, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], &p_arr[1], &r64) == 0);
@@ -1635,33 +1730,57 @@ int main(void) {
     // 6. BL + {NM, SR, SM, ST, CV, WL, WK, RS} (all 1-byte overlap with length
     // 113 vs directly adjacent 0-byte with length 112).
     // BL + ST uses fresh b_bl_st (never opened before, filled with 'a').
+    SNAP();
+    memcpy(saved_buf, b_bl_st, 128);
     ov = ov_open_with(b_bl_st, 113, &i32a[0], u8a, 1, u8a + 2, 1, b_bl_st + 112, 2, &p_arr[0], w1, &w3);
+    int ok6 = UNCHANGED() && memcmp(b_bl_st, saved_buf, 128) == 0;
     ad = ov_open_with(b_bl_st, 112, &i32a[0], u8a, 1, u8a + 2, 1, b_bl_st + 112, 2, &p_arr[0], w1, &w3);
-    int ok6 = check_pair(ov, ad);
+    ok6 &= check_pair(ov, ad);
     uint8_t *bl_next = b_bl + 112;
+    SNAP();
+    memcpy(saved_buf, b_bl, 128);
     ov = ov_open_with(b_bl, 113, (int32_t *)(void *)bl_next, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ok6 &= UNCHANGED() && memcmp(b_bl, saved_buf, 128) == 0;
     ad = ov_open_with(b_bl, 112, (int32_t *)(void *)bl_next, u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
+    SNAP();
+    memcpy(saved_buf, bl_next, 16);
     ov = ov_open_with(b_bl, 113, &i32a[0], bl_next, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ok6 &= UNCHANGED() && memcmp(bl_next, saved_buf, 16) == 0;
     ad = ov_open_with(b_bl, 112, &i32a[0], bl_next, 2, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
+    SNAP();
+    memcpy(saved_buf, bl_next, 16);
     ov = ov_open_with(b_bl, 113, &i32a[0], u8a, 1, bl_next, 2, u8a + 4, 1, &p_arr[0], w1, &w3);
+    ok6 &= UNCHANGED() && memcmp(bl_next, saved_buf, 16) == 0;
     ad = ov_open_with(b_bl, 112, &i32a[0], u8a, 1, bl_next, 2, u8a + 4, 1, &p_arr[0], w1, &w3);
     ok6 &= check_pair(ov, ad);
+    SNAP();
+    memcpy(saved_buf, bl_next, 16);
     ov = ov_open_with(b_bl, 113, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (struct Pair *)(void *)bl_next, w1, &w3);
+    ok6 &= UNCHANGED() && memcmp(bl_next, saved_buf, 16) == 0;
     ad = ov_open_with(b_bl, 112, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, (struct Pair *)(void *)bl_next, w1, &w3);
     ok6 &= check_pair(ov, ad);
     // BL + WL (1-byte overlap with w_next directly at b_bl2 + 112 vs adjacent 112).
     int32_t r_wn = ov_open(b_w_next, 128, 30, &w_next);
+    SNAP();
+    memcpy(saved_buf, b_bl2, 112);
     ov = ov_open_with(b_bl2, 113, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w_next, &w3);
+    ok6 &= (r_wn == 0) && UNCHANGED() && memcmp(b_bl2, saved_buf, 112) == 0;
     ad = ov_open_with(b_bl2, 112, &i32a[0], u8a, 1, u8a + 2, 1, u8a + 4, 1, &p_arr[0], w_next, &w3);
-    ok6 &= (r_wn == 0) && check_pair(ov, ad);
+    ok6 &= check_pair(ov, ad);
     // BL + WK (1-byte overlap with b_wk directly at b_bl_wk + 112 vs adjacent 112).
+    SNAP();
+    memcpy(saved_buf, b_bl_wk, 112);
     ov = ov_open(b_bl_wk, 113, 1, &w3);
+    ok6 &= UNCHANGED() && memcmp(b_bl_wk, saved_buf, 112) == 0;
     ad = ov_open(b_bl_wk, 112, 1, &w3);
     ok6 &= check_pair(ov, ad);
     // BL + RS (1-byte overlap with result directly at b_bl + 112 vs adjacent 112).
+    SNAP();
+    memcpy(saved_buf, bl_next, 16);
     ov = ov_open(b_bl, 113, 1, (struct W **)(void *)bl_next);
+    ok6 &= UNCHANGED() && memcmp(bl_next, saved_buf, 16) == 0;
     ad = ov_open(b_bl, 112, 1, (struct W **)(void *)bl_next);
     ok6 &= check_pair(ov, ad);
 
@@ -1670,11 +1789,19 @@ int main(void) {
     // omitted per 35.7 UTF-8 order).
     int32_t rs65 = ov_start(b_wk, 65, 1048576);
     int ok7 = (rs65 == 0);
+    uint8_t saved_adj[63];
+    memcpy(saved_adj, b_adj + 1, sizeof(saved_adj));
+    SNAP();
     int32_t ov_wk_nm = ov_nm_nm((int32_t *)(void *)b_adj, &i32a[0], &r32);
+    ok7 &= UNCHANGED() && memcmp(b_adj + 1, saved_adj, sizeof(saved_adj)) == 0;
     int32_t ov_wk_sr = ov_nm_sr_sm_st(&i32a[0], b_adj, 2, u8a + 0, 1, u8a + 4, 1, &r8);
+    ok7 &= UNCHANGED() && memcmp(b_adj + 1, saved_adj, sizeof(saved_adj)) == 0;
     int32_t ov_wk_sm = ov_nm_sr_sm_st(&i32a[0], u8a + 0, 1, b_adj, 2, u8a + 4, 1, &r8);
+    ok7 &= UNCHANGED() && memcmp(b_adj + 1, saved_adj, sizeof(saved_adj)) == 0;
     int32_t ov_wk_cv = ov_nm_cv(&i32a[0], (const struct Pair *)(void *)b_adj, &p_arr[0], &r32);
+    ok7 &= UNCHANGED() && memcmp(b_adj + 1, saved_adj, sizeof(saved_adj)) == 0;
     int32_t ov_wk_rs = ov_u8_res(7, b_adj);
+    ok7 &= UNCHANGED() && memcmp(b_adj + 1, saved_adj, sizeof(saved_adj)) == 0;
     int32_t rs64 = ov_start(b_wk, 64, 1048576);
     ok7 &= (rs64 == 0);
     memset(b_adj, 'a', 64);
@@ -1688,6 +1815,8 @@ int main(void) {
     ok7 &= check_pair(ov_wk_sm, ad_wk_sm);
     ok7 &= check_pair(ov_wk_cv, ad_wk_cv);
     ok7 &= check_pair(ov_wk_rs, ad_wk_rs);
+#undef UNCHANGED
+#undef SNAP
 
     printf("ok: %d %d %d %d %d %d %d\n", ok1, ok2, ok3, ok4, ok5, ok6, ok7);
 
@@ -1710,13 +1839,16 @@ int main(void) {
 	// of 35.6 on threads whose stacks are hardly larger; stack used by the
 	// runtime for each kind of print (including extreme f64/f32 exponents and
 	// subnormals) and for each stop code reachable within the least accepted
-	// stack budget (66916), measured on a pattern-filled thread stack minus a
-	// baseline thread that calls nothing of the library, against the exact
-	// number told to start (66916). Not run with ASan.
+	// stack budget (66916), measured from a local anchor in the shared pattern
+	// worker (calibrated with a 4096-byte positive control) against the 35.10
+	// upper bound 16384 + 32768 + 4 * 345 = 50532. Not run with ASan.
 	{
 		name:         "stack_arenas_example_and_runtime_pattern",
 		needsPthread: true,
 		noSanitize:   true,
+		extraC: []cSource{
+			{fileName: "stack_pattern.c", src: stackPatternHelperC},
+		},
 		libs: []librarySource{
 			{
 				fileName:   "memstack.chi",
@@ -1890,16 +2022,12 @@ static void *big_stack_worker(void *arg) {
     return NULL;
 }
 
-struct pat_ctx {
-    void *stack_base;
-    size_t stack_sz;
-    int kind;
-    int32_t rc;
-    size_t used;
-    int detected;
-};
+typedef int32_t (*stack_pattern_fn)(int kind, void *arg);
+int measure_stack_pattern(stack_pattern_fn fn, int kind, void *arg,
+                          int32_t want_rc, size_t max_bound, size_t *out_used);
 
-static int32_t run_pattern_case(int kind) {
+static int32_t run_pattern_case(int kind, void *arg) {
+    (void)arg;
     static const uint8_t hello[5] = {'h', 'e', 'l', 'l', 'o'};
     static const int64_t one[1] = {42};
     int64_t r64 = 0;
@@ -1950,81 +2078,6 @@ static int32_t run_pattern_case(int kind) {
     default:
         return -99;
     }
-}
-
-static int32_t (*volatile run_pattern_fn)(int) = run_pattern_case;
-
-static void *pattern_worker(void *arg) {
-    struct pat_ctx *c = (struct pat_ctx *)arg;
-    volatile uint8_t anchor = 0;
-    uintptr_t base_addr = (uintptr_t)c->stack_base;
-    uintptr_t ref_addr = (uintptr_t)&anchor;
-    const size_t margin = 192;
-    if (ref_addr <= base_addr + margin || ref_addr >= base_addr + c->stack_sz) {
-        c->used = 0;
-        c->detected = 0;
-        return NULL;
-    }
-    size_t ref_off = (size_t)(ref_addr - base_addr);
-    size_t fill_len = ref_off - margin;
-    volatile uint8_t *p = (volatile uint8_t *)c->stack_base;
-    for (size_t i = 0; i < fill_len; i++) {
-        p[i] = 0xA5;
-    }
-    c->rc = run_pattern_fn(c->kind);
-    size_t low = fill_len;
-    for (size_t i = 0; i < fill_len; i++) {
-        if (p[i] != 0xA5) {
-            low = i;
-            break;
-        }
-    }
-    if (low < fill_len) {
-        c->used = ref_off - low;
-        c->detected = 1;
-    } else {
-        c->used = 0;
-        c->detected = 0;
-    }
-    return NULL;
-}
-
-static int measure_used(int kind, int32_t want_rc, size_t *out_used) {
-    const size_t stack_sz = 262144;
-    void *mem = NULL;
-    if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
-        return 0;
-    }
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0) {
-        free(mem);
-        return 0;
-    }
-    if (pthread_attr_setstack(&attr, mem, stack_sz) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    struct pat_ctx ctx;
-    ctx.stack_base = mem;
-    ctx.stack_sz = stack_sz;
-    ctx.kind = kind;
-    ctx.rc = -99;
-    ctx.used = 0;
-    ctx.detected = 0;
-
-    pthread_t th;
-    if (pthread_create(&th, &attr, pattern_worker, &ctx) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    pthread_join(th, NULL);
-    pthread_attr_destroy(&attr);
-    free(mem);
-
-    *out_used = ctx.used;
-    return ctx.rc == want_rc && ctx.detected && ctx.used > 0;
 }
 
 int main(void) {
@@ -2078,8 +2131,8 @@ int main(void) {
            (int)bc.rc_start, (int)bc.rc711, bc.r711, (int)bc.rc712);
 
     // 3. Runtime stack for each kind of print and the 10 stops here, measured
-    // from a local anchor in the worker before the call and scanned before the
-    // thread ends. By 35.10 and 11.3, used bytes are > 0 and at most
+    // from a local anchor in the shared calibrated pattern worker. By 35.10
+    // and 11.3, used bytes are at most
     // 16384 (export wrapper) + 32768 (runtime + C library) + 4 * 345 (down) = 50532.
     const size_t told = 66916;
     const size_t max_bound = 16384 + 32768 + 4 * 345;
@@ -2093,7 +2146,7 @@ int main(void) {
     };
     for (int k = 0; k < 21; k++) {
         size_t used = 0;
-        if (!measure_used(k, want_rcs[k], &used) || used > max_bound) {
+        if (!measure_stack_pattern(run_pattern_case, k, NULL, want_rcs[k], max_bound, &used)) {
             all_ok = 0;
         }
     }
@@ -2147,6 +2200,9 @@ int main(void) {
 		name:         "stack_pattern_attempt_35_6",
 		needsPthread: true,
 		noSanitize:   true,
+		extraC: []cSource{
+			{fileName: "stack_pattern.c", src: stackPatternHelperC},
+		},
 		libs: []librarySource{
 			{
 				fileName:    "pat_attempt.chi",
@@ -2184,97 +2240,17 @@ int32_t pa_attempt(int64_t *result_);
 		},
 		cSrc: `#define _POSIX_C_SOURCE 200809L
 #include "pat_attempt.h"
-#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
-struct pa_ctx {
-    void *stack_base;
-    size_t stack_sz;
-    int32_t rc;
-    int64_t res;
-    size_t used;
-    int detected;
-};
+typedef int32_t (*stack_pattern_fn)(int kind, void *arg);
+int measure_stack_pattern(stack_pattern_fn fn, int kind, void *arg,
+                          int32_t want_rc, size_t max_bound, size_t *out_used);
 
-static int32_t call_pa_attempt(int64_t *res) {
-    return pa_attempt(res);
-}
-
-static int32_t (*volatile call_pa_fn)(int64_t *) = call_pa_attempt;
-
-static void *pa_worker(void *arg) {
-    struct pa_ctx *c = (struct pa_ctx *)arg;
-    volatile uint8_t anchor = 0;
-    uintptr_t base_addr = (uintptr_t)c->stack_base;
-    uintptr_t ref_addr = (uintptr_t)&anchor;
-    const size_t margin = 192;
-    if (ref_addr <= base_addr + margin || ref_addr >= base_addr + c->stack_sz) {
-        c->used = 0;
-        c->detected = 0;
-        return NULL;
-    }
-    size_t ref_off = (size_t)(ref_addr - base_addr);
-    size_t fill_len = ref_off - margin;
-    volatile uint8_t *p = (volatile uint8_t *)c->stack_base;
-    for (size_t i = 0; i < fill_len; i++) {
-        p[i] = 0xA5;
-    }
-    c->rc = call_pa_fn(&c->res);
-    size_t low = fill_len;
-    for (size_t i = 0; i < fill_len; i++) {
-        if (p[i] != 0xA5) {
-            low = i;
-            break;
-        }
-    }
-    if (low < fill_len) {
-        c->used = ref_off - low;
-        c->detected = 1;
-    } else {
-        c->used = 0;
-        c->detected = 0;
-    }
-    return NULL;
-}
-
-static int measure_pa(int64_t want_res, size_t *out_used) {
-    const size_t stack_sz = 262144;
-    void *mem = NULL;
-    if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
-        return 0;
-    }
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0) {
-        free(mem);
-        return 0;
-    }
-    if (pthread_attr_setstack(&attr, mem, stack_sz) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    struct pa_ctx ctx;
-    ctx.stack_base = mem;
-    ctx.stack_sz = stack_sz;
-    ctx.rc = -99;
-    ctx.res = -1;
-    ctx.used = 0;
-    ctx.detected = 0;
-    pthread_t th;
-    if (pthread_create(&th, &attr, pa_worker, &ctx) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    pthread_join(th, NULL);
-    pthread_attr_destroy(&attr);
-    free(mem);
-
-    *out_used = ctx.used;
-    return ctx.rc == 0 && ctx.res == want_res && ctx.detected && ctx.used > 0;
+static int32_t call_pa_attempt(int kind, void *arg) {
+    (void)kind;
+    return pa_attempt((int64_t *)arg);
 }
 
 int main(void) {
@@ -2288,7 +2264,10 @@ int main(void) {
     const size_t max_bound = 16384 + 32768 + 4 * (880 + 304);
     int32_t sp = pa_start(work, 64, (int64_t)told);
     size_t used = 0;
-    int ok = (sp == 0) && measure_pa(102, &used) && used <= max_bound;
+    int64_t res = -1;
+    int ok = (sp == 0) &&
+             measure_stack_pattern(call_pa_attempt, 0, &res, 0, max_bound, &used) &&
+             res == 102;
     printf("pat_attempt: %d %d\n", (int)sp, ok);
     free(work);
     return 0;
@@ -2310,6 +2289,9 @@ int main(void) {
 		name:         "stack_pattern_more_stops_35_6",
 		needsPthread: true,
 		noSanitize:   true,
+		extraC: []cSource{
+			{fileName: "stack_pattern.c", src: stackPatternHelperC},
+		},
 		libs: []librarySource{
 			{
 				fileName:   "pat_stops.chi",
@@ -2407,24 +2389,18 @@ int32_t ps_out_attempt(int64_t *result_);
 		},
 		cSrc: `#define _POSIX_C_SOURCE 200809L
 #include "pat_stops.h"
-#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 
-struct ps_ctx {
-    void *stack_base;
-    size_t stack_sz;
-    int kind;
-    int32_t rc;
-    size_t used;
-    int detected;
-};
+typedef int32_t (*stack_pattern_fn)(int kind, void *arg);
+int measure_stack_pattern(stack_pattern_fn fn, int kind, void *arg,
+                          int32_t want_rc, size_t max_bound, size_t *out_used);
 
-static int32_t run_ps_case(int kind) {
+static int32_t run_ps_case(int kind, void *arg) {
+    (void)arg;
     int64_t res = -1;
     switch (kind) {
     case 0:
@@ -2448,81 +2424,6 @@ static int32_t run_ps_case(int kind) {
     }
 }
 
-static int32_t (*volatile run_ps_fn)(int) = run_ps_case;
-
-static void *ps_worker(void *arg) {
-    struct ps_ctx *c = (struct ps_ctx *)arg;
-    volatile uint8_t anchor = 0;
-    uintptr_t base_addr = (uintptr_t)c->stack_base;
-    uintptr_t ref_addr = (uintptr_t)&anchor;
-    const size_t margin = 192;
-    if (ref_addr <= base_addr + margin || ref_addr >= base_addr + c->stack_sz) {
-        c->used = 0;
-        c->detected = 0;
-        return NULL;
-    }
-    size_t ref_off = (size_t)(ref_addr - base_addr);
-    size_t fill_len = ref_off - margin;
-    volatile uint8_t *p = (volatile uint8_t *)c->stack_base;
-    for (size_t i = 0; i < fill_len; i++) {
-        p[i] = 0xA5;
-    }
-    c->rc = run_ps_fn(c->kind);
-    size_t low = fill_len;
-    for (size_t i = 0; i < fill_len; i++) {
-        if (p[i] != 0xA5) {
-            low = i;
-            break;
-        }
-    }
-    if (low < fill_len) {
-        c->used = ref_off - low;
-        c->detected = 1;
-    } else {
-        c->used = 0;
-        c->detected = 0;
-    }
-    return NULL;
-}
-
-static int measure_ps(int kind, int32_t want_rc, size_t max_bound, size_t *out_used) {
-    const size_t stack_sz = 262144;
-    void *mem = NULL;
-    if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
-        return 0;
-    }
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0) {
-        free(mem);
-        return 0;
-    }
-    if (pthread_attr_setstack(&attr, mem, stack_sz) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    struct ps_ctx ctx;
-    ctx.stack_base = mem;
-    ctx.stack_sz = stack_sz;
-    ctx.kind = kind;
-    ctx.rc = -99;
-    ctx.used = 0;
-    ctx.detected = 0;
-
-    pthread_t th;
-    if (pthread_create(&th, &attr, ps_worker, &ctx) != 0) {
-        pthread_attr_destroy(&attr);
-        free(mem);
-        return 0;
-    }
-    pthread_join(th, NULL);
-    pthread_attr_destroy(&attr);
-    free(mem);
-
-    *out_used = ctx.used;
-    return ctx.rc == want_rc && ctx.detected && ctx.used > 0 && ctx.used <= max_bound;
-}
-
 int main(void) {
     void *work = calloc(1, 1024);
     if (!work) {
@@ -2540,7 +2441,7 @@ int main(void) {
     for (int k = 0; k < 6; k++) {
         size_t used = 0;
         size_t bound = 16384 + 32768 + 4 * costs[k];
-        if (!measure_ps(k, want_rcs[k], bound, &used)) {
+        if (!measure_stack_pattern(run_ps_case, k, NULL, want_rcs[k], bound, &used)) {
             all_ok = 0;
         }
     }
@@ -2570,7 +2471,7 @@ int main(void) {
     for (int k = 6; k < 8; k++) {
         size_t used = 0;
         size_t bound = 16384 + 32768 + 4 * costs[k];
-        if (!measure_ps(k, want_rcs[k], bound, &used)) {
+        if (!measure_stack_pattern(run_ps_case, k, NULL, want_rcs[k], bound, &used)) {
             all_ok = 0;
         }
     }
@@ -2603,13 +2504,25 @@ int main(void) {
 	buildDeepBytesLibraryCase(),
 
 	// Case 7 (Item 7): Rules 35.8, 35.10, 12.4.
-	// With a locale whose decimal point is a comma, printed f32 and f64 have a
-	// point. If none is installed, on Linux runProgramCheckingLocale generates
-	// one with localedef; on Linux CI it fails if none can be had, and
-	// elsewhere it logs with t.Log and omits the check.
-	{
-		name:               "locale_decimal_point_35_8",
-		allowNoCommaLocale: true,
+	// With a locale whose decimal point is a comma, or takes two bytes
+	// (U+066B; ps_AF is the only such locale of glibc), printed f32 and f64
+	// have a point. See needsLocale for systems without such a locale.
+	buildLocaleLibraryCase("locale_decimal_point_35_8", "de_DE", ",",
+		"de_DE", "fr_FR", "es_ES", "it_IT", "pt_BR", "nl_NL", "pl_PL"),
+	buildLocaleLibraryCase("locale_long_decimal_point_35_8", "ps_AF", "\u066b",
+		"ps_AF", "fa_IR", "ar_SA", "ar_EG"),
+}
+
+// buildLocaleLibraryCase returns a case that prints floats from a library
+// under the first of the locales whose decimal point is point.
+func buildLocaleLibraryCase(name, needsLocale, point string, locales ...string) libraryCallCase {
+	var candidates strings.Builder
+	for _, l := range locales {
+		fmt.Fprintf(&candidates, "        \"%s.UTF-8\",\n        \"%s.utf8\",\n        \"%s\",\n", l, l, l)
+	}
+	return libraryCallCase{
+		name:        name,
+		needsLocale: needsLocale,
 		libs: []librarySource{
 			{
 				fileName:    "loc.chi",
@@ -2639,32 +2552,19 @@ int32_t loc_print(float a, double b);
 
 int main(void) {
     static const char *const candidates[] = {
-        "de_DE.UTF-8",
-        "de_DE.utf8",
-        "fr_FR.UTF-8",
-        "fr_FR.utf8",
-        "es_ES.UTF-8",
-        "es_ES.utf8",
-        "it_IT.UTF-8",
-        "it_IT.utf8",
-        "pt_BR.UTF-8",
-        "nl_NL.UTF-8",
-        "pl_PL.UTF-8",
-        "de_DE",
-        "fr_FR",
-    };
+` + candidates.String() + `    };
     int found = 0;
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         if (setlocale(LC_ALL, candidates[i]) != NULL) {
             struct lconv *lc = localeconv();
-            if (lc != NULL && lc->decimal_point != NULL && lc->decimal_point[0] == ',') {
+            if (lc != NULL && lc->decimal_point != NULL && strcmp(lc->decimal_point, "` + point + `") == 0) {
                 found = 1;
                 break;
             }
         }
     }
     if (!found) {
-        printf("NO_COMMA_LOCALE\n");
+        printf("NO_LOCALE\n");
         return 0;
     }
 
@@ -2674,18 +2574,21 @@ int main(void) {
     printf("%s %d\n", cbuf, (int)rc1);
     fflush(stdout);
     int32_t rc2 = loc_print(1.5f, 1.25);
-    printf("%d\n", (int)rc2);
+    int32_t rc3 = loc_print(-0.5f, -0x1p100);
+    printf("%d %d\n", (int)rc2, (int)rc3);
     return 0;
 }
 `,
 		wantStdout: "" +
-			"1,25 0\n" +
+			"1" + point + "25 0\n" +
 			"1.5\n" +
 			"1.25\n" +
-			"0\n",
+			"-0.5\n" +
+			"-1.2676506002282294e+30\n" +
+			"0 0\n",
 		wantStops: nil,
 		wantExit:  0,
-	},
+	}
 }
 
 // TestLibraryMoreTestProgramsCompile verifies every .chi library and C test
@@ -2725,11 +2628,11 @@ func TestCompilerLibraryCallsMore(t *testing.T) {
 }
 
 // TestCompilerLibraryCallsSanitized builds the library programs of both files
-// from `--emit-c` with the flags of 35.10 plus AddressSanitizer and
-// UndefinedBehaviorSanitizer, running each C program on a thread with the
-// 8 GiB stack of 14.7 (35.10, 35.12). Cases marked noSanitize (the 35.6
-// example and stack-pattern measurements) are omitted, and R0401 is omitted
-// via CHIDOLI_SANITIZED (14.7, 35.12).
+// from `--emit-c` with the flags of 35.10 in two separate sanitizer modes:
+// UndefinedBehaviorSanitizer (running every case, including R0401 and the
+// stack-pattern measurements) and AddressSanitizer (running on a thread with
+// the 8 GiB stack of 14.7, omitting noSanitize cases and omitting R0401 via
+// CHIDOLI_SANITIZED per 14.7, 35.10 and 35.12).
 func TestCompilerLibraryCallsSanitized(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
 	needsLibrary(t)
@@ -2740,18 +2643,167 @@ func TestCompilerLibraryCallsSanitized(t *testing.T) {
 	all = append(all, libraryCallMoreCases...)
 
 	for _, tc := range all {
-		if tc.noSanitize {
-			continue
-		}
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			for _, cc := range ccs {
 				cc := cc
-				t.Run(cc.name, func(t *testing.T) {
-					runLibraryCallCaseSanitized(t, runner, listed, cc, tc)
+				t.Run(cc.name+"_ubsan", func(t *testing.T) {
+					runLibraryCallCaseSanitized(t, runner, listed, cc, libSanUBSan, tc)
 				})
+				if !tc.noSanitize {
+					t.Run(cc.name+"_asan", func(t *testing.T) {
+						runLibraryCallCaseSanitized(t, runner, listed, cc, libSanASan, tc)
+					})
+				}
 			}
 		})
 	}
 }
+
+// stackPatternHelperC is a shared C translation unit for measuring stack usage
+// on a pattern-filled thread stack from a local anchor below a 2048-byte
+// margin. The margin covers the worker's own frame, also in the build with
+// UndefinedBehaviorSanitizer, so nothing live is painted.
+// It distinguishes an invalid measurement setup from a valid call that stays
+// within the margin, and calibrates the worker with a 4096-byte positive
+// control before measuring.
+const stackPatternHelperC = `#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef int32_t (*stack_pattern_fn)(int kind, void *arg);
+
+struct stack_pattern_ctx {
+    void *stack_base;
+    size_t stack_sz;
+    stack_pattern_fn fn;
+    int kind;
+    void *arg;
+    int32_t rc;
+    size_t used;
+    int valid_setup;
+    int touched;
+};
+
+static int32_t stack_pattern_calibrate_fn(int kind, void *arg) {
+    (void)kind;
+    (void)arg;
+    volatile uint8_t probe[4096];
+    for (size_t i = 0; i < sizeof(probe); i++) {
+        probe[i] = (uint8_t)(i ^ 0x5A);
+    }
+    return probe[0] == 0x5A ? 0 : -1;
+}
+
+static void *stack_pattern_worker(void *arg) {
+    struct stack_pattern_ctx *c = (struct stack_pattern_ctx *)arg;
+    volatile uint8_t anchor = 0;
+    uintptr_t base_addr = (uintptr_t)c->stack_base;
+    uintptr_t ref_addr = (uintptr_t)&anchor;
+    const size_t margin = 2048;
+    if (ref_addr <= base_addr + margin || ref_addr >= base_addr + c->stack_sz) {
+        c->valid_setup = 0;
+        c->touched = 0;
+        c->used = 0;
+        return NULL;
+    }
+    c->valid_setup = 1;
+    size_t ref_off = (size_t)(ref_addr - base_addr);
+    size_t fill_len = ref_off - margin;
+    volatile uint8_t *p = (volatile uint8_t *)c->stack_base;
+    for (size_t i = 0; i < fill_len; i++) {
+        p[i] = 0xA5;
+    }
+    stack_pattern_fn volatile call = c->fn;
+    c->rc = call(c->kind, c->arg);
+    size_t low = fill_len;
+    for (size_t i = 0; i < fill_len; i++) {
+        if (p[i] != 0xA5) {
+            low = i;
+            break;
+        }
+    }
+    if (low < fill_len) {
+        c->used = ref_off - low;
+        c->touched = 1;
+    } else {
+        c->used = margin;
+        c->touched = 0;
+    }
+    return NULL;
+}
+
+static int run_stack_pattern_once(stack_pattern_fn fn, int kind, void *arg,
+                                  int32_t *out_rc, size_t *out_used, int *out_touched) {
+    const size_t stack_sz = 262144;
+    void *mem = NULL;
+    if (posix_memalign(&mem, 65536, stack_sz) != 0 || !mem) {
+        return 0;
+    }
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        free(mem);
+        return 0;
+    }
+    if (pthread_attr_setstack(&attr, mem, stack_sz) != 0) {
+        pthread_attr_destroy(&attr);
+        free(mem);
+        return 0;
+    }
+    struct stack_pattern_ctx ctx;
+    ctx.stack_base = mem;
+    ctx.stack_sz = stack_sz;
+    ctx.fn = fn;
+    ctx.kind = kind;
+    ctx.arg = arg;
+    ctx.rc = -99;
+    ctx.used = 0;
+    ctx.valid_setup = 0;
+    ctx.touched = 0;
+
+    pthread_t th;
+    if (pthread_create(&th, &attr, stack_pattern_worker, &ctx) != 0) {
+        pthread_attr_destroy(&attr);
+        free(mem);
+        return 0;
+    }
+    pthread_join(th, NULL);
+    pthread_attr_destroy(&attr);
+    free(mem);
+
+    if (!ctx.valid_setup) {
+        return 0;
+    }
+    *out_rc = ctx.rc;
+    *out_used = ctx.used;
+    *out_touched = ctx.touched;
+    return 1;
+}
+
+int measure_stack_pattern(stack_pattern_fn fn, int kind, void *arg,
+                          int32_t want_rc, size_t max_bound, size_t *out_used) {
+    static int calibrated = 0;
+    if (!calibrated) {
+        int32_t cal_rc = -1;
+        size_t cal_used = 0;
+        int cal_touched = 0;
+        if (!run_stack_pattern_once(stack_pattern_calibrate_fn, 0, NULL, &cal_rc, &cal_used, &cal_touched)) {
+            return 0;
+        }
+        if (cal_rc != 0 || !cal_touched || cal_used < 4096) {
+            return 0;
+        }
+        calibrated = 1;
+    }
+    int32_t rc = -99;
+    size_t used = 0;
+    int touched = 0;
+    if (!run_stack_pattern_once(fn, kind, arg, &rc, &used, &touched)) {
+        return 0;
+    }
+    *out_used = used;
+    return rc == want_rc && used <= max_bound;
+}
+`

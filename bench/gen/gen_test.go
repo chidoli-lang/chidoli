@@ -35,6 +35,9 @@ func TestDeterminism(t *testing.T) {
 	if !bytes.Equal(Lanes(1000), Lanes(1000)) {
 		t.Fatal("Lanes(1000) is not deterministic")
 	}
+	if !bytes.Equal(AllocFilled(200), AllocFilled(200)) {
+		t.Fatal("AllocFilled(200) is not deterministic")
+	}
 }
 
 func TestLineCountsAndLimits(t *testing.T) {
@@ -96,6 +99,24 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkCanonicalLayout(t, "AppendixHToJ/"+f.Name, f.Src)
 	}
 	checkCanonicalLayout(t, "AppendixK", AppendixK())
+	for _, f := range AppendixL() {
+		checkCanonicalLayout(t, "AppendixL/"+f.Name, f.Src)
+	}
+
+	for _, n := range []int{200, 1000} {
+		src := AllocFilled(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("AllocFilled(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("AllocFilled(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("AllocFilled(%d)", n), src)
+		if !bytes.Contains(src, []byte("let xs = alloc_filled(")) {
+			t.Errorf("AllocFilled(%d): missing untyped let xs = alloc_filled(...)", n)
+		}
+	}
 
 	for _, n := range []int{200, 1000} {
 		src := Lanes(n)
@@ -398,6 +419,46 @@ func TestAppendixKMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixK(), blocks[0]) {
 		t.Fatalf("AppendixK() differs from first code block in %s", specPath)
+	}
+}
+
+// TestAppendixLMatchesSpec checks that the sample of v0.4.0 is play.chi from
+// Appendix L together with level.chi and game.chi from Appendix H.
+func TestAppendixLMatchesSpec(t *testing.T) {
+	specL := filepath.Join("..", "..", "spec", "v0.4.0", "appendix-l-screen-sample.md")
+	blocksL := fencedBlocks(t, specL)
+	if len(blocksL) < 1 {
+		t.Fatalf("%s: %d code blocks, want at least 1", specL, len(blocksL))
+	}
+	specH := filepath.Join("..", "..", "spec", "v0.4.0", "appendix-h-game-sample.md")
+	blocksH := fencedBlocks(t, specH)
+	if len(blocksH) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specH, len(blocksH))
+	}
+	files := AppendixL()
+	if len(files) != 3 {
+		t.Fatalf("AppendixL() returned %d files, want 3", len(files))
+	}
+	if files[0].Name != "play.chi" {
+		t.Fatalf("AppendixL()[0].Name = %q, want play.chi", files[0].Name)
+	}
+	byName := map[string][]byte{}
+	for _, f := range files {
+		byName[f.Name] = f.Src
+	}
+	wantFiles := []struct {
+		name  string
+		spec  string
+		block []byte
+	}{
+		{"play.chi", specL, blocksL[0]},
+		{"level.chi", specH, blocksH[0]},
+		{"game.chi", specH, blocksH[1]},
+	}
+	for _, tc := range wantFiles {
+		if !bytes.Equal(byName[tc.name], tc.block) {
+			t.Fatalf("AppendixL() %s differs from %s", tc.name, tc.spec)
+		}
 	}
 }
 
@@ -952,6 +1013,83 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			if !strings.HasPrefix(errLines[i], wantPrefix) {
 				t.Fatalf("appendix_k stderr line %d = %q, want prefix %q", i, errLines[i], wantPrefix)
 			}
+		}
+	})
+
+	t.Run("appendix_l", func(t *testing.T) {
+		appLDir := filepath.Join(tmp, "appl")
+		if err := os.MkdirAll(appLDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		files := AppendixL()
+		for _, f := range files {
+			p := filepath.Join(appLDir, f.Name)
+			if err := os.WriteFile(p, f.Src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "fmt", "--check", f.Name)
+			cmd.Dir = appLDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, f.Src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", f.Name, err)
+			}
+		}
+		objPath := filepath.Join(appLDir, "play.o")
+		libCmd := exec.Command(bin, "build", "--library", files[0].Name, "-o", objPath)
+		libCmd.Dir = appLDir
+		if out, err := libCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build --library Appendix L failed: %v\n%s", err, out)
+		}
+		if info, err := os.Stat(objPath); err != nil || info.Size() == 0 {
+			t.Fatalf("play.o missing or empty: err=%v", err)
+		}
+		exePath := filepath.Join(appLDir, "appendix_l")
+		exeCmd := exec.Command(bin, "build", files[0].Name, "-o", exePath)
+		exeCmd.Dir = appLDir
+		if out, err := exeCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendix L failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_l failed: %v\n%s", err, out)
+		}
+		want := "1200\n960\n11\n24\n3664240265\n"
+		if string(out) != want {
+			t.Fatalf("appendix_l printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("alloc_filled_200.chi", func(t *testing.T) {
+		src := AllocFilled(200)
+		p := filepath.Join(tmp, "alloc_filled_200.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmtCmd := exec.Command(bin, "fmt", "--check", "alloc_filled_200.chi")
+		fmtCmd.Dir = tmp
+		if out, err := fmtCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check alloc_filled_200.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified alloc_filled_200.chi (err=%v)", err)
+		}
+		chkCmd := exec.Command(bin, "check", "alloc_filled_200.chi")
+		chkCmd.Dir = tmp
+		if out, err := chkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli check alloc_filled_200.chi failed: %v\n%s", err, out)
+		}
+		exePath := filepath.Join(tmp, "alloc_filled_200")
+		cmd := exec.Command(bin, "build", "alloc_filled_200.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build alloc_filled_200.chi failed: %v\n%s", err, out)
+		}
+		if out, err := exec.Command(exePath).CombinedOutput(); err != nil || len(bytes.TrimSpace(out)) == 0 {
+			t.Fatalf("running alloc_filled_200 failed: err=%v, out=%q", err, out)
 		}
 	})
 
