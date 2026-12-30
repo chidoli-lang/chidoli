@@ -1,0 +1,19 @@
+// rule: 10.10, 28.1, 11.2
+// expect: stop R0503 line 7 column 30
+fn main() {
+    arena mem(4096) {
+        let i = 1
+        let n = 1152921504606846976 * i
+        var p: Pool[f64x8] = alloc_pool(mut mem, n)
+        print(p.rows.len)
+        let h = insert(mut p, filled(1.0))
+        match get(p, h) {
+            Some(v) {
+                for k in 0..8 {
+                    assert(v[k] == 1.0)
+                }
+            }
+            None {}
+        }
+    }
+}

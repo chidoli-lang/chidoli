@@ -1,0 +1,144 @@
+// rule: 28.2, 28.3, 28.4, 28.5
+// expect: run
+// stdout:
+// 1.0000000000000002
+// 1.0000000000000004
+// 1.0000000000000007
+// 1.0000000000000009
+// 1.0000000000000011
+// 1.0000000000000013
+// 1.0000000000000016
+// 1.0000000000000018
+// 1.0000000000000002
+// 1.0000000000000013
+// 1.0000000000000007
+// 1.0000000000000009
+// 1.0000000000000011
+// 1.0000000000000004
+// 1.0000000000000016
+// 1.0000000000000018
+// 1.0000000000000011
+// -1.0000000000000004
+// -1.0000000000000007
+// 1.0000000000000018
+// -1.0000000000000002
+// 1.0000000000000013
+// 1.0000000000000016
+// -1.0000000000000009
+// end
+fn main() {
+    let a_src: [4]f64 = [
+        1.0000000000000002,
+        1.0000000000000004,
+        1.0000000000000007,
+        1.0000000000000009,
+    ]
+    let b_src: [4]f64 = [
+        1.0000000000000011,
+        1.0000000000000013,
+        1.0000000000000016,
+        1.0000000000000018,
+    ]
+    let c_src: [4]f64 = [
+        -1.0000000000000002,
+        -1.0000000000000004,
+        -1.0000000000000007,
+        -1.0000000000000009,
+    ]
+
+    let a = load4(a_src, 0)
+    let b = load4(b_src, 0)
+    let c = load4(c_src, 0)
+
+    for k in 0..4 {
+        assert(a[k] == a_src[k])
+        assert(b[k] == b_src[k])
+        assert(c[k] == c_src[k])
+        assert(a[k] > 1.0)
+        assert(b[k] > a[k])
+        assert(c[k] < -1.0)
+    }
+
+    var out: [4]f64 = zeroed()
+    store4(mut out, 0, a)
+    for k in 0..4 {
+        assert(out[k] == a_src[k])
+        print(out[k])
+    }
+
+    arena mem(256) {
+        var sl: []f64 = alloc_zeroed(mut mem, 5)
+        store4(mut sl, 1, b)
+        assert(sl[0] == 0.0)
+        let sl_back = load4(sl, 1)
+        for k in 0..4 {
+            assert(sl[k + 1] == b_src[k])
+            assert(sl_back[k] == b_src[k])
+            print(sl_back[k])
+        }
+    }
+
+    let iz: i32x4 = zeroed()
+    for k in 0..4 {
+        var one_src: [4]i32 = [-1, -1, -1, -1]
+        one_src[k] = 1
+        let mk = load4(one_src, 0) > iz
+        let pick_a = select(mk, a, b)
+        let pick_b = select(~mk, a, b)
+        for j in 0..4 {
+            if j == k {
+                assert(pick_a[j] == a_src[j])
+                assert(pick_b[j] == b_src[j])
+            } else {
+                assert(pick_a[j] == b_src[j])
+                assert(pick_b[j] == a_src[j])
+            }
+        }
+    }
+
+    let m1_src: [4]i32 = [1, -1, 1, 1]
+    let m1 = load4(m1_src, 0) > iz
+    let m2 = ~m1
+    let r1 = select(m1, a, b)
+    let r2 = select(m2, a, b)
+
+    store4(mut out, 0, r1)
+    for k in 0..4 {
+        if m1[k] {
+            assert(r1[k] == a_src[k])
+        } else {
+            assert(r1[k] == b_src[k])
+        }
+        assert(out[k] == r1[k])
+        print(out[k])
+    }
+
+    store4(mut out, 0, r2)
+    for k in 0..4 {
+        if m2[k] {
+            assert(r2[k] == a_src[k])
+        } else {
+            assert(r2[k] == b_src[k])
+        }
+        assert(out[k] == r2[k])
+        print(out[k])
+    }
+
+    let m3_src: [4]i32 = [-1, 1, 1, -1]
+    let m3 = load4(m3_src, 0) > iz
+    let r3 = select(m3, c, b)
+    let r4 = select(~m3, c, b)
+    for k in 0..4 {
+        if m3[k] {
+            assert(r3[k] == c_src[k])
+            assert(r4[k] == b_src[k])
+        } else {
+            assert(r3[k] == b_src[k])
+            assert(r4[k] == c_src[k])
+        }
+        print(r3[k])
+    }
+    for k in 0..4 {
+        print(r4[k])
+    }
+}
