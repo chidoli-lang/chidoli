@@ -49,7 +49,7 @@ For every pass:
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    what is done),
-   the project board (`gh project item-list 1 --owner tkakkie`), new files in
+   the project board (`gh project item-list 1 --owner chidoli-lang`), new files in
    `inbox/`, open issues of the maintainer or agents, unread `trials`
    (`docs/fault-trials.md`), and the maintainer's new replies on the digest and covered
    issues (read only as the workflow says).
@@ -72,7 +72,7 @@ For every pass:
    request Copilot's review (`run --budget`), wait for
    it (`gh event listen`; if out of quota, see
    "Reviews" in `docs/workflow.md`), read its
-   review body and inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/reviews`
+   review body and inline comments (`gh api repos/{owner}/{repo}/pulls/<n>/reviews`
    and `.../comments`; the `Tier:` line may be in the body),
    answer every point, resolve all threads (GraphQL `reviewThreads`,
    `resolveReviewThread`), check none is left, then enable auto-merge. Wait on it, or on

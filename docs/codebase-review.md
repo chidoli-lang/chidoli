@@ -59,7 +59,7 @@ records, not the work, which stays the orchestrator's duty.
   the line before: a comment of theirs, never edited, whose every line is
   blank or exactly `Defer #<n> to <version>` (one issue, one version) and
   exactly one of which names the issue, cited by its link, as in
-  `Deferred to: v0.0.6 (https://github.com/tkakkie/chidoli/issues/24#issuecomment-<id>)`;
+  `Deferred to: v0.0.6 (https://github.com/chidoli-lang/chidoli/issues/24#issuecomment-<id>)`;
   or another merged pull request decided as above, whose section
   `## Deferred improvements` lists the issue on exactly one row that names
   no other issue and names that version and no other. The App adds that line as a new comment, after the decision
