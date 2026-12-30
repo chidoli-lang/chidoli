@@ -30,7 +30,7 @@
 set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
-repo="${CHIDOLI_REPO:-tkakkie/chidoli}"
+repo="${CHIDOLI_REPO:-chidoli-lang/chidoli}"
 url="https://github.com/$repo.git"
 usage() { sed -n '4,7p' "$0" >&2; exit 2; }
 

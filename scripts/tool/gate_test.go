@@ -1236,7 +1236,7 @@ func TestGateChronology(t *testing.T) {
 // The transition for #389 holds only for a first deferral that cites the
 // named pull request, to the named version, and only in that repository.
 func TestGateTransition(t *testing.T) {
-	if gateTransition.repo != "tkakkie/chidoli" || gateTransition.pull != 389 || gateTransition.version != "v0.0.4" {
+	if gateTransition.repo != "chidoli-lang/chidoli" || gateTransition.pull != 389 || gateTransition.version != "v0.0.4" {
 		t.Fatalf("the transition must stay limited to #389 and v0.0.4: %+v", gateTransition)
 	}
 	saved := gateTransition

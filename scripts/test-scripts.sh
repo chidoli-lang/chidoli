@@ -916,6 +916,9 @@ twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
 # The workflows run the checks from the default branch, not the pull request.
 grep -q 'ref: ${{ github.event.repository.default_branch }}' "$src/../.github/workflows/human-gate.yml" &&
   ok "human-gate runs its script from the default branch" || bad "human-gate runs its script from the default branch"
+# The owner of the repository is an organization, which approves nothing.
+grep -q '^          OWNER: tkakkie$' "$src/../.github/workflows/human-gate.yml" &&
+  ok "human-gate names the maintainer" || bad "human-gate names the maintainer"
 grep -q 'git show "origin/$DEFAULT_BRANCH:scripts/check-paths.sh"' "$src/../.github/workflows/ci.yml" &&
   ok "the paths job runs check-paths.sh from the default branch" || bad "the paths job runs check-paths.sh from the default branch"
 grep -q 'github.head_ref }}"' "$src/../.github/workflows/ci.yml" &&
@@ -1131,7 +1134,7 @@ printf 'Answers.\n%s\n' "$atally" > "$tmp/good"; printf '%s\n' "${atally/2 comme
 cp "$tmp/good" "$tmp/good.was"
 plays
 expect 0 "as-app: comment posts a Tally: line" run_a env BODY_FILE="$tmp/good" $A "$tw" -- comment 7 "$tmp/good"
-{ echo "repos/tkakkie/chidoli/issues/7/comments app-token none --jq=.html_url"; cat "$tmp/good.was"; } | cmp -s - "$GH_LOG" && ok "as the App, with the bytes it checked" || bad "as the App, with the bytes it checked"
+{ echo "repos/chidoli-lang/chidoli/issues/7/comments app-token none --jq=.html_url"; cat "$tmp/good.was"; } | cmp -s - "$GH_LOG" && ok "as the App, with the bytes it checked" || bad "as the App, with the bytes it checked"
 cp "$tmp/good.was" "$tmp/good"
 plays
 expect 2 "as-app: comment refuses a wrong sum" run_a $A "$tw" -- comment 7 "$tmp/wrong"
@@ -1142,8 +1145,8 @@ expect 2 "as-app: comment needs a number" run_a $A "$tw" -- comment x "$tmp/good
 expect 2 "as-app: comment takes one file" run_a $A "$tw" -- comment 7 "$tmp/good" "$tmp/good"
 expect 2 "as-app: comment refuses standard input" run_a $A "$tw" -- comment 7 - < "$tmp/good"
 expect 2 "as-app: gh pr comment refuses a Tally: line" run_a $A "$tw" -- gh pr comment 7 --body-file "$tmp/good"
-expect 2 "as-app: gh api refuses a Tally: line" run_a $A "$tw" -- gh api repos/tkakkie/chidoli/issues/7/comments -F "body=@$tmp/good"
-expect 2 "as-app: gh api refuses a comment from standard input" run_a $A "$tw" -- gh api repos/tkakkie/chidoli/issues/7/comments --input - < "$tmp/good"
+expect 2 "as-app: gh api refuses a Tally: line" run_a $A "$tw" -- gh api repos/chidoli-lang/chidoli/issues/7/comments -F "body=@$tmp/good"
+expect 2 "as-app: gh api refuses a comment from standard input" run_a $A "$tw" -- gh api repos/chidoli-lang/chidoli/issues/7/comments --input - < "$tmp/good"
 none "nothing posted by a refused comment"
 expect 120 "as-app: no comment without an App token" run_a env APP_FAIL=1 $A "$tw" -- comment 7 "$tmp/good"
 none "nothing posted without an App token"
@@ -1169,7 +1172,7 @@ STUB
 chmod +x "$tmp/bin/git"
 export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
 expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
-apush="push --no-verify --no-follow-tags --recurse-submodules=no https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
+apush="push --no-verify --no-follow-tags --recurse-submodules=no https://github.com/chidoli-lang/chidoli.git refs/heads/spec/x:refs/heads/spec/x
 username=x-access-token
 password=app-token"
 [ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
@@ -1177,7 +1180,7 @@ password=app-token"
 mkdir -p "$tmp/home"
 printf 'machine github.com login maint password maint\n' > "$tmp/home/.netrc"
 printf '[credential]\n\thelper = "!echo username=maint; echo password=maint; :"\n[http]\n\textraHeader = "Authorization: maint"\n[url "ssh://git@github.com/"]\n\tpushInsteadOf = https://github.com/\n' > "$tmp/home/.gitconfig"
-git remote add origin ssh://git@github.com/tkakkie/chidoli.git
+git remote add origin ssh://git@github.com/chidoli-lang/chidoli.git
 git config http.extraHeader "Authorization: maint"
 rm -f "$GIT_LOG"
 expect 0 "as-app pushes with the maintainer's credentials around" run_a env HOME="$tmp/home" $A "$tw" -- push spec/x
@@ -1189,10 +1192,10 @@ expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/
 expect 1 "as-app: no push with a rewritten address that GIT_CONFIG hides" run_a env GIT_CONFIG=/dev/null $A "$tw" -- push spec/x
 [ -e "$GIT_LOG" ] && bad "nothing was pushed to it" || ok "nothing was pushed to it"
 git config --remove-section url.ssh://git@github.com/; git remote remove origin
-git config remote.https://github.com/tkakkie/chidoli.git.pushurl https://example.com/x.git; rm -f "$GIT_LOG"
+git config remote.https://github.com/chidoli-lang/chidoli.git.pushurl https://example.com/x.git; rm -f "$GIT_LOG"
 expect 1 "as-app: no push when a remote is named like the address" run_a $A "$tw" -- push spec/x
 [ -e "$GIT_LOG" ] && bad "nothing was pushed to that remote" || ok "nothing was pushed to that remote"
-git config --remove-section remote.https://github.com/tkakkie/chidoli.git
+git config --remove-section remote.https://github.com/chidoli-lang/chidoli.git
 # A real push, to a local repository, from one whose configuration also asks
 # for the tags and the submodules: only the branch arrives.
 (

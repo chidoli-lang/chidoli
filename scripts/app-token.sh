@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints a GitHub App installation token for tkakkie/chidoli (valid for 1 hour).
+# Prints a GitHub App installation token for chidoli-lang/chidoli (valid for 1 hour).
 # The orchestrator uses it so that its pull requests, comments and merges are
 # made by the App, not by the maintainer's account.
 #
@@ -12,14 +12,14 @@
 #   CHIDOLI_APP_ID    the App ID (default: 6196433)
 #   CHIDOLI_APP_KEY   path to the App's private key
 #                     (default: ~/.config/chidoli/app.pem; keep it outside the repo)
-#   CHIDOLI_REPO      owner/name (default: tkakkie/chidoli)
+#   CHIDOLI_REPO      owner/name (default: chidoli-lang/chidoli)
 #
 # Needs openssl, curl and jq. Never prints the key; prints only the token.
 set -euo pipefail
 
 app_id="${CHIDOLI_APP_ID:-6196433}"
 key="${CHIDOLI_APP_KEY:-$HOME/.config/chidoli/app.pem}"
-repo="${CHIDOLI_REPO:-tkakkie/chidoli}"
+repo="${CHIDOLI_REPO:-chidoli-lang/chidoli}"
 api="https://api.github.com"
 
 if [ ! -r "$key" ]; then

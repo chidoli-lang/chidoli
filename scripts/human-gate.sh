@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Decides the required status check human-gate
 # (.github/workflows/human-gate.yml). It passes only when the maintainer,
-# the repository's owner, has let the pull request through:
+# whom the workflow names as OWNER, has let the pull request through:
 # - it is not labeled needs-human;
-# - if needs-human was ever on it, its last label event is the owner's
+# - if needs-human was ever on it, its last label event is the maintainer's
 #   removal (a removal by the App or anyone else does not count);
 # - a human/ branch, which check-paths.sh lets change every path, also needs
-#   the owner's approval of its head commit, their latest review;
+#   the maintainer's approval of its head commit, their latest review;
 # - the pull request is open, goes to the default branch, its head is
 #   still the commit this run judges (read live, not from the event), and
 #   no other pull request, open, closed or merged, has that head commit,
@@ -20,7 +20,7 @@
 # them approve their own pull request. Such changes go through pull
 # requests that the App opens.
 # Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
-# (login), DEFAULT_BRANCH, HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or
+# (the maintainer's login), DEFAULT_BRANCH, HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or
 # false) set, and gh
 # able to read the pull request.
 # Exit status: 0 passes, 1 fails, 2 a usage error.

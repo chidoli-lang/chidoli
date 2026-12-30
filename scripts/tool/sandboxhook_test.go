@@ -98,7 +98,7 @@ func TestSandboxHook(t *testing.T) {
 		{"cat a.go test", ""},
 		{"command -v chidoli || command -V interp; command -p -v chidoli; command -pv interp", ""},
 		{"find compiler interp -name '*.go' | xargs grep -l chidoli", ""},
-		{"scripts/orchestrate-lock.sh run $T -- gh pr ready 1 --repo tkakkie/chidoli", ""},
+		{"scripts/orchestrate-lock.sh run $T -- gh pr ready 1 --repo chidoli-lang/chidoli", ""},
 		{"", ""},
 		{"echo 'open", ""},
 		{"echo \"$(", ""},

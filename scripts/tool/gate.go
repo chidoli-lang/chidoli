@@ -65,7 +65,7 @@ func checkVersion(args []string) (int, error) {
 	}
 	repo, owner := os.Getenv("CHIDOLI_REPO"), os.Getenv("CHIDOLI_MAINTAINER")
 	if repo == "" {
-		repo = "tkakkie/chidoli"
+		repo = "chidoli-lang/chidoli"
 	}
 	if owner == "" {
 		owner = "tkakkie"
@@ -927,7 +927,7 @@ var gateTransition = struct {
 	repo    string
 	pull    int
 	version string
-}{"tkakkie/chidoli", 389, "v0.0.4"}
+}{"chidoli-lang/chidoli", 389, "v0.0.4"}
 
 // versions returns every mention of a version in text, in order. A mention
 // that is not exactly a version standing alone (such as "v1.2", "v1.2.3.4" or
