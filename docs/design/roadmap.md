@@ -43,6 +43,7 @@ Later samples include audio effects.
 | v0.2.0 | The same game, which goes back in time | Saves its world before each step; Appendix J |
 | v0.3.0 | A small order book | Puts back a pool, a map and a list |
 | v0.4.0 | The game of v0.1.0, to play on the screen | C owns the window (SDL3) and the loop |
+| v0.5.0 | A small picture: sprites, a shade, a checksum, a mean and a spread | Each with lanes and without; Appendix N |
 
 ## Compiler architecture
 

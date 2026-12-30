@@ -78,3 +78,4 @@ each must do and where they must agree.
 | [Appendix K. Order book sample](appendix-k-order-book-sample.md) |
 | [Appendix L. Game on the screen](appendix-l-screen-sample.md) |
 | [Appendix M. Game on the screen: the window](appendix-m-screen-sample-window.md) |
+| [Appendix N. Picture sample](appendix-n-picture-sample.md) |
