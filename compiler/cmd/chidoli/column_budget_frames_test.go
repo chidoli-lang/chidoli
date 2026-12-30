@@ -21,9 +21,16 @@ func TestColumnBudgetFrames(t *testing.T) {
 		{"Vec4", "Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}", "+=", "flag"},
 		{"f32x4", "filled(1.0)", "+=", "mask4"},
 		{"f32x8", "filled(1.0)", "+=", "mask8"},
+		{"i32x4", "filled(1)", "+=", "mask4"},
+		{"i32x8", "filled(1)", "+=", "mask8"},
+		{"u32x4", "filled(1)", "+=", "mask4"},
+		{"u32x8", "filled(1)", "+=", "mask8"},
+		{"f64x4", "filled(1.0)", "+=", "mask4"},
+		{"f64x8", "filled(1.0)", "+=", "mask8"},
 		{"boolx4", "filled(true)", "|=", "mask4"},
 		{"boolx8", "filled(true)", "|=", "mask8"},
 	} {
+		integerLanes := strings.HasPrefix(kind.typ, "i32x") || strings.HasPrefix(kind.typ, "u32x")
 		form := "literal"
 		if strings.HasPrefix(kind.init, "filled(") {
 			form = "filled"
@@ -35,6 +42,9 @@ func TestColumnBudgetFrames(t *testing.T) {
 			}
 			add("column", "ps[i].v "+kind.op+" RHS")
 			add("checked-column", "ps[k].v "+kind.op+" RHS")
+			if integerLanes || strings.HasPrefix(kind.typ, "f64x") {
+				add("store", "ps[i].v = RHS")
+			}
 			if kind.typ == "u8" {
 				add("number", "x += RHS")
 				add("element", "xs[i] += RHS")
@@ -45,6 +55,11 @@ func TestColumnBudgetFrames(t *testing.T) {
 			if kind.typ == "Vec2" {
 				add("swizzle", "ps[i].v = (RHS).yx")
 			}
+		}
+		if integerLanes {
+			rows = append(rows,
+				row{kind.typ + "/shift", kind.typ, kind.init, "ps[i].v >>= RHS", "shift"},
+				row{kind.typ + "/checked-shift", kind.typ, kind.init, "ps[k].v >>= RHS", "shift"})
 		}
 		if strings.HasPrefix(kind.typ, "Vec") {
 			rows = append(rows, row{kind.typ + "/scale", kind.typ, kind.init, "ps[i].v *= RHS", "2.0"})
@@ -116,7 +131,7 @@ fn value%[1]d() -> %[2]s {
 			stmt := strings.ReplaceAll(r.stmt, "RHS", r.rhs)
 			params := fmt.Sprintf("ps: mut soa []D%d, n: %s", id, index)
 			for _, param := range [][2]string{{"k", index}, {"p", r.typ}, {"xs", "mut []u8"},
-				{"flag", "bool"}, {"mask4", "boolx4"}, {"mask8", "boolx8"}} {
+				{"flag", "bool"}, {"mask4", "boolx4"}, {"mask8", "boolx8"}, {"shift", "u8"}} {
 				if regexp.MustCompile(`\b`+param[0]+`\b`).MatchString(stmt) || param[0] == "p" && r.rhs == "l" {
 					params += ", " + param[0] + ": " + param[1]
 				}

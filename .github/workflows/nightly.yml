@@ -32,6 +32,10 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
+      # After a merge at most 4 of these jobs run at once, so that CI, which
+      # runs beside them, waits less for machines. A trial (#1292). At night
+      # and when started by hand, all 14 may.
+      max-parallel: ${{ github.event_name == 'push' && 4 || 14 }}
       matrix:
         # Together the parts of a build run every test of tests/ once.
         # TestCompilerConformance takes most of the time that is not for the

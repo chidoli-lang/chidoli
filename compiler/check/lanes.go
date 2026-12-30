@@ -116,7 +116,7 @@ func (c *checker) laneSliceArgument(arg ast.Argument, width int64, mutable bool)
 	case !modeOK:
 		e = c.expr(node, unknown)
 	case mutable:
-		e = c.mutArgumentPlace(node, nil, plainSliceArgument)
+		e = c.mutArgumentPlace(node, want, plainSliceArgument)
 	case literal:
 		e = c.checkBorrow(arg, want, nil, false, defaultBorrowHelp)
 	case field:
@@ -153,8 +153,13 @@ func (c *checker) laneSliceArgument(arg ast.Argument, width int64, mutable bool)
 	case elem == nil:
 		elem = want.elem
 		t = lanesByShape[laneShape{elem, width}]
-		if !literal || mutable {
-			e = c.borrowType(node, e, want, defaultBorrowHelp)
+		if !literal {
+			if !mutable && e.typ.kind == sliceKind && e.typ.columns {
+				c.typeMismatch(anchor(node), want, e.typ, "Pass a numeric column, such as `ps.x`.")
+				e = invalid()
+			} else {
+				e = c.borrowType(node, e, want, defaultBorrowHelp)
+			}
 		}
 	case t == nil:
 		c.typeError(anchor(node), "a slice of f32, i32, u32 or f64", e.typ, "")

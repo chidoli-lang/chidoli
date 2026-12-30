@@ -25,86 +25,117 @@ type buildOutputs struct {
 	exe, c *outputFile
 }
 
-func reserveOutputs(opts options) (*buildOutputs, error) {
-	paths := []string{opts.source, opts.exe}
+// Check paths and existing file identities without creating anything (12.2,
+// 23.14). After loading, opts.inputs also includes the modules that were read.
+func checkBuildOutputs(opts options) (*buildOutputs, error) {
+	outputs := &buildOutputs{exe: &outputFile{path: opts.exe}}
 	if opts.hasC {
-		paths = append(paths, opts.emitC)
+		outputs.c = &outputFile{path: opts.emitC}
 	}
-	resolved := make(map[string]bool, len(paths))
-	names := make([]string, len(paths))
-	results := findResultsDirectory()
-	for i, path := range paths {
+	resolved := make(map[string]bool)
+	inputs := append([]string{opts.source}, opts.links...)
+	for _, path := range inputs {
 		name, err := resolvePath(path)
-		if i != 0 {
-			if conflict := results.checkOutput(path, name); conflict != nil {
-				return nil, conflict
-			}
+		if err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		resolved[name] = true
+		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: path, info: info})
+	}
+	for _, source := range opts.inputs {
+		path, err := resolvePath(source.path)
+		if err != nil {
+			return nil, err
+		}
+		resolved[path] = true
+		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: source.path, info: source.info})
+	}
+	results := findResultsDirectory()
+	for _, out := range []*outputFile{outputs.exe, outputs.c} {
+		if out == nil {
+			continue
+		}
+		name, err := resolvePath(out.path)
+		if conflict := results.checkOutput(out.path, name); conflict != nil {
+			return nil, conflict
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			// A missing parent prevents creation when outputs are reserved.
+			continue
 		}
 		if err != nil {
 			return nil, err
 		}
 		if resolved[name] {
-			return nil, fmt.Errorf("source and output paths must name distinct files: %q", path)
+			return nil, outputAlias(out.path)
 		}
+		out.resolved = name
 		resolved[name] = true
-		names[i] = name
 	}
-	for _, source := range opts.inputs {
-		if source.path == opts.source {
+	prior := outputs.exe.protected
+	for _, out := range []*outputFile{outputs.exe, outputs.c} {
+		if out == nil || out.resolved == "" {
 			continue
 		}
-		path, err := resolvePath(source.path)
+		info, err := os.Stat(out.path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
-		if resolved[path] && path != names[0] {
-			return nil, fmt.Errorf("source and output paths must name distinct files: %q", source.path)
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("output must be a regular file: %q", out.path)
 		}
+		if err := results.checkOpenedOutput(out.path, out.resolved, info); err != nil {
+			return nil, err
+		}
+		for _, file := range prior {
+			if os.SameFile(info, file.info) {
+				return nil, outputAlias(out.path)
+			}
+		}
+		prior = append(prior, outputFile{path: out.path, info: info})
 	}
+	return outputs, nil
+}
 
-	source, err := os.Stat(opts.source)
+func outputAlias(path string) error {
+	return fmt.Errorf("source and output paths must name distinct files: %q", path)
+}
+
+// Reserve missing outputs before phase 4 and compare the identities again:
+// creating one output can make the other resolve to the same file.
+func reserveOutputs(opts options) (*buildOutputs, error) {
+	outputs, err := checkBuildOutputs(opts)
 	if err != nil {
 		return nil, err
 	}
-	outputs := &buildOutputs{exe: &outputFile{path: opts.exe, resolved: names[1]}}
-	if opts.hasC {
-		outputs.c = &outputFile{path: opts.emitC, resolved: names[2]}
-	}
-	prior := []os.FileInfo{source}
-	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
-	for _, file := range opts.inputs {
-		prior = append(prior, file.info)
-		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: file.path, info: file.info})
-	}
-	for _, path := range opts.links {
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		prior = append(prior, info)
-		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: path, info: info})
-	}
+	results := findResultsDirectory()
 	for _, out := range []*outputFile{outputs.exe, outputs.c} {
 		if out == nil {
 			continue
 		}
-		err := out.reserve()
+		if out.resolved == "" {
+			out.resolved, err = resolvePath(out.path)
+		}
+		if err == nil {
+			err = out.reserve()
+		}
 		if err == nil {
 			err = results.checkOpenedOutput(out.path, out.resolved, out.info)
 		}
-		if err == nil {
-			for _, info := range prior {
-				if os.SameFile(out.info, info) {
-					err = fmt.Errorf("source and output paths must name distinct files: %q", out.path)
-					break
-				}
-			}
+		if err == nil && (outputs.exe.protects(out.info) || out == outputs.c && os.SameFile(out.info, outputs.exe.info)) {
+			err = outputAlias(out.path)
 		}
 		if err != nil {
 			outputs.cleanup()
 			return nil, err
 		}
-		prior = append(prior, out.info)
 	}
 	if outputs.c != nil {
 		outputs.c.protected = outputs.exe.protected

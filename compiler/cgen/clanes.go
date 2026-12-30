@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/check"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
@@ -37,23 +38,49 @@ func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) stri
 	result := t
 	switch op.Kind {
 	case ">>":
-		return g.shiftCode(t, op.Position, a, b, true)
+		return g.shiftCode(t, op.Position, a, b, true, "")
 	case "==", "!=", "<", "<=", ">", ">=":
 		result = check.MaskType(t.Length())
 	case "+", "-", "*", "/", "&", "|", "^", "~":
 	default:
 		panic("unexpected lane operator")
 	}
-	checked := t.Elem().Kind() == check.IntegerKind && (op.Kind == "+" || op.Kind == "-") &&
-		g.body.Checks(op.Position)&check.OverflowCheck != 0
-	return g.laneGroups(op.Position, t, result, string(op.Kind), a, b, "", checked)
+	return g.laneGroups(op.Position, t, result, string(op.Kind), a, b, "", g.checkedLaneArithmetic(op, t))
+}
+
+func (g *generator) checkedLaneArithmetic(op lexer.Token, t check.Type) bool {
+	return t.Kind() == check.LaneKind && t.Elem().Kind() == check.IntegerKind &&
+		(op.Kind == "+" || op.Kind == "-") && g.body.Checks(op.Position)&check.OverflowCheck != 0
+}
+
+func (g *generator) laneCompound(op lexer.Token, t check.Type, place cPlace, rhs ast.Expr) {
+	// A column field is already an ordinary place by this point. Only a
+	// whole row requires transferColumnElement, and a row is a struct.
+	target := place.lvalue()
+	// operand materializes lane values and indexed reads (such as v[0]).
+	// Only a stable scalar name can be used directly as the shift amount.
+	b := g.operand(rhs, false)
+	switch op.Kind {
+	case ">>":
+		g.guardLaneShift(op.Position, t, b)
+	case "+", "-", "*", "/", "&", "|", "^":
+	default:
+		panic("unexpected compound lane operator")
+	}
+	g.laneGroupsInto(op.Position, t, t, string(op.Kind), target, b, "", g.checkedLaneArithmetic(op, t), target)
+}
+
+func (g *generator) guardLaneShift(at lexer.Position, t check.Type, amount string) {
+	if g.body.Checks(at)&check.ShiftCheck != 0 {
+		g.guard(fmt.Sprintf("(uint64_t)%s >= %d", amount, t.Elem().Bits()), "R0103", at, "shift amount out of range")
+	}
 }
 
 const laneVectorBytes = 16
 
 const (
 	floatLaneForm = iota
-	maskLaneForm
+	maskLaneForm  // Both masks and i32 lanes use this form.
 	unsignedLaneForm
 	doubleLaneForm
 	wideMaskLaneForm
@@ -103,6 +130,13 @@ func (g *generator) laneGroups(at lexer.Position, operand, t check.Type, op, a, 
 		})
 	}
 	result := g.storage(at, t, "")
+	g.laneGroupsInto(at, operand, t, op, a, b, mask, checked, result)
+	return result
+}
+
+// The result may reuse the left operand. Each group reads its own input
+// before writing, and a checked operation writes only after the guard.
+func (g *generator) laneGroupsInto(at lexer.Position, operand, t check.Type, op, a, b, mask string, checked bool, result string) {
 	scratch := laneFormFor(operand)
 	integer := operand.Elem().Kind() == check.IntegerKind
 	switch {
@@ -180,7 +214,6 @@ func (g *generator) laneGroups(at lexer.Position, operand, t check.Type, op, a, 
 			g.emit(at, "__builtin_memcpy(&%s.e[%d], &%s, %d);", result, int64(i)*step, r, laneVectorBytes)
 		}
 	}
-	return result
 }
 
 func laneOverflowBits(unsigned bool, op, a, b, result string, unary bool) string {

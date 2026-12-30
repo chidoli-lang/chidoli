@@ -8,6 +8,70 @@ import (
 	"testing"
 )
 
+// Rules 28.2 and 28.6. The shift amount and the other right operands
+// read the old target, including when the first group is written in place.
+func TestLaneCompoundReadsOldTarget(t *testing.T) {
+	for _, width := range []int{4, 8} {
+		for _, scalar := range []string{"i32", "u32"} {
+			typ := fmt.Sprintf("%sx%d", scalar, width)
+			t.Run(typ, func(t *testing.T) {
+				var src strings.Builder
+				last := width - 1
+				value := 4 * (last + 2)
+				if scalar == "i32" {
+					value = -value
+				}
+				update := func(indent, target string) {
+					amount := target + "[0]"
+					if scalar == "i32" {
+						amount = "u32(" + amount + ")"
+					}
+					fmt.Fprintf(&src, "%s%s >>= %s\n", indent, target, amount)
+					fmt.Fprintf(&src, "%sassert(%s[0] == 0 and %s[%d] == %d)\n", indent, target, target, last, value/4)
+					fmt.Fprintf(&src, "%s%s += %s\n", indent, target, target)
+					fmt.Fprintf(&src, "%sassert(%s[%d] == %d)\n", indent, target, last, value/2)
+					fmt.Fprintf(&src, "%s%s -= %s\n", indent, target, target)
+					fmt.Fprintf(&src, "%sassert(%s[%d] == 0)\n", indent, target, last)
+					fmt.Fprintf(&src, "%s%s = initial\n", indent, target)
+					fmt.Fprintf(&src, "%s%s ^= filled(%s[0])\n", indent, target, target)
+					fmt.Fprintf(&src, "%sassert(%s[0] == 0 and %s[%d] == %d)\n", indent, target, target, last, value^2)
+				}
+				fmt.Fprintf(&src, "struct Row {\n    tag: u8\n    lanes: %s\n}\n\n", typ)
+				fmt.Fprintf(&src, "fn update(v: mut %s, initial: %s) {\n", typ, typ)
+				update("    ", "v")
+				src.WriteString("}\n\nfn main() {\n")
+				fmt.Fprintf(&src, "    let data: [%d]%s = [2", width, scalar)
+				for i := 1; i < last; i++ {
+					fmt.Fprintf(&src, ", %d", 4*(i+2))
+				}
+				fmt.Fprintf(&src, ", %d]\n    let initial = load%d(data, 0)\n", value, width)
+				src.WriteString("    var local = initial\n")
+				update("    ", "local")
+				src.WriteString("    local = initial\n    update(mut local, initial)\n")
+				fmt.Fprintf(&src, "    assert(local[%d] == %d)\n", last, value^2)
+				src.WriteString("    var row = Row{tag: 0, lanes: initial}\n")
+				update("    ", "row.lanes")
+				fmt.Fprintf(&src, "    var array: [2]%s = zeroed()\n", typ)
+				src.WriteString("    let i = 1\n    array[i] = initial\n")
+				update("    ", "array[i]")
+				src.WriteString("    var columns: soa [2]Row = zeroed()\n    columns[i].lanes = initial\n")
+				update("    ", "columns[i].lanes")
+				src.WriteString("    arena a(4096) {\n")
+				fmt.Fprintf(&src, "        var slice: []%s = alloc_zeroed(mut a, 2)\n        slice[i] = initial\n", typ)
+				update("        ", "slice[i]")
+				src.WriteString("        var view: soa []Row = alloc_zeroed(mut a, 2)\n        view[i].lanes = initial\n")
+				update("        ", "view[i].lanes")
+				fmt.Fprintf(&src, "        var pool: Pool[%s] = alloc_pool(mut a, 2)\n        let h = insert(mut pool, initial)\n", typ)
+				update("        ", "pool.rows[0]")
+				fmt.Fprintf(&src, "        var map: Map[u8, %s] = alloc_map(mut a, 2)\n        let old = put(mut map, 1, initial)\n", typ)
+				update("        ", "map.values[0]")
+				src.WriteString("    }\n}\n")
+				runProgram(t, src.String(), "", "", "--sanitize")
+			})
+		}
+	}
+}
+
 // 28.2–28.5. Run each complete accepted example with its specified output.
 func TestLaneV050Examples(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "spec", "v0.5.0", "28-lanes.md"))

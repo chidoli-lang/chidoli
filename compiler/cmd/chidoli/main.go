@@ -77,6 +77,15 @@ func run(args []string, stderr io.Writer) int {
 	if options.command == "fmt" {
 		return formatSource(options, source, info, stderr, signals)
 	}
+	if options.command == "build" {
+		_, err := checkBuildOutputs(options)
+		if interrupted := signals.pending(); interrupted != 0 {
+			return interrupted
+		}
+		if err != nil {
+			return usage(stderr, err)
+		}
+	}
 	program, diagnostic, err := loader.loadProgram(path, source, info)
 	if interrupted := signals.pending(); interrupted != 0 {
 		return interrupted
@@ -84,9 +93,11 @@ func run(args []string, stderr io.Writer) int {
 	if err != nil {
 		return usage(stderr, err)
 	}
-	// Once loading stops, preserve build's output validation for an error
-	// in the main file. An error in a later file ends loading immediately.
-	if diagnostic != nil && options.replay == "" && (options.command != "build" || diagnostic.File != 0) {
+	if diagnostic != nil {
+		if options.replay != "" {
+			// Replay validates its record before reporting a compile error.
+			return compileProgram(options, program, diagnostic, nil, stderr, signals)
+		}
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
@@ -113,9 +124,9 @@ func run(args []string, stderr io.Writer) int {
 			return usage(stderr, err)
 		}
 		defer outputs.cleanup()
-		return compileProgram(options, program, diagnostic, outputs, stderr, signals)
+		return compileProgram(options, program, nil, outputs, stderr, signals)
 	}
-	return compileProgram(options, program, diagnostic, nil, stderr, signals)
+	return compileProgram(options, program, nil, nil, stderr, signals)
 }
 
 var loadStoredResult = resultKey.load
