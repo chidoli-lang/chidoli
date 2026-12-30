@@ -1,0 +1,7 @@
+// rule: 28.5, 6.2
+// expect: compile-error E4001 line 6 column 29
+fn main() {
+    let a: u32x4 = zeroed()
+    let k: i32x4 = zeroed()
+    let r = wrapping_add(a, k)
+}

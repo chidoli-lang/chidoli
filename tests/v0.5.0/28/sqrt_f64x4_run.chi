@@ -1,0 +1,20 @@
+// rule: 28.5, 22.5
+// expect: run
+// stdout:
+// 0
+// -0
+// 2
+// 1.4142135623730951
+// end
+fn main() {
+    let z = 0.0
+    let nan = z / z
+    let inf = 1.0 / z
+    let neg_zero = -0.0
+    let sub_min = 5.0e-324
+    let arr: [4]f64 = [0.0, neg_zero, 4.0, 2.0]
+    let r = sqrt(load4(arr, 0))
+    for k in 0..4 {
+        print(r[k])
+    }
+}

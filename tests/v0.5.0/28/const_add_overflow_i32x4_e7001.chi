@@ -1,0 +1,5 @@
+// rule: 28.2, 6.9
+// expect: compile-error E7001 line 3 column 38
+let over: i32x4 = filled(2147483647) + filled(1)
+
+fn main() {}

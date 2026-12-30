@@ -1,0 +1,85 @@
+// rule: 28.2, 22.1, 15.5
+// expect: run
+// stdout:
+// false
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// true
+// true
+// true
+// true
+// true
+// true
+// false
+// false
+// false
+// false
+// true
+// true
+// false
+// false
+// true
+// true
+// true
+// true
+// false
+// false
+// false
+// false
+// true
+// true
+// false
+// false
+// true
+// true
+// end
+fn main() {
+    let z = 0.0
+    let nan = z / z
+    let inf = 1.0 / z
+    let neg_inf = -1.0 / z
+    let neg_zero = -0.0
+    let sub_min = 5.0e-324
+    let sub_big = 2.2250738585072009e-308
+    let a_arr: [4]f64 = [nan, inf, neg_zero, sub_min]
+    let b_arr: [4]f64 = [1.0, neg_inf, neg_zero, sub_min]
+    let a = load4(a_arr, 0)
+    let b = load4(b_arr, 0)
+    let eq = a == b
+    let ne = a != b
+    let lt = a < b
+    let le = a <= b
+    let gt = a > b
+    let ge = a >= b
+    for k in 0..4 {
+        print(eq[k])
+        print(a_arr[k] == b_arr[k])
+        print(ne[k])
+        print(a_arr[k] != b_arr[k])
+        print(lt[k])
+        print(a_arr[k] < b_arr[k])
+        print(le[k])
+        print(a_arr[k] <= b_arr[k])
+        print(gt[k])
+        print(a_arr[k] > b_arr[k])
+        print(ge[k])
+        print(a_arr[k] >= b_arr[k])
+    }
+}

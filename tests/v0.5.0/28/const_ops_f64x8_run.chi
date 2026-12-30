@@ -1,0 +1,18 @@
+// rule: 28.1, 28.2, 6.9
+// expect: run
+// stdout:
+// 12.75
+// 8.25
+// true
+// end
+let ca: f64x8 = filled(10.5)
+let cb: f64x8 = filled(2.25)
+let csum: f64x8 = ca + cb
+let cdiff: f64x8 = ca - cb
+let cmask: boolx8 = ca > cb
+
+fn main() {
+    print(csum[0])
+    print(cdiff[7])
+    print(cmask[0])
+}

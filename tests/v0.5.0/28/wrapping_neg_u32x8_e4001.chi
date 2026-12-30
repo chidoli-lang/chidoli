@@ -1,0 +1,6 @@
+// rule: 28.5, 10.2, 28.7
+// expect: compile-error E4001 line 5 column 26
+fn main() {
+    let k: u32x8 = zeroed()
+    let r = wrapping_neg(k)
+}

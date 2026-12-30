@@ -36,7 +36,7 @@ var helpPartialCodes = map[string]bool{
 	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true, "E3013": true,
-	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
+	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4015": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
 	"E5008": true, "E5011": true,
 }
 
@@ -389,6 +389,73 @@ var helpDueEntries = map[string]bool{
 	"28/soa_array_lanes_e4020.chi":       true,
 	"28/soa_array_mask_e4020.chi":        true,
 	"28/soa_slice_param_lanes_e4020.chi": true,
+	// v0.5.0 lanes (i32, u32, f64): 28.7, 25.7, 21.7, 13.5
+	"28/add_assign_lit_f64x4_e4001.chi":     true,
+	"28/add_assign_scalar_u32x8_e4001.chi":  true,
+	"28/add_lit_i32x8_e4001.chi":            true,
+	"28/add_lit_u32x4_e4001.chi":            true,
+	"28/add_scalar_i32x8_e4001.chi":         true,
+	"28/conv_to_f64x4_e3005.chi":            true,
+	"28/conv_to_f64x8_e3005.chi":            true,
+	"28/conv_to_i32x4_e3005.chi":            true,
+	"28/conv_to_i32x8_e3005.chi":            true,
+	"28/conv_to_u32x4_e3005.chi":            true,
+	"28/conv_to_u32x8_e3005.chi":            true,
+	"28/div_assign_i32x4_e4002.chi":         true,
+	"28/div_assign_i32x8_e4002.chi":         true,
+	"28/div_assign_u32x4_e4002.chi":         true,
+	"28/div_assign_u32x8_e4002.chi":         true,
+	"28/div_i32x4_e4002.chi":                true,
+	"28/div_i32x8_e4002.chi":                true,
+	"28/div_lit_u32x4_e4001.chi":            true,
+	"28/div_u32x4_e4002.chi":                true,
+	"28/div_u32x8_e4002.chi":                true,
+	"28/load4_array_lit_int_elem_e4001.chi": true,
+	"28/lt_scalar_left_u32x4_e4001.chi":     true,
+	"28/map_key_f64x4_e4020.chi":            true,
+	"28/map_key_f64x8_e4020.chi":            true,
+	"28/map_key_i32x4_e4020.chi":            true,
+	"28/map_key_i32x8_e4020.chi":            true,
+	"28/map_key_u32x4_e4020.chi":            true,
+	"28/map_key_u32x8_e4020.chi":            true,
+	"28/mul_assign_i32x4_e4002.chi":         true,
+	"28/mul_assign_i32x8_e4002.chi":         true,
+	"28/mul_assign_u32x4_e4002.chi":         true,
+	"28/mul_assign_u32x8_e4002.chi":         true,
+	"28/mul_i32x4_e4002.chi":                true,
+	"28/mul_i32x8_e4002.chi":                true,
+	"28/mul_lit_f64x4_e4001.chi":            true,
+	"28/mul_lit_i32x4_e4001.chi":            true,
+	"28/mul_lit_left_f64x8_e4001.chi":       true,
+	"28/mul_u32x4_e4002.chi":                true,
+	"28/mul_u32x8_e4002.chi":                true,
+	"28/rem_assign_i32x4_e4002.chi":         true,
+	"28/rem_assign_i32x8_e4002.chi":         true,
+	"28/rem_assign_u32x4_e4002.chi":         true,
+	"28/rem_assign_u32x8_e4002.chi":         true,
+	"28/rem_i32x4_e4002.chi":                true,
+	"28/rem_i32x8_e4002.chi":                true,
+	"28/rem_u32x4_e4002.chi":                true,
+	"28/rem_u32x8_e4002.chi":                true,
+	"28/shl_assign_i32x4_e4002.chi":         true,
+	"28/shl_assign_i32x8_e4002.chi":         true,
+	"28/shl_assign_u32x4_e4002.chi":         true,
+	"28/shl_assign_u32x8_e4002.chi":         true,
+	"28/shl_i32x4_e4002.chi":                true,
+	"28/shl_i32x8_e4002.chi":                true,
+	"28/shl_u32x4_e4002.chi":                true,
+	"28/shl_u32x8_e4002.chi":                true,
+	"28/shr_assign_lanes_u32x8_e4015.chi":   true,
+	"28/shr_lanes_i32x8_e4015.chi":          true,
+	"28/soa_array_f64x4_e4020.chi":          true,
+	"28/soa_array_f64x8_e4020.chi":          true,
+	"28/soa_array_i32x4_e4020.chi":          true,
+	"28/soa_array_i32x8_e4020.chi":          true,
+	"28/soa_array_u32x4_e4020.chi":          true,
+	"28/soa_array_u32x8_e4020.chi":          true,
+	"28/wrapping_neg_i32x4_e4001.chi":       true,
+	"28/wrapping_neg_u32x8_e4001.chi":       true,
+	"28/wrapping_shl_lanes_u32x4_e4015.chi": true,
 
 	// Rule 32.8 and 13.5: Saves
 	"32/type_missing_brackets_e2001.chi":          true,
@@ -965,6 +1032,75 @@ var helpNotDueEntries = map[string]bool{
 	"28/width_mismatch_decl_e4001.chi":            true,
 	"28/width_mismatch_field_e4001.chi":           true,
 	"28/width_mismatch_return_e4001.chi":          true,
+	// v0.5.0 lanes (i32, u32, f64): no row of 13.5, 21.7, 25.7, 27.7 or 28.7
+	"28/add_f64x4_f32x4_e4001.chi":               true,
+	"28/add_i32x4_f32x4_e4001.chi":               true,
+	"28/add_i32x4_u32x4_e4001.chi":               true,
+	"28/add_i32x8_u32x8_e4001.chi":               true,
+	"28/bitand_assign_f64x4_e4002.chi":           true,
+	"28/bitand_assign_f64x8_e4002.chi":           true,
+	"28/bitand_f64x4_e4002.chi":                  true,
+	"28/bitand_f64x8_e4002.chi":                  true,
+	"28/bitnot_f64x4_e4002.chi":                  true,
+	"28/bitnot_f64x8_e4002.chi":                  true,
+	"28/bitor_assign_f64x4_e4002.chi":            true,
+	"28/bitor_assign_f64x8_e4002.chi":            true,
+	"28/bitor_f64x4_e4002.chi":                   true,
+	"28/bitor_f64x8_e4002.chi":                   true,
+	"28/bitxor_assign_f64x4_e4002.chi":           true,
+	"28/bitxor_assign_f64x8_e4002.chi":           true,
+	"28/bitxor_f64x4_e4002.chi":                  true,
+	"28/bitxor_f64x8_e4002.chi":                  true,
+	"28/checked_add_i32x4_e4001.chi":             true,
+	"28/checked_add_u32x8_e4001.chi":             true,
+	"28/cmp_f64x8_i32x8_e4001.chi":               true,
+	"28/decl_f32x4_from_f64x4_e4001.chi":         true,
+	"28/decl_f32x4_from_i32x4_e4001.chi":         true,
+	"28/distinct_f64x4_e4020.chi":                true,
+	"28/distinct_f64x8_e4020.chi":                true,
+	"28/distinct_i32x4_e4020.chi":                true,
+	"28/distinct_i32x8_e4020.chi":                true,
+	"28/distinct_u32x4_e4020.chi":                true,
+	"28/distinct_u32x8_e4020.chi":                true,
+	"28/extern_param_f64x4_e4020.chi":            true,
+	"28/extern_param_f64x8_e4020.chi":            true,
+	"28/extern_param_i32x4_e4020.chi":            true,
+	"28/extern_param_i32x8_e4020.chi":            true,
+	"28/extern_param_u32x4_e4020.chi":            true,
+	"28/extern_param_u32x8_e4020.chi":            true,
+	"28/filled_neg_u32x4_e4002.chi":              true,
+	"28/lanes_shift_amount_e4015.chi":            true,
+	"28/load4_array_lit_for_f64x4_e4001.chi":     true,
+	"28/load4_i64_suppresses_expected_e4001.chi": true,
+	"28/load8_i32_for_f32x8_e4001.chi":           true,
+	"28/mask_shift_amount_e4015.chi":             true,
+	"28/neg_u32x4_e4002.chi":                     true,
+	"28/neg_u32x8_e4002.chi":                     true,
+	"28/saturating_add_i32x4_e4001.chi":          true,
+	"28/saturating_add_u32x8_e4001.chi":          true,
+	"28/shl_assign_lanes_amount_e4015.chi":       true,
+	"28/shr_assign_f64x4_e4002.chi":              true,
+	"28/shr_assign_f64x8_e4002.chi":              true,
+	"28/shr_assign_mask_i32x4_e4015.chi":         true,
+	"28/shr_assign_signed_u32x4_e4015.chi":       true,
+	"28/shr_f64x4_e4002.chi":                     true,
+	"28/shr_f64x4_lanes_amount_e4002.chi":        true,
+	"28/shr_f64x8_e4002.chi":                     true,
+	"28/shr_mask_u32x4_e4015.chi":                true,
+	"28/shr_signed_i32x8_e4015.chi":              true,
+	"28/sqrt_i32x4_e4001.chi":                    true,
+	"28/sqrt_u32x8_e4001.chi":                    true,
+	"28/store4_i64_suppresses_val_e4001.chi":     true,
+	"28/store4_scalar_f32_e4001.chi":             true,
+	"28/store4_u32_filled_float_e4001.chi":       true,
+	"28/store4_u32_with_i32x4_e4001.chi":         true,
+	"28/wrapping_add_boolx4_e4001.chi":           true,
+	"28/wrapping_add_diff_type_e4001.chi":        true,
+	"28/wrapping_add_f32x4_e4001.chi":            true,
+	"28/wrapping_add_f64x4_e4001.chi":            true,
+	"28/wrapping_mul_scalar_u32x4_e4001.chi":     true,
+	"28/wrapping_shl_mask_i32x8_e4015.chi":       true,
+	"28/wrapping_shl_signed_i32x4_e4015.chi":     true,
 
 	// Rule 32: no row in 13.5 or 32.8
 	"32/type_struct_field_e4020.chi":          true,
@@ -1244,7 +1380,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	// The rows of 28.7, and those of 21.7 and 25.7 for a lanes type as an element
 	// or a key: which one holds is not to be read from the place of the error alone.
 	switch want.code {
-	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4020", "E5008":
+	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4015", "E4020", "E5008":
 		if usesLanes(src) {
 			return helpUnclassified
 		}
@@ -1301,6 +1437,8 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !containsWord(src, "read_bytes") {
 			return helpNotDue
 		}
+	case "E4015":
+		return helpNotDue // only 28.7 has a row (integer lanes on left)
 	case "E4017":
 		if !containsWord(src, "attempt") {
 			return helpNotDue
@@ -1335,7 +1473,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 // usesLanes reports whether src names a type of lanes or masks (28.1) or a
 // built-in that gives or takes one (28.4, 28.5).
 func usesLanes(src []byte) bool {
-	for _, w := range []string{"f32x4", "f32x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
+	for _, w := range []string{"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
 		if containsWord(src, w) {
 			return true
 		}

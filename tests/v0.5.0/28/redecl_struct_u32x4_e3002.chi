@@ -1,0 +1,7 @@
+// rule: 28.1, 2.6, 4.2
+// expect: compile-error E3002 line 3 column 8
+struct u32x4 {
+    x: u32
+}
+
+fn main() {}

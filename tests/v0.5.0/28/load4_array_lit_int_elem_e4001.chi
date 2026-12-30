@@ -1,0 +1,5 @@
+// rule: 28.4, 6.1, 13.5
+// expect: compile-error E4001 line 4 column 20
+fn main() {
+    let v = load4([1, 2.0, 3.0, 4.0], 0)
+}

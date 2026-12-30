@@ -1,0 +1,8 @@
+// rule: 28.2, 6.5, 11.2
+// expect: stop R0101 line 6 column 29
+fn main() {
+    let a_arr: [4]u32 = [10, 10, 4294967295, 10]
+    let b_arr: [4]u32 = [2, 2, 1, 2]
+    let r = load4(a_arr, 0) + load4(b_arr, 0)
+    print(r[0])
+}

@@ -1,0 +1,18 @@
+// rule: 28.1, 28.2, 6.9
+// expect: run
+// stdout:
+// 125
+// 75
+// true
+// end
+let ca: u32x4 = filled(100)
+let cb: u32x4 = filled(25)
+let csum: u32x4 = ca + cb
+let cdiff: u32x4 = ca - cb
+let cmask: boolx4 = ca > cb
+
+fn main() {
+    print(csum[0])
+    print(cdiff[3])
+    print(cmask[0])
+}
