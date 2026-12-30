@@ -152,13 +152,13 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		}
 	}
 	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails, 1)
-	path := "chd_write(STDERR_FILENO, chd_path, sizeof chd_path - 1);"
+	path := "const char *chd_source = chd_path;\n    size_t chd_source_size = sizeof chd_path - 1;"
 	if len(g.stopBase) != 0 {
 		path = `unsigned int chd_file = sizeof chd_files / sizeof chd_files[0] - 1;
     while (chd_line <= chd_files[chd_file].base && chd_file != 0) --chd_file;
     const char *chd_source = chd_files[chd_file].path;
-    chd_line -= chd_files[chd_file].base;
-    chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
+    size_t chd_source_size = strlen(chd_source);
+    chd_line -= chd_files[chd_file].base;`
 	}
 	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
 	var handles, stateHeads, maps string
