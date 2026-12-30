@@ -1605,9 +1605,10 @@ int main(void) {
 		wantExit:  0,
 	},
 
-	// Rules 35.7, 35.12. Each refusal, by each parameter that can give it, leaves
-	// everything that C passed as it was: all of it is compared, the blocks of
-	// both worlds included, and a valid call with the same places follows.
+	// Rules 35.7, 35.12. Each refusal of kp_all, by each parameter that can give
+	// it, and an opening refused with -1 leave everything that C passed as it was:
+	// all of it is compared, the blocks of both worlds included, and a valid call
+	// with the same places follows.
 	{
 		name: "refusals_change_nothing",
 		libs: []librarySource{
@@ -1656,11 +1657,13 @@ int32_t kp_out(void);
 			},
 		},
 		cSrc: `#include "keep.h"
-#include <inttypes.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-// All that C passes. The comparison also sees what lies between the places.
+// All that C passes. The comparison also sees what lies between the places, and
+// reads the blocks of open worlds, which C may otherwise not (35.9).
 struct State {
     _Alignas(16) uint8_t block_w[256];
     _Alignas(16) uint8_t block_v[256];
@@ -1672,86 +1675,94 @@ struct State {
     uint8_t bad_text[1];
 };
 
-static struct State st, saved;
+static struct State *st, *saved; // from malloc: the blocks need memory without a declared type (35.9)
 static struct W *w, *v;
 static int64_t calls = 0;
-static int32_t inside_rc = 0;
+static int32_t inside_rc = 0, inside_open_rc = 0;
 
 static int32_t all(void) {
-    return kp_all(st.s, 2, st.b, 2, &st.n, w, v, &st.r);
+    return kp_all(st->s, 2, st->b, 2, &st->n, w, v, &st->r);
 }
 
 void kp_inside(void) {
     inside_rc = all();
+    inside_open_rc = kp_open(st->block_w, 256, &w);
 }
 
 // Prints the number, whether nothing was changed, and whether a valid call
 // then gives 0 and the right result.
 static void refused(const char *name, int32_t rc) {
-    int same = memcmp(&st, &saved, sizeof(st)) == 0;
+    int same = memcmp(st, saved, sizeof(*st)) == 0;
     int32_t ok = all();
     calls += 1;
-    printf("%s: %d %d %d\n", name, (int)rc, same, ok == 0 && st.r == 32 + 4 * calls);
-    memcpy(&saved, &st, sizeof(st));
+    printf("%s: %d %d %d\n", name, (int)rc, same, ok == 0 && st->r == 32 + 4 * calls);
+    memcpy(saved, st, sizeof(*st));
 }
 
 int main(void) {
-    memset(&st, 0, sizeof(st));
-    st.b[0] = 10;
-    st.b[1] = 20;
-    st.n = 20;
-    st.s[0] = 'o';
-    st.s[1] = 'k';
-    st.bad_text[0] = 0x80;
-    w = (struct W *)st.block_w;
-    v = (struct W *)st.block_v;
+    st = malloc(sizeof(*st));
+    saved = malloc(sizeof(*saved));
+    if (!st || !saved) {
+        return 2;
+    }
+    memset(st, 0, sizeof(*st));
+    st->b[0] = 10;
+    st->b[1] = 20;
+    st->n = 20;
+    st->s[0] = 'o';
+    st->s[1] = 'k';
+    st->bad_text[0] = 0x80;
+    w = (struct W *)st->block_w;
+    v = (struct W *)st->block_v;
 
     // Before the start no world is open.
-    memcpy(&saved, &st, sizeof(st));
+    memcpy(saved, st, sizeof(*st));
     int32_t rc = all();
-    printf("no start: %d %d\n", (int)rc, memcmp(&st, &saved, sizeof(st)) == 0);
+    printf("no start: %d %d\n", (int)rc, memcmp(st, saved, sizeof(*st)) == 0);
 
     int32_t rc0 = kp_start(NULL, 0, 1048576);
-    int32_t rc1 = kp_open(st.block_w, 256, &w);
-    int32_t rc2 = kp_open(st.block_v, 256, &v);
+    int32_t rc1 = kp_open(st->block_w, 256, &w);
+    int32_t rc2 = kp_open(st->block_v, 256, &v);
     printf("open: %d %d %d\n", (int)rc0, (int)rc1, (int)rc2);
-    memcpy(&saved, &st, sizeof(st));
+    memcpy(saved, st, sizeof(*st));
 
     rc = kp_out();
-    printf("out: %d\n", (int)rc);
+    printf("out: %d, open inside: %d %d\n", (int)rc, (int)inside_open_rc, (void *)w == st->block_w);
     refused("inside", inside_rc);
 
-    refused("-4 s", kp_all(st.s, -1, st.b, 2, &st.n, w, v, &st.r));
-    refused("-4 b", kp_all(st.s, 2, st.b, -1, &st.n, w, v, &st.r));
-    refused("-4 n", kp_all(st.s, 2, st.b, 2, (int64_t *)(UINTPTR_MAX - 7), w, v, &st.r));
-    refused("-4 w", kp_all(st.s, 2, st.b, 2, &st.n, (struct W *)(UINTPTR_MAX - 15), v, &st.r));
-    refused("-4 v", kp_all(st.s, 2, st.b, 2, &st.n, w, (struct W *)(UINTPTR_MAX - 15), &st.r));
-    refused("-4 result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, (int64_t *)(UINTPTR_MAX - 7)));
+    refused("-4 s", kp_all(st->s, -1, st->b, 2, &st->n, w, v, &st->r));
+    refused("-4 b", kp_all(st->s, 2, st->b, -1, &st->n, w, v, &st->r));
+    refused("-4 n", kp_all(st->s, 2, st->b, 2, (int64_t *)(UINTPTR_MAX - 7), w, v, &st->r));
+    refused("-4 w", kp_all(st->s, 2, st->b, 2, &st->n, (struct W *)(UINTPTR_MAX - 15), v, &st->r));
+    refused("-4 v", kp_all(st->s, 2, st->b, 2, &st->n, w, (struct W *)(UINTPTR_MAX - 15), &st->r));
+    refused("-4 result", kp_all(st->s, 2, st->b, 2, &st->n, w, v, (int64_t *)(UINTPTR_MAX - 7)));
 
-    refused("-3 s", kp_all(NULL, 2, st.b, 2, &st.n, w, v, &st.r));
-    refused("-3 b", kp_all(st.s, 2, NULL, 2, &st.n, w, v, &st.r));
-    refused("-3 n", kp_all(st.s, 2, st.b, 2, NULL, w, v, &st.r));
-    refused("-3 w", kp_all(st.s, 2, st.b, 2, &st.n, NULL, v, &st.r));
-    refused("-3 v", kp_all(st.s, 2, st.b, 2, &st.n, w, NULL, &st.r));
-    refused("-3 result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, NULL));
+    refused("-3 s", kp_all(NULL, 2, st->b, 2, &st->n, w, v, &st->r));
+    refused("-3 b", kp_all(st->s, 2, NULL, 2, &st->n, w, v, &st->r));
+    refused("-3 n", kp_all(st->s, 2, st->b, 2, NULL, w, v, &st->r));
+    refused("-3 w", kp_all(st->s, 2, st->b, 2, &st->n, NULL, v, &st->r));
+    refused("-3 v", kp_all(st->s, 2, st->b, 2, &st->n, w, NULL, &st->r));
+    refused("-3 result", kp_all(st->s, 2, st->b, 2, &st->n, w, v, NULL));
 
-    refused("-5 s", kp_all(st.bad_text, 1, st.b, 2, &st.n, w, v, &st.r));
+    refused("-5 s", kp_all(st->bad_text, 1, st->b, 2, &st->n, w, v, &st->r));
 
-    refused("-7 w", kp_all(st.s, 2, st.b, 2, &st.n, (struct W *)st.closed, v, &st.r));
-    refused("-7 v", kp_all(st.s, 2, st.b, 2, &st.n, w, (struct W *)st.closed, &st.r));
+    refused("-7 w", kp_all(st->s, 2, st->b, 2, &st->n, (struct W *)st->closed, v, &st->r));
+    refused("-7 v", kp_all(st->s, 2, st->b, 2, &st->n, w, (struct W *)st->closed, &st->r));
 
-    refused("-6 s b", kp_all((const uint8_t *)st.b, 2, st.b, 2, &st.n, w, v, &st.r));
-    refused("-6 b n", kp_all(st.s, 2, st.b, 2, &st.b[1], w, v, &st.r));
-    refused("-6 n w", kp_all(st.s, 2, st.b, 2, (int64_t *)&st.block_w[248], w, v, &st.r));
-    refused("-6 w v", kp_all(st.s, 2, st.b, 2, &st.n, w, w, &st.r));
-    refused("-6 v result", kp_all(st.s, 2, st.b, 2, &st.n, w, v, (int64_t *)&st.block_v[248]));
+    refused("-6 s b", kp_all((const uint8_t *)st->b, 2, st->b, 2, &st->n, w, v, &st->r));
+    refused("-6 b n", kp_all(st->s, 2, st->b, 2, &st->b[1], w, v, &st->r));
+    refused("-6 n w", kp_all(st->s, 2, st->b, 2, (int64_t *)&st->block_w[248], w, v, &st->r));
+    refused("-6 w v", kp_all(st->s, 2, st->b, 2, &st->n, w, w, &st->r));
+    refused("-6 v result", kp_all(st->s, 2, st->b, 2, &st->n, w, v, (int64_t *)&st->block_v[248]));
+    free(saved);
+    free(st);
     return 0;
 }
 `,
 		wantStdout: "" +
 			"no start: -2 1\n" +
 			"open: 0 0 0\n" +
-			"out: 0\n" +
+			"out: 0, open inside: -1 1\n" +
 			"inside: -1 1 1\n" +
 			"-4 s: -4 1 1\n" +
 			"-4 b: -4 1 1\n" +

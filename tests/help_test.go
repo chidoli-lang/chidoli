@@ -2327,15 +2327,15 @@ func hasAnyHelpWord(help string, words ...string) bool {
 
 // adviseHelp says whether a part of help, up to a mark such as a period, tells
 // the reader to do one of verbs with one of things, and no part that names one
-// of things has a negation. It would rather refuse good advice than accept the
-// opposite.
+// of things has one of the negations below. It knows no other way to advise
+// against something, and it refuses some good advice.
 func adviseHelp(help string, verbs, things []string) bool {
 	advised := false
-	for _, part := range strings.FieldsFunc(help, func(r rune) bool { return strings.ContainsRune(".:;", r) }) {
+	for _, part := range strings.FieldsFunc(strings.ToLower(help), func(r rune) bool { return strings.ContainsRune(".:;", r) }) {
 		if !slices.ContainsFunc(things, func(s string) bool { return helpTokenIndex(part, s) >= 0 }) {
 			continue
 		}
-		if hasAnyHelpWord(part, "not", "no", "never", "don't", "cannot", "can't", "avoid", "without", "instead") {
+		if hasAnyHelpWord(part, "not", "no", "never", "don't", "cannot", "can't", "avoid", "without", "instead", "rather", "neither", "nor") {
 			return false
 		}
 		advised = advised || hasAnyHelpWord(part, verbs...)
@@ -2418,6 +2418,9 @@ func TestCheckHelpContent(t *testing.T) {
 		"Do not write an `arena` statement; its memory never comes from the work block.",
 		"Use an `Arena` parameter, not an arena statement.",
 		"Use the work block instead of an arena statement.",
+		"Never write an `Arena` statement. Use an arena parameter of the opening block.",
+		"Use a parameter rather than an `arena` statement.",
+		"Neither use nor open an `arena` statement.",
 	} {
 		checkErrSubstr(t, checkExportArenaHelp(help), "must suggest using an arena statement")
 	}
@@ -2426,6 +2429,7 @@ func TestCheckHelpContent(t *testing.T) {
 		"Do not pass numbers and compare them: pass a `bool`.",
 		"Never pass numbers; convert them to `bool` first.",
 		"A number is wrong here. Use `bool` and compare it.",
+		"Numbers cannot be passed. Use an integer only to compare in C.",
 	} {
 		checkErrSubstr(t, checkExportBoolHelp(help), "must suggest passing numbers")
 	}
