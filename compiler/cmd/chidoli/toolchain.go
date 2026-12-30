@@ -29,18 +29,35 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	return ok && toolchain(h, roots, rootOwner, cutoff)
 }
 
+// The links that hold the selected developer directory, in the shim's order.
+var xcodeSelectors = []string{"/var/select/developer_dir", "/var/db/xcode_select_link"}
+
 func appleRoots(cc string) (toolchainRoots, bool) {
 	const xcode = "/Applications/Xcode.app/Contents/Developer"
 	const clt = "/Library/Developer/CommandLineTools"
 	dev := xcode
 	var tools []string
+	var absent []string
 	if cc == "/usr/bin/clang" {
-		selected, err := os.Readlink("/var/db/xcode_select_link")
-		if err != nil || selected != xcode && selected != clt {
+		// The shim reads the first link that exists. Both must name one place.
+		selected := ""
+		for _, link := range xcodeSelectors {
+			target, err := os.Readlink(link)
+			if os.IsNotExist(err) {
+				absent = append(absent, link)
+				continue
+			}
+			if err != nil || selected != "" && target != selected {
+				return toolchainRoots{}, false
+			}
+			selected = target
+			tools = append(tools, link)
+		}
+		if selected != xcode && selected != clt {
 			return toolchainRoots{}, false
 		}
 		dev = selected
-		tools = append(tools, "/var/db/xcode_select_link", "/usr/bin/xcrun", "/usr/bin/xcode-select", "/usr/bin/xcodebuild")
+		tools = append(tools, "/usr/bin/xcrun", "/usr/bin/xcode-select", "/usr/bin/xcodebuild")
 		if dev == xcode {
 			tools = append(tools, dev+"/usr/bin/xcodebuild")
 		}
@@ -48,9 +65,11 @@ func appleRoots(cc string) (toolchainRoots, bool) {
 		dev = clt
 	}
 	usr, sdk := dev+"/usr", dev+"/SDKs/MacOSX.sdk"
+	xcodeSDKs := xcode + "/Platforms/MacOSX.platform/Developer/SDKs"
+	cltSDKs := clt + "/SDKs"
 	if dev == xcode {
 		usr = dev + "/Toolchains/XcodeDefault.xctoolchain/usr"
-		sdk = dev + "/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+		sdk = xcodeSDKs + "/MacOSX.sdk"
 	}
 	if cc != "/usr/bin/clang" && cc != usr+"/bin/clang" {
 		return toolchainRoots{}, false
@@ -71,28 +90,40 @@ func appleRoots(cc string) (toolchainRoots, bool) {
 		}
 	}
 	tools = append(tools, cc, "/System/Library/CoreServices/SystemVersion.plist", "/System/Library/Kernels/kernel",
-		"/usr/lib/dyld", usr+"/bin", usr+"/bin/clang", usr+"/bin/ld", usr+"/lib",
-		sdk+"/System/Library/Frameworks", sdk+"/System/Library/SubFrameworks", sdk+"/usr/lib/swift",
-		sdk+"/SDKSettings.json", sdk+"/usr/lib", sdk+"/usr/lib/libSystem.tbd", sdk+"/usr/lib/libm.tbd")
+		"/usr/lib/dyld", usr+"/bin", usr+"/bin/clang", usr+"/bin/ld", usr+"/lib")
 	libs, err := filepath.Glob(usr + "/lib/*.dylib")
 	if err != nil || len(libs) == 0 {
 		return toolchainRoots{}, false
 	}
 	roots := toolchainRoots{
 		files: append(tools, libs...),
-		trees: []string{usr + "/lib/clang", usr + "/include", sdk + "/usr/include", sdk + "/usr/lib/system"},
-		absent: []string{
-			"/usr/local/include", "/usr/local/lib", sdk + "/usr/local/include", sdk + "/usr/local/lib",
-			os.Getenv("HOME") + "/.config/clang", "/etc/clang", usr + "/etc/clang", usr + "/bin/clang.cfg",
-			sdk + "/usr/lib/libSystem.dylib", sdk + "/usr/lib/libm.dylib",
-		},
+		trees: []string{usr + "/lib/clang", usr + "/include"},
+		absent: append(absent,
+			"/usr/local/include", "/usr/local/lib",
+			os.Getenv("HOME")+"/.config/clang", "/etc/clang", usr+"/etc/clang", usr+"/bin/clang.cfg",
+		),
 	}
 	if cc == "/usr/bin/clang" {
-		temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
-		if err != nil || !filepath.IsAbs(string(temp)) {
+		if !roots.addShimSDKs(xcodeSDKs, cltSDKs) {
 			return toolchainRoots{}, false
 		}
-		roots.addShim(sdk, strings.TrimSuffix(string(temp), "\n"))
+		db := os.Getenv("xcrun_db")
+		if db == "" {
+			temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+			if err != nil {
+				return toolchainRoots{}, false
+			}
+			db = filepath.Join(strings.TrimSuffix(string(temp), "\n"), "xcrun_db")
+		}
+		if !filepath.IsAbs(db) {
+			return toolchainRoots{}, false
+		}
+		roots.database = db
+	} else {
+		roots.files = append(roots.files, filepath.Dir(sdk))
+		if !roots.addSDK(sdk, true) {
+			return toolchainRoots{}, false
+		}
 	}
 	return roots, true
 }
@@ -102,9 +133,68 @@ type toolchainRoots struct {
 	database             string
 }
 
-func (r *toolchainRoots) addShim(sdk, temp string) {
-	r.files = append(r.files, filepath.Dir(sdk))
-	r.database = filepath.Join(temp, "xcrun_db")
+// Shims can use an SDK from either installation independently of the
+// selected toolchain. Keep the SDK directories in the inventory so changes
+// to the candidates or their aliases invalidate the result.
+func (r *toolchainRoots) addShimSDKs(dirs ...string) bool {
+	seen := make(map[string]bool)
+	for _, dir := range dirs {
+		if _, err := os.Lstat(dir); os.IsNotExist(err) {
+			r.absent = append(r.absent, dir)
+			continue
+		} else if err != nil {
+			return false
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		r.files = append(r.files, dir)
+		for _, entry := range entries {
+			name := entry.Name()
+			// The shim goes by what an SDK says of itself, not by its name.
+			if !strings.HasSuffix(name, ".sdk") {
+				continue
+			}
+			sdk := filepath.Join(dir, name)
+			target, err := filepath.EvalSymlinks(sdk)
+			if err != nil || !r.addSDK(sdk, !seen[target]) {
+				return false
+			}
+			seen[target] = true
+		}
+	}
+	return len(seen) != 0
+}
+
+func (r *toolchainRoots) addSDK(sdk string, walk bool) bool {
+	r.files = append(r.files, sdk, sdk+"/SDKSettings.json", sdk+"/usr/lib",
+		sdk+"/usr/lib/libSystem.tbd", sdk+"/usr/lib/libm.tbd")
+	for _, suffix := range []string{"/SDKSettings.plist", "/System/Library/Frameworks",
+		"/System/Library/SubFrameworks", "/Library/Frameworks", "/usr/lib/swift"} {
+		path := sdk + suffix
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			r.absent = append(r.absent, path)
+		} else if err != nil {
+			return false
+		} else {
+			r.files = append(r.files, path)
+		}
+	}
+	for _, suffix := range []string{"/usr/include", "/usr/lib/system"} {
+		path := sdk + suffix
+		if walk {
+			if st, err := os.Lstat(path); err != nil || !st.IsDir() {
+				return false
+			}
+			r.trees = append(r.trees, path)
+		} else {
+			r.files = append(r.files, path)
+		}
+	}
+	r.absent = append(r.absent, sdk+"/usr/local/include", sdk+"/usr/local/lib",
+		sdk+"/usr/lib/libSystem.dylib", sdk+"/usr/lib/libm.dylib")
+	return true
 }
 
 func rootOwner(uid uint32) bool { return uid == 0 }
@@ -140,9 +230,15 @@ func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutof
 		}
 	}
 	for _, path := range roots.files {
-		st, err := os.Stat(path)
+		st, err := os.Lstat(path)
 		if err != nil || !stamp(path, st) {
 			return false
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Stat(path)
+			if err != nil || !stamp(path, target) {
+				return false
+			}
 		}
 	}
 	// Read independent file metadata concurrently, then hash in walk order.

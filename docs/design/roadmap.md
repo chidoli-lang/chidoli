@@ -10,18 +10,19 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.2 | The official formatter `chidoli fmt` (first), slices, arenas, fixed-capacity lists (`List[T]`, the first built-in type argument), string views, argument modes, exclusivity checks, depth checks, the commands `fmt --check` and `check` | Escaping temporaries and conflicting mutable borrows are rejected |
 | v0.0.3 | Tagged unions, `match`, distinct types, built-in `Option` / `Result`, `?`, `defer`, checked and saturating arithmetic, minimal FFI (calling C functions that take only value types), and the [additions](additions-v0.0.3.md): several errors at once, reuse of builds, a list of checks, record and replay | Statements after a failing `?` do not run; missing `match` cases and mixed-up distinct types are rejected; a sample can draw to the screen |
 | v0.0.4 | Pools, handles, `get` and `set`, free lists, command buffers. [Checked index types](additions-v0.0.3.md#3-checked-index-types) are not included: they wait for a sample that passes indices of fixed-size arrays between functions (#276) | Old handles become stale after slot reuse; deleting parents and children can be written safely |
-| v0.0.5 | Structures of arrays (`soa [N]T`, `soa []T`), the vectors `Vec2`, `Vec3` and `Vec4` with `dot`, `cross` and `sqrt`, layout control by the order of fields, `soa` and `check --layout` ([syntax](syntax-v0.0.5.md)). Not included: an alignment chosen by the program (see v0.0.7); matrices and quaternions, which come when a sample needs them; SoA lists; SoA pools, until a sample or benchmark shows what they would gain; checked index types, which still wait for such a sample (#276, #584, #661) | The same computation can be compared in AoS and SoA |
-| v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659) | One implementation is reused across pools of different types; use-after-free and double free are rejected |
+| v0.0.5 | Structures of arrays (`soa [N]T`, `soa []T`), the vectors `Vec2`, `Vec3` and `Vec4` with `dot`, `cross` and `sqrt`, layout control by the order of fields, `soa` and `check --layout` ([syntax](syntax-v0.0.5.md)). Not included: an alignment chosen by the program; matrices and quaternions, until a sample needs them; SoA lists; SoA pools; checked index types (#584, #661) | The same computation can be compared in AoS and SoA |
+| v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). Also the cost of small calls, with rule 14.7 and the safety of the stack (#659) | One implementation is reused across pools of different types; use-after-free and double free are rejected |
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
 | v0.1.1 | Seven improvements that the codebase review of v0.1.0 deferred (#975); the language is unchanged | [Each is settled](../codebase-review.md#findings) |
 | v0.2.0 | Saving and restoring the whole state in memory, and turning values into bytes and back ([levels 1 and 2](runtime.md#saving-and-converting-state), [syntax](syntax-v0.2.0.md)) | The game goes back to an earlier frame and plays on exactly as before; a removed element's old handle never finds another |
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 | v0.4.0 | In this order (#1162): calling Chidoli functions from a C program ([syntax](syntax-v0.4.0.md)); a sample to play on the screen; `alloc_filled` without a written type (not for `soa`): the value gives that of the elements | A C program that owns the window and the loop calls Chidoli for each step |
+| v0.5.0 | Lanes of integers and of `f64` ([proposed syntax](syntax-v0.5.0.md)); before them their structure (#1250), after them the timing of more calls (#1251) | A picture is the same with lanes and without |
 
 After it: an allocation that fails without a stop waits for a sample (D36). Errors
 as JSON wait until a tool needs them (#1162). `sin` and `cos` wait for a sample
-that needs them: that of v0.4.0 does not (#1188). Parallelism and lanes of integers and `f64` come
+that needs them (#1188). Parallelism comes in v0.6.0 or
 later, and a few small conveniences per version that meet D14.
 
 Generated read and write functions (level 3) come when data crosses versions.
@@ -121,7 +122,7 @@ Rules are pinned by pass/fail tests, written before the compiler. Examples:
 | v0.0.4 | Look up an element moved from the end by a deletion, with its original handle | Same element |
 
 "Success" rows exist to catch rules so strict that they reject ordinary
-code. The full lists live in each version's specification.
+code. Each specification has the full list.
 
 ## Performance
 

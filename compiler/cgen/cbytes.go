@@ -123,10 +123,7 @@ func (g *generator) encodingOf(t check.Type) byteEncoding {
 		encoding.parts = 1
 	case check.LaneKind:
 		encoding.parts = t.Length()
-		encoding.size = 4 * t.Length()
-		if t.Mask() {
-			encoding.size = t.Length()
-		}
+		encoding.size = g.encodingOf(t.Elem()).size * t.Length()
 	case check.ArrayKind:
 		elem := g.encodingOf(t.Elem())
 		encoding.depth = elem.depth + 1
