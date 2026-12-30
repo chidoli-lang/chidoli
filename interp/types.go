@@ -557,8 +557,9 @@ const (
 	storeScalar storage = iota + 1
 	// storeBytes: Value.ref is a []byte of exactly Size bytes.
 	storeBytes
-	// storeRef: Value.ref is a *sliceView, *listHeader, *strView or
-	// *arenaObj; nothing is stored in bytes.
+	// storeRef: Value.ref is a *sliceView, *soaSliceView, *listHeader,
+	// *strView, *arenaObj, *poolObj, *poolStructObj, *mapObj or *savesObj;
+	// nothing is stored in bytes.
 	storeRef
 )
 

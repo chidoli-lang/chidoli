@@ -94,13 +94,16 @@ func inSubprocess(t *testing.T, name, want string) bool {
 }
 
 // TestOpenRecordStartsFIFO: a path that names a FIFO at the check of 18.1 is
-// an error at once, found without opening the file: the hook between the
-// check and the opening is never called. It runs in a subprocess.
+// an error at once, found without opening the file. A readable FIFO catches a
+// blocking open (subprocess timeout), a mode-0000 FIFO catches a non-blocking
+// open before the stat check (permission denied instead of "not a regular
+// file"), and the hook catches reaching the open path after the check.
 func TestOpenRecordStartsFIFO(t *testing.T) {
 	if !inSubprocess(t, "TestOpenRecordStartsFIFO", "not a regular file") {
 		return
 	}
-	path := filepath.Join(t.TempDir(), "a.rec")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.rec")
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +118,30 @@ func TestOpenRecordStartsFIFO(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
-	if _, werr := os.Stdout.WriteString(subprocessMark + err.Error() + "\n"); werr != nil {
-		t.Fatal(werr)
-	}
 	if got, want := err.Error(), "not a regular file"; got != want {
 		t.Errorf("error %q, want %q", got, want)
+	}
+
+	if os.Geteuid() != 0 {
+		noPerm := filepath.Join(dir, "noperm.rec")
+		if err := syscall.Mkfifo(noPerm, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		rec2, err2 := OpenRecord(noPerm, []byte(exampleSrc))
+		if called {
+			t.Error("the mode-0000 FIFO reached the open hook")
+		}
+		if err2 == nil {
+			rec2.Close()
+			t.Fatal("a mode-0000 FIFO was accepted as the record")
+		}
+		if got, want := err2.Error(), "not a regular file"; got != want {
+			t.Errorf("mode-0000 FIFO error %q, want %q (file was opened before stat check)", got, want)
+		}
+	}
+
+	if _, werr := os.Stdout.WriteString(subprocessMark + err.Error() + "\n"); werr != nil {
+		t.Fatal(werr)
 	}
 }
 

@@ -113,6 +113,12 @@ func TestAttemptInvalidMemoryWatch(t *testing.T) {
 		// Kept inner slice is still valid while outer is running.
 		checkRef(TySlice, leakedKeptInner)
 
+		// Kept inner attempt allocates only a pool; outer attempt is then discarded.
+		innerPoolSnap := beginArenaAttempt(ar)
+		leakedKeptInnerPool := ev.allocPool(ar, 2, TypeI64, Pos{})
+		innerPoolSnap.finishKept()
+		checkPool(leakedKeptInnerPool)
+
 		// Discard outer attempt: every view from outer AND from kept inner must fail checkRef.
 		outerSnap.restore()
 
@@ -153,6 +159,7 @@ func TestAttemptInvalidMemoryWatch(t *testing.T) {
 		expectDiscarded("map", func() { checkMap(leakedMap) })
 		expectDiscarded("saves", func() { checkSaves(leakedSaves) })
 		expectDiscarded("kept_inner_then_discarded_outer", func() { checkRef(TySlice, leakedKeptInner) })
+		expectDiscarded("kept_inner_pool_then_discarded_outer", func() { checkPool(leakedKeptInnerPool) })
 	})
 
 	// 2. Row watches: list, pool, and map rows shortened or modified by an attempt on RHS.
@@ -584,6 +591,29 @@ fn main() {
 		})
 		if stop == nil || !stop.IsMemErr {
 			t.Fatalf("stop = %+v, want IsMemErr", stop)
+		}
+	})
+
+	// 6. Unrecorded extern call inside attempt is NOT caught (12.5, 34.6).
+	t.Run("unrecorded_extern_not_caught", func(t *testing.T) {
+		var out bytes.Buffer
+		var caught []*StopError
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				out.Write(b)
+				return nil
+			},
+			OnStop: func(se *StopError) {
+				cpErr := *se
+				caught = append(caught, &cpErr)
+			},
+		})
+		if stop == nil || !stop.IsExtern {
+			t.Fatalf("stop = %+v, want IsExtern", stop)
+		}
+		if out.Len() != 0 || len(caught) != 0 {
+			t.Fatalf("stdout=%q caught=%d, want empty", out.String(), len(caught))
 		}
 	})
 }
