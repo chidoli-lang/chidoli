@@ -768,6 +768,7 @@ func (g *generator) paramType(mode lexer.Kind, t check.Type) string {
 const functionPrefix = "static __attribute__((used)) "
 const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
+const attemptAlignment = "__attribute__((aligned(64)))"
 
 // 35.10. Keep larger calls out of the C stack argument area (14.7).
 func (g *generator) directParams(fn *ast.Function) bool {

@@ -34,6 +34,7 @@ type workloadSpec struct {
 	linkFile        string
 	hostFile        string
 	libSymbol       string
+	alignedSymbol   string // A function that Chidoli aligns to 64 bytes.
 }
 
 var defaultWorkloads = []workloadSpec{
@@ -52,7 +53,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "maps", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "saves", count: 800, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "bytes", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
-	{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "attempts", count: 2400, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, alignedSymbol: "chd_attempt_0_chdu_run_batch"},
 	{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 }
 

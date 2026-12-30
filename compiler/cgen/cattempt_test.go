@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -91,6 +92,15 @@ fn main() {
 		if !found || !strings.HasSuffix(beforeRun, "\n#line 5 \"a.chi\"\n") {
 			t.Error("missing #line for run after the attempt helper")
 		}
+		// Both functions of an attempt are aligned before their definitions.
+		for _, aligned := range []string{name, "chdu_step"} {
+			declaration := regexp.MustCompile(`(?m)^static [^;{]*\b` + aligned + `\([^;{]*\) __attribute__\(\(aligned\(64\)\)\);$`)
+			definition := regexp.MustCompile(`(?m)^static .*\b` + aligned + `\(.*\) \{$`)
+			at, start := declaration.FindStringIndex(out.String()), definition.FindStringIndex(out.String())
+			if at == nil || start == nil || at[0] > start[0] {
+				t.Errorf("%s is not aligned before its definition", aligned)
+			}
+		}
 		frame.Owner = "chdu_main"
 		frames.Symbols[name] = frame
 		retry.Reset()
@@ -99,7 +109,7 @@ fn main() {
 			t.Errorf("stack retry did not use the attempt frame's owner: %v, %v", missing, err)
 		}
 	}
-	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop", "chd_snapshot_stop(s->failed, s->arena, s->args);"} {
+	for _, fragment := range []string{"_setjmp(", "_longjmp(", "_Noreturn void chd_stop", "s->failed(s->arena, s->args);"} {
 		if !strings.Contains(out.String(), fragment) {
 			t.Error(fragment)
 		}
