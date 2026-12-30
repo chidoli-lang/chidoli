@@ -271,6 +271,122 @@ func TestRunBinaryFrameTimes(t *testing.T) {
 	})
 }
 
+func TestRunBinaryStderrDevNull(t *testing.T) {
+	binDir := t.TempDir()
+	childSrc := `#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int main(void) {
+    const char *count_path = getenv("CHIDOLI_TEST_COUNT_FILE");
+    int count = 0;
+    if (count_path != NULL && count_path[0] != '\0') {
+        FILE *cf = fopen(count_path, "r");
+        if (cf != NULL) {
+            if (fscanf(cf, "%d", &count) != 1) count = 0;
+            fclose(cf);
+        }
+        count += 1;
+        cf = fopen(count_path, "w");
+        if (cf == NULL) return 2;
+        fprintf(cf, "%d\n", count);
+        fclose(cf);
+    }
+
+    struct stat st, null_st;
+    if (fstat(STDERR_FILENO, &st) != 0 || stat("/dev/null", &null_st) != 0) {
+        return 2;
+    }
+    int is_devnull = S_ISCHR(st.st_mode) && st.st_dev == null_st.st_dev && st.st_rdev == null_st.st_rdev;
+    if (count <= 1 && !is_devnull) {
+        return 3;
+    }
+
+    const char *fail = getenv("CHIDOLI_TEST_STDERR_FAIL");
+    if (fail != NULL && fail[0] != '\0') {
+        printf("stdout before failure\n");
+        fflush(stdout);
+        size_t n = strlen(fail);
+        ssize_t ignored = write(STDERR_FILENO, fail, n);
+        (void)ignored;
+        return count <= 1 ? 4 : 5;
+    }
+    const char note[] = "stop[R0201] timed stop line\n";
+    ssize_t ignored = write(STDERR_FILENO, note, sizeof(note) - 1u);
+    (void)ignored;
+    printf("1000\n2000\n42\n");
+    return 0;
+}
+`
+	bin := compileC(t, binDir, "stderr_check", []byte(childSrc))
+
+	readCount := func(t *testing.T, path string) int {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", path, err)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatalf("parse count %q: %v", string(raw), err)
+		}
+		return n
+	}
+
+	t.Run("devnull on timed run", func(t *testing.T) {
+		countPath := filepath.Join(t.TempDir(), "count")
+		t.Setenv("CHIDOLI_TEST_COUNT_FILE", countPath)
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", "")
+		frames, sum, _, err := runBinary(bin, 2)
+		if err != nil {
+			t.Fatalf("runBinary failed: %v", err)
+		}
+		if len(frames) != 2 || frames[0] != 1000 || frames[1] != 2000 || sum != "42" {
+			t.Fatalf("got frames=%v sum=%q, want [1000 2000] and \"42\"", frames, sum)
+		}
+		if got := readCount(t, countPath); got != 1 {
+			t.Fatalf("run count = %d, want 1", got)
+		}
+	})
+
+	t.Run("rerun captures stderr on failure", func(t *testing.T) {
+		countPath := filepath.Join(t.TempDir(), "count")
+		t.Setenv("CHIDOLI_TEST_COUNT_FILE", countPath)
+		const wantMsg = "stop[R9999] child error detail\n"
+		const wantSub = "stderr of a second run: " + wantMsg
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", wantMsg)
+		_, _, _, err := runBinary(bin, 2)
+		if err == nil {
+			t.Fatal("runBinary succeeded, want error")
+		}
+		if !strings.Contains(err.Error(), "exit status 4") || !strings.HasSuffix(err.Error(), wantSub) {
+			t.Fatalf("error = %q, want exit status 4 and suffix %q", err.Error(), wantSub)
+		}
+		if got := readCount(t, countPath); got != 2 {
+			t.Fatalf("run count = %d, want 2", got)
+		}
+	})
+
+	t.Run("no rerun on parse error", func(t *testing.T) {
+		countPath := filepath.Join(t.TempDir(), "count")
+		t.Setenv("CHIDOLI_TEST_COUNT_FILE", countPath)
+		t.Setenv("CHIDOLI_TEST_STDERR_FAIL", "")
+		_, _, _, err := runBinary(bin, 3)
+		if err == nil {
+			t.Fatal("runBinary succeeded with wrong frame count, want error")
+		}
+		if !strings.Contains(err.Error(), "got 3 lines, want 4") {
+			t.Fatalf("error = %q, want line-count mismatch", err.Error())
+		}
+		if got := readCount(t, countPath); got != 1 {
+			t.Fatalf("run count = %d, want 1", got)
+		}
+	})
+}
+
 func TestRatioStatus(t *testing.T) {
 	cases := []struct {
 		name   string
