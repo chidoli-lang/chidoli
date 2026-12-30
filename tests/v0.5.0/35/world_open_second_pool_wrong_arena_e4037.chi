@@ -1,0 +1,16 @@
+// rule: 35.3
+// expect: compile-error E4037 line 12 column 73
+struct World {
+    a: Pool[i64]
+    b: Pool[i32]
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, cap: i64) -> World {
+    arena other(4096) {
+        return World{a: alloc_pool(mut storage, cap), b: alloc_pool(mut other, cap)}
+    }
+}
+
+fn main() {}

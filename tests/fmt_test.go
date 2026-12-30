@@ -2483,7 +2483,7 @@ func TestIsPhase1To3Error(t *testing.T) {
 	// program-total offset shifted by main.chi.
 	t.Run("e9001_imported_file_itself_too_large", func(t *testing.T) {
 		t.Parallel()
-		root := filepath.Join(t.TempDir(), "v0.3.0")
+		root := filepath.Join(t.TempDir(), "v0.4.0")
 		mainSrc := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 100\nimport b\n\nfn main() {}\n"
 		bSrc := "pub let x = 1\n// " + strings.Repeat("y", limitFileSize) + "\n"
 		writeFiles(t, root, map[string]string{
@@ -2513,7 +2513,7 @@ func TestIsPhase1To3Error(t *testing.T) {
 	// earlier program-total offset shifted by main.chi.
 	t.Run("e9001_imported_file_itself_over_tokens", func(t *testing.T) {
 		t.Parallel()
-		root := filepath.Join(t.TempDir(), "v0.3.0")
+		root := filepath.Join(t.TempDir(), "v0.4.0")
 		mainSrc := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 100\nimport b\n\nfn main() {}\n"
 		bSrc := "pub let a = -" + strings.Repeat("1+", 499_996) + "1\npub let x = 1\n"
 		writeFiles(t, root, map[string]string{
@@ -2542,7 +2542,7 @@ func TestIsPhase1To3Error(t *testing.T) {
 	// without failing in anchorLine.
 	t.Run("e9001_total_bytes_anchor_on_lf", func(t *testing.T) {
 		t.Parallel()
-		root := filepath.Join(t.TempDir(), "v0.3.0")
+		root := filepath.Join(t.TempDir(), "v0.4.0")
 		prefix := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 5\nimport b\n\nfn main() {}\n// "
 		mainSrc := prefix + strings.Repeat("a", limitFileSize-4-len(prefix)-1) + "\n"
 		bSrc := "// x\n"
@@ -2577,12 +2577,12 @@ func TestIsPhase1To3Error(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				hdrB := testHeader{kind: expectCompileError, file: "b.chi", code: "E9001", line: 1, column: tc.wantCol}
-				wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.3.0/23/lex/"+tc.name+"/b.chi", true, hdrB, nil)
+				wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.4.0/23/lex/"+tc.name+"/b.chi", true, hdrB, nil)
 				if err != nil || !got || wantErr.code != "E9001" || wantErr.line != 1 || wantErr.column != tc.wantCol {
 					t.Fatalf("hdr on b.chi = (%+v, %v, %v), want E9001 at 1:%d", wantErr, got, err, tc.wantCol)
 				}
 				hdrMain := testHeader{kind: expectCompileError, code: "E2001", line: 1, column: 1}
-				wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.3.0/23/lex/"+tc.name+"/b.chi", true, hdrMain, nil)
+				wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(tc.bSrc), "", "v0.4.0/23/lex/"+tc.name+"/b.chi", true, hdrMain, nil)
 				if err2 != nil || !got2 || wantErr2.code != "E9001" || wantErr2.line != 1 || wantErr2.column != tc.wantCol {
 					t.Fatalf("hdr on main.chi = (%+v, %v, %v), want E9001 at 1:%d", wantErr2, got2, err2, tc.wantCol)
 				}
@@ -2594,7 +2594,7 @@ func TestIsPhase1To3Error(t *testing.T) {
 	// for a standalone phase 1-3 error of that file.
 	t.Run("e9001_total_bytes_falls_through_to_extra", func(t *testing.T) {
 		t.Parallel()
-		root := filepath.Join(t.TempDir(), "v0.3.0")
+		root := filepath.Join(t.TempDir(), "v0.4.0")
 		prefix := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 4\nimport b\n\nfn main() {}\n// "
 		mainSrc := prefix + strings.Repeat("a", limitFileSize-5-len(prefix)-1) + "\n"
 		bSrc := ";\n// xy\n"
@@ -2830,7 +2830,7 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		}
 	}
 
-	root := filepath.Join(t.TempDir(), "v0.3.0")
+	root := filepath.Join(t.TempDir(), "v0.4.0")
 	writeFiles(t, root, map[string]string{
 		"24/mod_gen/main.chi": "// rule: 24.6\n// expect: compile-error E9001 line 6 column 7\nimport g\n\nfn main() {\n    g.f1(1)\n}\n",
 		"24/mod_gen/g.chi":    "pub fn f1[T](x: T) {}\npub fn plain(x: i32) {}\n",
@@ -2979,7 +2979,7 @@ func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 		}
 	}
 
-	root := filepath.Join(t.TempDir(), "v0.3.0")
+	root := filepath.Join(t.TempDir(), "v0.4.0")
 	writeFiles(t, root, map[string]string{
 		"24/mod_body_struct/main.chi": "import g\nfn main() {\n    let x = a.f\n}\n",
 		"24/mod_body_struct/g.chi":    "pub struct Box[T] {\n    f: T\n}\n",

@@ -1,0 +1,6 @@
+// rule: 35.1
+// expect: compile-error E2006 line 4 column 1
+export
+"a_start"
+
+fn main() {}

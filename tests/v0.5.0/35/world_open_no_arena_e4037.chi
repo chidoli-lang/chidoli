@@ -1,0 +1,17 @@
+// rule: 35.3
+// expect: compile-error E4037 line 13 column 42
+struct Shot {
+    at: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+}
+
+export "game_start"
+
+export "game_new" fn make(shots: i64) -> World {
+    for {}
+}
+
+fn main() {}

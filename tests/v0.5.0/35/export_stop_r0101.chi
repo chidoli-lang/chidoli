@@ -1,0 +1,12 @@
+// rule: 35.1, 35.4, 11.2
+// expect: stop R0101 line 6 column 14
+export "a_start"
+
+export "a_add" fn add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn main() {
+    let x = add(9223372036854775807, 1)
+    print(x)
+}

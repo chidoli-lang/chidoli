@@ -1,0 +1,13 @@
+// rule: 10.2
+// expect: compile-error E4020 line 10 column 18
+struct World {
+    items: Pool[i64]
+}
+
+fn main() {
+    arena a(128) {
+        let w = World{items: alloc_pool(mut a, 2)}
+        let xs = alloc_filled(mut a, 4, w)
+        print(xs.len)
+    }
+}

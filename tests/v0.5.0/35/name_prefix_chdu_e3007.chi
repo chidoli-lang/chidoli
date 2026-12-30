@@ -1,0 +1,7 @@
+// rule: 35.1, 4.8
+// expect: compile-error E3007 line 5 column 8
+export "a_start"
+
+export "chdu_f" fn f() {}
+
+fn main() {}

@@ -21,21 +21,10 @@ export "lib_call" fn call_it() {
 }
 `
 
-// needsLibrary skips tests that require `build --library` while the compiler
-// is still one of v0.3.0. compilerVersion takes the version from the tests of
-// section 18; the version of the compiler and those tests change together.
-func needsLibrary(t *testing.T) {
-	t.Helper()
-	if v := compilerVersion(t); v == "v0.3.0" {
-		t.Skipf("the compiler is still one of %s, without `build --library`", v)
-	}
-}
-
 // TestCompilerLibraryCommands checks rules 35.4, 15.7, 12.2, 17.1, 17.2 and
 // 35.11 for `check`, `build`, `run` and `build --library` on files with
 // `export` and no `main`, and on files without `export`. It runs when
-// compiler/conformance.txt lists a test of a 35/ section (or CHIDOLI_ALL=1);
-// the parts that need `build --library` run once the compiler is one of v0.4.0.
+// compiler/conformance.txt lists a test of a 35/ section (or CHIDOLI_ALL=1).
 func TestCompilerLibraryCommands(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
 
@@ -169,7 +158,6 @@ func TestCompilerLibraryCommands(t *testing.T) {
 
 	t.Run("build_library_reports_missing_main_use", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "lib.chi"), libraryNoMainCallsMain)
 		res := runner.execCmd(dir, runner.bin, "build", "--library", "lib.chi")
@@ -190,7 +178,6 @@ func TestCompilerLibraryCommands(t *testing.T) {
 
 	t.Run("build_library_accepts_undefined_extern", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		const src = `extern "undefined_c_helper" fn helper(n: i64) -> i64
 
@@ -215,7 +202,6 @@ export "lib_use" fn use_helper(n: i64) -> i64 {
 
 	t.Run("build_library_uncalled_extern_retained", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		const src = `extern "uncalled_c_helper" fn unused_helper(n: i64) -> i64
 
@@ -234,7 +220,6 @@ export "lib_noop" fn noop() {}
 
 	t.Run("build_library_default_and_explicit_output", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "lib.chi"), libraryNoMainProgram)
 
@@ -266,7 +251,6 @@ export "lib_noop" fn noop() {}
 
 	t.Run("build_library_without_export_e3013_and_help", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "app.chi"), "fn main() {}\n")
 		res := runner.execCmd(dir, runner.bin, "build", "--library", "app.chi")
@@ -301,7 +285,6 @@ export "lib_noop" fn noop() {}
 
 	t.Run("build_library_without_export_reported_first", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "app.chi"), "fn main() {\n    let x = unknown\n}\n")
 		res := runner.execCmd(dir, runner.bin, "build", "--library", "app.chi")
@@ -325,7 +308,6 @@ export "lib_noop" fn noop() {}
 
 	t.Run("build_library_invalid_command_combinations", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "lib.chi"), libraryNoMainProgram)
 		writeCLIFile(t, filepath.Join(dir, "extra.c"), "int extra(void) { return 0; }\n")
@@ -363,7 +345,6 @@ export "lib_noop" fn noop() {}
 
 	t.Run("command_matrix_35_4_and_35_5", func(t *testing.T) {
 		t.Parallel()
-		needsLibrary(t)
 
 		type cmdSpec struct {
 			name      string

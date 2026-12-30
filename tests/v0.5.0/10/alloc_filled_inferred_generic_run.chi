@@ -1,0 +1,31 @@
+// rule: 10.2, 24.4
+// expect: run
+// stdout:
+// 7
+// 11
+// 9
+// end
+struct Pair {
+    x: i64
+    y: i64
+}
+
+fn fill_first[T](a: mut Arena, v: ref T) -> T {
+    let xs = alloc_filled(mut a, 3, copy(v))
+    return copy(xs[2])
+}
+
+fn main() {
+    arena a(256) {
+        let n: i64 = 7
+        print(fill_first(mut a, n))
+
+        let p = Pair{x: 11, y: 22}
+        let q = fill_first(mut a, p)
+        print(q.x)
+
+        let arr: [2]u8 = [4, 9]
+        let got = fill_first(mut a, arr)
+        print(got[1])
+    }
+}
