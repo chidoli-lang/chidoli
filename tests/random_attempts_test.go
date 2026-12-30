@@ -1273,6 +1273,15 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 		if err := checkAttemptRunStop(stop, wantUncaught); err != nil {
 			t.Fatalf("index %d: %v\n%s", i, err, src)
 		}
+		if wantUncaught {
+			// The short attempt is the last one in main (34.3 gives its place).
+			at := strings.LastIndex(src, "attempt(")
+			line, col := 1+strings.Count(src[:at], "\n"), at-strings.LastIndexByte(src[:at], '\n')
+			if stop.Pos.Line != line || stop.Pos.Col != col {
+				t.Fatalf("index %d: stop R0503 at %d:%d, want it at the last attempt, %d:%d\n%s",
+					i, stop.Pos.Line, stop.Pos.Col, line, col, src)
+			}
+		}
 		if stop == nil {
 			cleanExits++
 		} else {

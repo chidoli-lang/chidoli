@@ -71,6 +71,13 @@ fn main() {
     let v3 = load4(v3_arr, 0)
     let m1 = load4(m1_arr, 0) > z
     let m2 = load4(m2_arr, 0) > z
+    for k in 0..4 {
+        assert(v1[k] == v1_arr[k])
+        assert(v2[k] == v2_arr[k])
+        assert(v3[k] == v3_arr[k])
+        assert(m1[k] == (m1_arr[k] > 0.0))
+        assert(m2[k] == (m2_arr[k] > 0.0))
+    }
 
     let c = Cell{tag: 5, v: combine(v1, v2), m: m1}
     assert(c.tag == 5)
@@ -122,7 +129,7 @@ fn main() {
             }
         }
 
-        let ov: Option[f64x4] = Some(v2)
+        let ov: Option[f64x4] = Some(arr_v[1])
         match ov {
             Some(x) {
                 assert_eq_v(x, v2)

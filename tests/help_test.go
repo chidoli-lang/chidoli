@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -2319,9 +2320,9 @@ var helpContentCases = []helpContentCase{
 
 	// Rule 28.7
 	{"28.7", "lanes_scalar_op_e4001", "E4001", "28/mul_scalar_right_e4001.chi", "", []string{"filled"}, nil, nil, nil},
-	{"28.7", "int_lanes_mul_e4002", "E4002", "28/mul_i32x4_e4002.chi", "", []string{"wrapping_mul", "loop", "filled"}, nil, nil, nil},
-	{"28.7", "int_lanes_div_e4002", "E4002", "28/div_i32x8_e4002.chi", "", []string{"loop", ">>"}, nil, nil, nil},
-	{"28.7", "int_lanes_shl_e4002", "E4002", "28/shl_i32x8_e4002.chi", "", []string{"wrapping_shl", "loop"}, nil, nil, nil},
+	{"28.7", "int_lanes_mul_e4002", "E4002", "28/mul_i32x4_e4002.chi", "", []string{"wrapping_mul", "filled"}, nil, nil, checkHelpEachNumber},
+	{"28.7", "int_lanes_div_e4002", "E4002", "28/div_i32x8_e4002.chi", "", []string{">>"}, nil, nil, checkHelpEachNumber},
+	{"28.7", "int_lanes_shl_e4002", "E4002", "28/shl_i32x8_e4002.chi", "", []string{"wrapping_shl"}, nil, nil, checkHelpEachNumber},
 	{"28.7", "int_lanes_shr_lanes_amount_e4015", "E4015", "28/shr_lanes_i32x8_e4015.chi", "", []string{"u32"}, nil, nil, nil},
 	{"28.7", "int_lanes_wrapping_neg_e4001", "E4001", "28/wrapping_neg_i32x4_e4001.chi", "", []string{"zeroed", "wrapping_sub"}, nil, nil, nil},
 	{"28.7", "conv_f32_to_lanes_e3005", "E3005", "28/conv_f32_to_lanes_e3005.chi", "", []string{"filled"}, nil, nil, nil},
@@ -2476,6 +2477,17 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 	return nil
 }
 
+// helpEachNumberRe matches the advice of 28.7 to work on single numbers in a
+// loop, in any of several wordings. A lone "for" says nothing about a loop.
+var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|(?:each|every) (?:single )?(?:number|value|element)|single numbers|individual(?:ly)?|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|for \w+ in)\b`)
+
+func checkHelpEachNumber(help string) error {
+	if !helpEachNumberRe.MatchString(help) {
+		return fmt.Errorf("help text %q does not advise to go over the single numbers (28.7)", help)
+	}
+	return nil
+}
+
 func hasAnyHelpWord(help string, words ...string) bool {
 	lower := strings.ToLower(help)
 	for _, w := range words {
@@ -2551,6 +2563,25 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, checkHelpContent("loop with for", []string{"or"}, nil, nil), `does not contain "or"`)
 	checkErrSubstr(t, checkHelpContent("use and2 instead", []string{"and"}, nil, nil), `does not contain "and"`)
 	checkErrSubstr(t, checkHelpContent(help, nil, nil, []string{"Green", "Red"}), `does not contain "Red" in order`)
+	for _, good := range []string{
+		"use wrapping_mul(a, b) or multiply single numbers in a loop",
+		"traverse the lanes, dividing one number at a time; v >> n rounds down",
+		"wrapping_shl(v, n) loses bits; shift each number by itself",
+		"write for i in 0..4 { ... }",
+	} {
+		if err := checkHelpEachNumber(good); err != nil {
+			t.Errorf("checkHelpEachNumber: %v", err)
+		}
+	}
+	for _, bad := range []string{
+		"use wrapping_mul(a, b) for integer lanes and filled(x) to spread a scalar",
+		"use v >> n for division by powers of two",
+		"Integer lanes have no division. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1.",
+		"use wrapping_shl(v, n) for integer lanes",
+		"Integer lanes have no division. v >> n divides every lane by a power of two and rounds down.",
+	} {
+		checkErrSubstr(t, checkHelpEachNumber(bad), "does not advise")
+	}
 	if err := checkExclusiveRange("write a..(b + 1)"); err != nil {
 		t.Fatalf("checkExclusiveRange failed on valid help: %v", err)
 	}

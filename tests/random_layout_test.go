@@ -710,8 +710,9 @@ fn main() {
 
 	// Rule 36.2: check the 36.2 table examples (Cell, Mark, Both, Option[f64x4],
 	// Option[boolx4], [3]f64x8) and all lanes/mask types in expectedLayoutLines,
-	// plus verify that across 80 structured random programs every lanes and mask
-	// type appears in structs, arrays, unions, and soa.
+	// plus verify that in the 60 structured programs among the first 160 every
+	// lanes and mask type appears somewhere, and that lanes and masks each appear
+	// in structs, arrays, unions and soa.
 	allSrc, allSt, allUn := buildAllLanesLayoutProgram()
 	allModel, err := newLayoutModel(allSrc, allSt, allUn, 3)
 	if err != nil {
