@@ -522,11 +522,12 @@ func TestHelperFrameLimits(t *testing.T) {
 	}
 }
 
-// Rules 11.8, 19.2, 34.9 and 35.10. In the frames of a real translation, each
-// function needs a report within its limit: without one, or with an unbounded
-// one, the check fails. A copy or a piece is enough, but not for a user function
-// (11.8 item 1), nor for the function of an attempt, whose reports count toward
-// its user function. The runtime and the functions that fill constants need none.
+// Rules 11.8, 19.2, 34.9 and 35.10 limit the reports of these functions. So
+// that no limit is skipped, the check also fails if a function of a real
+// translation has no report, or an unbounded one. A copy or a piece is enough,
+// but not for a user function (11.8 item 1), nor for the function of an attempt,
+// whose reports count toward its user function. The runtime and the functions
+// that fill constants need no report.
 func TestRequiredStackReports(t *testing.T) {
 	const source = `extern "host_next" fn next(i: i64) -> i64
 
