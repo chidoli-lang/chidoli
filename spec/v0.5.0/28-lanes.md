@@ -264,7 +264,7 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 | Trigger | Code | Help |
 | --- | --- | --- |
 | An operator that 28.2 defines for a lanes type, or its `op=`, other than `>>`, has that type on one side and its lane type or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand. With float lanes, an integer literal needs a fraction there: `2.0` for `2`. |
-| `*` or `*=` has an integer lanes type on one side (`v * w`, `v * 2`) | E4002, E4001 | Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, with a single number spread by `filled` first, or multiply single numbers in a loop. |
+| `*` or `*=` has an integer lanes type on one side (`v * w`, `v * 2`) | E4002, E4001 | Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, or multiply single numbers in a loop. Spread a single number first: `let b: i32x8 = filled(x)`, with the type of the lanes. |
 | `/`, `/=`, `%` or `%=` has an integer lanes type on one side | E4002, E4001 | Integer lanes have no division. Divide single numbers in a loop. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1. |
 | `<<` or `<<=` with an integer lanes type on the left | E4002 | Integer lanes have no `<<` that is checked. Write `wrapping_shl(v, n)` if bits may be lost, or shift single numbers in a loop. |
 | `>>`, `>>=` or `wrapping_shl` with integer lanes on the left and an amount that has an integer lanes type | E4015 | One amount serves all lanes. Give a single `u32`. |
