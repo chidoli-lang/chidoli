@@ -1206,7 +1206,8 @@ fn main() {
 		t.Fatalf("main frame %v, attempts %v", frames.Symbols["chdu_main"], attempts)
 	}
 	for name, owner := range attempts {
-		if owner != "chdu_main" || strings.Count(code, name+"(") != 3 || strings.Count(code, name+"_stop(") != 1 {
+		// The aligned declaration, the definition and two calls.
+		if owner != "chdu_main" || strings.Count(code, name+"(") != 4 || strings.Count(code, name+"_stop(") != 1 {
 			t.Fatal(name, owner)
 		}
 		for extra := range 2 {
@@ -1251,7 +1252,8 @@ func TestSeparateAttemptPairs(t *testing.T) {
 				t.Fatal(attempts)
 			}
 			for name := range attempts {
-				if strings.Count(code, name+"(") != 2 {
+				// The aligned declaration, the definition and one call.
+				if strings.Count(code, name+"(") != 3 {
 					t.Fatal(name)
 				}
 			}
@@ -1310,7 +1312,8 @@ fn main() {
 		t.Fatal(attempts)
 	}
 	for name := range attempts {
-		if strings.Count(single, name+"(") != 3 {
+		// The aligned declaration, the definition and two copies of the call.
+		if strings.Count(single, name+"(") != 4 {
 			t.Fatal(name)
 		}
 	}

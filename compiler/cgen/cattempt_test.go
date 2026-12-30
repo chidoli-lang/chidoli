@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -90,6 +91,15 @@ fn main() {
 		beforeRun, _, found := strings.Cut(after, functionPrefix+"void chdu_run(")
 		if !found || !strings.HasSuffix(beforeRun, "\n#line 5 \"a.chi\"\n") {
 			t.Error("missing #line for run after the attempt helper")
+		}
+		// Both functions of an attempt are aligned before their definitions.
+		for _, aligned := range []string{name, "chdu_step"} {
+			declaration := regexp.MustCompile(`(?m)^static [^;{]*\b` + aligned + `\([^;{]*\) __attribute__\(\(aligned\(64\)\)\);$`)
+			definition := regexp.MustCompile(`(?m)^static .*\b` + aligned + `\(.*\) \{$`)
+			at, start := declaration.FindStringIndex(out.String()), definition.FindStringIndex(out.String())
+			if at == nil || start == nil || at[0] > start[0] {
+				t.Errorf("%s is not aligned before its definition", aligned)
+			}
 		}
 		frame.Owner = "chdu_main"
 		frames.Symbols[name] = frame
