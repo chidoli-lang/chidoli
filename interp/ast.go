@@ -45,10 +45,12 @@ type FnDecl struct {
 	Body       *Block
 	ParamTypes []*Type
 	ReturnType *Type // nil if no return type
-	// NumScalars counts value-mode scalar parameters and scalar locals
-	// (stored in frame.scalars); NumSlots counts all other parameters and
-	// locals (stored in frame.locals). NumScalarParams and NumSlotParams
-	// count the parameters in each group.
+	// NumScalars counts value-mode and move-mode scalar parameters and scalar
+	// locals (stored in frame.scalars); ByteSlotOffs and FrameBytes describe
+	// byte-backed locals packed into the function's byte frame (frame.bytesMem);
+	// NumSlots counts all other parameters and locals (stored in frame.locals).
+	// NumScalarParams and NumSlotParams count the parameters in frame.scalars
+	// and frame.locals respectively.
 	NumSlots        int
 	NumScalars      int
 	NumScalarParams int

@@ -101,3 +101,20 @@ fn main() {
 		t.Fatalf("got %q, want %q", out.String(), "1\n1\n")
 	}
 }
+
+// 3, 35: every TokenKind must be handled by isAssignOp, and "print(1) export"
+// must report a syntax error rather than panicking.
+func TestIsAssignOpAllTokensAndExportAfterStmt(t *testing.T) {
+	t.Parallel()
+	for k := TokenKind(0); k < tokKindCount; k++ {
+		_ = isAssignOp(k)
+	}
+
+	tokens, err := Lex([]byte("fn main() {\n    print(1) export\n}\n"))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	if _, err := Parse(tokens); err == nil {
+		t.Fatalf("Parse succeeded for 'print(1) export', want syntax error")
+	}
+}

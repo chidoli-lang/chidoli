@@ -1213,3 +1213,23 @@ func TestOpenArenaDropsOutOfScopePools(t *testing.T) {
 		})
 	}
 }
+
+func newTestPoolStruct(name string, pools []*poolObj, extraFields ...StructField) (*Type, *poolStructObj) {
+	fields := make([]StructField, 0, len(pools)+len(extraFields))
+	slotPools := make([]*poolObj, len(pools)+len(extraFields))
+	for i, p := range pools {
+		elem := TypeI64
+		if p != nil && p.elemType != nil {
+			elem = p.elemType
+		}
+		fields = append(fields, StructField{Name: fmt.Sprintf("p%d", i), Type: NewPoolType(elem)})
+		slotPools[i] = p
+	}
+	fields = append(fields, extraFields...)
+	typ := ComputeStructLayout(name, fields)
+	return typ, &poolStructObj{
+		typ:   typ,
+		mem:   &memObj{buf: make([]byte, typ.Size)},
+		pools: slotPools,
+	}
+}

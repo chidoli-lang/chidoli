@@ -1022,3 +1022,90 @@ func TestModulesStopAfterCall(t *testing.T) {
 		}
 	}
 }
+
+// 12.3, 12.5, 23.2: an existing module whose full path hits ENAMETOOLONG is a
+// usage error (exit 2), while an absent module is E3008, regardless of whether
+// an earlier import listed the directory.
+func TestModulesENAMETOOLONG(t *testing.T) {
+	dir := t.TempDir()
+	const (
+		presentMod = "existing_module_with_long_name"
+		missingMod = "missing_module_with_a_long_name"
+	)
+	writeFiles(t, dir, map[string]string{
+		"a.chi":             "pub let v: i64 = 1\n",
+		presentMod + ".chi": "pub let v: i64 = 2\n",
+		"only_present.chi":  "import " + presentMod + "\n\nfn main() {}\n",
+		"after_present.chi": "import a\nimport " + presentMod + "\n\nfn main() {}\n",
+		"only_missing.chi":  "import " + missingMod + "\n\nfn main() {}\n",
+		"after_missing.chi": "import a\nimport " + missingMod + "\n\nfn main() {}\n",
+	})
+	t.Chdir(dir)
+
+	// Find a "./" prefix long enough that both modules trigger ENAMETOOLONG
+	// while the main file paths still open.
+	var prefix string
+	for n := 64; n <= 4096; n++ {
+		p := strings.Repeat("./", n)
+		_, mainErr := os.Stat(p + "after_present.chi")
+		_, presentErr := os.Lstat(p + presentMod + ".chi")
+		_, missingErr := os.Lstat(p + missingMod + ".chi")
+		if mainErr == nil && errors.Is(presentErr, syscall.ENAMETOOLONG) && errors.Is(missingErr, syscall.ENAMETOOLONG) {
+			prefix = p
+			break
+		}
+	}
+	if prefix == "" {
+		t.Skip("filesystem did not trigger ENAMETOOLONG for repeated ./ prefix")
+	}
+
+	for _, mainFile := range []string{"only_present.chi", "after_present.chi"} {
+		_, err := LoadProgram(prefix + mainFile)
+		var le *LoadError
+		if !errors.As(err, &le) || !le.IsUsage {
+			t.Errorf("%s: got err=%v, want usage LoadError (exit 2)", mainFile, err)
+		}
+	}
+	for _, mainFile := range []string{"only_missing.chi", "after_missing.chi"} {
+		_, err := LoadProgram(prefix + mainFile)
+		var le *LoadError
+		if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
+			t.Errorf("%s: got err=%v, want non-usage E3008 LoadError", mainFile, err)
+		}
+	}
+}
+
+// 23.2: a directory is listed once if it has few module names. If it has more
+// than maxListedNames, none is kept and each question lists it.
+func TestModulesDirLookupBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		chi          int // besides helper.chi
+		keep, listed int
+	}{
+		{"few", maxListedNames - 1, maxListedNames, 1},
+		{"many", maxListedNames, 0, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{"helper.chi": "", "notes.txt": ""}
+			for i := range tc.chi {
+				files[fmt.Sprintf("unrelated_%04d.chi", i)] = ""
+			}
+			writeFiles(t, dir, files)
+			d := &dirNames{dir: dir}
+			for _, q := range []struct {
+				name string
+				want bool
+			}{{"absent.chi", false}, {"helper.chi", true}, {"HELPER.chi", false}, {"unrelated_0000.chi", true}} {
+				got, err := d.has(q.name)
+				if err != nil || got != q.want {
+					t.Errorf("has(%q) = %v, %v, want %v", q.name, got, err, q.want)
+				}
+			}
+			if len(d.names) != tc.keep || d.lists != tc.listed {
+				t.Errorf("kept %d names in %d listings, want %d in %d", len(d.names), d.lists, tc.keep, tc.listed)
+			}
+		})
+	}
+}

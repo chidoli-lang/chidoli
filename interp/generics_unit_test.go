@@ -781,3 +781,59 @@ func TestSameFloatTextKeepsTypeAndSign(t *testing.T) {
 		t.Fatalf("output = %q, want %q", out, want)
 	}
 }
+
+// 24.4: formalArgsKey must separate type arguments so (A, BC) and (AB, C)
+// do not collide in the formal type cache.
+func TestFormalArgsKeySeparator(t *testing.T) {
+	t.Parallel()
+	tyA := &Type{Kind: TyStruct, Name: "A"}
+	tyBC := &Type{Kind: TyStruct, Name: "BC"}
+	tyAB := &Type{Kind: TyStruct, Name: "AB"}
+	tyC := &Type{Kind: TyStruct, Name: "C"}
+	k1 := formalArgsKey([]string{"T", "U"}, map[string]*Type{"T": tyA, "U": tyBC})
+	k2 := formalArgsKey([]string{"T", "U"}, map[string]*Type{"T": tyAB, "U": tyC})
+	if k1 == k2 {
+		t.Fatalf("formalArgsKey collided for (A, BC) and (AB, C): %q", k1)
+	}
+
+	// End-to-end: generic function with a formal parameter depending on both T and U.
+	src := `struct A {
+    x: i64
+}
+
+struct BC {
+    y: i64
+}
+
+struct AB {
+    x: i64
+}
+
+struct C {
+    y: i64
+}
+
+struct Pair[T, U] {
+    first: T
+    second: U
+}
+
+fn check_pair[T, U](a: T, b: U, p: Pair[T, U]) -> i64 {
+    return 1
+}
+
+fn main() {
+    let p1: Pair[A, BC] = Pair{first: A{x: 1}, second: BC{y: 2}}
+    let p2: Pair[AB, C] = Pair{first: AB{x: 3}, second: C{y: 4}}
+    print(check_pair(A{x: 1}, BC{y: 2}, p1))
+    print(check_pair(AB{x: 3}, C{y: 4}, p2))
+}
+`
+	out, stop, _ := runCollect(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out != "1\n1\n" {
+		t.Fatalf("output = %q, want \"1\\n1\\n\"", out)
+	}
+}

@@ -579,31 +579,36 @@ func (l *lowerer) lowerCasePart(x *CaseValueExpr, off int) {
 	}
 }
 
+func (l *lowerer) lowerCallArgs(args []Expr, params []Param, paramTypes []*Type, callName string, isUser bool) int {
+	borrows := 0
+	for i, arg := range args {
+		mode := params[i].Mode
+		pt := paramTypes[i]
+		if paramArgMode(mode) == argValue {
+			l.lowerExpr(arg)
+			if isUser && pt.storage() != storeScalar {
+				l.emit(instr{op: opPushArgVal, typ: pt})
+			}
+			continue
+		}
+		if isPlace(arg, l.placeVisits) {
+			l.lowerPlace(arg)
+			l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, extra: &instrExtra{name: callName}})
+			borrows++
+		} else {
+			l.lowerExpr(arg)
+			l.emit(instr{op: opPushArgRefVal, typ: pt, extra: &instrExtra{typ2: arg.GetType()}})
+		}
+	}
+	return borrows
+}
+
 func (l *lowerer) lowerCall(call *CallExpr) {
 	switch call.Kind {
 	case CallUser, CallExtern:
 		params, paramTypes := callSignature(call)
 		isUser := call.Kind == CallUser
-		borrows := 0
-		for i, arg := range call.Args {
-			mode := params[i].Mode
-			pt := paramTypes[i]
-			if mode == ModeNone || mode == ModeMove {
-				l.lowerExpr(arg)
-				if isUser && pt.storage() != storeScalar {
-					l.emit(instr{op: opPushArgVal, typ: pt})
-				}
-				continue
-			}
-			if isPlace(arg, l.placeVisits) {
-				l.lowerPlace(arg)
-				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, extra: &instrExtra{name: call.Name}})
-				borrows++
-			} else {
-				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefVal, typ: pt, extra: &instrExtra{typ2: arg.GetType()}})
-			}
-		}
+		borrows := l.lowerCallArgs(call.Args, params, paramTypes, call.Name, isUser)
 		if isUser {
 			l.emit(instr{op: opCallUser, arg: borrows, extra: &instrExtra{fn: call.Fn, pos: call.NamePos}})
 		} else {
@@ -614,26 +619,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		params, paramTypes := callSignature(inner)
 		l.lowerPlace(call.Args[0])
 		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, extra: &instrExtra{name: "attempt"}})
-		borrows := 1
-		for i, arg := range inner.Args {
-			mode := params[i].Mode
-			pt := paramTypes[i]
-			if mode == ModeNone || mode == ModeMove {
-				l.lowerExpr(arg)
-				if pt.storage() != storeScalar {
-					l.emit(instr{op: opPushArgVal, typ: pt})
-				}
-				continue
-			}
-			if isPlace(arg, l.placeVisits) {
-				l.lowerPlace(arg)
-				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, extra: &instrExtra{name: inner.Name}})
-				borrows++
-			} else {
-				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefVal, typ: pt, extra: &instrExtra{typ2: arg.GetType()}})
-			}
-		}
+		borrows := 1 + l.lowerCallArgs(inner.Args, params, paramTypes, inner.Name, true)
 		l.emit(instr{
 			op:  opAttempt,
 			arg: borrows,
