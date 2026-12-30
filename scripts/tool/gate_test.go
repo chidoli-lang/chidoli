@@ -1233,6 +1233,33 @@ func TestGateChronology(t *testing.T) {
 	})
 }
 
+// A record may cite the address that the repository had before it moved, and
+// no other; its decision is still read and checked.
+func TestGateMoved(t *testing.T) {
+	if len(gateMoved) != 1 || gateMoved["tkakkie/chidoli"] != "chidoli-lang/chidoli" {
+		t.Fatalf("only the repository's own former address may count: %v", gateMoved)
+	}
+	saved := gateMoved
+	defer func() { gateMoved = saved }()
+	const old = "https://github.com/old/b/issues/90#issuecomment-91"
+	for _, tc := range []struct {
+		name, to, body string
+		status         int
+	}{
+		{"moved here", "a/b", "Defer #5 to v2.0.0", 0},
+		{"moved elsewhere", "a/other", "Defer #5 to v2.0.0", 1},
+		{"another decision", "a/b", "Defer #5 to v3.0.0", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gateMoved = map[string]string{"old/b": tc.to}
+			f := newGateFixture()
+			f.extraDeferral("Deferred to: v2.0.0 ("+old+")", 8)
+			f[decisionPath] = fixtureComment(91, "owner", tc.body, 7)
+			f.check(t, true, tc.status, []string{"#5 deferred to v2.0.0", "no verified maintainer decision"}[tc.status])
+		})
+	}
+}
+
 // The transition for #389 holds only for a first deferral that cites the
 // named pull request, to the named version, and only in that repository.
 func TestGateTransition(t *testing.T) {

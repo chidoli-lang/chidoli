@@ -919,6 +919,12 @@ grep -q 'ref: ${{ github.event.repository.default_branch }}' "$src/../.github/wo
 # The owner of the repository is an organization, which approves nothing.
 grep -q '^          OWNER: tkakkie$' "$src/../.github/workflows/human-gate.yml" &&
   ok "human-gate names the maintainer" || bad "human-gate names the maintainer"
+for f in app-token.sh as-app.sh failed-runs.sh; do
+  grep -qF 'repo="${CHIDOLI_REPO:-chidoli-lang/chidoli}"' "$src/$f" &&
+    ok "$f: the default repository" || bad "$f: the default repository"
+done
+grep -q '^		repo = "chidoli-lang/chidoli"$' "$src/tool/gate.go" &&
+  ok "check-version: the default repository" || bad "check-version: the default repository"
 grep -q 'git show "origin/$DEFAULT_BRANCH:scripts/check-paths.sh"' "$src/../.github/workflows/ci.yml" &&
   ok "the paths job runs check-paths.sh from the default branch" || bad "the paths job runs check-paths.sh from the default branch"
 grep -q 'github.head_ref }}"' "$src/../.github/workflows/ci.yml" &&

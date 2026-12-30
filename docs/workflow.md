@@ -485,7 +485,7 @@ login. Its `comment` posts [`Tally:` lines](review-tiers.md#records). The token 
 inherit it, and `run-agent.sh` removes GitHub tokens from their
 environment.
 
-The App cannot change the user-owned project board, so board
+The App has no permission for the project board, so board
 commands run with the maintainer's login. Copilot does not review the App's
 pull requests on its own, so when the orchestrator marks a pull request
 ready it requests that review with the maintainer's login. Apart from these

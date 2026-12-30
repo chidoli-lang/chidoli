@@ -958,13 +958,17 @@ func prose(section string) string {
 	return strings.Join(lines, "\n")
 }
 
+// gateMoved gives the present address of this repository for the one it had
+// until 2026-12-30: records made before then cite it, and are never edited.
+var gateMoved = map[string]string{"tkakkie/chidoli": "chidoli-lang/chidoli"}
+
 // decision returns when the maintainer decided the deferral that m records,
 // and the time after which its record may be made; zero when it is not decided.
 func (g *gate) decision(n int, m []string, first bool) (time.Time, time.Time) {
 	if m[3] != "" {
 		var c gateComment
 		id, err := strconv.ParseInt(m[5], 10, 64)
-		if err != nil || m[3] != g.repo || !g.read("issues/comments/"+m[5], &c) || !c.valid() || c.ID != id ||
+		if err != nil || m[3] != g.repo && gateMoved[m[3]] != g.repo || !g.read("issues/comments/"+m[5], &c) || !c.valid() || c.ID != id ||
 			c.IssueURL != "https://api.github.com/repos/"+g.repo+"/issues/"+m[4] || c.User.Login != g.owner || !c.Created.Equal(c.Updated) {
 			return time.Time{}, time.Time{}
 		}
