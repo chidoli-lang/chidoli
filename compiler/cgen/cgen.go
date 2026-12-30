@@ -204,7 +204,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
 			}
 		}
-		for i, scratch := range laneScratch {
+		for i, scratch := range laneForms {
 			for _, name := range scratch.names[:pass.laneScratchUsed[i]] {
 				g.emit(fn.Position(), "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
 			}
@@ -312,7 +312,7 @@ type bodyState struct {
 	callees                  []inlineCall // One for each place in the C that calls a Chidoli function.
 	live, peak               placeSlots
 	vectorUpdates            [5]string
-	laneScratchUsed          [len(laneScratch)]int
+	laneScratchUsed          [len(laneForms)]int
 	byteCursor               bool
 	inlineParts              int64 // Of the calls of functions for bytes so far.
 	callSlots                map[string]*parameterSlots
@@ -594,7 +594,7 @@ func (g *generator) emitType(t check.Type) {
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
 	case check.LaneKind:
-		elem := laneScratch[laneScratchFor(t)].cType
+		elem := laneForms[laneFormFor(t)].cType
 		fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", elem, t.Length(), name)
 	case check.ResourceKind:
 		base := resourceTag(name) + " *"

@@ -674,7 +674,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		return g.crossCode(at, t, args[0], args[1])
 	case builtin.Sqrt:
 		if t.Kind() == check.LaneKind {
-			sqrt := laneScratch[laneScratchFor(t)].sqrt
+			sqrt := laneForms[laneFormFor(t)].sqrt
 			if sqrt == "" {
 				panic("no C square root for lane element")
 			}

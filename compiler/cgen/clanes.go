@@ -44,31 +44,33 @@ func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) stri
 const laneVectorBytes = 16
 
 const (
-	floatLaneScratch = iota
-	maskLaneScratch
+	floatLaneForm = iota
+	maskLaneForm
 )
 
-var laneScratch = [...]struct {
+// How the C writes each kind of lane: its type in storage and in the scratch
+// vectors, the names of these, and the function for sqrt.
+var laneForms = [...]struct {
 	cType string
 	names []string
 	sqrt  string
 }{
-	floatLaneScratch: {"float", []string{"chd_fx", "chd_fy"}, "__builtin_sqrtf"},
-	maskLaneScratch:  {"int32_t", []string{"chd_ix", "chd_iy", "chd_im"}, ""},
+	floatLaneForm: {"float", []string{"chd_fx", "chd_fy"}, "__builtin_sqrtf"},
+	maskLaneForm:  {"int32_t", []string{"chd_ix", "chd_iy", "chd_im"}, ""},
 }
 
-func laneScratchFor(t check.Type) int {
+func laneFormFor(t check.Type) int {
 	switch t.Elem().PrimitiveName() {
 	case "f32":
-		return floatLaneScratch
+		return floatLaneForm
 	case "bool":
-		return maskLaneScratch
+		return maskLaneForm
 	default:
 		panic("no C representation for lane element " + t.Elem().PrimitiveName())
 	}
 }
 
-func laneMaskCast() string { return "-(" + laneScratch[maskLaneScratch].cType + ")" }
+func laneMaskCast() string { return "-(" + laneForms[maskLaneForm].cType + ")" }
 
 // 28.6. Only the scratch vectors have vector alignment. All operands are
 // materialized before the first load and each result is copied out before
@@ -76,11 +78,11 @@ func laneMaskCast() string { return "-(" + laneScratch[maskLaneScratch].cType + 
 // among plain elements (1), conversions (2), or outside reads (4).
 func (g *generator) laneGroups(at lexer.Position, operand, t check.Type, op, a, b, mask string) string {
 	result := g.storage(at, t, "")
-	scratch := laneScratchFor(operand)
+	scratch := laneFormFor(operand)
 	if mask != "" {
-		scratch = maskLaneScratch // Select combines the bits of both operands.
+		scratch = maskLaneForm // Select combines the bits of both operands.
 	}
-	names, used := laneScratch[scratch].names, &g.laneScratchUsed[scratch]
+	names, used := laneForms[scratch].names, &g.laneScratchUsed[scratch]
 	x, y := names[0], names[1]
 	dst, expr := x, op+x
 	*used = max(*used, 1)
@@ -88,17 +90,22 @@ func (g *generator) laneGroups(at lexer.Position, operand, t check.Type, op, a, 
 		*used = max(*used, 2)
 		expr = x + " " + op + " " + y
 	}
-	maskNames := laneScratch[maskLaneScratch].names
+	maskNames := laneForms[maskLaneForm].names
 	m := maskNames[2]
 	if mask != "" {
-		g.laneScratchUsed[maskLaneScratch] = 3
+		g.laneScratchUsed[maskLaneForm] = 3
 		expr = "(" + m + " & " + x + ") | (~" + m + " & " + y + ")"
-	} else if scratch != maskLaneScratch && t.Mask() {
-		g.laneScratchUsed[maskLaneScratch] = max(g.laneScratchUsed[maskLaneScratch], 1)
+	} else if scratch != maskLaneForm && t.Mask() {
+		g.laneScratchUsed[maskLaneForm] = max(g.laneScratchUsed[maskLaneForm], 1)
 		dst = maskNames[0]
 	}
-	// The checked storage is packed, including the four-byte mask lanes.
-	step := laneVectorBytes / (operand.Size() / operand.Length())
+	// The checked storage is packed, including the four-byte mask lanes. One
+	// step serves operand, mask and result, so their lanes have one size.
+	size := operand.Size() / operand.Length()
+	if t.Size()/t.Length() != size || mask != "" && check.MaskType(t.Length()).Size()/t.Length() != size {
+		panic("lanes of different sizes in one operation")
+	}
+	step := laneVectorBytes / size
 	for offset := int64(0); offset < t.Length(); offset += step {
 		g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], %d);", x, a, offset, laneVectorBytes)
 		if b != "" {
@@ -148,7 +155,7 @@ func (g *generator) laneLiteral(t check.Type, v check.Constant, i int) string {
 	if elem == (check.Constant{}) {
 		elem = v.Element(i)
 	}
-	if laneScratchFor(t) == maskLaneScratch {
+	if laneFormFor(t) == maskLaneForm {
 		if elem.Bool() {
 			return "-1"
 		}

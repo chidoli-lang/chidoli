@@ -141,6 +141,9 @@ func laneConstant(t *checkedType, op lexer.Kind, args []expression, values []*va
 	out := &value{elements: make([]*value, t.length)}
 	allZero := true
 	elem := args[0].typ.elem
+	if elem.kind == floatKind && elem.bits != 32 {
+		panic("unexpected floating-point lane element")
+	}
 	for i := range out.elements {
 		a := lane(0, i)
 		var result value
@@ -158,9 +161,6 @@ func laneConstant(t *checkedType, op lexer.Kind, args []expression, values []*va
 				panic("unexpected mask operator")
 			}
 		case floatKind:
-			if elem.bits != 32 {
-				panic("unexpected floating-point lane element")
-			}
 			switch {
 			case t.mask():
 				result.boolean = compare(op, a.float, lane(1, i).float)
