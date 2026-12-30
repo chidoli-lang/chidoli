@@ -1932,8 +1932,9 @@ func checkStopDiagnostics(stderr, baseName string, wantStops []expectedError) er
 
 // laneNumberMentionRe matches wording that identifies which lane stopped in a
 // stop message (rule 28.2), while leaving the message text otherwise open per
-// D23 (for example generic words like "integer overflow" or "lanes overflow").
-var laneNumberMentionRe = regexp.MustCompile(`(?i)(?:\blane\s*(?:#\s*|no\.?\s*|number\s*|index\s*)?\[?\d+\]?|\b(?:0th|1st|2nd|3rd|[4-9]th|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+lane\b)`)
+// D23 (for example generic words like "integer overflow", "lanes overflow" or
+// "a 4-lane 32-bit vector").
+var laneNumberMentionRe = regexp.MustCompile(`(?i)(?:(?:^|[^-\w])lane[\s:=#(\[]*(?:(?:no\.?|number|index)[\s:=#(\[]*)?\d+|\b(?:0th|1st|2nd|3rd|[4-9]th|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+lane\b)`)
 
 func isLanesStopSection(relPath string) bool {
 	s := versionRelativePath(relPath)

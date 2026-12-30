@@ -2319,9 +2319,9 @@ var helpContentCases = []helpContentCase{
 
 	// Rule 28.7
 	{"28.7", "lanes_scalar_op_e4001", "E4001", "28/mul_scalar_right_e4001.chi", "", []string{"filled"}, nil, nil, nil},
-	{"28.7", "int_lanes_mul_e4002", "E4002", "28/mul_i32x4_e4002.chi", "", []string{"wrapping_mul", "loop", "filled"}, nil, nil, nil},
-	{"28.7", "int_lanes_div_e4002", "E4002", "28/div_i32x8_e4002.chi", "", []string{"loop", ">>"}, nil, nil, nil},
-	{"28.7", "int_lanes_shl_e4002", "E4002", "28/shl_i32x8_e4002.chi", "", []string{"wrapping_shl", "loop"}, nil, nil, nil},
+	{"28.7", "int_lanes_mul_e4002", "E4002", "28/mul_i32x4_e4002.chi", "", []string{"wrapping_mul", "filled"}, nil, nil, checkHelpEachNumber},
+	{"28.7", "int_lanes_div_e4002", "E4002", "28/div_i32x8_e4002.chi", "", []string{">>"}, nil, nil, checkHelpEachNumber},
+	{"28.7", "int_lanes_shl_e4002", "E4002", "28/shl_i32x8_e4002.chi", "", []string{"wrapping_shl"}, nil, nil, checkHelpEachNumber},
 	{"28.7", "int_lanes_shr_lanes_amount_e4015", "E4015", "28/shr_lanes_i32x8_e4015.chi", "", []string{"u32"}, nil, nil, nil},
 	{"28.7", "int_lanes_wrapping_neg_e4001", "E4001", "28/wrapping_neg_i32x4_e4001.chi", "", []string{"zeroed", "wrapping_sub"}, nil, nil, nil},
 	{"28.7", "conv_f32_to_lanes_e3005", "E3005", "28/conv_f32_to_lanes_e3005.chi", "", []string{"filled"}, nil, nil, nil},
@@ -2472,6 +2472,15 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 			return fmt.Errorf("help text %q does not contain %q in order %v (13.5)", help, tok, ordered)
 		}
 		pos += i + len(tok)
+	}
+	return nil
+}
+
+// checkHelpEachNumber verifies the advice of 28.7 to work on single numbers in
+// a loop, in any of several wordings.
+func checkHelpEachNumber(help string) error {
+	if !hasAnyHelpWord(help, "loop", "loops", "looping", "for", "each", "iterate", "iterating", "one by one") {
+		return fmt.Errorf("help text %q does not advise to go over the single numbers (28.7)", help)
 	}
 	return nil
 }

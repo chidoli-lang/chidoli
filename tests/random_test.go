@@ -738,10 +738,10 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				}
 			})
 		}
+		if spawned != sampleN {
+			t.Fatalf("spawned %d stop_share subtests, want %d", spawned, sampleN)
+		}
 	})
-	if spawned != sampleN {
-		t.Fatalf("spawned %d stop_share subtests, want %d", spawned, sampleN)
-	}
 	if int(subtestsRan.Load()) < sampleN {
 		t.Logf("skipping whole-run stop_share demands (%d/%d subtests selected by -run or -skip)", subtestsRan.Load(), sampleN)
 		return
@@ -3032,10 +3032,12 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		}
 		type fnRange struct {
 			start, end int
+			helper     bool // makes no stop of its own on purpose
 		}
 		var lanesRanges []fnRange
 		for fi, fn := range prog.Funcs {
-			if fn.Name == "lanes_step" || strings.HasPrefix(fn.Name, "lanes_step_") || fn.Name == "lanes_stop" {
+			if strings.HasPrefix(fn.Name, "lanes_") {
+				helper := fn.Name != "lanes_step" && !strings.HasPrefix(fn.Name, "lanes_step_") && fn.Name != "lanes_stop"
 				if fn.Name == "lanes_step" {
 					lanesTotal++
 				}
@@ -3043,7 +3045,7 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				if fi+1 < len(prog.Funcs) {
 					endLine = prog.Funcs[fi+1].Pos.Line - 1
 				}
-				lanesRanges = append(lanesRanges, fnRange{fn.Pos.Line, endLine})
+				lanesRanges = append(lanesRanges, fnRange{fn.Pos.Line, endLine, helper})
 			}
 		}
 		if len(lanesRanges) > 0 {
@@ -3059,6 +3061,11 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			if stop != nil && !stop.IsInternal && !stop.IsMemErr {
 				for _, r := range lanesRanges {
 					if stop.Pos.Line >= r.start && stop.Pos.Line <= r.end {
+						if r.helper || stop.Code == "R0301" {
+							t.Errorf("index %d: unexpected uncaught stop %s at %d:%d in a function on lanes: %s\n%s",
+								i, stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg, src)
+							break
+						}
 						lanesStops[stop.Code]++
 						break
 					}

@@ -677,9 +677,15 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, 
 	g.lanesMemElem = allLanesElems[structOrd%len(allLanesElems)]
 	g.lanesConstIdx = structOrd % len(lanesTypes)
 	g.maskConstIdx = structOrd % len(maskTypes)
-	for k := 0; k < index; k += 2 {
+	// The number of earlier structured programs whose lanesElem2 is an integer
+	// type; the pattern repeats every period indices.
+	period := 8 * len(otherElems)
+	for k := 0; k < period; k += 2 {
 		if k%8 != 0 && (k/2)%len(otherElems) != 2 {
-			g.intStructOrd++
+			g.intStructOrd += index / period
+			if k < index%period {
+				g.intStructOrd++
+			}
 		}
 	}
 	roll := r.intn(100)

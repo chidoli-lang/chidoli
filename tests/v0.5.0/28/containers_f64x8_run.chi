@@ -77,6 +77,11 @@ fn main() {
     let v1 = load8(v1_arr, 0)
     let v2 = load8(v2_arr, 0)
     let v3 = load8(v3_arr, 0)
+    for k in 0..8 {
+        assert(v1[k] == v1_arr[k])
+        assert(v2[k] == v2_arr[k])
+        assert(v3[k] == v3_arr[k])
+    }
     let m1 = load8(m1_arr, 0) > z
     let m2 = load8(m2_arr, 0) > z
 
@@ -130,7 +135,7 @@ fn main() {
             }
         }
 
-        let ov: Option[f64x8] = Some(v2)
+        let ov: Option[f64x8] = Some(arr_v[1])
         match ov {
             Some(x) {
                 assert_eq_v(x, v2)

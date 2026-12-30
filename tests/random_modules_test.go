@@ -2019,10 +2019,10 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 				}
 			})
 		}
+		if spawned != sampleN {
+			t.Fatalf("spawned %d check_fmt_and_stops subtests, want %d", spawned, sampleN)
+		}
 	})
-	if spawned != sampleN {
-		t.Fatalf("spawned %d check_fmt_and_stops subtests, want %d", spawned, sampleN)
-	}
 	if int(subtestsRan.Load()) < sampleN {
 		t.Logf("skipping whole-run module stop demands (%d/%d subtests selected by -run or -skip)", subtestsRan.Load(), sampleN)
 		return
