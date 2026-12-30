@@ -18,10 +18,9 @@ import (
 // The limit is 4 times the cost in every compilation of 11.8, also with
 // --sanitize. No compilation has -O0 for the whole file: the last one keeps
 // -O2 and marks the functions that failed before. With -O0 and the
-// sanitizers, Clang's frames grow by up to 48 times this limit. With -O2
-// and the mark (optnone) they grow as without the sanitizers, for each form
-// by less than the limit. So with Clang no number of these statements makes
-// a valid program fail with --sanitize.
+// sanitizers, frames of Apple Clang 21 grew by up to 48 times this limit.
+// With -O2 and the mark (optnone) they grew about as without the sanitizers,
+// for each form here by less than the limit.
 func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 	const extra = 64
 	var source strings.Builder
@@ -69,17 +68,20 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 		}
 		add(fmt.Sprint("boolx", w), "& |")
 	}
-	source.WriteString("struct Row {\n    tag: u8\n    lanes: i32x4\n}\n\n")
-	for _, place := range []struct{ name, typ, target string }{
-		{"array", "[8]i32x4", "v[i]"},
-		{"slice", "[]i32x4", "v[i]"},
-		{"column", "soa []Row", "v[i].lanes"},
-		{"pool", "Pool[i32x4]", "v.rows[i]"},
-		{"map", "Map[u8, i32x4]", "v.values[i]"},
-	} {
-		for _, op := range []struct{ text, rhs string }{{"+=", "i32x4"}, {"-=", "i32x4"}, {">>=", "u8"}} {
-			addRow(place.name+" "+op.text+" "+op.rhs, "v: mut "+place.typ+", i: u8, w: "+op.rhs, place.target+" "+op.text+" w",
-				"i32x4 "+op.text+" "+op.rhs)
+	for _, typ := range []string{"i32x4", "i32x8"} {
+		rowType := "RowI" + typ[1:]
+		fmt.Fprintf(&source, "struct %s {\n    tag: u8\n    lanes: %s\n}\n\n", rowType, typ)
+		for _, place := range []struct{ name, typ, target string }{
+			{"array", "[8]" + typ, "v[i]"},
+			{"slice", "[]" + typ, "v[i]"},
+			{"column", "soa []" + rowType, "v[i].lanes"},
+			{"pool", "Pool[" + typ + "]", "v.rows[i]"},
+			{"map", "Map[u8, " + typ + "]", "v.values[i]"},
+		} {
+			for _, op := range []struct{ text, rhs string }{{"+=", typ}, {"-=", typ}, {">>=", "u8"}} {
+				direct := typ + " " + op.text + " " + op.rhs
+				addRow(place.name+" "+direct, "v: mut "+place.typ+", i: u8, w: "+op.rhs, place.target+" "+op.text+" w", direct)
+			}
 		}
 	}
 	code, frames := translateStackSource(t, source.String()+"fn main() {}\n")
@@ -152,14 +154,15 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 						if row.direct == "" {
 							continue
 						}
-						// The cost of the index would leave room for one more
-						// copy of the 16-byte value, so also compare the places.
+						// A guard against regressions, not a rule: the limit
+						// can leave room for one more copy of the value.
+						// A C compiler may spill more and still conform.
 						direct, ok := growths[row.direct]
 						if !ok {
 							t.Fatalf("%s: no measurement of %s", row.label, row.direct)
 						}
 						if growth > direct+8*extra {
-							t.Errorf("%s: frame grows by %d bytes, by a copy of the value more than %s with %d", row.label, growth, row.direct, direct)
+							t.Errorf("%s: frame grows by %d bytes, %d more than %s (guard: %d)", row.label, growth, growth-direct, row.direct, 8*extra)
 						}
 					}
 				})
