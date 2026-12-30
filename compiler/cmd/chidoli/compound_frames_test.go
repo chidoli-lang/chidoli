@@ -14,6 +14,14 @@ import (
 
 // Rules 11.3, 11.8 and 28.6. Compare frames with the same fixed storage
 // and enough repetitions to measure growth independently of frame alignment.
+//
+// The limit is 4 times the cost in every compilation of 11.8, also with
+// --sanitize. No compilation has -O0 for the whole file: the last one keeps
+// -O2 and marks the functions that failed before. With -O0 and the
+// sanitizers, Clang's frames grow by up to 48 times this limit. With -O2
+// and the mark (optnone) they grow as without the sanitizers, for each form
+// by less than the limit. So with Clang no number of these statements makes
+// a valid program fail with --sanitize.
 func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 	const extra = 64
 	var source strings.Builder
@@ -21,10 +29,11 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 		label   string
 		symbols [2]string
 		limits  [2]int64
+		direct  string // The same assignment to a parameter, for an indexed place.
 	}
 	var measurements []measurement
-	addRow := func(label, params, stmt string) {
-		row := measurement{label: label}
+	addRow := func(label, params, stmt, direct string) {
+		row := measurement{label: label, direct: direct}
 		for i, count := range []int{1, 1 + extra} {
 			name := fmt.Sprintf("work%d_%d", len(measurements), count)
 			fmt.Fprintf(&source, "fn %s(%s) {\n", name, params)
@@ -41,7 +50,7 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 				rightTypes = []string{"u8", "u16", "u32", "u64"}
 			}
 			for _, rhs := range rightTypes {
-				addRow(fmt.Sprintf("%s %s= %s", typ, op, rhs), "v: mut "+typ+", w: "+rhs, "v "+op+"= w")
+				addRow(fmt.Sprintf("%s %s= %s", typ, op, rhs), "v: mut "+typ+", w: "+rhs, "v "+op+"= w", "")
 			}
 		}
 	}
@@ -60,16 +69,17 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 		}
 		add(fmt.Sprint("boolx", w), "& |")
 	}
-	source.WriteString("struct Row {\n    tag: u8\n    lanes: i32x8\n}\n\n")
+	source.WriteString("struct Row {\n    tag: u8\n    lanes: i32x4\n}\n\n")
 	for _, place := range []struct{ name, typ, target string }{
-		{"array", "[8]i32x8", "v[i]"},
-		{"slice", "[]i32x8", "v[i]"},
+		{"array", "[8]i32x4", "v[i]"},
+		{"slice", "[]i32x4", "v[i]"},
 		{"column", "soa []Row", "v[i].lanes"},
-		{"pool", "Pool[i32x8]", "v.rows[i]"},
-		{"map", "Map[u8, i32x8]", "v.values[i]"},
+		{"pool", "Pool[i32x4]", "v.rows[i]"},
+		{"map", "Map[u8, i32x4]", "v.values[i]"},
 	} {
-		for _, op := range []struct{ text, rhs string }{{"+=", "i32x8"}, {"-=", "i32x8"}, {">>=", "u8"}} {
-			addRow(place.name+" "+op.text+" "+op.rhs, "v: mut "+place.typ+", i: u8, w: "+op.rhs, place.target+" "+op.text+" w")
+		for _, op := range []struct{ text, rhs string }{{"+=", "i32x4"}, {"-=", "i32x4"}, {">>=", "u8"}} {
+			addRow(place.name+" "+op.text+" "+op.rhs, "v: mut "+place.typ+", i: u8, w: "+op.rhs, place.target+" "+op.text+" w",
+				"i32x4 "+op.text+" "+op.rhs)
 		}
 	}
 	code, frames := translateStackSource(t, source.String()+"fn main() {}\n")
@@ -88,6 +98,15 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := testFile(t, filepath.Join(dir, "compound.c"), code, 0600)
+	// The C of the last compilation of 11.8, as if every function had failed.
+	marked := make(map[string]bool)
+	for _, row := range measurements {
+		marked[row.symbols[0]], marked[row.symbols[1]] = true, true
+	}
+	retry := filepath.Join(dir, "retry.c")
+	if err := writeStackRetry(path, retry, frames, marked); err != nil {
+		t.Fatal(err)
+	}
 	seen := make(map[string]bool)
 	for _, cc := range []string{compilerName(), "clang", "gcc"} {
 		driver, err := exec.LookPath(cc)
@@ -100,27 +119,50 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			flags := cCompilerFlags(false, family, runtime.GOARCH)
-			object := filepath.Join(dir, "compound.o")
-			if out, err := exec.Command(driver, append(flags, "-O0", "-c", path, "-o", object)...).CombinedOutput(); err != nil {
-				t.Fatalf("compile: %v: %s", err, out)
-			}
-			usage := make(map[string]stackUsage)
-			if err := checkStackReport(filepath.Join(dir, "compound.su"), path, frames, usage); err != nil {
-				t.Fatal(err)
-			}
-			for _, row := range measurements {
-				a, b := usage[row.symbols[0]], usage[row.symbols[1]]
-				if !a.exact || !b.exact || a.err != nil || b.err != nil {
-					t.Errorf("%s: invalid frame reports: %+v and %+v", row.label, a, b)
-					continue
-				}
-				growth, budget := b.total-a.total, row.limits[1]-row.limits[0]
-				t.Logf("%s: frame %d → %d, limit %d → %d (%g / %g bytes per statement)",
-					row.label, a.total, b.total, row.limits[0], row.limits[1], float64(growth)/extra, float64(budget)/extra)
-				if growth > budget || a.total > row.limits[0] || b.total > row.limits[1] {
-					t.Errorf("%s: frame %d → %d, limit %d → %d", row.label, a.total, b.total, row.limits[0], row.limits[1])
-				}
+			for _, build := range []struct {
+				name, source string
+				flags        []string
+			}{
+				{"plain", path, append(cCompilerFlags(false, family, runtime.GOARCH), "-O0")},
+				{"sanitize", retry, generatedCFlags(cCompilerFlags(true, family, runtime.GOARCH), family)},
+			} {
+				t.Run(build.name, func(t *testing.T) {
+					stem := strings.TrimSuffix(build.source, ".c")
+					if out, err := exec.Command(driver, append(build.flags, "-c", build.source, "-o", stem+".o")...).CombinedOutput(); err != nil {
+						t.Fatalf("compile: %v: %s", err, out)
+					}
+					usage := make(map[string]stackUsage)
+					if err := checkStackReport(stem+".su", build.source, frames, usage); err != nil {
+						t.Fatal(err)
+					}
+					growths := make(map[string]int64)
+					for _, row := range measurements {
+						a, b := usage[row.symbols[0]], usage[row.symbols[1]]
+						if !a.exact || !b.exact || a.err != nil || b.err != nil {
+							t.Errorf("%s: invalid frame reports: %+v and %+v", row.label, a, b)
+							continue
+						}
+						growth, budget := b.total-a.total, row.limits[1]-row.limits[0]
+						growths[row.label] = growth
+						t.Logf("%s: frame %d → %d, limit %d → %d (%g / %g bytes per statement)",
+							row.label, a.total, b.total, row.limits[0], row.limits[1], float64(growth)/extra, float64(budget)/extra)
+						if growth > budget || a.total > row.limits[0] || b.total > row.limits[1] {
+							t.Errorf("%s: frame %d → %d, limit %d → %d", row.label, a.total, b.total, row.limits[0], row.limits[1])
+						}
+						if row.direct == "" {
+							continue
+						}
+						// The cost of the index would leave room for one more
+						// copy of the 16-byte value, so also compare the places.
+						direct, ok := growths[row.direct]
+						if !ok {
+							t.Fatalf("%s: no measurement of %s", row.label, row.direct)
+						}
+						if growth > direct+8*extra {
+							t.Errorf("%s: frame grows by %d bytes, by a copy of the value more than %s with %d", row.label, growth, row.direct, direct)
+						}
+					}
+				})
 			}
 		})
 	}
