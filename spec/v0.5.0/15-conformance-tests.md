@@ -202,7 +202,7 @@ is accepted ("success" tests catch rules that are too strict).
   (E5001), with a name that is no swizzle and on a struct of the program (E4005), in a constant expression (E7002), and
   on a receiver whose evaluation prints, seen once.
 - Lanes and masks (28), for both widths and each lane type: every operator, `op=` and built-in, with a different number in each lane of an operand, and with masks that show the order of the lanes; NaN, infinities, signed zeros and
-  subnormals in single lanes, next to the same computation on single numbers; for integers, a stop in each lane, nothing written; 36; every rejected operator and typing case at its anchor; both forms of `select`,
+  subnormals in single lanes, next to the same computation on single numbers; for integers, a stop in each lane; 36; every rejected operator and typing case at its anchor; both forms of `select`,
   also nested, with a `bool` that comes from `zeroed()`; loads and stores of every index near both ends, with every integer type, on slices shorter than a
   load, empty, of arrays, lists, rows and columns, at addresses that are no multiple of 16, and in the compiler's own tests, a store that stops seen to have written nothing; lanes and
   masks in every position of a value type, copied and passed, and in unions, `Option` and columns of a `soa`; each index of a lane, and

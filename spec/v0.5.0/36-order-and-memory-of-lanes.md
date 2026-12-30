@@ -50,8 +50,8 @@ The order also decides what happens before a stop:
 
 **36.2** Memory. The sizes and alignments of 28.1 hold everywhere: in 5.5, for elements, fields, columns and payloads, in an arena, and in the C (28.6).
 
-- **Lanes.** The lane `k` lies `k` times the size of its lane type after the start of the value, so the lane 0 is first. There is nothing between the lanes and nothing after them.
-- **`f64x4` has 32 bytes and `f64x8` has 64, both with the alignment 8**, which is that of one `f64` and not the size of the value. So a load or a store works at every element of a slice of `f64`, and `f64x4` in a struct takes no more padding than an `f64` does. All other lanes types and the masks have the alignment 4.
+- **Lanes.** The lane `k` lies `k` times the size of the lane type after the start of the value, in a mask `4 * k` bytes, so the lane 0 is first. There is nothing between the lanes and nothing after them.
+- **`f64x4` has 32 bytes and `f64x8` has 64, both with the alignment 8**, which is that of one `f64` and not the size of the value. So a load or a store may start at every element of a slice of `f64` from which on all `N` elements are there (28.4), and `f64x4` in a struct takes no more padding than an `f64` does. All other lanes types and the masks have the alignment 4.
 - **The masks are shared.** `boolx4` has 16 bytes and `boolx8` has 32, with 4 bytes for each lane, whatever was compared. There is no wider mask for `f64`: `boolx4` from two `f64x4` is half as large as these. In each lane all 32 bits are 1 for `true` and 0 for `false`. A mask is the same value, in the same form, whether it comes from `f32`, `i32`, `u32`,
   `f64`, `filled` or `read_bytes`, so it may choose among lanes of every type that it belongs to.
 - **Bytes from values** (33.1) are another form, with nothing of this alignment: a lane of a mask is **one** byte there, 0 or 1. `append_bytes` writes 32 bytes for an `f64x4`, 32 for an `i32x8`, 4 for a `boolx4` and 8 for a `boolx8`.

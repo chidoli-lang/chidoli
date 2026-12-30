@@ -138,9 +138,9 @@ Rejected, with `var v: f32x4`, `s` a struct with a field `v: f32x4` and `fn rais
 | `load4(xs, i)`, `load8(xs, i)` | `xs`: `ref []E`, `i`: any integer type → the lanes type of `E` with 4 or 8 lanes | The lane `k` is `xs[i + k]`, for each `k` from 0 to `N - 1` |
 | `store4(mut xs, i, v)`, `store8(mut xs, i, v)` | `xs`: `mut []E`, `i`: any integer type, `v`: the lanes type of `E` with 4 or 8 lanes | Writes the lane `k` of `v` to `xs[i + k]`, for each `k` from 0 to `N - 1` |
 
-- **`E` is `f32`, `i32`, `u32` or `f64`, and `xs` chooses it.** If `xs` is a place that 6.20 or 21.10 allows for a slice parameter, or a place of the type `[]E`, `E` is the type of its elements, and an expected type
-  of the call has no part in this. If it is none of the four, that is E4001 at the first token of `xs` (after `mut`). Any other `xs` is typed as an argument for `ref []f32`, so `load4([1.0, 2.0, 3.0, 4.0], 0)` is an `f32x4` everywhere.
-  If `xs` has an error or an unknown type (13.3), the type of a load and the expected type of `v` are unknown; an E4021 at `xs` alone does not make them so.
+- **`E` is `f32`, `i32`, `u32` or `f64`, and `xs` chooses it.** 6.20 comes first: a `mut` that is missing, or that a load does not take, is E4021, and then no rule of this section adds an error at `xs`. If `xs`, without its `mut`, is a place of a slice type or one that 6.20 or 21.10 allows for a slice parameter,
+  the type of its elements chooses, and an expected type of the call has no part in this: one of the four is `E`; with any other, `E` is unknown, which is E4001 at the first token of `xs` after `mut`. Every other `xs` without an E4021 is typed as an argument for `ref []f32` in a load and for `mut []f32` in a store, with `f32` as `E`, so `load4([1.0, 2.0, 3.0, 4.0], 0)` is an `f32x4` everywhere.
+  `E` is also unknown if `xs` has an E4021 and is no such place, has another error, or has an unknown type (13.3). The expected type of `v` is the lanes type of `E`, unknown if `E` is. The type of a load is unknown if `xs` has any error or an unknown type.
 - The arguments are evaluated in order (6.17). Then there is **one check** for all lanes: if `i < 0` or `i + N > xs.len`, as mathematical
   numbers, so that no `i` of any type overflows, the program stops with **R0201**, reported at the name of the built-in,
   before any element is read or written. `i` need not be a multiple of `N`.
@@ -171,12 +171,12 @@ fn main() {
 
 Stops with R0201 at the name, in that `main`: `let w = load4(xs, 3)`, the same with `load8(xs, 0)` and `load4(xs, -1)`, and `store4(mut xs, 9223372036854775807, v)`,
 which writes nothing.
-Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4(xs, 0.5)` (E4001 at `0.5`), `load4(xs, true)` (E4001 at `true`), `load4(1.0, 0)` (E4001 at `1.0`),
-`store8(mut xs, 0, v)` (E4001 at `v`), `store4(xs, 0, v)` (E4021), `let s = store4(mut xs, 0, v)` and `load4(xs, 0)` alone as a statement (E4017).
+Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4(xs, 0.5)` (E4001 at `0.5`), `load4(xs, true)` (E4001 at `true`), `load4(mut xs, 0)` (only E4021), `load4(1.0, 0)` (E4001 at `1.0`),
+`store8(mut xs, 0, v)` (E4001 at `v`), `store4(xs, 0, v)` and `store4([1, 2, 3, 4], 0, filled(1))` (only E4021), `let s = store4(mut xs, 0, v)` and `load4(xs, 0)` alone as a statement (E4017).
 
 Accepted, with `ns: ref []i32`, `ps: mut []u32`, `ds: ref []f64` and `a: mut Arena`: `let v = load8(ns, 0)` (an `i32x8`), `store4(mut ps, 0, filled(7))`, `let d = load4(ds, 0)` (an `f64x4`), `let z = load4(alloc_zeroed(mut a, 4), 0)` (an `f32x4`).
 Rejected, with the same names: `let v: f32x8 = load8(ns, 0)` (E4001 at `load8`), `store4(mut ps, 0, load4(ns, 0))` (E4001 at `load4`), `store4(mut ps, 0, filled(0.5))` (E4001 at `0.5`), `let v: f64x4 = load4([1.0, 2.0, 3.0, 4.0], 0)` (E4001 at `load4`),
-`load4([1, 2, 3, 4], 0)` (E4001 at the `1`), and `load4(xs, 0)` with `xs: ref []i64` (E4001 at `xs`).
+`load4([1, 2, 3, 4], 0)` (E4001 at the `1`), with `xs: mut []i64` `load4(xs, 0)` (E4001 at `xs`) and `store4(xs, 0, filled(1))` (only E4021), and with `var x: f32 = 1.0` `store4(mut x, 0, filled(1.0))` (E4001 at `x`).
 
 **28.5** Functions of lanes and masks.
 
@@ -193,7 +193,7 @@ Rejected, with the same names: `let v: f32x8 = load8(ns, 0)` (E4001 at `load8`),
 - The argument of `sqrt` is typed as in 22.5; only a type that is neither `f32`, `f64` nor a float lanes type is E4001.
 - The `wrapping_` functions are typed as 6.2 and 10.2 say for single numbers: `a` and `b` are a pair with the expected type of the whole, and so is a single number beside lanes E4001. Lanes that are no integer lanes, and masks, are E4001 at the operand on the left;
   the amount of `wrapping_shl` is E4015 if its type is no unsigned integer type.
-- No other function of 10.1 and 10.8 takes lanes: `wrapping_neg`, the `checked_` and the `saturating_` ones are E4001 at the operand on the left. `wrapping_sub(zero, v)` with `let zero: i32x8 = zeroed()` negates, and `select(a < b, a, b)` gives the smaller numbers.
+- Of the integer functions of 10.1 and 10.8, only these four take lanes. Lanes for `wrapping_neg`, a `checked_` or a `saturating_` one are E4001 at the operand on the left. `wrapping_sub(zero, v)` with `let zero: i32x8 = zeroed()` negates, and `select(a < b, a, b)` gives the smaller numbers.
 - **The first argument chooses the form of `select`.** It expects `bool`, as 6.2 says, and where 6.2 checks that an operand has this
   expected type, an operand whose own type is a mask type passes too. So `select(m & n, a, b)` and `select(~m, a, b)` are accepted, and
   `select(zeroed(), 1, 2)` still has a `bool`. If the first argument is then a `bool`, the call is that of 10.1, which takes lanes and masks as
@@ -263,11 +263,11 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| An operator of 28.2 or its `op=`, other than `>>`, has a lanes type on one side and its lane type or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand. With float lanes, an integer literal needs a fraction there: `2.0` for `2`. |
+| An operator that 28.2 defines for a lanes type, or its `op=`, other than `>>`, has that type on one side and its lane type or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand. With float lanes, an integer literal needs a fraction there: `2.0` for `2`. |
 | `*` or `*=` has an integer lanes type on one side (`v * w`, `v * 2`) | E4002, E4001 | Integer lanes have no `*` that is checked. Write `wrapping_mul(a, b)` if it may wrap, or multiply single numbers in a loop. |
-| `/`, `/=`, `%` or `%=` has an integer lanes type on one side | E4002, E4001 | Integer lanes have no division. Shift with `>>`, or divide single numbers in a loop. |
+| `/`, `/=`, `%` or `%=` has an integer lanes type on one side | E4002, E4001 | Integer lanes have no division. Divide single numbers in a loop. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1. |
 | `<<` or `<<=` with an integer lanes type on the left | E4002 | Integer lanes have no `<<` that is checked. Write `wrapping_shl(v, n)` if bits may be lost, or shift single numbers in a loop. |
-| `>>` or `wrapping_shl` with lanes on the left and an amount that has an integer lanes type | E4015 | One amount serves all lanes. Give a single `u32`. |
+| `>>`, `>>=` or `wrapping_shl` with lanes on the left and an amount that has an integer lanes type | E4015 | One amount serves all lanes. Give a single `u32`. |
 | `wrapping_neg` with integer lanes | E4001 | Write `wrapping_sub(zero, v)` with `zero` from `zeroed()`. |
 | `f32x8(...)`, `f32x4(...)` or the same with another lanes type | E3005 | Write `let v: f32x8 = filled(x)`, with the type that was written, or load the lanes with `load8(xs, i)`. |
 | `boolx8(...)` or `boolx4(...)` | E3005 | Write `let m: boolx8 = filled(x)`, or compare lanes. |
