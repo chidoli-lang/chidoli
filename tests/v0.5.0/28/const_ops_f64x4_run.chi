@@ -1,18 +1,31 @@
 // rule: 28.1, 28.2, 6.9
 // expect: run
 // stdout:
-// 12.75
-// 8.25
+// 10.75
+// 10.25
+// 2.625
+// 42
+// -10.5
+// -0
 // true
 // end
 let ca: f64x4 = filled(10.5)
-let cb: f64x4 = filled(2.25)
-let csum: f64x4 = ca + cb
-let cdiff: f64x4 = ca - cb
+let cb: f64x4 = filled(0.25)
+let zero: f64x4 = zeroed()
+let c0: f64x4 = ca + cb
+let c1: f64x4 = ca - cb
+let c2: f64x4 = ca * cb
+let c3: f64x4 = ca / cb
+let cneg: f64x4 = -ca
+let czero: f64x4 = -zero
 let cmask: boolx4 = ca > cb
 
 fn main() {
-    print(csum[0])
-    print(cdiff[3])
+    print(c0[0])
+    print(c1[3])
+    print(c2[2])
+    print(c3[1])
+    print(cneg[3])
+    print(czero[3])
     print(cmask[0])
 }

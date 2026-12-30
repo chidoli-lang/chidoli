@@ -78,8 +78,8 @@ fn show_mask(m: boolx8) {
 }
 
 fn main() {
-    let a_arr: [8]i32 = [-10, 5, 20, -3, 0, 100, -50, 7]
-    let b_arr: [8]i32 = [-10, 8, 12, -3, 1, 99, -60, 7]
+    let a_arr: [8]i32 = [-10, -5, 20, -3, 0, 100, -50, 7]
+    let b_arr: [8]i32 = [-10, 8, -12, -3, 1, 99, -60, 7]
     let a = load8(a_arr, 0)
     let b = load8(b_arr, 0)
     show_mask(a == b)

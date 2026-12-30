@@ -2,7 +2,15 @@
 // expect: run
 // stdout:
 // 1.5
+// 2.5
+// 3.5
 // 2.75
+// 3.75
+// 4.75
+// 5.75
+// 6.75
+// 7.75
+// 8.75
 // 9.75
 // 12.5
 // 1.5
@@ -28,10 +36,9 @@ fn main() {
     var arr: [12]f64 = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5]
     let v_arr = load8(arr, 1) + delta
     store8(mut arr, 3, v_arr)
-    print(arr[0])
-    print(arr[3])
-    print(arr[10])
-    print(arr[11])
+    for i in 0..12 {
+        print(arr[i])
+    }
 
     arena mem(4096) {
         var sl: []f64 = alloc_zeroed(mut mem, 12)

@@ -130,7 +130,7 @@ func builtinArg(call *CallExpr, i int) builtinParam {
 		return p
 	}
 	if (call.Kind == CallStore4 || call.Kind == CallStore8) && i == 0 {
-		p.typ = laneSliceType(call.Args[2].GetType().Elem)
+		p.typ = laneSliceType(call.Args[0].GetType().Elem)
 		return p
 	}
 	if p.mode == argMut || p.mode == argRef {
