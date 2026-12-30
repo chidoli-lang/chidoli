@@ -202,6 +202,37 @@ func TestLaneV050Operators(t *testing.T) {
 	}
 }
 
+// 28.5 and 28.6. Count each single true lane, then count all lanes together.
+func TestLaneV050CountOf(t *testing.T) {
+	const source = `fn counts(a: %[1]sx%[2]d, b: %[1]sx%[2]d) {
+    print(count_of(a < b))
+    let mask = a < b
+    print(count_of(mask))
+}
+
+fn main() {
+    let zeros: %[1]sx%[2]d = zeroed()
+    var xs: [%[2]d]%[1]s = zeroed()
+    for k in 0..%[2]d {
+        xs[k] = %[1]s(1)
+        counts(zeros, load%[2]d(xs, 0))
+        xs[k] = %[1]s(0)
+    }
+    let ones: %[1]sx%[2]d = filled(%[1]s(1))
+    counts(zeros, ones)
+}
+`
+	for _, width := range []int{4, 8} {
+		for _, elem := range []string{"i32", "u32", "f32", "f64"} {
+			t.Run(fmt.Sprintf("%sx%d", elem, width), func(t *testing.T) {
+				t.Parallel()
+				want := strings.Repeat("1\n1\n", width) + fmt.Sprintf("%d\n%d\n", width, width)
+				runProgram(t, fmt.Sprintf(source, elem, width), want, "", "--sanitize")
+			})
+		}
+	}
+}
+
 // 28.2, 34 and 36.1. Every lane can trigger overflow, and a caught
 // compound assignment leaves all lanes intact. The adjacent input succeeds.
 func TestLaneV050Overflow(t *testing.T) {

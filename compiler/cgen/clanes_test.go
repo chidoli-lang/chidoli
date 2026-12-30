@@ -88,7 +88,7 @@ fn main() {}
 	}
 }
 
-// 28.5 and 28.6. Use the signed sum when the comparison that made the mask is known.
+// 28.5 and 28.6. Count every lane of a mask exactly once with a signed sum.
 func TestCountOfLaneComparisonC(t *testing.T) {
 	const source = `fn count(a: %[1]s, b: %[1]s) -> i64 {
     return count_of((a < b))
@@ -110,7 +110,7 @@ fn count_var(a: %[1]s, b: %[1]s) -> i64 {
 
 fn main() {}
 `
-	sum := regexp.MustCompile(`int64_t chdt_\w+ = -\(chdt_\w+\.e\[0\]( \+ chdt_\w+\.e\[[1-7]\])+\);`)
+	sum := regexp.MustCompile(`int64_t chdt_\w+ = (-\((chdt_\w+)\.e\[0\][^;\n]*\));`)
 	for _, width := range []int{4, 8} {
 		for _, elem := range []string{"f32", "i32", "u32", "f64"} {
 			typ := fmt.Sprintf("%sx%d", elem, width)
@@ -118,9 +118,18 @@ fn main() {}
 				code := translateConstantData(t, fmt.Sprintf(source, typ, width))
 				for _, name := range []string{"count", "count_let", "count_var", "count_mask"} {
 					body := generatedFunction(t, code, name)
-					wantSum := elem == "f64" && (name == "count" || name == "count_let")
-					if sum.MatchString(body) != wantSum || strings.Contains(body, " != 0);") == wantSum {
-						t.Errorf("unexpected count in %s for %s:\n%s", name, typ, body)
+					match := sum.FindStringSubmatch(body)
+					if match == nil {
+						t.Errorf("missing signed sum in %s for %s:\n%s", name, typ, body)
+						continue
+					}
+					lanes := make([]string, width)
+					for k := range lanes {
+						lanes[k] = fmt.Sprintf("%s.e[%d]", match[2], k)
+					}
+					want := "-(" + strings.Join(lanes, " + ") + ")"
+					if match[1] != want || strings.Contains(body, " != 0);") {
+						t.Errorf("%s for %s: count expression = %s, want %s", name, typ, match[1], want)
 					}
 				}
 			})

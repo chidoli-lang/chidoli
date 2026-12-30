@@ -250,15 +250,6 @@ func (b *Body) Name(node *ast.Name) (lexer.Token, *ast.Binding) {
 	return lexer.Token{}, nil
 }
 
-// LocalBinding returns the let or var declaration of a name, if it has one.
-func (b *Body) LocalBinding(node *ast.Name) *ast.Binding {
-	info := b.expression(node)
-	if info.global {
-		return nil
-	}
-	return info.binding
-}
-
 type PlaceKind uint8
 
 const (

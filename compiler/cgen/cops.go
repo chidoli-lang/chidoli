@@ -804,7 +804,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		}
 		return g.laneTransfer(at, b, index.Unsigned(), lanes, args)
 	case builtin.MaskReduce:
-		return g.maskReduce(at, t, n.Args[0].Value, b.Operator, args[0])
+		return g.maskReduce(at, t, g.body.Expression(n.Args[0].Value).Type.Length(), b.Operator, args[0])
 	case builtin.Select:
 		if g.body.Expression(n.Args[0].Value).Type.Mask() {
 			return g.laneGroups(at, t, t, "", args[1], args[2], args[0], false)
