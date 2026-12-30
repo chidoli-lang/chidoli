@@ -1694,8 +1694,12 @@ func predeclaredDecls(src string) []string {
 	}
 	for i := 0; i < len(toks); i++ {
 		switch toks[i] {
-		case "let", "var", "for", "arena", "type", "const", "resource":
+		case "let", "var", "arena", "type", "const", "resource":
 			if i+1 < len(toks) {
+				check(toks[i+1])
+			}
+		case "for":
+			if i+2 < len(toks) && toks[i+2] == "in" {
 				check(toks[i+1])
 			}
 		case "struct", "union", "fn":
@@ -1819,6 +1823,16 @@ func TestPredeclaredDecls(t *testing.T) {
 			name: "comments_and_strings_ignored",
 			src:  "fn main() {\n    // let put = 1\n    print(\"let get\")\n}\n",
 			want: nil,
+		},
+		{
+			name: "for_cond_call_allowed",
+			src:  "fn main() {\n    for select(true, false, false) {\n    }\n}\n",
+			want: nil,
+		},
+		{
+			name: "for_range_var_caught",
+			src:  "fn main() {\n    for select in 0..2 {\n    }\n}\n",
+			want: []string{"select"},
 		},
 	}
 	for _, tc := range cases {
