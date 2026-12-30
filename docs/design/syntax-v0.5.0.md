@@ -18,7 +18,9 @@ is checked where Chidoli would check it. Medians of 401 measurements, the middle
 | Sum of `i32`, lanes that wrap | 920, 200 ns | 833, 189 ns | 833, 416 ns |
 | `x * 3 + 1` for `i32`, checked | 1,420, 1,170 ns | 1,441, 1,862 ns | 1,639, 3,141 ns |
 | `x * 3 + 1` for `i32`, lanes that wrap | 1,420, 230 ns | 1,441, 413 ns | 1,639, 513 ns |
+| `x * 3` for `i32`, checked | 1,370, 900 ns | 1,214, 2,431 ns | 1,233, 2,601 ns |
 | Sum of `i64`, checked | 930, 670 ns | 834, 818 ns | 835, 817 ns |
+| Sum of `i64`, lanes that wrap | 930, 420 ns | 834, 389 ns | 835, 390 ns |
 | Sum of squares, `f64` | 1,880, 580 ns | 2,401, 596 ns | 2,414, 713 ns |
 | Count the `f64` below a limit | 2,330, 510 ns | 1,408, 434 ns | 1,229, 1,178 ns |
 
@@ -27,8 +29,8 @@ is checked where Chidoli would check it. Medians of 401 measurements, the middle
 - **Without arithmetic** (paste, find, count) integer lanes gain 1.7 to 8.9 times with Clang. GCC loses in the search, whose `any_of` it keeps as eight steps.
 - **A checked `+` has a cheap form after all**, against what v0.0.7 expected: 2.4 to 2.7 times faster than single numbers with Clang, the C compiler that Chidoli
   uses by default. With GCC it is 2.4 times slower, also in a second form that was tried.
-- **A checked `*` has none**: 1.2 times faster in the best case, slower in the others.
-- **`i64`** gains nothing on x86-64 when checked: a step of 16 bytes holds only two.
+- **For a checked `*` no cheap form was found.** Alone it is 1.5 times faster on AArch64 and 2 times slower on x86-64. Another way to write it may do better.
+- **`i64`** gains only 2% on x86-64 when checked, since a step of 16 bytes holds only two; lanes that wrap gain 2.1 to 2.2 times.
 - **`f64`** gains 3 to 4 times in a sum. The masks of today, with 4 bytes for each lane, serve it too.
 
 ## The main forms in one program
@@ -88,15 +90,20 @@ fn checksum(row: ref []u32) -> u32 {
     return sum
 }
 
-// Reads whole blocks of four.
+// `xs` has at least one number.
 @noalloc
 fn mean_square(xs: ref []f64) -> f64 {
     var sums: f64x4 = zeroed()
-    for b in 0..xs.len / 4 {
+    let blocks = xs.len / 4
+    for b in 0..blocks {
         let v = load4(xs, b * 4)
         sums += v * v
     }
-    return (sums[0] + sums[1] + sums[2] + sums[3]) / f64(xs.len)
+    var sum = sums[0] + sums[1] + sums[2] + sums[3]
+    for i in blocks * 4..xs.len {
+        sum += xs[i] * xs[i]
+    }
+    return sum / f64(xs.len)
 }
 
 fn main() {
@@ -124,7 +131,11 @@ fn main() {
 from a single number but `filled`. No new masks: a comparison of any lanes gives `boolx4` or `boolx8`, so one mask can choose among lanes of any type with as many lanes.
 
 **2. The same names.** `load4`, `load8`, `store4` and `store8` take slices of `i32`, `u32` and `f64` too, and `load8(xs, i)` has the lanes of the elements of `xs`. `filled`,
-`zeroed`, `v[k]`, `select`, `any_of`, `all_of` and `count_of` stay as they are; `sqrt` takes lanes of `f64`. Programs of today keep their meaning.
+`zeroed`, `v[k]`, `select`, `any_of`, `all_of` and `count_of` stay as they are; `sqrt` takes lanes of `f64`.
+An array literal in a load stays an array of `f32`, as today: `load4([1.0, 2.0, 3.0, 4.0], 0)` is an `f32x4`. For other lanes the array gets its type first: `let xs: [4]f64 = [1.0, 2.0, 3.0, 4.0]`.
+
+**Programs of today keep their meaning, with one exception.** The six names of the types become predeclared, so a program that declares one of them, such as `struct i32x4`, becomes an
+error and has to rename it, as with `f32x4` in v0.0.7.
 
 **3. Operators.**
 
@@ -134,18 +145,19 @@ from a single number but `filled`. No new masks: a comparison of any lanes gives
 | `*`, `/` | `f32`, `f64` | As for a single number |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | all | The comparison, in a mask |
 | `&`, `\|`, `^`, `~` | `i32`, `u32` | As for a single number |
-| `v >> n` | `i32`, `u32` | Shifted by one number `n` for all lanes; it stops (R0103) if `n` is 32 or more |
+| `v >> n` | `i32`, `u32` | As for a single number, with one `n` for all lanes |
 | `wrapping_add`, `wrapping_sub`, `wrapping_mul` | `i32`, `u32` | As for a single number: never stops |
-| `wrapping_shl(v, n)` | `i32`, `u32` | The same `n` for all lanes |
+| `wrapping_shl(v, n)` | `i32`, `u32` | As for a single number, with one `n` for all lanes |
 
-- **`+` means the same everywhere.** One rule of today stays whole: only code that is marked wraps. A stop comes before anything of the statement is stored, and its line names no lane.
-- **Integer `*`, `/`, `%` and `<<` on lanes are errors.** The help for `*` names `wrapping_mul` and the loop over single numbers. Lanes exist for speed only, and a checked `*` would mostly make a program slower without a word.
+- **`+` means the same everywhere.** One rule of today stays whole: only code that is marked wraps. An operation that stops writes no part of its result, and the line of the stop names no lane. What an operand did before stays done.
+- **Shifts** take an unsigned `n`, a literal is a `u32`, and both stop (R0103) if `n` is 32 or more, `wrapping_shl` too.
+- **Integer `*`, `/`, `%` and `<<` on lanes are errors.** The help for `*` names `wrapping_mul` and the loop over single numbers. Lanes exist for speed only, and the checked `*` that was tried makes a program slower on x86-64 without a word.
 - `saturating_` and `checked_` functions, `min` and `max` are not there: `select(a < b, a, b)` gives the smaller ones.
 
 ## How it is tested
 
 As lanes of `f32` are: conformance programs for each rule, with a stop in each lane, and random programs, compared between the compiler and the interpreter, with Clang and GCC. The sample of v0.5.0 is a small picture:
-sprites pasted with a clear color, a half-dark shade by `>>` and `&`, a checksum that wraps, and the mean and spread of numbers in `f64`, each with lanes and without, with the same results. A workload of D19 measures the integers.
+sprites pasted with a clear color, a half-dark shade by `>>` and `&`, a checksum that wraps, and the mean and spread of numbers in `f64`, each with lanes and without, with the same results; its `f64` inputs are chosen so that the order of adding changes nothing. A workload of D19 measures the integers.
 
 ## The state of a run
 
@@ -157,10 +169,10 @@ of a library), and which is which follows from how threads may use memory, which
 
 | Form | Alternative | Why not |
 | --- | --- | --- |
-| `+` stops | `+` on integer lanes is an error, and only `wrapping_add` exists | A sum that must be right would have no lanes, though Clang makes it fast |
+| `+` stops | `+` on integer lanes is an error, and only `wrapping_add` exists | Whoever needs a sum that must be right would have to prove its bounds or look for the overflow by hand, though Clang makes the check fast |
 | `+` stops | `+` wraps | The same sign would mean two things, and one of them silently |
 | `*` is an error | `*` stops too | See above; it can be added later without changing a program |
-| `boolx4` for all | A mask for each size of element, such as `mask64x4` | More names, and a comparison of `f64` could not choose among `f32`; its cost is in the table |
+| `boolx4` for all | A mask for each size of element, such as `mask64x4` | More names, and a comparison of `f64` could not choose among `f32` without a conversion. Whether it is faster was not tried |
 | `load8` for all | `load8_i32` | The slice says it already |
 
 ## Not in v0.5.0
