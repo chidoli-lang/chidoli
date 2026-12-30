@@ -2673,22 +2673,49 @@ func TestRandomViewsWritesObserved(t *testing.T) {
 func TestRandomDefaultV007Coverage(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{
-		"column_arg_ref": 0,
-		"column_arg_mut": 0,
-		"load4":          0,
-		"load8":          0,
-		"store4":         0,
-		"store8":         0,
-		"any_of":         0,
-		"all_of":         0,
-		"count_of":       0,
-		"mask_select":    0,
-		"noalloc":        0,
+		"column_arg_ref":     0,
+		"column_arg_mut":     0,
+		"load4":              0,
+		"load8":              0,
+		"store4":             0,
+		"store8":             0,
+		"any_of":             0,
+		"all_of":             0,
+		"count_of":           0,
+		"mask_select":        0,
+		"cross_mask_select":  0,
+		"noalloc":            0,
+		"lanes_float_add":    0,
+		"lanes_float_sub":    0,
+		"lanes_float_mul":    0,
+		"lanes_float_div":    0,
+		"lanes_float_neg":    0,
+		"lanes_sqrt":         0,
+		"lanes_int_add":      0,
+		"lanes_int_sub":      0,
+		"lanes_i32_neg":      0,
+		"lanes_int_and":      0,
+		"lanes_int_or":       0,
+		"lanes_int_xor":      0,
+		"lanes_int_not":      0,
+		"lanes_int_shr":      0,
+		"lanes_wrapping_add": 0,
+		"lanes_wrapping_sub": 0,
+		"lanes_wrapping_mul": 0,
+		"lanes_wrapping_shl": 0,
+		"lanes_cmp":          0,
+		"mask_and":           0,
+		"mask_or":            0,
+		"mask_not":           0,
 	}
 	for _, lt := range lanesTypes {
 		counts[lt.name] = 0
-		counts[lt.mask] = 0
 	}
+	for _, mt := range maskTypes {
+		counts[mt.name] = 0
+	}
+	lanesStops := map[string]int{}
+	lanesTotal := 0
 	for i := 0; i < defaultRandomCount; i++ {
 		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
 		if strings.Contains(src, "\n@noalloc\n") || strings.HasPrefix(src, "@noalloc\n") {
@@ -2702,8 +2729,37 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("index %d parse: %v", i, err)
 		}
-		if _, err := interp.Check(prog); err != nil {
+		cp, err := interp.Check(prog)
+		if err != nil {
 			t.Fatalf("index %d check: %v", i, err)
+		}
+		for fi, fn := range prog.Funcs {
+			if fn.Name == "lanes_step" {
+				lanesTotal++
+				endLine := 1 << 30
+				if fi+1 < len(prog.Funcs) {
+					endLine = prog.Funcs[fi+1].Pos.Line - 1
+				}
+				stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func([]byte) error { return nil }})
+				if stop != nil && !stop.IsInternal && !stop.IsMemErr && stop.Pos.Line >= fn.Pos.Line && stop.Pos.Line <= endLine {
+					lanesStops[stop.Code]++
+				}
+			}
+		}
+		maskOrigin := map[string]string{}
+		maskElemOf := func(e interp.Expr) string {
+			e = unwrapParen(e)
+			switch x := e.(type) {
+			case *interp.IdentExpr:
+				return maskOrigin[x.Name]
+			case *interp.BinaryExpr:
+				if x.Left.GetType() != nil {
+					if lt, ok := lanesTypeForKind(x.Left.GetType().Kind); ok {
+						return lt.elem
+					}
+				}
+			}
+			return ""
 		}
 		var walkE func(e interp.Expr)
 		walkE = func(e interp.Expr) {
@@ -2719,8 +2775,59 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			case *interp.ParenExpr:
 				walkE(x.Inner)
 			case *interp.UnaryExpr:
+				if et := x.GetType(); et != nil {
+					switch {
+					case isFloatLanesTypeKind(et.Kind) && x.Op == interp.TokMinus:
+						counts["lanes_float_neg"]++
+					case (et.Kind == interp.TyI32x4 || et.Kind == interp.TyI32x8) && x.Op == interp.TokMinus:
+						counts["lanes_i32_neg"]++
+					case isIntLanesTypeKind(et.Kind) && x.Op == interp.TokTilde:
+						counts["lanes_int_not"]++
+					case isMaskTypeKind(et.Kind) && x.Op == interp.TokTilde:
+						counts["mask_not"]++
+					}
+				}
 				walkE(x.Operand)
 			case *interp.BinaryExpr:
+				if et := x.GetType(); et != nil {
+					switch {
+					case isFloatLanesTypeKind(et.Kind):
+						switch x.Op {
+						case interp.TokPlus:
+							counts["lanes_float_add"]++
+						case interp.TokMinus:
+							counts["lanes_float_sub"]++
+						case interp.TokStar:
+							counts["lanes_float_mul"]++
+						case interp.TokSlash:
+							counts["lanes_float_div"]++
+						}
+					case isIntLanesTypeKind(et.Kind):
+						switch x.Op {
+						case interp.TokPlus:
+							counts["lanes_int_add"]++
+						case interp.TokMinus:
+							counts["lanes_int_sub"]++
+						case interp.TokAmp:
+							counts["lanes_int_and"]++
+						case interp.TokPipe:
+							counts["lanes_int_or"]++
+						case interp.TokCaret:
+							counts["lanes_int_xor"]++
+						case interp.TokShr:
+							counts["lanes_int_shr"]++
+						}
+					case isMaskTypeKind(et.Kind):
+						switch x.Op {
+						case interp.TokAmp:
+							counts["mask_and"]++
+						case interp.TokPipe:
+							counts["mask_or"]++
+						case interp.TokEqEq, interp.TokNotEq, interp.TokLt, interp.TokLtEq, interp.TokGt, interp.TokGtEq:
+							counts["lanes_cmp"]++
+						}
+					}
+				}
 				walkE(x.Left)
 				walkE(x.Right)
 			case *interp.FieldExpr:
@@ -2744,9 +2851,36 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 					counts["all_of"]++
 				case interp.CallCountOf:
 					counts["count_of"]++
+				case interp.CallSqrt:
+					if len(x.Args) == 1 && x.Args[0].GetType() != nil && isFloatLanesTypeKind(x.Args[0].GetType().Kind) {
+						counts["lanes_sqrt"]++
+					}
+				case interp.CallWrappingAdd:
+					if len(x.Args) == 2 && x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
+						counts["lanes_wrapping_add"]++
+					}
+				case interp.CallWrappingSub:
+					if len(x.Args) == 2 && x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
+						counts["lanes_wrapping_sub"]++
+					}
+				case interp.CallWrappingMul:
+					if len(x.Args) == 2 && x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
+						counts["lanes_wrapping_mul"]++
+					}
+				case interp.CallWrappingShl:
+					if len(x.Args) == 2 && x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
+						counts["lanes_wrapping_shl"]++
+					}
 				case interp.CallSelect:
 					if len(x.Args) == 3 && x.Args[0].GetType() != nil && isMaskTypeKind(x.Args[0].GetType().Kind) {
 						counts["mask_select"]++
+						if x.Args[1].GetType() != nil {
+							if lt, ok := lanesTypeForKind(x.Args[1].GetType().Kind); ok {
+								if orig := maskElemOf(x.Args[0]); orig != "" && orig != lt.elem {
+									counts["cross_mask_select"]++
+								}
+							}
+						}
 					}
 				}
 				for j, a := range x.Args {
@@ -2786,8 +2920,50 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 					walkS(bs)
 				}
 			case *interp.LetDecl:
+				if st.Init != nil && st.Init.GetType() != nil && isMaskTypeKind(st.Init.GetType().Kind) {
+					if orig := maskElemOf(st.Init); orig != "" {
+						maskOrigin[st.Name] = orig
+					}
+				}
 				walkE(st.Init)
 			case *interp.AssignStmt:
+				if tt := st.Target.GetType(); tt != nil {
+					switch {
+					case isFloatLanesTypeKind(tt.Kind):
+						switch st.Op {
+						case interp.TokPlusEq:
+							counts["lanes_float_add"]++
+						case interp.TokMinusEq:
+							counts["lanes_float_sub"]++
+						case interp.TokStarEq:
+							counts["lanes_float_mul"]++
+						case interp.TokSlashEq:
+							counts["lanes_float_div"]++
+						}
+					case isIntLanesTypeKind(tt.Kind):
+						switch st.Op {
+						case interp.TokPlusEq:
+							counts["lanes_int_add"]++
+						case interp.TokMinusEq:
+							counts["lanes_int_sub"]++
+						case interp.TokAmpEq:
+							counts["lanes_int_and"]++
+						case interp.TokPipeEq:
+							counts["lanes_int_or"]++
+						case interp.TokCaretEq:
+							counts["lanes_int_xor"]++
+						case interp.TokShrEq:
+							counts["lanes_int_shr"]++
+						}
+					case isMaskTypeKind(tt.Kind):
+						switch st.Op {
+						case interp.TokAmpEq:
+							counts["mask_and"]++
+						case interp.TokPipeEq:
+							counts["mask_or"]++
+						}
+					}
+				}
 				walkE(st.Target)
 				walkE(st.Value)
 			case *interp.CallStmt:
@@ -2821,7 +2997,7 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			walkS(fn.Body)
 		}
 	}
-	t.Logf("default v0.0.7 coverage over %d programs: %v", defaultRandomCount, counts)
+	t.Logf("default v0.0.7 coverage over %d programs (%d with lanes_step, lanes stops=%v): %v", defaultRandomCount, lanesTotal, lanesStops, counts)
 	for k, n := range counts {
 		if n == 0 {
 			t.Errorf("default random programs (count=%d) never emitted %s", defaultRandomCount, k)

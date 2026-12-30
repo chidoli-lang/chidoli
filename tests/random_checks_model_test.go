@@ -764,6 +764,19 @@ func (p *checksPredictor) blockHasMutArg(b *interp.Block, name string, varID int
 }
 
 func (p *checksPredictor) checkCompoundAssign(st *interp.AssignStmt, rhsRng intRange, rhsOK bool) {
+	if tt := st.Target.GetType(); tt != nil && isIntLanesTypeKind(tt.Kind) {
+		switch st.Op {
+		case interp.TokPlusEq, interp.TokMinusEq:
+			// Rule 30.2: lanes have no range, so R0101 on lanes is never left out.
+			p.emit(st.OpPos, 101, "overflow check")
+		case interp.TokShrEq:
+			// Rule 30.2 item 4: bit width is 32 for integer lanes.
+			if !rhsOK || rhsRng.hi.Cmp(big.NewInt(32)) >= 0 {
+				p.emit(st.OpPos, 103, "shift check")
+			}
+		}
+		return
+	}
 	_, bits, signed, tyRng, ok := baseIntType(st.Target.GetType())
 	if !ok || !rhsOK {
 		return
@@ -894,6 +907,11 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 		return tyRng, isInt
 	case *interp.UnaryExpr:
 		ar, aOK := p.walkExpr(x.Operand)
+		if x.Op == interp.TokMinus && x.GetType() != nil && isIntLanesTypeKind(x.GetType().Kind) {
+			// Rule 30.2: lanes have no range, so R0101 on lanes is never left out.
+			p.emit(x.OpPos, 101, "overflow check")
+			return intRange{}, false
+		}
 		if !isInt || !aOK {
 			return tyRng, isInt
 		}
@@ -908,6 +926,19 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 	case *interp.BinaryExpr:
 		ar, aOK := p.walkExpr(x.Left)
 		br, bOK := p.walkExpr(x.Right)
+		if x.GetType() != nil && isIntLanesTypeKind(x.GetType().Kind) {
+			switch x.Op {
+			case interp.TokPlus, interp.TokMinus:
+				// Rule 30.2: lanes have no range, so R0101 on lanes is never left out.
+				p.emit(x.OpPos, 101, "overflow check")
+			case interp.TokShr:
+				// Rule 30.2 item 4: bit width is 32 for integer lanes.
+				if !bOK || br.hi.Cmp(big.NewInt(32)) >= 0 {
+					p.emit(x.OpPos, 103, "shift check")
+				}
+			}
+			return intRange{}, false
+		}
 		if !isInt || !aOK || !bOK {
 			return tyRng, isInt
 		}
@@ -1007,10 +1038,14 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 			}
 		case interp.CallWrappingShl:
 			if len(x.Args) == 2 && argOK[1] {
-				if _, aBits, _, _, ok := baseIntType(x.Args[0].GetType()); ok {
-					if argRngs[1].hi.Cmp(big.NewInt(int64(aBits))) >= 0 {
-						p.emit(x.NamePos, 103, "shift check")
-					}
+				aBits := 0
+				if _, b, _, _, ok := baseIntType(x.Args[0].GetType()); ok {
+					aBits = b
+				} else if x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
+					aBits = 32
+				}
+				if aBits > 0 && argRngs[1].hi.Cmp(big.NewInt(int64(aBits))) >= 0 {
+					p.emit(x.NamePos, 103, "shift check")
 				}
 			}
 		case interp.CallConv:
@@ -1592,6 +1627,58 @@ fn main() {
 
 fn main() {
     f(true, 1)
+}
+`,
+		},
+		{
+			name: "int_lanes_arith_and_shifts",
+			src: `fn g(n: u8, m: u32) {
+    var a: i32x4 = filled(1)
+    let b: i32x4 = filled(2)
+    var u: u32x8 = filled(3)
+    let d4: f64x4 = zeroed()
+    let d8: f64x8 = zeroed()
+    let p = a + b
+    let q = a - b
+    let r = -a
+    a += b
+    a -= b
+    u += filled(1)
+    u -= filled(1)
+    let ok1 = p >> u8(31)
+    let bad1 = p >> u8(32)
+    let ok2 = u >> (n & u8(31))
+    let bad2 = u >> n
+    a >>= u16(31)
+    a >>= (m & u32(32))
+    let ok3 = wrapping_shl(q, u32(31))
+    let bad3 = wrapping_shl(q, u32(32))
+    let ok4 = wrapping_shl(u, n & u8(31))
+    let bad4 = wrapping_shl(u, m)
+    print(ok1[0])
+    print(bad1[0])
+    print(ok2[0])
+    print(bad2[0])
+    print(ok3[0])
+    print(bad3[0])
+    print(ok4[0])
+    print(bad4[0])
+    print(r[0])
+    for i in 0..4 {
+        print(a[i])
+        print(d4[i])
+    }
+    for i in 0..8 {
+        print(u[i])
+        print(d8[i])
+    }
+    for i in 0..5 {
+        print(d4[i])
+    }
+}
+
+fn main() {
+    g(u8(1), u32(2))
 }
 `,
 		},
