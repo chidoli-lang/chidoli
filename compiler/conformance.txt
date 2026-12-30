@@ -7024,6 +7024,7 @@ v0.5.0/17/constant_cycle_with_other_errors.chi
 v0.5.0/17/constant_cycles_one_error_each.chi
 v0.5.0/17/constant_doubtful.chi
 v0.5.0/17/distinct_type_doubtful.chi
+v0.5.0/17/doubtful_const_array_len_extern_export.chi
 v0.5.0/17/doubtful_generic_fn_e4031_e4001.chi
 v0.5.0/17/doubtful_generic_struct_e3001_e4001.chi
 v0.5.0/17/doubtful_generic_type_cycle_e4033_e4001.chi
@@ -7031,6 +7032,7 @@ v0.5.0/17/doubtful_generic_union_e3001_e4001.chi
 v0.5.0/17/doubtful_names_found_at_once.chi
 v0.5.0/17/doubtful_resource_in_external_function.chi
 v0.5.0/17/doubtful_soa_column_array_e4020.chi
+v0.5.0/17/doubtful_struct_extern_export_option.chi
 v0.5.0/17/doubtful_vec_const_error_e4002.chi
 v0.5.0/17/duplicate_name_doubtful.chi
 v0.5.0/17/each_kind_of_declaration.chi
