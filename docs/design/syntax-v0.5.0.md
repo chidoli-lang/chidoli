@@ -152,7 +152,7 @@ error and has to rename it, as with `f32x4` in v0.0.7.
 - **`+` means the same everywhere.** One rule of today stays whole: only code that is marked wraps. An operation that stops writes no part of its result, and the line of the stop names no lane. What an operand did before stays done.
 - **Shifts** take an unsigned `n`, a literal is a `u32`, and both stop (R0103) if `n` is 32 or more, `wrapping_shl` too.
 - **Integer `*`, `/`, `%` and `<<` on lanes are errors.** The help for `*` names `wrapping_mul` and the loop over single numbers. Lanes exist for speed only, and the checked `*` that was tried makes a program slower on x86-64 without a word.
-- `saturating_` and `checked_` functions, `min` and `max` are not there: `select(a < b, a, b)` gives the smaller ones.
+- `saturating_` and `checked_` functions, `min`, `max` and `wrapping_neg` are not there: `select(a < b, a, b)` gives the smaller ones, and `wrapping_sub` from lanes of zero negates.
 
 ## How it is tested
 
@@ -172,7 +172,7 @@ of a library), and which is which follows from how threads may use memory, which
 | `+` stops | `+` on integer lanes is an error, and only `wrapping_add` exists | Whoever needs a sum that must be right would have to prove its bounds or look for the overflow by hand, though Clang makes the check fast |
 | `+` stops | `+` wraps | The same sign would mean two things, and one of them silently |
 | `*` is an error | `*` stops too | See above; it can be added later without changing a program |
-| `boolx4` for all | A mask for each size of element, such as `mask64x4` | More names, and a comparison of `f64` could not choose among `f32` without a conversion. Whether it is faster was not tried |
+| `boolx4` for all | A mask for each size of element, such as `mask64x4` | More names, and a comparison of `f64` could not choose among `f32` in v0.5.0, which has no conversions. Whether it is faster was not tried |
 | `load8` for all | `load8_i32` | The slice says it already |
 
 ## Not in v0.5.0
