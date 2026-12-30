@@ -36,9 +36,16 @@ var unusableModuleNames = map[string]bool{
 	"main": true,
 }
 
-// isReachableModuleFile reports whether name is "<mod>.chi" where <mod> is a
-// module name that an import can reach under 23.2 and 23.4 (not main.chi).
-func isReachableModuleFile(name string) bool {
+// versionHasExportKeyword reports whether version has `export` as a keyword
+// (2.4, introduced in v0.4.0). An empty version defaults to the current version.
+func versionHasExportKeyword(version string) bool {
+	return version != "v0.3.0"
+}
+
+// isReachableModuleFileForVersion reports whether name is "<mod>.chi" where
+// <mod> is a module name that an import can reach under 23.2 and 23.4 for
+// version (not main.chi).
+func isReachableModuleFileForVersion(version, name string) bool {
 	stem, ok := strings.CutSuffix(name, ".chi")
 	if !ok || stem == "" || len(stem) > maxIdentLimit {
 		return false
@@ -46,7 +53,17 @@ func isReachableModuleFile(name string) bool {
 	if !moduleNameRe.MatchString(stem) {
 		return false
 	}
+	if stem == "export" && versionHasExportKeyword(version) {
+		return false
+	}
 	return !unusableModuleNames[stem] && !slices.Contains(predeclaredNames, stem)
+}
+
+// isReachableModuleFile reports whether name is "<mod>.chi" where <mod> is a
+// module name that an import can reach under 23.2 and 23.4 (not main.chi) in
+// the current version.
+func isReachableModuleFile(name string) bool {
+	return isReachableModuleFileForVersion("", name)
 }
 
 // unreachedModuleExceptions lists non-main module files (relative to their
@@ -125,11 +142,12 @@ func validateMultiModuleDirWithExceptions(testDir string, exceptions map[string]
 	if err != nil {
 		return err
 	}
+	ver := versionOf(disp)
 	reached := make(map[string]bool, len(modules))
 	missingImports := make(map[string]bool)
 	for _, m := range modules {
 		reached[m.file] = true
-		for _, imp := range parseImports(m.src) {
+		for _, imp := range parseImportsForVersion(ver, m.src) {
 			if !exactFiles[imp+".chi"] {
 				missingImports[imp] = true
 			}
@@ -139,7 +157,7 @@ func validateMultiModuleDirWithExceptions(testDir string, exceptions map[string]
 		if reached[name] {
 			continue
 		}
-		if !isReachableModuleFile(name) {
+		if !isReachableModuleFileForVersion(ver, name) {
 			stem := strings.TrimSuffix(name, ".chi")
 			if missingImports[strings.ToLower(stem)] {
 				continue
@@ -168,7 +186,7 @@ func validateUnreachedModuleExceptions(exceptions map[string]bool, roots []strin
 			found = true
 			dir := filepath.Dir(full)
 			name := filepath.Base(full)
-			if !isReachableModuleFile(name) {
+			if !isReachableModuleFileForVersion(versionOf(filepath.ToSlash(full)), name) {
 				return fmt.Errorf("unreachedModuleExceptions entry %q is not a reachable module filename", rel)
 			}
 			mainPath := filepath.Join(dir, "main.chi")
@@ -284,9 +302,15 @@ func stageTestProgram(workDir, relPath string, raw []byte) (string, error) {
 }
 
 // parseImports returns the module names imported at the top of src, in order
-// (23.1). Only syntactically leading `import <ident>` declarations with valid
-// reachable module names are returned.
+// (23.1), for the current version. Only syntactically leading `import <ident>`
+// declarations with valid reachable module names are returned.
 func parseImports(src []byte) []string {
+	return parseImportsForVersion("", src)
+}
+
+// parseImportsForVersion returns the module names imported at the top of src,
+// in order (23.1, 2.4), for version.
+func parseImportsForVersion(version string, src []byte) []string {
 	var imports []string
 	i := 0
 	for {
@@ -321,7 +345,7 @@ func parseImports(src []byte) []string {
 			break
 		}
 		i = end
-		if isReachableModuleFile(name + ".chi") {
+		if isReachableModuleFileForVersion(version, name+".chi") {
 			imports = append(imports, name)
 		}
 	}
@@ -355,10 +379,11 @@ func loadProgramModules(relPath string, mainRaw []byte) ([]programModule, error)
 			exactFiles[e.Name()] = filepath.Join(dir, e.Name())
 		}
 	}
+	ver := versionOf(filepath.ToSlash(relPath))
 	modules := []programModule{mainMod}
 	seen := map[string]bool{}
 	for idx := 0; idx < len(modules); idx++ {
-		for _, imp := range parseImports(modules[idx].src) {
+		for _, imp := range parseImportsForVersion(ver, modules[idx].src) {
 			if seen[imp] {
 				continue
 			}
@@ -1683,5 +1708,45 @@ func TestUnusableModuleNameMain(t *testing.T) {
 	}
 	if len(mods) != 1 || mods[0].name != "" {
 		t.Fatalf("loadProgramModules(import main) = %+v, want only main module", mods)
+	}
+}
+
+func TestUnusableModuleNameExport(t *testing.T) {
+	t.Parallel()
+	if isReachableModuleFile("export.chi") {
+		t.Fatal(`isReachableModuleFile("export.chi") = true, want false (2.4, 23.4)`)
+	}
+	if isReachableModuleFileForVersion("v0.4.0", "export.chi") {
+		t.Fatal(`isReachableModuleFileForVersion("v0.4.0", "export.chi") = true, want false (2.4, 23.4)`)
+	}
+	if !isReachableModuleFileForVersion("v0.3.0", "export.chi") {
+		t.Fatal(`isReachableModuleFileForVersion("v0.3.0", "export.chi") = false, want true`)
+	}
+
+	src := "import export\n\nfn main() {}\n"
+	if imps := parseImports([]byte(src)); len(imps) != 0 {
+		t.Fatalf("parseImports(import export) = %v, want empty", imps)
+	}
+	if imps := parseImportsForVersion("v0.4.0", []byte(src)); len(imps) != 0 {
+		t.Fatalf("parseImportsForVersion(v0.4.0, import export) = %v, want empty", imps)
+	}
+	if imps := parseImportsForVersion("v0.3.0", []byte(src)); len(imps) != 1 || imps[0] != "export" {
+		t.Fatalf("parseImportsForVersion(v0.3.0, import export) = %v, want [export]", imps)
+	}
+
+	v040Root := filepath.Join(t.TempDir(), "v0.4.0")
+	writeFiles(t, v040Root, map[string]string{
+		"23/bad_export/main.chi":   src,
+		"23/bad_export/export.chi": "pub fn f() {}\n",
+	})
+	checkErrSubstr(t, validateMultiModuleDir(filepath.Join(v040Root, "23/bad_export")), "cannot be reached by any import")
+
+	v030Root := filepath.Join(t.TempDir(), "v0.3.0")
+	writeFiles(t, v030Root, map[string]string{
+		"23/ok_export/main.chi":   src,
+		"23/ok_export/export.chi": "pub fn f() {}\n",
+	})
+	if err := validateMultiModuleDir(filepath.Join(v030Root, "23/ok_export")); err != nil {
+		t.Fatalf("validateMultiModuleDir(v0.3.0 ok_export) unexpected error: %v", err)
 	}
 }
