@@ -726,6 +726,79 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	checkErrSubstr(t, err, "AddressSanitizer report")
 	checkErrSubstr(t, err, "stack-buffer-overflow")
 	checkErrSubstr(t, err, "READ of size 4")
+
+	// Rule 14.7: R0401 stops — both uncaught (expect: stop R0401) and caught
+	// (caught: stop R0401 in a run or stop test) — are excluded under
+	// CHIDOLI_SANITIZE=address, and nowhere else.
+	parseHdr := func(src string) testHeader {
+		hdr, issues := parseTestHeader([]byte(src))
+		if len(issues) != 0 {
+			t.Fatalf("parseTestHeader(%q): %v", src, issues)
+		}
+		return hdr
+	}
+	r0401FinalHdr := parseHdr("// rule: 11.3, 14.7\n// expect: stop R0401 line 5 column 5\nfn main() {}\n")
+	r0401CaughtRunHdr := parseHdr("// rule: 34.6, 14.7\n// expect: run\n// caught: stop R0101 line 4 column 5\n// caught: stop R0401 line 5 column 5\nfn main() {}\n")
+	r0401CaughtStopHdr := parseHdr("// rule: 34.6, 14.7\n// expect: stop R0201 line 9 column 5\n// caught: stop R0401 line 5 column 5\nfn main() {}\n")
+	otherCaughtHdr := parseHdr("// rule: 34.6, 14.7\n// expect: run\n// caught: stop R0101 line 4 column 5\nfn main() {}\n")
+
+	for _, tc := range []struct {
+		name string
+		hdr  testHeader
+		want bool
+	}{
+		{"plain_run", runHdr, false},
+		{"other_final_stop", stopHdr, false},
+		{"other_caught_stop", otherCaughtHdr, false},
+		{"compile_error", ceHdr, false},
+		{"final_r0401_stop", r0401FinalHdr, true},
+		{"caught_r0401_in_run", r0401CaughtRunHdr, true},
+		{"caught_r0401_in_stop", r0401CaughtStopHdr, true},
+	} {
+		if got := skipUnderASan(sanitizeAddress, tc.hdr); got != tc.want {
+			t.Fatalf("skipUnderASan(sanitizeAddress, %s) = %v, want %v", tc.name, got, tc.want)
+		}
+		for _, mode := range []sanitizeMode{sanitizeNone, sanitizeUBSan} {
+			if skipUnderASan(mode, tc.hdr) {
+				t.Fatalf("skipUnderASan(%v, %s) = true, want false", mode, tc.name)
+			}
+		}
+	}
+
+	// Verify all five tests in tests/v0.5.0/34 that catch R0401 are excluded.
+	allTests, err := discoverTests("v0.5.0")
+	if err != nil {
+		t.Fatalf("discoverTests: %v", err)
+	}
+	caughtR0401In34 := 0
+	for _, relPath := range allTests {
+		if !strings.HasPrefix(relPath, "v0.5.0/34/") {
+			continue
+		}
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Fatalf("reading %s: %v", relPath, err)
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) != 0 {
+			t.Fatalf("%s: %v", relPath, issues)
+		}
+		hasCaughtR0401 := false
+		for _, c := range hdr.caught {
+			if c.code == "R0401" {
+				hasCaughtR0401 = true
+			}
+		}
+		if hasCaughtR0401 {
+			caughtR0401In34++
+			if !skipUnderASan(sanitizeAddress, hdr) {
+				t.Fatalf("%s catches R0401 but skipUnderASan returned false", relPath)
+			}
+		}
+	}
+	if caughtR0401In34 < 5 {
+		t.Fatalf("found %d tests in v0.5.0/34 catching R0401, want at least 5", caughtR0401In34)
+	}
 }
 
 func TestRunnerBuildStderr(t *testing.T) {
@@ -2160,4 +2233,69 @@ func TestCaughtStops(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestLanesStopMessagesForbidLaneNumber checks rule 28.2 (with D23 wording
+// freedom): stop messages in sections 28 and 36 must not say which lane
+// stopped, for both final stops and caught stops, while filenames naming a
+// lane (such as add_high_lane0_i32x4_r0101.chi) and free wording that names no
+// lane pass.
+func TestLanesStopMessagesForbidLaneNumber(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+
+	stopSrc := []byte("// rule: 28.2\n// expect: stop R0101 line 6 column 29\nfn main() {}\n")
+	stopHdr, issues := parseTestHeader(stopSrc)
+	if len(issues) != 0 {
+		t.Fatalf("parseTestHeader(stop): %v", issues)
+	}
+	caughtSrc := []byte("// rule: 36.1\n// expect: run\n// caught: stop R0101 line 20 column 7\nfn main() {}\n")
+	caughtHdr, issues := parseTestHeader(caughtSrc)
+	if len(issues) != 0 {
+		t.Fatalf("parseTestHeader(caught): %v", issues)
+	}
+
+	const file = "add_high_lane0_i32x4_r0101.chi"
+	line := func(code, msg string) string { return fmt.Sprintf("stop[%s] %s:6:29: %s\n", code, file, msg) }
+	for _, good := range []string{
+		line("R0101", "integer overflow"),
+		line("R0101", "signed addition overflow in lanes"),
+		line("R0101", "lane overflow"),
+		line("R0103", "shift amount out of range (must be < 32)"),
+		line("R0201", "index out of bounds: 8 >= 4"),
+		line("R0201", "lane index 8 out of bounds"),
+	} {
+		checkErrSubstr(t, checkLanesStopMessages(good), "")
+	}
+	for _, msg := range []string{
+		"integer overflow in lane 0",
+		"overflow at lane 7",
+		"lane #3 overflowed",
+		"lane[2]: integer overflow",
+		"lane index 5 out of range",
+		"lane number 1 overflow",
+		"overflow in first lane",
+		"overflow in 2nd lane",
+		"overflow in eighth lane",
+	} {
+		checkErrSubstr(t, checkLanesStopMessages(line("R0101", msg)), "forbidden by rule 28.2")
+		checkErrSubstr(t, checkLanesStopMessages(line("R0103", msg)), "forbidden by rule 28.2")
+	}
+
+	// The runner makes the check for each implementation, for a final and for a caught stop.
+	for _, kind := range []implKind{implCompiler, implInterp} {
+		for _, tc := range []struct{ msg, want string }{
+			{"integer overflow", ""},
+			{"integer overflow in lane 0", "forbidden by rule 28.2"},
+		} {
+			final := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "101", "", line("R0101", tc.msg))}
+			checkErrSubstr(t, final.runTest(t.TempDir(), "v0.5.0/28/"+file, stopSrc, stopHdr), tc.want)
+			caught := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", "stop[R0101] a.chi:20:7: "+tc.msg+"\n")}
+			checkErrSubstr(t, caught.runTest(t.TempDir(), "v0.5.0/36/a.chi", caughtSrc, caughtHdr), tc.want)
+		}
+	}
+
+	// Non-lanes sections (e.g. 06/) are unaffected.
+	rOther := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("0", "", "101", "", "stop[R0101] sample.chi:6:29: lane 0\n")}
+	checkErrSubstr(t, rOther.runTest(t.TempDir(), "v0.5.0/06/sample.chi", stopSrc, stopHdr), "")
 }

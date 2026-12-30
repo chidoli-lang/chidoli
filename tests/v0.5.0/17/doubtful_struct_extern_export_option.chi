@@ -1,0 +1,31 @@
+// rule: 17.2, 27.1, 35.2, 13.3
+// expect: compile-error E4020 line 4 column 8
+struct P {
+    a: Arena
+}
+
+export "c_start"
+
+extern "ext_ref_p" fn ext_ref_p(x: ref P)
+
+extern "ext_ref_opt" fn ext_ref_opt(x: ref Option[P])
+
+extern "ext_mut_opt" fn ext_mut_opt(x: mut Option[P])
+
+extern "ext_val_opt" fn ext_val_opt(x: Option[P])
+
+extern "ext_res_opt" fn ext_res_opt() -> Option[P]
+
+export "exp_ref_p" fn exp_ref_p(x: ref P) {}
+
+export "exp_ref_opt" fn exp_ref_opt(x: ref Option[P]) {}
+
+export "exp_mut_opt" fn exp_mut_opt(x: mut Option[P]) {}
+
+export "exp_val_opt" fn exp_val_opt(x: Option[P]) {}
+
+export "exp_res_opt" fn exp_res_opt() -> Option[P] {
+    return None
+}
+
+fn main() {}
