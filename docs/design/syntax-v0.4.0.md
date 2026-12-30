@@ -2,8 +2,7 @@
 
 A C program that exists can call functions of Chidoli, go on after a stop in one, and keep a world of Chidoli from one
 call to the next (#1162, #1166). This page brings the forms, as confirmed in
-[#1184](https://github.com/tkakkie/chidoli/pull/1184). Error codes, exact numbers and sizes belong to the specification. The
-other parts of v0.4.0 get proposals of their own.
+[#1184](https://github.com/tkakkie/chidoli/pull/1184). Error codes, exact numbers and sizes belong to the specification.
 
 ## What the trial showed
 
