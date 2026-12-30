@@ -25,7 +25,7 @@ import (
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (sampleVersion; now Appendix L) and
+// target moves with each version (sampleVersion; now Appendix N) and
 // earlier samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
@@ -101,8 +101,9 @@ func buildWorkloads() []*workload {
 		timed(appH, "3: Build Appendices H and I", 0),
 		timed(appHToJ, "3: Build Appendices H to J", 0),
 		timed(mk("Appendix K", "book.chi", "", true, gen.AppendixK()), "3: Build Appendix K", 0),
+		timed(appL, "3: Build Appendix L", 0),
 		// The 300 ms sample target (D26, 3) moves with each version.
-		timed(appL, "3: Build Appendix L", target3Sample),
+		timed(mk("Appendix N", "picture.chi", "", true, gen.AppendixN()), "3: Build Appendix N", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),

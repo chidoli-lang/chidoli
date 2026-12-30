@@ -36,6 +36,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 	}
 
 	appK := gen.AppendixK()
+	appN := gen.AppendixN()
 	p1k := gen.Program(1000)
 	p10k := gen.Program(10000)
 	late10k := gen.LateError(10000)
@@ -58,7 +59,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		return measureBuildFile(bin, tmpDir, "p10k.chi", p10k, 1, 0, "")
 	})
 
-	// 4: C expansion ratio on Appendix K, Appendix L, 1,000 and 10,000 lines.
+	// 4: C expansion ratio on Appendix K, Appendix L, Appendix N, 1,000 and 10,000 lines.
 	baseC, err := emitCSize(bin, tmpDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "", false)
 	if err != nil {
 		t.Fatalf("4 baseline: %v", err)
@@ -71,6 +72,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 	}{
 		{"4 C ratio Appendix K", tmpDir, []gen.File{{Name: "cappk.chi", Src: appK}}, false},
 		{"4 C ratio Appendix L", filepath.Join(tmpDir, "cappl"), gen.AppendixL(), true},
+		{"4 C ratio Appendix N", tmpDir, []gen.File{{Name: "cappn.chi", Src: appN}}, false},
 		{"4 C ratio 1k", tmpDir, []gen.File{{Name: "c1k.chi", Src: p1k}}, false},
 		{"4 C ratio 10k", tmpDir, []gen.File{{Name: "c10k.chi", Src: p10k}}, false},
 	} {

@@ -29,6 +29,7 @@ source or section 30 changes, compare the two again:
 | `attempts` | room of the attempt (R0503); zero checks of remainders by lengths; bounds; generations, capacities (R0506, R0504); handle tests; overflow of `+=`, `-=` | `k * 7`, `i64(r) + ...`, `k * 3`, `1 + ...`, `20 + ...` (1); `i64(r)`, `u32(k * 3)` (5); `r >> u32(k * 3)` (4) |
 | `calls` | 35.7 entry checks (lock-free atomic flag, started, null/alignment, lengths, world head, overlap); `_setjmp` stop handler (35.10); overflow of `world.tick += 1`; bounds of `src[i]` and `dst[i]` in `calls_mix`; handle tests in `get`/`set` | bounds of `world.handles[i0]` and `world.handles[i1]` (6) |
 | `calls_rare` | 35.6–35.8 entry checks (lock-free atomic flag, started, null/alignment, lengths, UTF-8 validation of `str`, world head, overlaps); `_setjmp` stop handler and `write` of the stop line to standard error; bounds of `a[i]` and `b[i]` in `wide_mix` and `values[idx]` in `trip_world`; pool allocation checks in `open_world` | bounds of `text[i]` in `text_hash` (7) |
+| `picture` | bounds of every `load8`, `store8`, and scalar access in `paste8` and `shade8`, of `load8` in `light8` and `checksum8`, of `load4` in `mean4` and `spread4`, and of scalar accesses in `main`; overflow of `u32x8` and scalar `u32` sums in `light8`, and of row/offset arithmetic in `paste8` and `shade8` | bounds of `sums[k]` and `mixed[k]` (6); bounds of `picture[i]` and `xs[i]` in scalar rests over `full * N..len` (7); `b * 8` in `paste8`, `shade8`, `light8` and `checksum8`, `b * 4` in `mean4` and `spread4`, `full * 8` and `full * 4`, and the sums for `x`, `y`, `p` and `idx` in `main` (1); `% x_span`, `% y_span` and `% pixels` (2, 3); constant shift `>> 1` (4) |
 
 ## Differences between Chidoli and C baselines
 
@@ -41,7 +42,7 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes` and `attempts`; in
+  `particles_lanes`, `sprites`, `maps`, `saves`, `bytes`, `attempts` and `picture`; in
   `calls` and `calls_rare`, Chidoli begins its stack and arena counters anew in each call (35.6, 35.10) and the
   checked C does not, while the remaining workloads call no user function when
   timed, and built-in helpers like `pool_get` check no budget. No C helper is

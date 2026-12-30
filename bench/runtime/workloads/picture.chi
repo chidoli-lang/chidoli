@@ -1,0 +1,218 @@
+let count: i64 = 1025
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+let row_width: i64 = 259
+let sprite_w: i64 = 19
+let sprite_h: i64 = 16
+let blank: u32 = 0
+let low_bits: u32 = 0x7f7f7f7f
+
+let paste_reps: i64 = 2400
+let shade_reps: i64 = 5
+let light_reps: i64 = 4
+let check_reps: i64 = 3
+let stats_reps: i64 = 1
+
+@noalloc
+fn draw_ring(sprite: mut []u32, color: u32) {
+    for i in 0..sprite.len {
+        let x = i % sprite_w * 2 - (sprite_w - 1)
+        let y = i / sprite_w * 2 - (sprite_h - 1)
+        let far = x * x + y * y
+        sprite[i] = select(far > 50 and far < 220, color, blank)
+    }
+}
+
+@noalloc
+fn paste8(picture: mut []u32, sprite: ref []u32, rows: i64, x: i64, y: i64) {
+    let none: u32x8 = filled(blank)
+    let full = sprite_w / 8
+    let rest = full * 8
+    for row in 0..rows {
+        let to = (y + row) * row_width + x
+        let from = row * sprite_w
+        for b in 0..full {
+            let off = b * 8
+            let under = load8(picture, to + off)
+            let over = load8(sprite, from + off)
+            store8(mut picture, to + off, select(over == none, under, over))
+        }
+        for i in rest..sprite_w {
+            let over = sprite[from + i]
+            if over != blank {
+                picture[to + i] = over
+            }
+        }
+    }
+}
+
+@noalloc
+fn shade8(picture: mut []u32, top: i64, height: i64) {
+    let mask: u32x8 = filled(low_bits)
+    let full = row_width / 8
+    let rest = full * 8
+    for row in top..height {
+        let base = row * row_width
+        for b in 0..full {
+            let off = base + b * 8
+            let v = load8(picture, off)
+            store8(mut picture, off, v >> 1 & mask)
+        }
+        for i in rest..row_width {
+            picture[base + i] = picture[base + i] >> 1 & low_bits
+        }
+    }
+}
+
+@noalloc
+fn light8(picture: ref []u32) -> u32 {
+    let byte: u32x8 = filled(255)
+    var sums: u32x8 = zeroed()
+    let full = picture.len / 8
+    for b in 0..full {
+        sums += load8(picture, b * 8) & byte
+    }
+    var sum: u32 = 0
+    for k in 0..8 {
+        sum += sums[k]
+    }
+    for i in full * 8..picture.len {
+        sum += picture[i] & 255
+    }
+    return sum
+}
+
+@noalloc
+fn checksum8(picture: ref []u32) -> u32 {
+    let factor: u32x8 = filled(16777619)
+    var mixed: u32x8 = filled(2166136261)
+    let full = picture.len / 8
+    for b in 0..full {
+        mixed = wrapping_mul(mixed ^ load8(picture, b * 8), factor)
+    }
+    var sum: u32 = 0
+    for k in 0..8 {
+        sum = wrapping_mul(sum ^ mixed[k], 16777619)
+    }
+    for i in full * 8..picture.len {
+        sum = wrapping_mul(sum ^ picture[i], 16777619)
+    }
+    return sum
+}
+
+@noalloc
+fn mean4(xs: ref []f64) -> f64 {
+    var sums: f64x4 = zeroed()
+    let full = xs.len / 4
+    for b in 0..full {
+        sums += load4(xs, b * 4)
+    }
+    var sum = sums[0] + sums[1] + sums[2] + sums[3]
+    for i in full * 4..xs.len {
+        sum += xs[i]
+    }
+    return sum / f64(xs.len)
+}
+
+@noalloc
+fn spread4(xs: ref []f64, middle: f64) -> f64 {
+    let middles: f64x4 = filled(middle)
+    var sums: f64x4 = zeroed()
+    let full = xs.len / 4
+    for b in 0..full {
+        let d = load4(xs, b * 4) - middles
+        sums += d * d
+    }
+    var sum = sums[0] + sums[1] + sums[2] + sums[3]
+    for i in full * 4..xs.len {
+        let d = xs[i] - middle
+        sum += d * d
+    }
+    return sum / f64(xs.len)
+}
+
+@noalloc
+fn mix_u64(h: u64, v: u64) -> u64 {
+    return wrapping_mul(h ^ v, 1099511628211)
+}
+
+fn main() {
+    let height = count
+    let pixels = height * row_width
+    let rows = select(height < sprite_h, height, sprite_h)
+    let x_span = row_width - sprite_w + 1
+    let y_span = height - rows + 1
+    let top = height / 4
+    let cap_bytes = pixels * 12 + sprite_w * sprite_h * 4 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var final_hash: u64 = 14695981039346656037
+    arena mem(cap_bytes) {
+        var sprite: []u32 = alloc_zeroed(mut mem, sprite_w * sprite_h)
+        var picture: []u32 = alloc_zeroed(mut mem, pixels)
+        var xs: []f64 = alloc_zeroed(mut mem, pixels)
+        var fbytes: List[u8] = alloc_list(mut mem, 32)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        draw_ring(mut sprite, u32(0x60a0e0 + bias * 17))
+        for i in 0..pixels {
+            let r = u32((i * 7 + bias * 3) % 256)
+            let g = u32((i * 13 + 31 + bias * 5) % 256)
+            let b = u32((i * 19 + 67 + bias * 7) % 256)
+            picture[i] = r << 16 | g << 8 | b
+            xs[i] = f64(b)
+        }
+
+        var total_light: u64 = 0
+        var total_check: u64 = 0
+        var total_mean: f64 = 0.0
+        var total_spread: f64 = 0.0
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            for n in 0..paste_reps {
+                let x = (frame * 13 + n * 37 + bias * 5) % x_span
+                let y = (frame * 7 + n * 19 + bias * 3) % y_span
+                paste8(mut picture, sprite, rows, x, y)
+            }
+            for n in 0..shade_reps {
+                shade8(mut picture, top, height)
+            }
+            for n in 0..light_reps {
+                let p = (frame * 29 + n * 41 + bias) % pixels
+                picture[p] ^= 1
+                total_light = wrapping_add(total_light, u64(light8(picture)))
+            }
+            for n in 0..check_reps {
+                let p = (frame * 31 + n * 43 + bias) % pixels
+                picture[p] ^= 1
+                total_check = mix_u64(total_check, u64(checksum8(picture)))
+            }
+            let idx = (frame * 17 + bias) % pixels
+            xs[idx] = f64(picture[idx] & 255)
+            for n in 0..stats_reps {
+                let middle = mean4(xs)
+                let sp = spread4(xs, middle)
+                total_mean += middle
+                total_spread += sp
+            }
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        final_hash = mix_u64(final_hash, total_light)
+        final_hash = mix_u64(final_hash, total_check)
+        final_hash = mix_u64(final_hash, u64(light8(picture)))
+        final_hash = mix_u64(final_hash, u64(checksum8(picture)))
+        append_bytes(mut fbytes, total_mean)
+        append_bytes(mut fbytes, total_spread)
+        for i in 0..fbytes.len {
+            final_hash = mix_u64(final_hash, u64(fbytes[i]))
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(final_hash)
+}
