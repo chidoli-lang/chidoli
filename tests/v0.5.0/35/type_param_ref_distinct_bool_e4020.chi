@@ -1,0 +1,9 @@
+// rule: 35.2, 27.1, 35.11
+// expect: compile-error E4020 line 7 column 26
+type Flag = distinct bool
+
+export "a_start"
+
+export "a_f" fn f(x: ref Flag) {}
+
+fn main() {}

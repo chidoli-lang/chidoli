@@ -1,0 +1,7 @@
+// rule: 35.2, 35.11
+// expect: compile-error E4020 line 5 column 22
+export "a_start"
+
+export "a_f" fn f(x: Vec2) {}
+
+fn main() {}

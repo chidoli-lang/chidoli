@@ -307,12 +307,12 @@ var helpDueEntries = map[string]bool{
 	"27/extern_mut_struct_bool_e4020.chi": true,
 	// E4020: struct without a mode in an external function (27.7; Vec2 is a predeclared struct, 22.2)
 	"27/extern_param_vec2_e4020.chi": true,
-	// E4020: a slice or an array by column in an external function (27.7, new in v0.4.0)
-	"v0.4.0/27/extern_mut_soa_slice_e4020.chi":    true,
-	"v0.4.0/27/extern_param_soa_array_e4020.chi":  true,
-	"v0.4.0/27/extern_ref_soa_array_e4020.chi":    true,
-	"v0.4.0/27/extern_ref_soa_slice_e4020.chi":    true,
-	"v0.4.0/27/extern_result_soa_array_e4020.chi": true,
+	// E4020: a slice or an array by column in an external function (27.7)
+	"27/extern_mut_soa_slice_e4020.chi":    true,
+	"27/extern_param_soa_array_e4020.chi":  true,
+	"27/extern_ref_soa_array_e4020.chi":    true,
+	"27/extern_ref_soa_slice_e4020.chi":    true,
+	"27/extern_result_soa_array_e4020.chi": true,
 	// E4001: print for a value whose type is a type parameter (24.10)
 	"24/body_print_e4001.chi": true,
 	// E4020: zeroed() for a value type with a type parameter (24.10)
@@ -757,24 +757,19 @@ var helpNotDueEntries = map[string]bool{
 	"27/extern_move_i64_e4020.chi":                    true,
 	"27/extern_move_result_resource_e4020.chi":        true,
 	"27/extern_mut_generic_struct_e4020.chi":          true,
-	"27/extern_mut_soa_slice_e4020.chi":               true,
 	"27/extern_mut_str_e4020.chi":                     true,
 	"27/extern_mut_zero_array_e4020.chi":              true,
 	"27/extern_param_handle_e4020.chi":                true,
-	"27/extern_param_soa_array_e4020.chi":             true,
 	"27/extern_ref_generic_struct_e4020.chi":          true,
 	"27/extern_ref_handle_e4020.chi":                  true,
 	"27/extern_ref_option_e4020.chi":                  true,
 	"27/extern_ref_option_resource_e4020.chi":         true,
-	"27/extern_ref_soa_array_e4020.chi":               true,
-	"27/extern_ref_soa_slice_e4020.chi":               true,
 	"27/extern_ref_struct_non_c_e4020.chi":            true,
 	"27/extern_ref_struct_soa_e4020.chi":              true,
 	"27/extern_ref_union_e4020.chi":                   true,
 	"27/extern_ref_zero_array_e4020.chi":              true,
 	"27/extern_result_handle_e4020.chi":               true,
 	"27/extern_result_result_resource_e4020.chi":      true,
-	"27/extern_result_soa_array_e4020.chi":            true,
 	"27/extern_result_struct_e4020.chi":               true,
 	"27/extern_result_vec2_e4020.chi":                 true,
 	"27/extern_move_option_resource_e4020.chi":        true,
@@ -883,7 +878,10 @@ var helpNotDueEntries = map[string]bool{
 	"28/load4_for_x8_e4001.chi":                   true,
 	"28/load4_from_lanes_e4001.chi":               true,
 	"28/load4_i32_array_e4001.chi":                true,
+	"28/load4_i64_array_e4001.chi":                true,
+	"28/load4_i64_column_e4001.chi":               true,
 	"28/load4_non_slice_e4001.chi":                true,
+	"28/load4_u8_array_e4001.chi":                 true,
 	"28/load4_vec4_array_e4001.chi":               true,
 	"28/mask_add_assign_boolx8_e4002.chi":         true,
 	"28/mask_add_assign_e4002.chi":                true,
@@ -957,6 +955,7 @@ var helpNotDueEntries = map[string]bool{
 	"28/store4_array_literal_e5008.chi":           true,
 	"28/store4_bool_index_e4001.chi":              true,
 	"28/store4_f64_array_e4001.chi":               true,
+	"28/store4_i64_array_e4001.chi":               true,
 	"28/store4_into_lanes_e4001.chi":              true,
 	"28/store4_scalar_value_e4001.chi":            true,
 	"28/store8_wrong_width_e4001.chi":             true,
@@ -1682,16 +1681,16 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		src  string
 		want expectedError
 	}{
-		{"new_saves_elem_e4020", "v0.3.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
-		{"new_loop_restore_e5011", "v0.3.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
-		{"new_append_str_e4001", "v0.3.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_append_slice_e4001", "v0.3.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_append_list_e4001", "v0.3.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_read_no_expected_e4009", "v0.3.0/33/new_read_no_expected_e4009.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x = read_bytes(data, mut at)\n}\n", expectedError{code: "E4009", line: 2, column: 13}},
-		{"new_read_handle_e4020", "v0.3.0/33/new_read_handle_e4020.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x: Option[Handle[Enemy]] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 36}},
-		{"new_read_type_param_e4020", "v0.3.0/33/new_read_type_param_e4020.chi", "fn f[T](data: ref []u8, at: mut i64) {\n    let x: Option[T] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 24}},
-		{"new_append_handle_e4020", "v0.3.0/33/new_append_handle_e4020.chi", "fn f(out: mut List[u8], h: Handle[Enemy]) {\n    append_bytes(mut out, h)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
-		{"new_append_type_param_e4020", "v0.3.0/33/new_append_type_param_e4020.chi", "fn f[T](out: mut List[u8], v: ref T) {\n    append_bytes(mut out, v)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+		{"new_saves_elem_e4020", "v0.4.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
+		{"new_loop_restore_e5011", "v0.4.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
+		{"new_append_str_e4001", "v0.4.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_slice_e4001", "v0.4.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_list_e4001", "v0.4.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_read_no_expected_e4009", "v0.4.0/33/new_read_no_expected_e4009.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x = read_bytes(data, mut at)\n}\n", expectedError{code: "E4009", line: 2, column: 13}},
+		{"new_read_handle_e4020", "v0.4.0/33/new_read_handle_e4020.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x: Option[Handle[Enemy]] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 36}},
+		{"new_read_type_param_e4020", "v0.4.0/33/new_read_type_param_e4020.chi", "fn f[T](data: ref []u8, at: mut i64) {\n    let x: Option[T] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 24}},
+		{"new_append_handle_e4020", "v0.4.0/33/new_append_handle_e4020.chi", "fn f(out: mut List[u8], h: Handle[Enemy]) {\n    append_bytes(mut out, h)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+		{"new_append_type_param_e4020", "v0.4.0/33/new_append_type_param_e4020.chi", "fn f[T](out: mut List[u8], v: ref T) {\n    append_bytes(mut out, v)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1705,43 +1704,43 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		t.Parallel()
 		const (
 			rel  = "27/fake_soa_e4020.chi"
-			v030 = "v0.3.0/" + rel
 			v040 = "v0.4.0/" + rel
+			v050 = "v0.5.0/" + rel
 		)
 		src := []byte("extern \"c_f\" fn f(a: ref soa []P)\n")
 		e := expectedError{code: "E4020", line: 1, column: 26}
 
-		due := map[string]bool{v040: true}
+		due := map[string]bool{v050: true}
 		notDue := map[string]bool{rel: true}
-		if got := classifyHelpWithMaps(v040, src, e, false, due, notDue); got != helpDue {
+		if got := classifyHelpWithMaps(v050, src, e, false, due, notDue); got != helpDue {
 			t.Fatalf("versioned due over unversioned notDue = %v, want helpDue", got)
 		}
-		if got := classifyHelpWithMaps(v030, src, e, false, due, notDue); got != helpNotDue {
+		if got := classifyHelpWithMaps(v040, src, e, false, due, notDue); got != helpNotDue {
 			t.Fatalf("unversioned notDue fallback = %v, want helpNotDue", got)
 		}
 
 		dueRev := map[string]bool{rel: true}
-		notDueRev := map[string]bool{v040: true}
-		if got := classifyHelpWithMaps(v040, src, e, false, dueRev, notDueRev); got != helpNotDue {
+		notDueRev := map[string]bool{v050: true}
+		if got := classifyHelpWithMaps(v050, src, e, false, dueRev, notDueRev); got != helpNotDue {
 			t.Fatalf("versioned notDue over unversioned due = %v, want helpNotDue", got)
 		}
-		if got := classifyHelpWithMaps(v030, src, e, false, dueRev, notDueRev); got != helpDue {
+		if got := classifyHelpWithMaps(v040, src, e, false, dueRev, notDueRev); got != helpDue {
 			t.Fatalf("unversioned due fallback = %v, want helpDue", got)
 		}
 
-		duePlaced := map[string]bool{helpDiagKey(v040, e): true}
+		duePlaced := map[string]bool{helpDiagKey(v050, e): true}
 		notDuePlaced := map[string]bool{helpDiagKey(rel, e): true}
-		if got := classifyHelpWithMaps(v040, src, e, true, duePlaced, notDuePlaced); got != helpDue {
+		if got := classifyHelpWithMaps(v050, src, e, true, duePlaced, notDuePlaced); got != helpDue {
 			t.Fatalf("versioned placed due over unversioned placed notDue = %v, want helpDue", got)
 		}
-		if got := classifyHelpWithMaps(v030, src, e, true, duePlaced, notDuePlaced); got != helpNotDue {
+		if got := classifyHelpWithMaps(v040, src, e, true, duePlaced, notDuePlaced); got != helpNotDue {
 			t.Fatalf("unversioned placed notDue fallback = %v, want helpNotDue", got)
 		}
 	})
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.3.0/17/fake_multi.chi"
+		const p = "v0.4.0/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1763,7 +1762,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.3.0/23/fake_mod/main.chi"
+		const p = "v0.4.0/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}
@@ -2020,7 +2019,7 @@ type helpContentCase struct {
 	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
-	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.4.0/...") when the help is new in that version; mutually exclusive with src
+	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.5.0/...") when the help is new in that version; mutually exclusive with src
 	src      string             // inline program when no corpus file exists for the row
 	contains []string           // definite tokens required in the help: text
 	absent   []string           // tokens that must not appear in the help: text
@@ -2155,7 +2154,7 @@ var helpContentCases = []helpContentCase{
 	{"26.8", "move_ref_param_e6005", "E6005", "26/move_ref_param_e6005.chi", "", []string{"ref", "mut", "move"}, nil, nil, nil},
 
 	// Rule 27.7
-	{"27.7", "extern_soa_slice_e4020", "E4020", "v0.4.0/27/extern_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
+	{"27.7", "extern_soa_slice_e4020", "E4020", "27/extern_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
 	{"27.7", "export_soa_slice_e4020", "E4020", "35/type_param_mut_soa_slice_e4020.chi", "", []string{"column", "ref", "mut"}, nil, nil, nil},
 	{"27.7", "extern_result_resource_e4020", "E4020", "27/extern_result_resource_e4020.chi", "", []string{"Option[", "None"}, nil, nil, nil},
 	{"27.7", "extern_ref_list_e4020", "E4020", "27/extern_ref_list_e4020.chi", "", []string{"ref", "mut", "[]"}, nil, nil, nil},

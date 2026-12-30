@@ -112,9 +112,9 @@ fn main() {
 `
 	rawHash := fmt.Sprintf("%x", sha256.Sum256([]byte(src)))
 	progHash := fmt.Sprintf("%x", sha256.Sum256([]byte(rawHash+"\n")))
-	head := fmt.Sprintf("chidoli-record v0.4.0\nprogram %s\n", progHash)
-	oldHead := fmt.Sprintf("chidoli-record v0.3.0\nprogram %s\n", progHash)
-	v1Head := fmt.Sprintf("chidoli-record v0.2.0\nprogram %s\n", progHash)
+	head := fmt.Sprintf("chidoli-record v0.5.0\nprogram %s\n", progHash)
+	oldHead := fmt.Sprintf("chidoli-record v0.4.0\nprogram %s\n", progHash)
+	v1Head := fmt.Sprintf("chidoli-record v0.3.0\nprogram %s\n", progHash)
 	nextHead := fmt.Sprintf("chidoli-record v0.4.1\nprogram %s\n", progHash)
 	t.Chdir(t.TempDir())
 	for name, data := range map[string]string{
@@ -217,9 +217,9 @@ fn main() {
 		{"a.chi --replay next.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
-		{"a.chi --replay old.rec --record-version v0.3.0", 2, "", usage},
-		{"--record-version v0.3.0 a.chi --replay old.rec", 2, "", usage},
-		{"a.chi --record-version v0.3.0", 2, "", usage},
+		{"a.chi --replay old.rec --record-version v0.4.0", 2, "", usage},
+		{"--record-version v0.4.0 a.chi --replay old.rec", 2, "", usage},
+		{"a.chi --record-version v0.4.0", 2, "", usage},
 	}
 	if os.Getuid() != 0 {
 		cases = append(cases, struct {
@@ -271,7 +271,7 @@ fn main() {
 }
 `
 	rawHash := fmt.Sprintf("%x", sha256.Sum256([]byte(src)))
-	rec := fmt.Sprintf("chidoli-record v0.4.0\nprogram %x\ncall abs -3 = 3\n", sha256.Sum256([]byte(rawHash+"\n")))
+	rec := fmt.Sprintf("chidoli-record v0.5.0\nprogram %x\ncall abs -3 = 3\n", sha256.Sum256([]byte(rawHash+"\n")))
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("a.chi", []byte(src), 0o644); err != nil {
 		t.Fatal(err)

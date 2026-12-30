@@ -1,0 +1,9 @@
+// rule: 35.1, 4.8
+// expect: compile-error E3007 line 7 column 8
+export "a_start"
+
+export "a_f" fn f() {}
+
+export "a_f" fn g() {}
+
+fn main() {}

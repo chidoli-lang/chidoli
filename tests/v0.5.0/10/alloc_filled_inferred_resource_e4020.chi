@@ -1,0 +1,12 @@
+// rule: 10.2, 26.2
+// expect: compile-error E4020 line 7 column 18
+resource Block
+
+fn check(b: ref Block) {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 4, b)
+        print(xs.len)
+    }
+}
+
+fn main() {}

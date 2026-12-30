@@ -1,0 +1,9 @@
+// rule: 35.1, 4.8, 2.14
+// expect: compile-error E3007 line 5 column 8
+export "a_start"
+
+export "a_f" fn f() {}
+
+extern "\u{61}_f" fn ext_f()
+
+fn main() {}

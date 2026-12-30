@@ -1,0 +1,9 @@
+// rule: 10.2, 6.20, 13.3
+// expect: compile-error E4021 line 7 column 14
+fn bump(xs: mut []i64) {}
+
+fn main() {
+    arena a(64) {
+        bump(alloc_filled(mut a, 4, None))
+    }
+}

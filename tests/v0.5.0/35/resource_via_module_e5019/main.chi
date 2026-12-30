@@ -1,0 +1,11 @@
+// rule: 35.1, 34.7, 35.11
+// expect: compile-error E5019 line 7 column 19
+import helper
+
+export "a_start"
+
+export "a_run" fn run_load(path: ref str) -> i64 {
+    return helper.load(path)
+}
+
+fn main() {}

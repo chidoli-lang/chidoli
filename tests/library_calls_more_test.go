@@ -2610,7 +2610,6 @@ func TestLibraryMoreTestProgramsCompile(t *testing.T) {
 // against `build --library` and `check --c-header` with Clang and real GCC.
 func TestCompilerLibraryCallsMore(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
-	needsLibrary(t)
 	ccs := requireCCompilers(t)
 
 	for _, tc := range libraryCallMoreCases {
@@ -2635,7 +2634,6 @@ func TestCompilerLibraryCallsMore(t *testing.T) {
 // CHIDOLI_SANITIZED per 14.7, 35.10 and 35.12).
 func TestCompilerLibraryCallsSanitized(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "35")
-	needsLibrary(t)
 	ccs := requireCCompilers(t)
 
 	all := make([]libraryCallCase, 0, len(libraryCallCases)+len(libraryCallMoreCases))

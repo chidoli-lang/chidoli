@@ -1,0 +1,7 @@
+// rule: 35.2, 13.5
+// expect: compile-error E4020 line 5 column 22
+export "a_start"
+
+export "a_f" fn f(x: str) {}
+
+fn main() {}

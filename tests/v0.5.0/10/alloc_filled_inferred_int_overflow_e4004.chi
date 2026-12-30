@@ -1,0 +1,8 @@
+// rule: 10.2, 6.1
+// expect: compile-error E4004 line 5 column 41
+fn main() {
+    arena a(64) {
+        let xs = alloc_filled(mut a, 2, 9223372036854775808)
+        print(xs.len)
+    }
+}

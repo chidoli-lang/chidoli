@@ -1,0 +1,11 @@
+// rule: 10.2, 6.1, 6.20
+// expect: compile-error E4004 line 9 column 40
+fn take_u8(xs: ref []u8) {
+    print(xs.len)
+}
+
+fn main() {
+    arena a(64) {
+        take_u8(alloc_filled(mut a, 2, 256))
+    }
+}

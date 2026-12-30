@@ -1,0 +1,49 @@
+// rule: 35.1, 35.2, 35.3, 35.4
+// expect: run
+// stdout:
+// 1
+// 1
+// 1
+// 2
+// 2
+// 1
+// end
+struct Shot {
+    at: Vec2
+    speed: Vec2
+}
+
+struct World {
+    shots: Pool[Shot]
+    frame: i64
+}
+
+export "game_start"
+
+export "game_open" fn open(storage: mut Arena, shots: i64) -> World {
+    return World{shots: alloc_pool(mut storage, shots), frame: 0}
+}
+
+@noalloc
+export "game_step" fn step(world: mut World, fire: bool) -> i64 {
+    world.frame += 1
+    if fire {
+        let h = insert(mut world.shots, Shot{at: Vec2{x: 0.0, y: 0.0}, speed: Vec2{x: 1.0, y: 0.5}})
+    }
+    for i in 0..world.shots.rows.len {
+        world.shots.rows[i].at += world.shots.rows[i].speed
+    }
+    return world.shots.rows.len
+}
+
+fn main() {
+    arena mem(4096) {
+        var world = World{shots: alloc_pool(mut mem, 4), frame: 0}
+        print(step(mut world, true))
+        print(world.frame)
+        print(step(mut world, false))
+        print(world.frame)
+        print(world.shots.rows[0].at.x)
+        print(world.shots.rows[0].at.y)
+    }
+}

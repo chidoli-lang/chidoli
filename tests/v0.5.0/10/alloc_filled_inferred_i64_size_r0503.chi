@@ -1,0 +1,8 @@
+// rule: 10.2, 10.5, 11.2
+// expect: stop R0503 line 5 column 18
+fn main() {
+    arena a(31) {
+        let xs = alloc_filled(mut a, 4, 0)
+        print(xs.len)
+    }
+}

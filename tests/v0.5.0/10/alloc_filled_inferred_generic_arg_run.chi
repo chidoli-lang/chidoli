@@ -1,0 +1,16 @@
+// rule: 10.2, 24.4
+// expect: run
+// stdout:
+// 7
+// 1.5
+// end
+fn first[T](xs: ref []T) -> T {
+    return copy(xs[0])
+}
+
+fn main() {
+    arena a(128) {
+        print(first(alloc_filled(mut a, 2, 7)))
+        print(first(alloc_filled(mut a, 2, 1.5)))
+    }
+}
