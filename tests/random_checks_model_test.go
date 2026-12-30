@@ -1066,13 +1066,11 @@ func fixedElemCount(t *interp.Type) (int64, bool) {
 	if t == nil {
 		return 0, false
 	}
-	switch t.Kind {
-	case interp.TyArray, interp.TySoaArray:
+	if t.Kind == interp.TyArray || t.Kind == interp.TySoaArray {
 		return t.Len, true
-	case interp.TyF32x4, interp.TyBoolx4:
-		return 4, true
-	case interp.TyF32x8, interp.TyBoolx8:
-		return 8, true
+	}
+	if n, ok := lanesCountForKind(t.Kind); ok {
+		return int64(n), true
 	}
 	return 0, false
 }
