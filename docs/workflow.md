@@ -309,9 +309,9 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
   checks (`paths`, `go`, `human-gate`) passing on a branch up to date
   with `main`, all review threads resolved, no force pushes; admins
   included. A pull request that changes a protected path also needs the
-  maintainer's approval as code owner (`.github/CODEOWNERS`); the
-  maintainer may bypass that approval but not `human-gate`, so the App opens
-  `human/` pull requests, which they approve. The
+  maintainer's approval as code owner (`.github/CODEOWNERS`). Nobody
+  bypasses it. No one can approve their own pull request, so the App
+  opens `human/` ones, which the maintainer approves. The
   orchestrator updates any pull request behind `main`.
 - The **project board** ([chidoli](https://github.com/orgs/chidoli-lang/projects/1))
   shows every issue and pull request by status: To do, In progress,
