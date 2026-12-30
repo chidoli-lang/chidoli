@@ -70,6 +70,12 @@ const (
 	sbCovVec4
 	sbCovF32x4
 	sbCovF32x8
+	sbCovI32x4
+	sbCovI32x8
+	sbCovU32x4
+	sbCovU32x8
+	sbCovF64x4
+	sbCovF64x8
 	sbCovBoolx4
 	sbCovBoolx8
 	sbCovReadShort
@@ -94,7 +100,7 @@ var sbCovNames = [sbCovCount]string{
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
 	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
-	"f32x4", "f32x8", "boolx4", "boolx8",
+	"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
 	"read_oob_pos", "read_changed_valid",
@@ -573,24 +579,95 @@ func (g *sbGen) genVal(t sbType) sbVal {
 			g.cov[sbCovF32x4]++
 		case "f32x8":
 			g.cov[sbCovF32x8]++
+		case "i32x4":
+			g.cov[sbCovI32x4]++
+		case "i32x8":
+			g.cov[sbCovI32x8]++
+		case "u32x4":
+			g.cov[sbCovU32x4]++
+		case "u32x8":
+			g.cov[sbCovU32x8]++
+		case "f64x4":
+			g.cov[sbCovF64x4]++
+		case "f64x8":
+			g.cov[sbCovF64x8]++
 		default:
 			panic(fmt.Sprintf("no values or coverage for lanes type %q", t.name))
 		}
-		f32 := sbType{kind: sbTyFloat, name: "f32", bits: 32}
-		elems := make([]string, t.bits)
+		lt := lanesTypeNamed(t.name)
+		elems := make([]string, lt.lanes)
 		var bs []byte
-		nanLane := g.rng.intn(t.bits)
-		for i := 0; i < t.bits; i++ {
-			kind := -1
-			if i == nanLane {
-				kind = 0
+		var setup []string
+		loadFn := fmt.Sprintf("load%d", lt.lanes)
+		switch lt.elem {
+		case "f32", "f64":
+			ft := sbType{kind: sbTyFloat, name: lt.elem, bits: lt.elemBits}
+			nanLane := g.rng.intn(lt.lanes)
+			for i := 0; i < lt.lanes; i++ {
+				kind := -1
+				if i == nanLane {
+					kind = 0
+				}
+				v := g.genFloatVal(ft, kind)
+				setup = append(setup, v.setup...)
+				elems[i] = v.expr
+				bs = append(bs, v.bytes...)
 			}
-			v := g.genFloatVal(f32, kind)
-			elems[i] = v.expr
-			bs = append(bs, v.bytes...)
+			if lt.elem == "f32" {
+				return sbVal{typ: t, setup: setup, expr: fmt.Sprintf("%s([%s], 0)", loadFn, strings.Join(elems, ", ")), bytes: bs}
+			}
+			arrName := g.nextVar("larr")
+			setup = append(setup, fmt.Sprintf("let %s: [%d]f64 = [%s]", arrName, lt.lanes, strings.Join(elems, ", ")))
+			return sbVal{typ: t, setup: setup, expr: fmt.Sprintf("%s(%s, 0)", loadFn, arrName), bytes: bs}
+		case "i32":
+			it := g.primInt(32, true)
+			edgeLane := g.rng.intn(lt.lanes)
+			for i := 0; i < lt.lanes; i++ {
+				if i == edgeLane {
+					var val int32 = math.MinInt32
+					if g.rng.intn(2) == 1 {
+						val = math.MaxInt32
+					}
+					elems[i] = strconv.FormatInt(int64(val), 10)
+					var b [4]byte
+					binary.LittleEndian.PutUint32(b[:], uint32(val))
+					bs = append(bs, b[:]...)
+				} else {
+					v := g.genIntVal(it)
+					setup = append(setup, v.setup...)
+					elems[i] = v.expr
+					bs = append(bs, v.bytes...)
+				}
+			}
+			arrName := g.nextVar("larr")
+			setup = append(setup, fmt.Sprintf("let %s: [%d]i32 = [%s]", arrName, lt.lanes, strings.Join(elems, ", ")))
+			return sbVal{typ: t, setup: setup, expr: fmt.Sprintf("%s(%s, 0)", loadFn, arrName), bytes: bs}
+		case "u32":
+			ut := g.primInt(32, false)
+			edgeLane := g.rng.intn(lt.lanes)
+			for i := 0; i < lt.lanes; i++ {
+				if i == edgeLane {
+					var val uint32 = math.MaxUint32
+					if g.rng.intn(2) == 1 {
+						val = 0
+					}
+					elems[i] = strconv.FormatUint(uint64(val), 10)
+					var b [4]byte
+					binary.LittleEndian.PutUint32(b[:], val)
+					bs = append(bs, b[:]...)
+				} else {
+					v := g.genIntVal(ut)
+					setup = append(setup, v.setup...)
+					elems[i] = v.expr
+					bs = append(bs, v.bytes...)
+				}
+			}
+			arrName := g.nextVar("larr")
+			setup = append(setup, fmt.Sprintf("let %s: [%d]u32 = [%s]", arrName, lt.lanes, strings.Join(elems, ", ")))
+			return sbVal{typ: t, setup: setup, expr: fmt.Sprintf("%s(%s, 0)", loadFn, arrName), bytes: bs}
+		default:
+			panic(fmt.Sprintf("unhandled lanes element %q", lt.elem))
 		}
-		loadFn := fmt.Sprintf("load%d", t.bits)
-		return sbVal{typ: t, expr: fmt.Sprintf("%s([%s], 0)", loadFn, strings.Join(elems, ", ")), bytes: bs}
 	case sbTyMask:
 		switch t.name {
 		case "boolx4":
@@ -762,19 +839,25 @@ func (g *sbGen) buildByteDecls() (decls []string, soaStructIdx int, bStructIdx i
 	g.unions = append(g.unions, uDef)
 	decls = append(decls, formatSbUnion(uDef))
 
-	// Random struct combining several byte types.
+	// Random struct combining several byte types, including a lanes field and a mask field.
+	ltField := lanesTypes[(g.index%len(lanesTypes)+4)%len(lanesTypes)]
+	mtField := maskTypes[g.index%len(maskTypes)]
 	fieldChoices := []sbType{
 		g.primInt(8, true), g.primInt(16, false), g.primInt(32, true), g.primInt(64, false),
 		f32T, {kind: sbTyFloat, name: "f64", bits: 64}, boolT, dIntT, dFloatT, dBoolT,
 		{kind: sbTyVec, name: "Vec2", bits: 2}, {kind: sbTyVec, name: "Vec3", bits: 3},
 		{kind: sbTyUnion, name: "BUnion", unionIdx: bUnionIdx},
 	}
-	nf := 2 + g.rng.intn(3)
-	fields := make([]sbStructField, nf, nf+1)
+	nf := 2 + g.rng.intn(2)
+	fields := make([]sbStructField, 0, nf+3)
 	for i := 0; i < nf; i++ {
-		fields[i] = sbStructField{name: fmt.Sprintf("f%d", i), typ: fieldChoices[g.rng.intn(len(fieldChoices))]}
+		fields = append(fields, sbStructField{name: fmt.Sprintf("f%d", i), typ: fieldChoices[g.rng.intn(len(fieldChoices))]})
 	}
-	fields = append(fields, sbStructField{name: "ready", typ: boolT})
+	fields = append(fields,
+		sbStructField{name: "flanes", typ: sbType{kind: sbTyLanes, name: ltField.name, bits: ltField.lanes}},
+		sbStructField{name: "fmask", typ: sbType{kind: sbTyMask, name: mtField.name, bits: mtField.lanes}},
+		sbStructField{name: "ready", typ: boolT},
+	)
 	bStruct := sbStructDef{name: "BStruct", fields: fields}
 	bStructIdx = len(g.structs)
 	g.structs = append(g.structs, bStruct)
@@ -847,13 +930,18 @@ func (g *sbGen) invalidBytes(t sbType, data []byte, start int, changes *[]sbByte
 		at++
 	case sbTyDistinct:
 		at = g.invalidBytes(*t.distinctOf, data, at, changes)
-	case sbTyVec, sbTyLanes:
-		cov := sbCovReadBadNaN
-		if t.kind == sbTyLanes {
-			cov = sbCovReadBadLaneNaN
-		}
+	case sbTyVec:
 		for i := 0; i < t.bits; i++ {
-			float(4, cov)
+			float(4, sbCovReadBadNaN)
+		}
+	case sbTyLanes:
+		lt := lanesTypeNamed(t.name)
+		if lt.isInt {
+			at += (lt.elemBits / 8) * lt.lanes
+		} else {
+			for i := 0; i < lt.lanes; i++ {
+				float(lt.elemBits/8, sbCovReadBadLaneNaN)
+			}
 		}
 	case sbTyMask:
 		for i := 0; i < t.bits; i++ {
@@ -919,10 +1007,12 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		{kind: sbTyVec, name: "Vec4", bits: 4},
 	}
 	allLanes := make([]sbType, len(lanesTypes))
-	allMasks := make([]sbType, len(lanesTypes))
 	for i, lt := range lanesTypes {
 		allLanes[i] = sbType{kind: sbTyLanes, name: lt.name, bits: lt.lanes}
-		allMasks[i] = sbType{kind: sbTyMask, name: lt.mask, bits: lt.lanes}
+	}
+	allMasks := make([]sbType, len(maskTypes))
+	for i, mt := range maskTypes {
+		allMasks[i] = sbType{kind: sbTyMask, name: mt.name, bits: mt.lanes}
 	}
 	distincts := []sbType{dIntT, dFloatT, dBoolT}
 
@@ -932,9 +1022,10 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	intA := allInts[g.index%len(allInts)]
 	intB := allInts[(g.index%len(allInts)+3)%len(allInts)]
 	vecT := allVecs[g.index%len(allVecs)]
-	laneWidth := g.rng.intn(len(allLanes))
-	lanesT := allLanes[laneWidth]
-	maskT := allMasks[laneWidth]
+	lanesT := allLanes[g.index%len(allLanes)]
+	maskT := allMasks[g.index%len(allMasks)]
+	listLanesT := allLanes[(g.index%len(allLanes)+1)%len(allLanes)]
+	listMaskT := allMasks[(g.index%len(allMasks)+1)%len(allMasks)]
 	distT := distincts[g.index%len(distincts)]
 	arrLen := 1 + g.rng.intn(3)
 	if g.index%4 == 0 {
@@ -1004,7 +1095,8 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"let neg_nan64: f64 = -(z64 / z64)",
 		"let nz64: f64 = -0.0",
 	}
-	for _, lt := range lanesTypes {
+	for _, mt := range maskTypes {
+		lt := lanesTypeForElemAndWidth("f32", mt.lanes)
 		lines = append(lines, fmt.Sprintf("let half%d: %s = filled(0.5)", lt.lanes, lt.name))
 	}
 	listCap := len(allBytes)
@@ -1048,14 +1140,19 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 			lines = append(lines, "        print(val.ready)")
 			g.emitLine(strconv.FormatBool(v.bytes[len(v.bytes)-1] == 1))
 		case v.typ.kind == sbTyMask:
-			lt := lanesTypeForMask(v.typ.name)
+			lts := lanesTypesForMask(v.typ.name)
+			lt := lts[(g.index/len(maskTypes))%len(lts)]
+			yesLit, noLit, eqLit := "1.0", "2.0", "1.0"
+			if lt.isInt {
+				yesLit, noLit, eqLit = "1", "2", "1"
+			}
 			lines = append(lines,
-				fmt.Sprintf("        let yes: %s = filled(1.0)", lt.name),
-				fmt.Sprintf("        let no: %s = filled(2.0)", lt.name),
+				fmt.Sprintf("        let yes: %s = filled(%s)", lt.name, yesLit),
+				fmt.Sprintf("        let no: %s = filled(%s)", lt.name, noLit),
 				fmt.Sprintf("        var picked: [%d]%s = zeroed()", lt.lanes, lt.elem),
 				fmt.Sprintf("        store%d(mut picked, 0, select(val, yes, no))", lt.lanes),
 				"        for lane in 0..picked.len {",
-				fmt.Sprintf("            print(picked[lane] == %s(1.0))", lt.elem),
+				fmt.Sprintf("            print(picked[lane] == %s)", eqLit),
 				"        }",
 			)
 			for _, b := range v.bytes {
@@ -1083,6 +1180,81 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"}",
 		"print(same_bytes)",
 	)
+	g.emitLine("true")
+
+	// 2b. Lanes and masks as List elements (28.1, 33.1): append edge values to
+	// List[lanes] and List[mask], serialize each element, print every byte and
+	// compare with the model, read back, and compare bytes.
+	lv0, lv1 := g.genVal(listLanesT), g.genVal(listLanesT)
+	mv0, mv1 := g.genVal(listMaskT), g.genVal(listMaskT)
+	var listAllBytes []byte
+	listAllBytes = append(listAllBytes, lv0.bytes...)
+	listAllBytes = append(listAllBytes, lv1.bytes...)
+	listAllBytes = append(listAllBytes, mv0.bytes...)
+	listAllBytes = append(listAllBytes, mv1.bytes...)
+	listBytesLen := len(listAllBytes)
+	lines = append(lines,
+		fmt.Sprintf("var lane_list: List[%s] = alloc_list(mut ar, 2)", listLanesT.name),
+		fmt.Sprintf("var mask_list: List[%s] = alloc_list(mut ar, 2)", listMaskT.name),
+	)
+	lines = append(lines, lv0.setup...)
+	lines = append(lines, fmt.Sprintf("append(mut lane_list, %s)", lv0.expr))
+	lines = append(lines, lv1.setup...)
+	lines = append(lines, fmt.Sprintf("append(mut lane_list, %s)", lv1.expr))
+	lines = append(lines, mv0.setup...)
+	lines = append(lines, fmt.Sprintf("append(mut mask_list, %s)", mv0.expr))
+	lines = append(lines, mv1.setup...)
+	lines = append(lines, fmt.Sprintf("append(mut mask_list, %s)", mv1.expr))
+	lines = append(lines,
+		fmt.Sprintf("var lout: List[u8] = alloc_list(mut ar, %d)", listBytesLen),
+		fmt.Sprintf("var lback: List[u8] = alloc_list(mut ar, %d)", listBytesLen),
+		"for li in 0..lane_list.len {",
+		"    append_bytes(mut lout, lane_list[li])",
+		"}",
+		"for mi in 0..mask_list.len {",
+		"    append_bytes(mut lout, mask_list[mi])",
+		"}",
+		"print(lout.len)",
+		"for bi in 0..lout.len {",
+		"    print(lout[bi])",
+		"}",
+		"var lat: i64 = 0",
+		"for li in 0..lane_list.len {",
+		fmt.Sprintf("    let rlv: Option[%s] = read_bytes(lout, mut lat)", listLanesT.name),
+		"    match rlv {",
+		"        Some(val) {",
+		"            append_bytes(mut lback, val)",
+		"        }",
+		"        None {",
+		"            print(\"list_lane_none\")",
+		"        }",
+		"    }",
+		"}",
+		"for mi in 0..mask_list.len {",
+		fmt.Sprintf("    let rmv: Option[%s] = read_bytes(lout, mut lat)", listMaskT.name),
+		"    match rmv {",
+		"        Some(val) {",
+		"            append_bytes(mut lback, val)",
+		"        }",
+		"        None {",
+		"            print(\"list_mask_none\")",
+		"        }",
+		"    }",
+		"}",
+		"var same_list: bool = lback.len == lout.len and lat == lout.len",
+		"if same_list {",
+		"    for bi in 0..lout.len {",
+		"        if lback[bi] != lout[bi] {",
+		"            same_list = false",
+		"        }",
+		"    }",
+		"}",
+		"print(same_list)",
+	)
+	g.emitLine(strconv.Itoa(listBytesLen))
+	for _, b := range listAllBytes {
+		g.emitLine(strconv.Itoa(int(b)))
+	}
 	g.emitLine("true")
 
 	// 3. Shortened bytes: cut any of the bytes of a non-empty value.
@@ -1822,7 +1994,7 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	for _, k := range []sbCovKind{
 		sbCovVec2, sbCovVec3, sbCovVec4,
 		sbCovDInt, sbCovDFloat, sbCovDBool,
-		sbCovF32x4, sbCovF32x8, sbCovBoolx4, sbCovBoolx8,
+		sbCovF32x4, sbCovF32x8, sbCovI32x4, sbCovI32x8, sbCovU32x4, sbCovU32x8, sbCovF64x4, sbCovF64x8, sbCovBoolx4, sbCovBoolx8,
 		sbCovI8, sbCovI16, sbCovI32, sbCovI64,
 		sbCovU8, sbCovU16, sbCovU32, sbCovU64,
 		sbCovStopR0201Save, sbCovStopR0201Restore, sbCovStopR0509,
