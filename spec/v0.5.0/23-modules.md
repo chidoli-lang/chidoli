@@ -207,9 +207,10 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
 
 - Where section 12 or 18.1 forbids that an output or a record is the source, this holds for the file of every module. All files are read
   (23.3) before any output or record is created or changed. Then an output or a record that is the file of a module other than
-  the main one is a usage error, found before the errors of phase 4. What section 12 or 18.1 forbids without regard to
-  other modules, such as an output that is the file of the main module or two outputs that are one file, is found before
-  every compile error, in whichever module that is.
+  the main one is a usage error, found before the errors of phase 4. What 12.2 or 18.1 forbids for options, paths and same
+  files without regard to other modules is found before every compile error, in whichever module that is, if no file has to be created to
+  find it: an output that is the file of the main module, for example. The outputs that do not exist yet are created (12.2) after the errors of
+  phases 1 to 3 and before those of phase 4, so a usage error that only this shows comes between them. The file of a record is created after the build (18.1).
 - The hash of a record (18.2) is the SHA-256 of this text: one line for each module in the order of 23.3, with the SHA-256 of the
   bytes of its file in 64 lower-case hexadecimal digits, for every module but the main one then a space and its name, and an LF.
 - `chidoli fmt` works on the one file that it is given and opens no import. So it needs no other file to be there, reports only errors of this

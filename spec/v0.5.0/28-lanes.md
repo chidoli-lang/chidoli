@@ -239,7 +239,8 @@ Rejected, with `v: f32x4`, `k: i32x4` and `m: boolx4` too: `wrapping_mul(a, 3)` 
 
 - The C asserts the sizes and the alignments of 28.1, as 14.3 says, for each of these types that it uses. Each is stored in this form everywhere: in variables, elements, fields, parameters and results. A parameter without a mode is read through the pointer at each use, as a struct is (14.7).
 - An operator, `sqrt`, `select` and `filled` evaluate their operands into temporaries (14.6) and then compute every lane into a temporary that holds the
-  result. For `op=` the result is stored after all its lanes are computed. The C may compute four lanes at once, in a local type
+  result. For `op=` the result is stored after all its lanes are computed, or a part of the lanes at a time if the operands are
+  in temporaries, each part is computed from the same lanes of the target, and nothing can stop after the first store: then no program sees a difference. The C may compute four lanes at once, in a local type
   `float`, `int32_t` or `uint32_t` with `__attribute__((vector_size(16)))`, or two in one of `double` or `int64_t`, which Clang and GCC define on every platform of 1.3 and whose operators work lane by
   lane. A value is then one, two or four of these, and the values go between this form and the stored one through `memcpy`. No address of a value of such a type is
   made from another address. So only the local variables of such a type have a larger alignment than that of 28.1, which the C compiler gives them; what is stored, loaded or written needs no more than 28.1. No other form of vectors, no option for a certain processor and
