@@ -3554,7 +3554,7 @@ func (g *structGen) emitLanesMain() {
 // with its body for the lanes xs[0..] of the width %[2]d and the type %[1]s.
 type lanesTryOp struct {
 	name, body string
-	low, shift bool // stops near the least value, or by the shift amount
+	low, shift bool // takes the lanes near the least value; stops by the shift amount
 }
 
 func lanesTryOps(elem string) []lanesTryOp {
@@ -3563,8 +3563,8 @@ func lanesTryOps(elem string) []lanesTryOp {
 		{"add_to", "    var r: %[1]s = load%[2]d(xs, 0)\n    r += filled(d)\n", false, false},
 		{"sub", "    let r: %[1]s = load%[2]d(xs, 0) - filled(d)\n", true, false},
 		{"sub_from", "    var r: %[1]s = load%[2]d(xs, 0)\n    r -= filled(d)\n", true, false},
-		{"shr", "    let r: %[1]s = load%[2]d(xs, 0) >> d\n", false, true},
-		{"shr_by", "    var r: %[1]s = load%[2]d(xs, 0)\n    r >>= d\n", false, true},
+		{"shr", "    let r: %[1]s = load%[2]d(xs, 0) >> d\n", true, true},
+		{"shr_by", "    var r: %[1]s = load%[2]d(xs, 0)\n    r >>= d\n", true, true},
 		{"shl", "    let r: %[1]s = wrapping_shl(load%[2]d(xs, 0), d)\n", false, true},
 	}
 	if elem == "i32" {
@@ -3646,7 +3646,11 @@ func (g *structGen) emitLanesTryMain(elem string) {
 		g.wf("            for i in 0..%s.len {\n", amounts)
 		for _, op := range lanesTryOps(elem) {
 			if op.shift {
-				try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s[i], k)", op.name, w, high, amounts))
+				xs := high
+				if op.low {
+					xs = low
+				}
+				try("                ", fmt.Sprintf("lanes_try_%s_%d(%s, %s[i], k)", op.name, w, xs, amounts))
 			}
 		}
 		g.wf("            }\n")
