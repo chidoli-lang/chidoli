@@ -623,11 +623,11 @@ fn main() {
 
 // buildWithShim compiles the C of a program with a stand-in for a system call
 // put after the system headers.
-func buildWithShim(t *testing.T, source, shim string) string {
+func buildWithShim(t *testing.T, source, shim string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	cFile, exe := filepath.Join(dir, "program.c"), filepath.Join(dir, "program")
-	buildProgram(t, source, "--emit-c", cFile)
+	_, path := buildProgram(t, source, "--emit-c", cFile)
 	emitted, err := os.ReadFile(cFile)
 	if err != nil {
 		t.Fatal(err)
@@ -644,11 +644,11 @@ func buildWithShim(t *testing.T, source, shim string) string {
 	if _, err := interrupts(nil).compileC(compilerName(), cFile, exe, false, &stderr); err != nil {
 		t.Fatalf("compile with the shim: %v\n%s", err, stderr.String())
 	}
-	return exe
+	return exe, path
 }
 
 func TestPrintStringShortWrites(t *testing.T) {
-	exe := buildWithShim(t, `fn main() {
+	exe, _ := buildWithShim(t, `fn main() {
     print("x")
     print("abcde")
     print("")
@@ -711,10 +711,10 @@ func TestSliceBoundsStopStderr(t *testing.T) {
 	}
 }
 
-// Integers, booleans and the line of a stop go through write, which may take
-// only a part or be interrupted. The record is written by the same function.
+// Integers, booleans and stops retry short or interrupted writes.
+// A stop submits the whole line on its first call (13.2).
 func TestShortWrites(t *testing.T) {
-	exe := buildWithShim(t, `fn main() {
+	exe, path := buildWithShim(t, `fn main() {
     print(-1234567890)
     print(true)
     let xs = [1, 2]
@@ -723,6 +723,7 @@ func TestShortWrites(t *testing.T) {
 }
 `, `
 static ssize_t test_write(int fd, const void *data, size_t size) {
+    if (fd == STDERR_FILENO) abort();
     static int calls;
     if (++calls % 3 == 0) {
         errno = EINTR;
@@ -730,16 +731,54 @@ static ssize_t test_write(int fd, const void *data, size_t size) {
     }
     return write(fd, data, size < 3 ? size : 3);
 }
+static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
+    if (fd != STDERR_FILENO) return writev(fd, parts, count);
+    static int calls;
+    const char *mode = getenv("CHIDOLI_TEST_STOP_WRITE");
+    switch (++calls) {
+    case 1: {
+        size_t size = 0;
+        for (int i = 0; i < count; ++i) size += parts[i].iov_len;
+        if (size != strlen(getenv("CHIDOLI_TEST_STOP_LINE"))) abort();
+        if (strcmp(mode, "full") == 0) return writev(fd, parts, count);
+        // Write across the boundary between the prefix and the path.
+        for (size_t left = 13; left != 0; ++parts) {
+            size_t part = parts->iov_len < left ? parts->iov_len : left;
+            if (write(fd, parts->iov_base, part) != (ssize_t)part) abort();
+            left -= part;
+        }
+        return 13;
+    }
+    case 2:
+        if (strcmp(mode, "full") == 0) abort();
+        errno = strcmp(mode, "EIO") == 0 ? EIO : EINTR;
+        return -1;
+    case 3:
+        if (strcmp(mode, "EINTR") != 0) abort();
+        return writev(fd, parts, count);
+    default:
+        abort();
+    }
+}
 #define write test_write
+#define writev test_writev
 `)
-	cmd := exec.Command(exe)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if cmd.ProcessState.ExitCode() != 101 || string(out) != "-1234567890\ntrue\n" ||
-		!strings.HasPrefix(stderr.String(), "stop[R0201] ") || !strings.HasSuffix(stderr.String(), "\n") ||
-		!strings.Contains(stderr.String(), ":6:13: ") {
-		t.Fatalf("run returned %v, stdout = %q, stderr = %q", err, out, stderr.String())
+	line := "stop[R0201] " + path + ":6:13: index out of bounds\n"
+	for _, tc := range []struct{ mode, stderr string }{
+		{"full", line},
+		{"EINTR", line},
+		{"EIO", line[:13]},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			cmd := exec.Command(exe)
+			cmd.Env = append(cmd.Environ(), "CHIDOLI_TEST_STOP_WRITE="+tc.mode, "CHIDOLI_TEST_STOP_LINE="+line)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if cmd.ProcessState.ExitCode() != 101 || string(out) != "-1234567890\ntrue\n" || stderr.String() != tc.stderr {
+				t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit 101 and stderr %q", err, out, &stderr, tc.stderr)
+			}
+		})
 	}
 }
 

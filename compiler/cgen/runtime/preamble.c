@@ -35,16 +35,55 @@ static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     }
 }
 
-static _Noreturn void chd_stop(const char *chd_code, int chd_line, int chd_column,
-                              const char *chd_message) {
-    char chd_buffer[80];
-    int chd_n = snprintf(chd_buffer, sizeof chd_buffer, "stop[%s] ", chd_code);
-    chd_write(STDERR_FILENO, chd_buffer, (size_t)chd_n);
+// Prepend a signed decimal number, including INT64_MIN, to the text at end.
+static char *chd_stop_decimal(char *end, int64_t value) {
+    uint64_t n = value < 0 ? -(uint64_t)value : (uint64_t)value;
+    do {
+        *--end = '0' + n % 10;
+        n /= 10;
+    } while (n != 0);
+    if (value < 0) *--end = '-';
+    return end;
+}
+
+static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
+        int chd_line, int chd_column, const char *chd_message) {
     CHD_STOP_PATH
-    chd_n = snprintf(chd_buffer, sizeof chd_buffer, ":%d:%d: ", chd_line, chd_column);
-    chd_write(STDERR_FILENO, chd_buffer, (size_t)chd_n);
-    chd_write(STDERR_FILENO, chd_message, strlen(chd_message));
-    chd_write(STDERR_FILENO, "\n", 1);
+    char chd_prefix[] = "stop[     ] ";
+    memcpy(chd_prefix + 5, chd_code, 5); // All stop codes are R plus four digits.
+    char chd_position[2 * 20 + 4]; // Up to 20 characters per signed decimal.
+    char *chd_end = chd_position + sizeof chd_position;
+    char *chd_at = chd_end;
+    *--chd_at = ' ';
+    *--chd_at = ':';
+    chd_at = chd_stop_decimal(chd_at, chd_column);
+    *--chd_at = ':';
+    chd_at = chd_stop_decimal(chd_at, chd_line);
+    *--chd_at = ':';
+    struct iovec chd_parts[] = {
+        {chd_prefix, sizeof chd_prefix - 1},
+        {(void *)chd_source, chd_source_size},
+        {chd_at, (size_t)(chd_end - chd_at)},
+        {(void *)chd_message, strlen(chd_message)},
+        {(void *)"\n", 1}
+    };
+    struct iovec *chd_part = chd_parts;
+    struct iovec *chd_last = chd_parts + sizeof chd_parts / sizeof chd_parts[0];
+    while (chd_part != chd_last) {
+        ssize_t chd_n = writev(STDERR_FILENO, chd_part, (int)(chd_last - chd_part));
+        if (chd_n < 0 && errno == EINTR) continue;
+        if (chd_n <= 0) break;
+        size_t chd_written = (size_t)chd_n;
+        while (chd_part != chd_last && chd_written >= chd_part->iov_len) {
+            chd_written -= chd_part->iov_len;
+            ++chd_part;
+        }
+        if (chd_part == chd_last) break;
+        if (chd_written != 0) {
+            chd_part->iov_base = (char *)chd_part->iov_base + chd_written;
+            chd_part->iov_len -= chd_written;
+        }
+    }
     _Exit(101);
 }
 
@@ -95,12 +134,21 @@ static uint64_t chd_request_end(uint64_t used, uint64_t count, uint64_t size, ui
 static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_arena_stop(const chd_arena *a,
         uint64_t end, int line, int column) {
     uint64_t needed = end - (uint64_t)a->used;
-    char text[128];
     if (needed > INT64_MAX)
         chd_stop("R0503", line, column, "allocation request does not fit in i64");
-    snprintf(text, sizeof text, "allocation needs %" PRIu64 " bytes, %" PRId64 " bytes remain",
-             needed, a->cap - a->used);
-    chd_stop("R0503", line, column, text);
+    static const char prefix[] = "allocation needs ";
+    static const char middle[] = " bytes, ";
+    static const char suffix[] = " bytes remain";
+    char text[sizeof prefix - 1 + 20 + sizeof middle - 1 + 20 + sizeof suffix];
+    char *at = text + sizeof text - sizeof suffix;
+    memcpy(at, suffix, sizeof suffix);
+    at = chd_stop_decimal(at, a->cap - a->used);
+    at -= sizeof middle - 1;
+    memcpy(at, middle, sizeof middle - 1);
+    at = chd_stop_decimal(at, (int64_t)needed);
+    at -= sizeof prefix - 1;
+    memcpy(at, prefix, sizeof prefix - 1);
+    chd_stop("R0503", line, column, at);
 }
 
 static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_reserve_stop(const chd_arena *a,
