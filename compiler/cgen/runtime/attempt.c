@@ -16,6 +16,14 @@ static CHD_ATTEMPT_INLINE void chd_snapshot_part(chd_snapshot *, void *, int64_t
         _longjmp(*chd_handler, 1);
     }
 /* CHD_ATTEMPT_RUNTIME */
+// Take the values, not the address of the snapshot: with the address, or
+// with the call of failed in chd_room itself, every attempt is slower.
+static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_snapshot_stop(
+        void (*failed)(const chd_arena *, const void *), const chd_arena *arena, const void *args) {
+    failed(arena, args);
+    __builtin_unreachable();
+}
+
 // Each part already fits in a live allocation or a value. Only the sum
 // might exceed the arena. The cursor stays aligned. At most one part and
 // the initial alignment can extend it past capacity before we stop.
@@ -25,8 +33,7 @@ static CHD_ATTEMPT_INLINE uint8_t *chd_room(chd_snapshot *s, int64_t bytes) {
     uint32_t end = start + (((uint32_t)bytes + 7u) & ~7u);
     if (end > (uint32_t)s->cursor.cap) {
         // Size the whole snapshot using the original arguments only on failure.
-        s->failed(s->arena, s->args);
-        __builtin_unreachable();
+        chd_snapshot_stop(s->failed, s->arena, s->args);
     }
     s->cursor.used = end;
     return s->cursor.base + start;
