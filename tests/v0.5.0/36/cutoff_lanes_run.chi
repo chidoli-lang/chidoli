@@ -8,6 +8,8 @@
 // 32
 // 64
 // end
+// The whole value is written first, so that the bytes cut off really lie behind
+// the end of the list.
 fn stage_cut(full: ref []u8, part: mut List[u8], prefix: i64, cut: i64) {
     clear(mut part)
     for i in 0..prefix {

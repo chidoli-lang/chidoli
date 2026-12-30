@@ -226,29 +226,34 @@ fn main() {
             }
         }
 
+        // Each row has its own values, so that a wrong row is seen.
+        let m3 = m1 & ~m2
         var cols: soa [3]Cell = filled(Cell{tag: 7, v: v1, m: m1})
-        cols[1].v = v2
-        assert(cols[0].tag == 7 and cols[1].tag == 7 and cols[2].tag == 7)
-        assert_eq_m(cols[0].m, m1)
-        assert_eq_m(cols[1].m, m1)
-        assert_eq_m(cols[2].m, m1)
-        assert_eq_v(cols[0].v, v1)
-        assert_eq_v(cols[1].v, v2)
-        assert_eq_v(cols[2].v, v1)
+        cols[1] = Cell{tag: 8, v: v2, m: m2}
+        cols[2].tag = 9
+        cols[2].v = v3
+        cols[2].m = m3
+        check_col(cols.v, v1, v2, v3)
 
-        write_col(mut cols.v, 1, v3)
-        check_col(cols.v, v1, v3, v1)
-        assert(cols[0].tag == 7 and cols[1].tag == 7 and cols[2].tag == 7)
+        write_col(mut cols.v, 1, v1 + v2)
+        check_col(cols.v, v1, v1 + v2, v3)
+        assert(cols[0].tag == 7 and cols[1].tag == 8 and cols[2].tag == 9)
         assert_eq_m(cols[0].m, m1)
-        assert_eq_m(cols[1].m, m1)
-        assert_eq_m(cols[2].m, m1)
+        assert_eq_m(cols[1].m, m2)
+        assert_eq_m(cols[2].m, m3)
+        assert_eq_v(cols[0].v, v1)
+        assert_eq_v(cols[1].v, v1 + v2)
+        assert_eq_v(cols[2].v, v3)
 
         var scols: soa []Cell = alloc_filled(mut a, 3, Cell{tag: 9, v: v2, m: m2})
+        scols[1].tag = 10
         scols[1].v = v3
-        assert(scols[0].tag == 9 and scols[1].tag == 9 and scols[2].tag == 9)
+        scols[1].m = m3
+        scols[2] = Cell{tag: 11, v: v1, m: m1}
+        assert(scols[0].tag == 9 and scols[1].tag == 10 and scols[2].tag == 11)
         assert_eq_m(scols[0].m, m2)
-        assert_eq_m(scols[1].m, m2)
-        assert_eq_m(scols[2].m, m2)
-        check_col(scols.v, v2, v3, v2)
+        assert_eq_m(scols[1].m, m3)
+        assert_eq_m(scols[2].m, m1)
+        check_col(scols.v, v2, v3, v1)
     }
 }
