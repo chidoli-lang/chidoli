@@ -140,8 +140,17 @@ fn main() {
     let x: i32 = load4(b, 0)
 }
 `, "E3001@1:9")
-	for _, tc := range []struct{ mode, call string }{
-		{"ref", "let v = load4(cs.p, 0)"}, {"mut", "store4(mut cs.p, 0, zeroed())"},
+	checkDiagnostics(t, `let a = nope
+let b = a
+
+fn main() {
+    store4(mut b, 0, zeroed())
+}
+`, "E3001@1:9 E5003@5:16")
+	for _, tc := range []struct{ mode, call, extra string }{
+		{"ref", "let v = load4(cs.p, 0)", ""}, {"mut", "store4(mut cs.p, 0, zeroed())", ""},
+		{"ref", "store4(mut cs.p, 0, zeroed())", " E5003@10:16"},
+		{"ref", "store4(cs.p, 0, zeroed())", " E4021@10:12"},
 	} {
 		checkDiagnostics(t, `struct Part {
     x: Nope
@@ -156,7 +165,7 @@ fn first(cs: `+tc.mode+` soa []Cell) {
 }
 
 fn main() {}
-`, "E3001@2:8")
+`, "E3001@2:8"+tc.extra)
 	}
 	checkDiagnostics(t, `let size: i64 = nope
 

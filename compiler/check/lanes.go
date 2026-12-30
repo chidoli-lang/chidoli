@@ -124,15 +124,21 @@ func (c *checker) laneSliceArgument(arg ast.Argument, width int64, mutable bool)
 	default:
 		e = c.exprType(node, want)
 	}
+	place := e
 	if !e.known() || c.diagnostic.errorCount != before {
+		if modeOK && mutable {
+			c.mutableArgument(node, place) // Independent of the type (17.2).
+		}
 		return unknown
 	}
-	place := e
 	elem := c.sliceBorrowElement(node, e, want, false)
 	if e.place() && e.typ.kind == sliceKind && !e.typ.columns {
 		elem = e.typ.elem
 	}
 	if elem == unknown {
+		if modeOK && mutable {
+			c.mutableArgument(node, place)
+		}
 		return unknown // A column whose field has an error (13.3).
 	}
 	t := lanesByShape[laneShape{elem, width}]
