@@ -59,7 +59,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		return measureBuildFile(bin, tmpDir, "p10k.chi", p10k, 1, 0, "")
 	})
 
-	// 4: C expansion ratio on Appendix K, Appendix L, 1,000 and 10,000 lines.
+	// 4: C expansion ratio on Appendix K, Appendix L, Appendix N, 1,000 and 10,000 lines.
 	baseC, err := emitCSize(bin, tmpDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "", false)
 	if err != nil {
 		t.Fatalf("4 baseline: %v", err)

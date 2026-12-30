@@ -177,9 +177,13 @@ fn main() {
                 shade8(mut picture, top, height)
             }
             for n in 0..light_reps {
+                let p = (frame * 29 + n * 41 + bias) % pixels
+                picture[p] ^= 1
                 total_light = wrapping_add(total_light, u64(light8(picture)))
             }
             for n in 0..check_reps {
+                let p = (frame * 31 + n * 43 + bias) % pixels
+                picture[p] ^= 1
                 total_check = mix_u64(total_check, u64(checksum8(picture)))
             }
             let idx = (frame * 17 + bias) % pixels

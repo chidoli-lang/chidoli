@@ -426,9 +426,13 @@ static void *bench_main(void *arg) {
             shade8(picture, top, height);
         }
         for (int64_t n = 0; n < LIGHT_REPS; n++) {
+            int64_t p = (frame * 29 + n * 41 + bias) % pixels;
+            picture.p[p] ^= 1u;
             total_light += (uint64_t)light8(picture);
         }
         for (int64_t n = 0; n < CHECK_REPS; n++) {
+            int64_t p = (frame * 31 + n * 43 + bias) % pixels;
+            picture.p[p] ^= 1u;
             total_check = mix_u64(total_check, (uint64_t)checksum8(picture));
         }
         int64_t idx = (frame * 17 + bias) % pixels;

@@ -17,7 +17,7 @@
 #define STATS_REPS ((int64_t)1)
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(2564 + 16 * MEASURED_FRAMES))
+#define COST_MAIN ((int64_t)(2780 + 16 * MEASURED_FRAMES))
 #define COST_DRAW_RING ((int64_t)579)
 #define COST_PASTE8 ((int64_t)1153)
 #define COST_SHADE8 ((int64_t)884)
@@ -468,6 +468,8 @@ static void *bench_main(void *arg) {
             chd_used -= COST_SHADE8;
         }
         for (int64_t n = 0; n < LIGHT_REPS; n++) {
+            int64_t p = (frame * 29 + n * 41 + bias) % pixels;
+            picture.p[chk_idx(p, picture.len)] ^= 1u;
             if (chd_used + COST_LIGHT8 > CHD_BUDGET) stop_now();
             chd_used += COST_LIGHT8;
             uint32_t l = light8(picture);
@@ -475,6 +477,8 @@ static void *bench_main(void *arg) {
             total_light += (uint64_t)l;
         }
         for (int64_t n = 0; n < CHECK_REPS; n++) {
+            int64_t p = (frame * 31 + n * 43 + bias) % pixels;
+            picture.p[chk_idx(p, picture.len)] ^= 1u;
             if (chd_used + COST_CHECKSUM8 > CHD_BUDGET) stop_now();
             chd_used += COST_CHECKSUM8;
             uint32_t c = checksum8(picture);

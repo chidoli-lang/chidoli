@@ -56,11 +56,13 @@ via `u32x8` mask and `select` (2,400 sprites/frame, positions depending on
 `frame` and `bias`), (2) darkening the lower three quarters of the rows via
 `>> 1 & 0x7f7f7f7f` (5 passes/frame), (3) summing the lowest bytes with
 checked `u32x8` `+` that stops on overflow (4 passes/frame), (4) computing a
-wrapping `u32x8` FNV-1a checksum (3 passes/frame), and (5) computing `f64x4`
+wrapping `u32x8` checksum in the manner of FNV-1a, one pixel per step in each
+lane (3 passes/frame), and (5) computing `f64x4`
 mean and spread (1 pass/frame). Row width (259), sprite width (19), and row
 count (1,025) are not multiples of 8 or 4, so every part runs a scalar rest.
 The per-frame repetitions (2,400, 5, 4, 3, 1) balance the five parts so each
-takes roughly 13%–24% (at least a tenth) of Chidoli's frame time (~1.1 ms).
+takes roughly 14%–26% (at least a tenth) of Chidoli's frame time (~0.5 ms on
+Apple M5, Darwin arm64, with Apple Clang 21.0.0).
 The final `u64` checksum mixes the accumulated and final light sums, pixel
 checksums, and the IEEE-754 bytes of the accumulated mean and spread.
 

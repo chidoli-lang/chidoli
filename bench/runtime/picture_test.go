@@ -47,12 +47,12 @@ func TestPictureFaultsChangeChecksum(t *testing.T) {
 		{
 			"lost_lane_paste8",
 			"    r1 = (m1 & a1) | (~m1 & b1);\n",
-			"    r1 = a1;\n",
+			"    r1 = (m1 & a1) | (~m1 & b1);\n    r1[3] = a1[3];\n",
 		},
 		{
 			"lost_lane_shade8",
 			"    r1 = (a1 >> 1) & m1;\n",
-			"    r1 = a1;\n",
+			"    r1 = (a1 >> 1) & m1;\n    r1[3] = a1[3];\n",
 		},
 		{
 			"lost_lane_light8",
@@ -164,6 +164,9 @@ int main(int argc, char **argv) {
     if (mode == 4) { store8_u32_chk(us, 3, u32x8_filled(1u)); return 0; }
     if (mode == 5) { (void)load4_f64_chk(fs, 3); return 0; }
     if (mode == 6) { F64Slice short_f = {fbuf, 3}; (void)load4_f64_chk(short_f, 0); return 0; }
+    if (mode == 7) { store8_u32_chk(us, -1, u32x8_filled(1u)); return 0; }
+    if (mode == 8) { U32Slice short_s = {ubuf, 7}; store8_u32_chk(short_s, 0, u32x8_filled(1u)); return 0; }
+    if (mode == 9) { (void)load4_f64_chk(fs, -1); return 0; }
     if (mode >= 10 && mode < 18) {
         chd_u32x8 a = u32x8_filled(0u);
         chd_u32x8 b = u32x8_filled(0u);
@@ -191,7 +194,7 @@ int main(int argc, char **argv) {
 	if got := runMode(0); got != 0 {
 		t.Fatalf("valid edge cases exited %d, want 0", got)
 	}
-	for _, mode := range []int{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17} {
+	for _, mode := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17} {
 		if got := runMode(mode); got != 101 {
 			t.Fatalf("stopping edge case mode %d exited %d, want 101", mode, got)
 		}
@@ -214,5 +217,79 @@ int main(int argc, char **argv) {
 				t.Fatalf("run %s (UBSan): %v", name, err)
 			}
 		})
+	}
+}
+
+// TestPictureStackBudget checks the stack budget checks of the timed helpers
+// in picture_checked.c: the exact cost passes and returns its bytes, and one
+// byte less stops with exit 101.
+func TestPictureStackBudget(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		cost   int
+		before string
+		reset  string
+	}{
+		{
+			name:   "paste8",
+			cost:   1153,
+			before: "            if (chd_used + COST_PASTE8 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_PASTE8;\n",
+		},
+		{
+			name:   "shade8",
+			cost:   884,
+			before: "            if (chd_used + COST_SHADE8 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_SHADE8;\n",
+		},
+		{
+			name:   "light8",
+			cost:   708,
+			before: "            if (chd_used + COST_LIGHT8 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_LIGHT8;\n",
+		},
+		{
+			name:   "checksum8",
+			cost:   800,
+			before: "            if (chd_used + COST_CHECKSUM8 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_CHECKSUM8;\n",
+		},
+		{
+			name:   "mix_u64",
+			cost:   320,
+			before: "            if (chd_used + COST_MIX_U64 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_MIX_U64;\n",
+		},
+		{
+			name:   "mean4",
+			cost:   656,
+			before: "            if (chd_used + COST_MEAN4 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_MEAN4;\n",
+		},
+		{
+			name:   "spread4",
+			cost:   976,
+			before: "            if (chd_used + COST_SPREAD4 > CHD_BUDGET) stop_now();\n",
+			reset:  "            chd_used -= COST_SPREAD4;\n",
+		},
+	} {
+		base := readPatchedWorkloadC(t, "picture_checked.c", 17, 0, 1)
+		constName := "COST_" + strings.ToUpper(tc.name)
+		base = fmt.Appendf(base, "\n_Static_assert(CHD_BUDGET == 67108864, \"CHD_BUDGET\");\n_Static_assert(%s == %d, %q);\n",
+			constName, tc.cost, constName)
+		checkReturned := fmt.Sprintf("            if (chd_used != CHD_BUDGET - %d) _Exit(3);\n", tc.cost)
+		checked := insertAtCall(t, base, tc.reset, 0, 1, len(tc.reset), checkReturned+"            chd_used = COST_MAIN;\n")
+		for short, wantExit := range []int{0, 101} {
+			set := fmt.Sprintf("            chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+			src := insertAtCall(t, checked, tc.before, 0, 1, 0, set)
+			bin := compileC(t, dir, fmt.Sprintf("picture_%s_%d", tc.name, short), src)
+			if got := runCExitCode(t, bin); got != wantExit {
+				t.Errorf("picture_checked.c/%s, %d bytes short: exit code = %d, want %d", tc.name, short, got, wantExit)
+			}
+		}
 	}
 }
