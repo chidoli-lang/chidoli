@@ -65,9 +65,10 @@ behave as the language specifies. LLVM IR is considered only when needed (D11).
 
 Integer arithmetic is emitted with Clang's checked builtins such as
 `__builtin_add_overflow`. Emitting a plain `a + b` and checking afterwards
-lets the optimizer delete the check. Clang always gets
-`-fwrapv -fno-strict-aliasing`. In tests the undefined behavior sanitizer
-(UBSan) is enabled while running the conformance suite.
+lets the optimizer delete the check. Integer lanes are added as unsigned
+numbers, which wrap, so a check may follow (28.6). Clang always gets
+`-fwrapv -fno-strict-aliasing`. The conformance suite also runs with the
+undefined behavior sanitizer (UBSan).
 
 Because the compiler is written by agents, three extra checks are added:
 
@@ -81,11 +82,9 @@ Because the compiler is written by agents, three extra checks are added:
 
 To match the interpreter, fused multiply-add contraction is disabled
 (`-ffp-contract=off`). In a program, an uncaught stop flushes output and exits
-with a fixed code. The sanitizer uses a different exit code, so it is distinguishable from
-a stop.
+with a fixed code. The sanitizer uses an exit code that no stop has.
 
-The generated C carries `#line` directives for the original source, so
-debuggers and profilers show source locations.
+`#line` directives in the C give debuggers and profilers the source lines.
 
 ## Conformance tests
 

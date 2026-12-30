@@ -1,7 +1,7 @@
 # Threat model
 
 What Chidoli claims, what that rests on, and what it does not cover. The rules
-are in the specification, and this page points to them. It describes v0.4.0 as of 2026-12-30.
+are in the specification, and this page points to them. It describes v0.5.0 as of 2026-12-31.
 
 Two subjects, whose attackers and harms differ:
 
@@ -190,7 +190,7 @@ lets it (27.3); the promised stack, with room for callbacks and handlers; callba
 
 ## Known holes and bugs
 
-On 2026-12-30 no `safety-hole` issue is open. The audit (#397) names the risks left.
+On 2026-12-31 no `safety-hole` issue is open. The audit (#397) names the risks left.
 
 ## How it has been tested
 

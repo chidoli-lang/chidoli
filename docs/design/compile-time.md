@@ -128,6 +128,20 @@ Pass rules:
   0.59 s in four. There the time is not in `ConstraintEliminationPass` but
   mostly in the passes that unroll loops, remove repeated values and thread
   jumps (#1018).
+
+  Four more shapes, measured the same way (2026-12-31, at d3792e4a, #1291).
+  The last column names the pass of Clang that takes most of the time:
+
+  | Shape | Size and build | Pass |
+  | --- | --- | --- |
+  | Statements `x = select(x < k, x * k, x + k)` on `f64x8` in one function | 125: 0.35 s, 250: 1.4 s, 500: 4.3 s | `SROAPass`, which splits structs |
+  | The same on `f64x4`; on `f32x8` | 500: 1.2 s, 1,000: 4.3 s; 500: 0.24 s | |
+  | Functions that each add up two calls of the one before | 1,000: 0.74 s, 2,000: 2.1 s, 4,000: 6.4 s | `IPSCCPPass`, which carries constants into calls |
+  | Loops `ps[i].x += ps[i].y` over a column slice in one function | 125: 0.29 s, 250: 0.82 s, 500: 4.8 s | `ConstraintEliminationPass` |
+  | Loops with one `load8` and one `store8` of `i32x8` in one function | 125: 0.26 s, 250: 0.84 s, 500: 5.2 s | `ConstraintEliminationPass` |
+
+  500 of the last loops in four functions take 0.88 s, so splitting a long
+  function helps here too.
 - **Many instances of generic functions.** The ceiling of 12.6 on time and
   memory leaves out the C compiler. In this program `f0` returns 1, each of
   `f1` to `f13` adds the results of two calls of the function before it, with
