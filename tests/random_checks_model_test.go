@@ -1635,6 +1635,8 @@ fn main() {
 			src: `fn g(n: u8, m: u32) {
     var a: i32x4 = filled(1)
     let b: i32x4 = filled(2)
+    var a8: i32x8 = filled(4)
+    var u4: u32x4 = filled(5)
     var u: u32x8 = filled(3)
     let d4: f64x4 = zeroed()
     let d8: f64x8 = zeroed()
@@ -1643,6 +1645,10 @@ fn main() {
     let r = -a
     a += b
     a -= b
+    a8 += filled(1)
+    a8 -= filled(1)
+    let u4p: u32x4 = u4 + filled(1)
+    u4 >>= (m & u32(31))
     u += filled(1)
     u -= filled(1)
     let ok1 = p >> u8(31)
@@ -1664,6 +1670,9 @@ fn main() {
     print(ok4[0])
     print(bad4[0])
     print(r[0])
+    print(a8[0])
+    print(u4p[0])
+    print(u4[0])
     for i in 0..4 {
         print(a[i])
         print(d4[i])

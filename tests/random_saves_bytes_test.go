@@ -1141,7 +1141,7 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 			g.emitLine(strconv.FormatBool(v.bytes[len(v.bytes)-1] == 1))
 		case v.typ.kind == sbTyMask:
 			lts := lanesTypesForMask(v.typ.name)
-			lt := lts[g.index%len(lts)]
+			lt := lts[(g.index/len(maskTypes))%len(lts)]
 			yesLit, noLit, eqLit := "1.0", "2.0", "1.0"
 			if lt.isInt {
 				yesLit, noLit, eqLit = "1", "2", "1"
@@ -1183,10 +1183,16 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	g.emitLine("true")
 
 	// 2b. Lanes and masks as List elements (28.1, 33.1): append edge values to
-	// List[lanes] and List[mask], serialize each element, read back, and compare bytes.
+	// List[lanes] and List[mask], serialize each element, print every byte and
+	// compare with the model, read back, and compare bytes.
 	lv0, lv1 := g.genVal(listLanesT), g.genVal(listLanesT)
 	mv0, mv1 := g.genVal(listMaskT), g.genVal(listMaskT)
-	listBytesLen := len(lv0.bytes) + len(lv1.bytes) + len(mv0.bytes) + len(mv1.bytes)
+	var listAllBytes []byte
+	listAllBytes = append(listAllBytes, lv0.bytes...)
+	listAllBytes = append(listAllBytes, lv1.bytes...)
+	listAllBytes = append(listAllBytes, mv0.bytes...)
+	listAllBytes = append(listAllBytes, mv1.bytes...)
+	listBytesLen := len(listAllBytes)
 	lines = append(lines,
 		fmt.Sprintf("var lane_list: List[%s] = alloc_list(mut ar, 2)", listLanesT.name),
 		fmt.Sprintf("var mask_list: List[%s] = alloc_list(mut ar, 2)", listMaskT.name),
@@ -1209,6 +1215,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"    append_bytes(mut lout, mask_list[mi])",
 		"}",
 		"print(lout.len)",
+		"for bi in 0..lout.len {",
+		"    print(lout[bi])",
+		"}",
 		"var lat: i64 = 0",
 		"for li in 0..lane_list.len {",
 		fmt.Sprintf("    let rlv: Option[%s] = read_bytes(lout, mut lat)", listLanesT.name),
@@ -1243,6 +1252,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		"print(same_list)",
 	)
 	g.emitLine(strconv.Itoa(listBytesLen))
+	for _, b := range listAllBytes {
+		g.emitLine(strconv.Itoa(int(b)))
+	}
 	g.emitLine("true")
 
 	// 3. Shortened bytes: cut any of the bytes of a non-empty value.
