@@ -674,7 +674,11 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		return g.crossCode(at, t, args[0], args[1])
 	case builtin.Sqrt:
 		if t.Kind() == check.LaneKind {
-			return g.laneResult(at, t, func(i string) string { return "__builtin_sqrtf(" + lane(args[0], i) + ")" })
+			sqrt := laneScratch[laneScratchFor(t)].sqrt
+			if sqrt == "" {
+				panic("no C square root for lane element")
+			}
+			return g.laneResult(at, t, func(i string) string { return sqrt + "(" + lane(args[0], i) + ")" })
 		}
 		name := "sqrt"
 		if t.Bits() == 32 {
@@ -742,12 +746,16 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
 	case builtin.LaneLoad, builtin.LaneStore:
 		index := g.body.Expression(n.Args[1].Value).Type
-		return g.laneTransfer(at, b, index.Unsigned(), t, args)
+		lanes := t
+		if b.Op == builtin.LaneStore {
+			lanes = g.body.Expression(n.Args[2].Value).Type
+		}
+		return g.laneTransfer(at, b, index.Unsigned(), lanes, args)
 	case builtin.MaskReduce:
 		return g.maskReduce(at, t, g.body.Expression(n.Args[0].Value).Type.Length(), b.Operator, args[0])
 	case builtin.Select:
 		if g.body.Expression(n.Args[0].Value).Type.Mask() {
-			return g.laneGroups(at, t, true, "", args[1], args[2], args[0])
+			return g.laneGroups(at, t, t, "", args[1], args[2], args[0])
 		}
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
 	case builtin.Copy:
@@ -759,7 +767,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		if t.Kind() == check.LaneKind {
 			value := args[0]
 			if t.Mask() {
-				value = "-(int32_t)" + value
+				value = laneMaskCast() + value
 			}
 			return g.laneResult(at, t, func(string) string { return value })
 		}
