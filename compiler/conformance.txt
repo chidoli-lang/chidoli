@@ -6736,6 +6736,8 @@ v0.5.0/10/pool_alignment_align4_one_byte_over_r0503.chi
 v0.5.0/10/pool_alignment_align8_one_byte_over_r0503.chi
 v0.5.0/10/pool_alignment_exact_fit_valid.chi
 v0.5.0/10/pool_alignment_slot_table_padding_r0503.chi
+v0.5.0/10/pool_alloc_huge_f64x8_cap_attempt_run.chi
+v0.5.0/10/pool_alloc_huge_f64x8_cap_r0503.chi
 v0.5.0/10/pool_alloc_max_i64_cap_r0503.chi
 v0.5.0/10/pool_alloc_negative_cap_r0501.chi
 v0.5.0/10/pool_alloc_out_of_space_r0503.chi
@@ -8604,6 +8606,7 @@ v0.5.0/28/load4_array_lit_for_f64x4_e4001.chi
 v0.5.0/28/load4_array_lit_int_elem_e4001.chi
 v0.5.0/28/load4_bool_index_e4001.chi
 v0.5.0/28/load4_call_source_run.chi
+v0.5.0/28/load4_copy_run.chi
 v0.5.0/28/load4_distinct_f32_array_e4001.chi
 v0.5.0/28/load4_empty_slice_r0201.chi
 v0.5.0/28/load4_eval_order_run.chi
@@ -8648,6 +8651,7 @@ v0.5.0/28/load4_u8_array_e4001.chi
 v0.5.0/28/load4_uninitialized_e5001.chi
 v0.5.0/28/load4_unused_e4017.chi
 v0.5.0/28/load4_vec4_array_e4001.chi
+v0.5.0/28/load8_copy_run.chi
 v0.5.0/28/load8_empty_slice_r0201.chi
 v0.5.0/28/load8_eval_order_run.chi
 v0.5.0/28/load8_i32_for_f32x8_e4001.chi
@@ -8677,6 +8681,8 @@ v0.5.0/28/load8_too_many_args_e4007.chi
 v0.5.0/28/load8_u64_max_r0201.chi
 v0.5.0/28/load8_u64_wrap_r0201.chi
 v0.5.0/28/load_store_all_int_types_run.chi
+v0.5.0/28/low_bits_f64x4_run.chi
+v0.5.0/28/low_bits_f64x8_run.chi
 v0.5.0/28/lt_filled_e4009.chi
 v0.5.0/28/lt_literal_e4001.chi
 v0.5.0/28/lt_scalar_e4001.chi
@@ -8930,6 +8936,7 @@ v0.5.0/28/stack_cost_load_store_run.chi
 v0.5.0/28/stack_cost_ops_f32x8_r0401.chi
 v0.5.0/28/stack_cost_ops_f32x8_run.chi
 v0.5.0/28/store4_array_literal_e5008.chi
+v0.5.0/28/store4_attempt_neighbours_run.chi
 v0.5.0/28/store4_bool_index_e4001.chi
 v0.5.0/28/store4_empty_slice_r0201.chi
 v0.5.0/28/store4_eval_order_before_stop_r0201.chi
@@ -8962,6 +8969,7 @@ v0.5.0/28/store4_u64_max_r0201.chi
 v0.5.0/28/store4_u64_wrap_r0201.chi
 v0.5.0/28/store4_uninitialized_e5001.chi
 v0.5.0/28/store4_used_as_value_e4017.chi
+v0.5.0/28/store8_attempt_neighbours_run.chi
 v0.5.0/28/store8_empty_slice_r0201.chi
 v0.5.0/28/store8_eval_order_before_stop_r0201.chi
 v0.5.0/28/store8_eval_order_run.chi
