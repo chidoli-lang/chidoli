@@ -1,0 +1,117 @@
+// rule: 9.4, 7.2, 9.3, 9.5, 10.1
+// expect: run
+// stdout:
+// 0
+// 13
+// 12
+// 2
+// 0
+// 0
+// 21
+// 22
+// 0
+// 33
+// 9
+// 35
+// 31
+// 32
+// 36
+// 37
+// 1
+// 2
+// 0
+// 0
+// 41
+// 42
+// 43
+// 44
+// 51
+// 54
+// 0
+// 52
+// 53
+// end
+struct Box {
+    rows: [0][2]i64
+    n: i64
+}
+
+struct Holder {
+    cells: [2]i64
+}
+
+fn noisy(x: i64) -> i64 {
+    print(x)
+    return x
+}
+
+fn case_var() {
+    var q: [2]i64 = [11, 12]
+    var z: [0][2]i64 = zeroed()
+    z = filled(copy(q))
+    q[0] = 13
+    print(z.len)
+    print(q[0])
+    print(q[1])
+}
+
+fn case_elem() {
+    var q: [2]i64 = [21, 22]
+    var n: [2][0][2]i64 = zeroed()
+    n[1] = filled(copy(q))
+    print(n.len)
+    print(n[0].len)
+    print(n[1].len)
+    print(q[0])
+    print(q[1])
+}
+
+fn case_struct_field() {
+    var rows: [2][2]i64 = [[31, 32], [36, 37]]
+    var xs: [3]i64 = [33, 34, 35]
+    xs[1] = Box{rows: filled(copy(rows[noisy(0)])), n: 9}.n
+    print(xs[0])
+    print(xs[1])
+    print(xs[2])
+    print(rows[0][0])
+    print(rows[0][1])
+    print(rows[1][0])
+    print(rows[1][1])
+}
+
+fn case_indexed_field() {
+    var boxes: [2]Holder = [
+        Holder{cells: [41, 42]},
+        Holder{cells: [43, 44]},
+    ]
+    var out: [2][0][2]i64 = zeroed()
+    out[0] = filled(copy(boxes[noisy(1)].cells))
+    print(out.len)
+    print(out[0].len)
+    print(out[1].len)
+    print(boxes[0].cells[0])
+    print(boxes[0].cells[1])
+    print(boxes[1].cells[0])
+    print(boxes[1].cells[1])
+}
+
+fn case_nested_filled() {
+    let before: i64 = 51
+    var q: [2]i64 = [52, 53]
+    var z: [0][2][2]i64 = zeroed()
+    let after: i64 = 54
+    print(before)
+    z = filled(filled(copy(q)))
+    print(after)
+    print(z.len)
+    print(q[0])
+    print(q[1])
+}
+
+fn main() {
+    case_var()
+    case_elem()
+    case_struct_field()
+    case_indexed_field()
+    case_nested_filled()
+}
