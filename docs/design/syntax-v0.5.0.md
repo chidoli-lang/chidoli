@@ -1,8 +1,8 @@
 # Syntax of v0.5.0: lanes of integers and of `f64`
 
 v0.0.7 brought lanes of `f32` ([`syntax-v0.0.7.md`](syntax-v0.0.7.md)). It left out lanes of integers and of `f64`, since integer lanes
-needed an answer for overflow and no sample needed them ([its rules](syntax-v0.0.7-rules.md#not-in-v007)). This page proposes
-both for v0.5.0. Error codes and exact rules belong to the specification.
+needed an answer for overflow and no sample needed them ([its rules](syntax-v0.0.7-rules.md#not-in-v007)). This page brings
+both for v0.5.0, as confirmed in [#1258](https://github.com/chidoli-lang/chidoli/pull/1258). Error codes and exact rules belong to the specification.
 
 ## What the trial showed
 
