@@ -253,6 +253,15 @@ func (g *generator) laneTransfer(at lexer.Position, b builtin.Function, unsigned
 }
 
 func (g *generator) maskReduce(at lexer.Position, t check.Type, width int64, op, mask string) string {
+	if op == "+" {
+		// Every mask lane is 0 or -1 (28.6), so the negated sum counts
+		// true lanes. The sum is in [-8, 0], so negation fits in 32 bits.
+		lanes := make([]string, width)
+		for i := range lanes {
+			lanes[i] = lane(mask, strconv.Itoa(i))
+		}
+		return g.storage(at, t, "-("+strings.Join(lanes, " + ")+")")
+	}
 	initial := "0"
 	if op == "&" {
 		initial = "true"
