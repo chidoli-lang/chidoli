@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 func TestTouchNextUniqueAcrossCalls(t *testing.T) {

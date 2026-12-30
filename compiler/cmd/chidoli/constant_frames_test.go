@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 const fillLibrary = `let values: [1024]i64 = filled(7)

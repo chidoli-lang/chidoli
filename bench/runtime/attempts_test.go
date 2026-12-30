@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
 func compileCWithFlags(t *testing.T, dir, name string, src []byte, extraFlags ...string) string {

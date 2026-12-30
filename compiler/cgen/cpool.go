@@ -3,9 +3,9 @@ package cgen
 import (
 	"fmt"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/check"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
 func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args []string) string {

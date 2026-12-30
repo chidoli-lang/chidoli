@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // 6.1, 6.2 and 13.3. Report the literal's own mismatch and suppress

@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
 func TestNoAllocImportedExtern(t *testing.T) {

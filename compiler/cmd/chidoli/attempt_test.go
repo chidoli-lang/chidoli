@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string) {

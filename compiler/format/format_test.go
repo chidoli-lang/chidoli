@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/internal/fuzzseed"
-	"github.com/tkakkie/chidoli/compiler/lexer"
-	"github.com/tkakkie/chidoli/compiler/parser"
+	"github.com/chidoli-lang/chidoli/compiler/internal/fuzzseed"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/parser"
 )
 
 func TestFormat(t *testing.T) {

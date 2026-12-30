@@ -6,7 +6,7 @@ import (
 	"maps"
 	"regexp"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 var SnakeName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)

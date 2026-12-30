@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 var recordInputConflict = errors.New("--record must be distinct from inputs and standard output and error")

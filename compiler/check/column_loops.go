@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 // ColumnLoop is the rule 21.9 plan. Indices identifies the accesses

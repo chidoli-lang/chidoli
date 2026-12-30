@@ -1,3 +1,3 @@
-module github.com/tkakkie/chidoli
+module github.com/chidoli-lang/chidoli
 
 go 1.27

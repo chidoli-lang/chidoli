@@ -1,8 +1,8 @@
 package check
 
 import (
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
 // 14.6 and 20.4. The lowered designator is shared by all three operations.

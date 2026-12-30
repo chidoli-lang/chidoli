@@ -4,7 +4,7 @@ package ast
 import (
 	"strings"
 
-	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 type Node interface {

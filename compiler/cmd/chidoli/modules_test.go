@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
 func writeModules(t *testing.T, files map[string]string) string {

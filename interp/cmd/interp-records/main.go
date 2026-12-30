@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/tkakkie/chidoli/interp"
-	"github.com/tkakkie/chidoli/interp/internal/cli"
+	"github.com/chidoli-lang/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp/internal/cli"
 )
 
 func main() {

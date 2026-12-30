@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 func useStandardGC(t *testing.T) {

@@ -3,7 +3,7 @@ package check
 import (
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/ast"
 )
 
 // 9.2 and 20.1. The pool pseudo-field and its elements have different

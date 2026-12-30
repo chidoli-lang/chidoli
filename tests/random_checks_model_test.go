@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/interp"
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 // intRange is an inclusive arbitrary-precision integer range [lo, hi] (rule 30.1).

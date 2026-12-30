@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
 // 12.6 and 14.5. Leave exactly enough source bracket depth for each case.

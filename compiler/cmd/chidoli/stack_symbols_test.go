@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
 // Rule 11.8. Ask the C compiler to emit unused helpers too, so adding a

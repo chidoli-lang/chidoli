@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tkakkie/chidoli/bench/benchutil"
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
 func TestRuntimeChecksumsAgree(t *testing.T) {

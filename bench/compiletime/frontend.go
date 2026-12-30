@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 // Item 1 of D26: the front end's time and allocated bytes, measured by the
@@ -455,7 +455,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 
-	"github.com/tkakkie/chidoli/bench/gen"
+	"github.com/chidoli-lang/chidoli/bench/gen"
 )
 
 func main() {
