@@ -15,7 +15,7 @@ code a conforming compiler reports. The rules of
 The syntax of the new part, lanes of integers and of `f64`, is confirmed
 ([#1258](https://github.com/chidoli-lang/chidoli/pull/1258)). Its design is in
 [`docs/design/syntax-v0.5.0.md`](../../docs/design/syntax-v0.5.0.md).
-Until v0.5.0 has a quick reference, [that of v0.4.0](../v0.4.0-quick-reference.md) sums up the rest.
+A [quick reference](../v0.5.0-quick-reference.md) for writing programs sums it up.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
@@ -78,3 +78,4 @@ each must do and where they must agree.
 | [Appendix K. Order book sample](appendix-k-order-book-sample.md) |
 | [Appendix L. Game on the screen](appendix-l-screen-sample.md) |
 | [Appendix M. Game on the screen: the window](appendix-m-screen-sample-window.md) |
+| [Appendix N. Picture sample](appendix-n-picture-sample.md) |

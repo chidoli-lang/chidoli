@@ -1,0 +1,62 @@
+struct Entry {
+    id: i64
+    value: i64
+}
+
+struct World {
+    entries: Pool[Entry]
+    first: Option[Handle[Entry]]
+    total: i64
+    tick: i64
+}
+
+export "calls_rare_start"
+
+export "calls_rare_open" fn open_world(storage: mut Arena, cap: i64, seed: i64) -> World {
+    return World{
+        entries: alloc_pool(mut storage, cap),
+        first: None,
+        total: seed,
+        tick: 0,
+    }
+}
+
+export "calls_rare_text" fn text_hash(text: ref str, salt: i64) -> i64 {
+    var h: i64 = salt
+    for i in 0..text.len {
+        h = wrapping_mul(wrapping_add(h, i64(text[i])), 6364136223846793005)
+    }
+    return wrapping_add(h, text.len)
+}
+
+export "calls_rare_wide" fn wide_mix(
+    a: ref []i64,
+    b: mut []i64,
+    k0: i64,
+    k1: i64,
+    k2: i64,
+    k3: i64,
+) -> i64 {
+    var n = a.len
+    if b.len < n {
+        n = b.len
+    }
+    var sum: i64 = wrapping_add(k0, k1)
+    for i in 0..n {
+        let v = wrapping_add(wrapping_mul(a[i], k2), wrapping_add(b[i], k3))
+        b[i] = v
+        sum = wrapping_add(sum, v)
+    }
+    return sum
+}
+
+export "calls_rare_trip" fn trip_world(world: mut World, values: ref []i64, idx: i64) -> i64 {
+    world.tick = wrapping_add(world.tick, 1)
+    let v = values[idx]
+    world.total = wrapping_add(world.total, v)
+    return world.total
+}
+
+export "calls_rare_peek" fn peek_world(world: ref World) -> i64 {
+    return wrapping_add(world.total, world.tick)
+}
