@@ -5,10 +5,9 @@ rule number and checks the expected error code, exit code or output. The
 format is defined by section 15 of the specification. There are two versions in
 this tree:
 
-- `tests/v0.4.0/`: the conformance suite for v0.4.0 (frozen), which the compiler
-  currently implements.
-- `tests/v0.5.0/`: the conformance suite for v0.5.0 (current), frozen for
-  implementation.
+- `tests/v0.4.0/`: the conformance suite for v0.4.0 (frozen).
+- `tests/v0.5.0/`: the conformance suite for v0.5.0 (current, frozen), which the
+  compiler implements.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -58,7 +57,7 @@ build say `--no-cache` themselves.
   `compiler/conformance.txt` lists tests of a `21/` and a `22/` section (some of its cases use vectors), and
   `TestCompilerLayoutListVectors` (vectors) when it lists a test of a
   `22/` section; both also run under `CHIDOLI_ALL=1`.
-  `TestGameSample` (`game_test.go`) checks the v0.4.0 (Appendices H, I and J)
+  `TestGameSample` (`game_test.go`) checks the v0.5.0 (Appendices H, I and J)
   game sample: header, C11/C23, `--sanitize`, replay, `@noalloc`, no screen, the
   pictures, the going-back limits and refused save bytes; it runs when a test of
   a `27/` section is listed, or under `CHIDOLI_ALL=1`.
