@@ -10,7 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +33,37 @@ const (
 	lexicalErrorSrc = "/* lexical error\n"
 	emptyMainSrc    = "fn main() {}\n"
 )
+
+// sampleVersion is the version whose sample has target3Sample. It is raised
+// together with the sample, once the compiler can build that; until then the
+// report says so (newerVersion).
+const sampleVersion = "v0.4.0"
+
+var reListedVersion = regexp.MustCompile(`(?m)^v\d+\.\d+\.\d+/`)
+
+// newerVersion returns the highest version that heads a program in list
+// (compiler/conformance.txt), or "" if none is newer than sampleVersion.
+func newerVersion(list string) string {
+	best := sampleVersion
+	for _, m := range reListedVersion.FindAllString(list, -1) {
+		if v := strings.TrimSuffix(m, "/"); slices.Compare(versionNumbers(v), versionNumbers(best)) > 0 {
+			best = v
+		}
+	}
+	if best == sampleVersion {
+		return ""
+	}
+	return best
+}
+
+func versionNumbers(v string) []int {
+	var nums []int
+	for _, part := range strings.Split(strings.TrimPrefix(v, "v"), ".") {
+		n, _ := strconv.Atoi(part)
+		nums = append(nums, n)
+	}
+	return nums
+}
 
 func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPrefix string) (time.Duration, error) {
 	cmd := exec.Command(bin, args...)

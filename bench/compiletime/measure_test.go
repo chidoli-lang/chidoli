@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -829,40 +827,31 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 	}
 }
 
-// builtSpecVersion returns the newest specification version that the compiler
-// builds: the highest vMAJOR.MINOR.PATCH that heads a program in
-// compiler/conformance.txt. A newer directory under spec/ can be a draft
-// without its sample.
-func builtSpecVersion(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "compiler", "conformance.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var best string
-	var bestNums [3]int
-	for _, m := range regexp.MustCompile(`(?m)^v(\d+)\.(\d+)\.(\d+)/`).FindAllStringSubmatch(string(data), -1) {
-		var nums [3]int
-		for i := range nums {
-			if nums[i], err = strconv.Atoi(m[i+1]); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if best == "" || slices.Compare(nums[:], bestNums[:]) > 0 {
-			best = strings.TrimSuffix(m[0], "/")
-			bestNums = nums
+func TestNewerVersion(t *testing.T) {
+	for _, tc := range []struct{ list, want string }{
+		{"v0.3.0/02/a.chi\n" + sampleVersion + "/02/a.chi\n", ""},
+		{"v0.3.0/02/a.chi\n", ""},
+		{sampleVersion + "/02/a.chi\nv0.10.0/02/a.chi\nv0.9.0/02/a.chi\n", "v0.10.0"},
+	} {
+		if got := newerVersion(tc.list); got != tc.want {
+			t.Errorf("newerVersion(%q) = %q, want %q", tc.list, got, tc.want)
 		}
 	}
-	if best == "" {
-		t.Fatal("no version found in compiler/conformance.txt")
+	for newer, want := range map[string]bool{"": false, "v0.10.0": true} {
+		var buf bytes.Buffer
+		if err := printReport(&buf, reportData{newer: newer}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(buf.String(), "but the compiler has programs of v0.10.0"); got != want {
+			t.Errorf("report with newer %q names it: %v, want %v", newer, got, want)
+		}
 	}
-	return best
 }
 
-// TestSampleTargetMatchesBuiltSpec checks that the 300 ms sample target
-// (D26, 3) is on the sample of the newest specification version the compiler builds.
-func TestSampleTargetMatchesBuiltSpec(t *testing.T) {
-	version := builtSpecVersion(t)
+// TestSampleTargetMatchesSpec checks that the 300 ms sample target
+// (D26, 3) is on the sample of sampleVersion, as the specification has it.
+func TestSampleTargetMatchesSpec(t *testing.T) {
+	version := sampleVersion
 
 	var sample *workload
 	for _, w := range buildWorkloads() {

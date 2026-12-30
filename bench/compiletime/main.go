@@ -25,7 +25,7 @@ import (
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (for v0.4.0 it is on Appendix L) and
+// target moves with each version (sampleVersion; now Appendix L) and
 // earlier samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
@@ -261,6 +261,7 @@ type reportData struct {
 	hasPrevious        bool
 	missedThree        []string
 	confirmOnReference []string
+	newer              string // version with programs but no sample here, or ""
 }
 
 func main() {
@@ -298,6 +299,10 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 
 	repoRoot, err := benchutil.FindRepoRoot()
+	if err != nil {
+		return 2, err
+	}
+	listed, err := os.ReadFile(filepath.Join(repoRoot, "compiler", "conformance.txt"))
 	if err != nil {
 		return 2, err
 	}
@@ -546,6 +551,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		hasPrevious:        len(prevPaths) == 2,
 		missedThree:        missedThree,
 		confirmOnReference: confirmOnRef,
+		newer:              newerVersion(string(listed)),
 	}); err != nil {
 		return 2, fmt.Errorf("write report: %w", err)
 	}
@@ -563,6 +569,9 @@ func printReport(w io.Writer, rd reportData) error {
 	fmt.Fprintf(&buf, "- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n- Calibration: %s\n\n",
 		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, benchutil.CPUModel(), runtime.NumCPU(),
 		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), rd.runs, calLine)
+	if rd.newer != "" {
+		fmt.Fprintf(&buf, "**The target of item 3 is on the sample of %s, but the compiler has programs of %s.**\n\n", sampleVersion, rd.newer)
+	}
 	fmt.Fprintln(&buf, "## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
 	for _, wl := range rd.workloads {
 		fmt.Fprintf(&buf, "| %s | %d | %d | %d |\n", wl.name, wl.stats.Lines, wl.stats.Bytes, wl.stats.Tokens)
