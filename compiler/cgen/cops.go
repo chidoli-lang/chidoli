@@ -493,6 +493,45 @@ func (g *generator) checkedArithmetic(t check.Type, at lexer.Position, op, a, b 
 	return r
 }
 
+func (g *generator) compoundSlot(t check.Type, role string) string {
+	typ := g.cType(t)
+	name := "chd_compound_" + role + "_" + typ
+	if g.compoundScratch == nil {
+		g.compoundScratch = make(map[string]string)
+	}
+	g.compoundScratch[name] = typ
+	return name
+}
+
+func (g *generator) compoundCode(op lexer.Token, t, right check.Type, place cPlace, b string) string {
+	at := op.Position
+	shift := op.Kind == "<<" || op.Kind == ">>"
+	checkedLanes := g.checkedLaneArithmetic(op, t)
+	if !shift && !checkedLanes {
+		a := g.storage(at, t, place.load())
+		return g.binaryCode(op, t, right, a, b)
+	}
+	if shift && t.Kind() != check.LaneKind && g.body.Checks(at) == 0 {
+		// This also covers shifts in independent column loop functions,
+		// which allow no checks and have no shared storage declarations.
+		return g.scalarShift(t.Underlying(), place.load(), b, op.Kind == ">>")
+	}
+	// Only the indices and RHS count toward the statement's frame cost.
+	// The RHS has finished, so this snapshot is live across no expression
+	// evaluation. Keep the target untouched until all checks pass.
+	a := g.compoundSlot(t.Underlying(), "value")
+	g.emit(at, "%s", cLvalue(a).store(place.load()))
+	if checkedLanes {
+		g.laneGroupsInto(at, t, t, string(op.Kind), a, b, "", true, a)
+		return a
+	}
+	result := a
+	if op.Kind == "<<" && g.body.Checks(at)&check.OverflowCheck != 0 {
+		result = g.compoundSlot(t.Underlying(), "result")
+	}
+	return g.shiftCode(t, at, a, b, op.Kind == ">>", result)
+}
+
 func (g *generator) binaryCode(op lexer.Token, t, right check.Type, a, b string) string {
 	if t.Kind() == check.LaneKind {
 		return g.laneOperator(op, t, a, b)
@@ -523,7 +562,7 @@ func (g *generator) binaryCode(op lexer.Token, t, right check.Type, a, b string)
 			g.guardOverflow(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.Bits(), b), at)
 		}
 	case "<<", ">>":
-		return g.shiftCode(t, at, a, b, op.Kind == ">>")
+		return g.shiftCode(t, at, a, b, op.Kind == ">>", "")
 	case "&", "|", "^":
 		return g.storage(at, t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
 	case "==", "!=", "<", "<=", ">", ">=":
@@ -545,12 +584,16 @@ func (g *generator) binaryCode(op lexer.Token, t, right check.Type, a, b string)
 	return g.storage(at, t, fmt.Sprintf("%s %s %s", a, op.Kind, b))
 }
 
-func (g *generator) shiftCode(t check.Type, at lexer.Position, a, b string, right bool) string {
+func (g *generator) shiftCode(t check.Type, at lexer.Position, a, b string, right bool, result string) string {
 	t = t.Underlying()
 	checks := g.body.Checks(at)
 	if t.Kind() == check.LaneKind {
-		amount := g.temp()
-		g.emit(at, "uint64_t %s = (uint64_t)%s;", amount, b)
+		amount := "(uint64_t)" + b
+		if result == "" {
+			amount = g.temp()
+			g.emit(at, "uint64_t %s = (uint64_t)%s;", amount, b)
+			b = amount
+		}
 		if checks&check.ShiftCheck != 0 {
 			g.guard(fmt.Sprintf("%s >= %d", amount, t.Elem().Bits()), "R0103", at, "shift amount out of range")
 		}
@@ -558,23 +601,36 @@ func (g *generator) shiftCode(t check.Type, at lexer.Position, a, b string, righ
 		if right {
 			op = ">>"
 		}
-		return g.laneGroups(at, t, t, op, a, amount, "", false)
+		if result == "" {
+			return g.laneGroups(at, t, t, op, a, b, "", false)
+		}
+		g.laneGroupsInto(at, t, t, op, a, b, "", false, result)
+		return result
 	}
 	if checks&check.ShiftCheck != 0 {
 		g.guard(fmt.Sprintf("%s >= %d", b, t.Bits()), "R0103", at, "shift amount out of range")
 	}
-	if right {
-		return g.storage(at, t, fmt.Sprintf("%s >> (int)%s", a, b))
+	expr := g.scalarShift(t, a, b, right)
+	if result == "" {
+		result = g.storage(at, t, expr)
+	} else {
+		g.emit(at, "%s", cLvalue(result).store(expr))
 	}
-	r := g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s << (int)%s)", g.cType(t), a, b))
-	if checks&check.OverflowCheck != 0 {
-		cond := fmt.Sprintf("(%s >> (int)%s) != %s", r, b, a)
+	if !right && checks&check.OverflowCheck != 0 {
+		cond := fmt.Sprintf("(%s >> (int)%s) != %s", result, b, a)
 		if t.Unsigned() {
 			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.Bits(), b)
 		}
 		g.guardOverflow(cond, at)
 	}
-	return r
+	return result
+}
+
+func (g *generator) scalarShift(t check.Type, a, b string, right bool) string {
+	if right {
+		return fmt.Sprintf("%s >> (int)%s", a, b)
+	}
+	return fmt.Sprintf("(%s)((uint64_t)%s << (int)%s)", g.cType(t), a, b)
 }
 
 func (g *generator) conversion(to, from check.Type, at lexer.Position, a string) string {
@@ -809,7 +865,7 @@ func (g *generator) callCode(n *ast.Call, t check.Type) string {
 		}
 		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], b.Operator, args[1]))
 	case builtin.Shift:
-		return g.shiftCode(t, at, args[0], args[1], false)
+		return g.shiftCode(t, at, args[0], args[1], false, "")
 	default:
 		panic("unexpected builtin: " + name)
 	}

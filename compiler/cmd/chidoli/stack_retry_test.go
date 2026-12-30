@@ -33,13 +33,15 @@ func TestStackRetryReportsReadErrorBeforeMissingDefinition(t *testing.T) {
 	}
 }
 
-// Rule 14.7. The optimizer can keep wider indices than Chidoli charges for.
+// Rules 11.8 and 14.7. The optimizer can keep wider indices than Chidoli
+// charges for. The unoptimized retry also has to fit repeated lane shifts.
 func TestStackRetryPrograms(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		params    int
 		twoSlices bool
-	}{{"indices", 250, false}, {"locals-and-two-slices", 300, true}} {
+		shifts    int
+	}{{"indices", 250, false, 0}, {"locals-and-two-slices", 300, true, 0}, {"lane-shift-assignments", 600, true, 250}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var source strings.Builder
 			typ := "u8"
@@ -62,6 +64,11 @@ func TestStackRetryPrograms(t *testing.T) {
 					fmt.Fprintf(&source, "    let j%d = p%d\n", i, i)
 				}
 			}
+			if tc.shifts != 0 {
+				source.WriteString("    var v: i32x8 = filled(-1)\n    var c: u8 = 1\n")
+				source.WriteString(strings.Repeat("    v >>= c\n", tc.shifts))
+				source.WriteString("    assert(v[0] == -1)\n")
+			}
 			source.WriteString("    for k in 0..n {\n        h(k)\n")
 			for i := range tc.params {
 				fmt.Fprintf(&source, "        s0[%s%d].a = k\n", index, i)
@@ -82,7 +89,11 @@ func TestStackRetryPrograms(t *testing.T) {
 			}
 			source.WriteString(strings.Repeat("            1,\n", tc.params))
 			source.WriteString("            2,\n        )\n    }\n}\n")
-			for _, flags := range [][]string{{"--no-cache"}, {"--sanitize", "--no-cache"}} {
+			builds := [][]string{{"--no-cache"}}
+			if tc.shifts == 0 {
+				builds = append(builds, []string{"--sanitize", "--no-cache"})
+			}
+			for _, flags := range builds {
 				t.Run(flags[0], func(t *testing.T) {
 					t.Setenv("REAL_CC", compilerName())
 					dir := t.TempDir()
