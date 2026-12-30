@@ -644,11 +644,12 @@ static void check_limits(void) {
     }
     if (chd_caught != 506) abort();
     chd_pools_made = UINT32_MAX;
+    const int64_t used = a.used;
     if (_setjmp(here) == 0) {
-        trial_pool_alloc(&a, 0, 8, 4);
+        trial_pool_alloc(&a, 1, 8, 4);
         abort();
     }
-    if (chd_caught != 507) abort();
+    if (chd_caught != 507 || a.used != used) abort();
 
     // The largest end of a part, 2^31, is no negative number.
     chd_arena exhausted = {a.base, CHD_ARENA_BUDGET, CHD_ARENA_BUDGET};

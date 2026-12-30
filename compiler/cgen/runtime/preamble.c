@@ -189,9 +189,9 @@ static __attribute__((noinline)) bool chd_is_utf8(const uint8_t *chd_bytes, int6
             }
             // Count complete ASCII bytes before the first high bit in memory order.
 #if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-            unsigned ascii = __builtin_ctzll(high) / 8;
+            unsigned ascii = (unsigned)__builtin_ctzll(high) / 8;
 #else
-            unsigned ascii = __builtin_clzll(high) / 8;
+            unsigned ascii = (unsigned)__builtin_clzll(high) / 8;
 #endif
             chd_bytes += ascii;
             chd_len -= ascii;
