@@ -1,7 +1,7 @@
 // rule: 21.10, 28.4
 // expect: compile-error E4001 line 11 column 23
 struct Dot {
-    x: f64
+    x: i64
     vx: f32
 }
 
