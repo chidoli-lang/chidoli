@@ -2675,10 +2675,6 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 	counts := map[string]int{
 		"column_arg_ref": 0,
 		"column_arg_mut": 0,
-		"f32x4":          0,
-		"f32x8":          0,
-		"boolx4":         0,
-		"boolx8":         0,
 		"load4":          0,
 		"load8":          0,
 		"store4":         0,
@@ -2688,6 +2684,10 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		"count_of":       0,
 		"mask_select":    0,
 		"noalloc":        0,
+	}
+	for _, lt := range lanesTypes {
+		counts[lt.name] = 0
+		counts[lt.mask] = 0
 	}
 	for i := 0; i < defaultRandomCount; i++ {
 		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
@@ -2711,15 +2711,8 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				return
 			}
 			if et := e.GetType(); et != nil {
-				switch et.Kind {
-				case interp.TyF32x4:
-					counts["f32x4"]++
-				case interp.TyF32x8:
-					counts["f32x8"]++
-				case interp.TyBoolx4:
-					counts["boolx4"]++
-				case interp.TyBoolx8:
-					counts["boolx8"]++
+				if name, ok := lanesOrMaskTypeName(et.Kind); ok {
+					counts[name]++
 				}
 			}
 			switch x := e.(type) {
@@ -2752,8 +2745,7 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				case interp.CallCountOf:
 					counts["count_of"]++
 				case interp.CallSelect:
-					if len(x.Args) == 3 && x.Args[0].GetType() != nil &&
-						(x.Args[0].GetType().Kind == interp.TyBoolx4 || x.Args[0].GetType().Kind == interp.TyBoolx8) {
+					if len(x.Args) == 3 && x.Args[0].GetType() != nil && isMaskTypeKind(x.Args[0].GetType().Kind) {
 						counts["mask_select"]++
 					}
 				}
