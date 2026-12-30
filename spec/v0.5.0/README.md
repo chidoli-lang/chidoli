@@ -15,11 +15,12 @@ code a conforming compiler reports. The rules of
 The syntax of the new part, lanes of integers and of `f64`, is confirmed
 ([#1258](https://github.com/chidoli-lang/chidoli/pull/1258)). Its design is in
 [`docs/design/syntax-v0.5.0.md`](../../docs/design/syntax-v0.5.0.md).
+Until v0.5.0 has a quick reference, [that of v0.4.0](../v0.4.0-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
 stated, so the error it names is the one reported. The file with no `main`
-in 4.7 is the one exception.
+in 4.7 and the library in 35.3, which needs none (35.4), are the exceptions.
 
 Once this specification is frozen, two implementations are written
 independently from it: the **compiler** (`chidoli build` / `chidoli run`) and the **reference
