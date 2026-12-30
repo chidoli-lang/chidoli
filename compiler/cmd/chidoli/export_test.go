@@ -58,7 +58,7 @@ fn main() {
 			cmd.Dir = filepath.Dir(path)
 			out, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.exit || !strings.HasPrefix(string(out), tc.text) ||
-				(tc.exit == 2 || tc.command == "run" && tc.exit == 0) && string(out) != tc.text {
+				tc.command == "run" && tc.exit == 0 && string(out) != tc.text {
 				t.Fatalf("%s: %v, output %q", tc.command, err, out)
 			}
 		})

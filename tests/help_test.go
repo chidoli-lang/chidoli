@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -2223,10 +2224,10 @@ var helpContentCases = []helpContentCase{
 
 	// Rule 35.11 (including precedence over 13.5 and 27.7)
 	{"35.11", "export_missing_start_line_e3013", "E3013", "35/missing_start_line_e3013.chi", "", []string{"export", "memory", "stack"}, nil, nil, nil},
-	{"35.11", "export_arena_non_opener_e4020", "E4020", "35/type_param_mut_arena_non_opener_e4020.chi", "", []string{"arena"}, nil, nil, nil},
-	{"35.11", "export_ref_bool_e4020", "E4020", "35/type_param_ref_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
-	{"35.11", "export_ref_distinct_bool_e4020", "E4020", "35/type_param_ref_distinct_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
-	{"35.11", "export_mut_slice_bool_e4020", "E4020", "35/type_param_mut_slice_bool_e4020.chi", "", []string{"bool"}, nil, nil, nil},
+	{"35.11", "export_arena_non_opener_e4020", "E4020", "35/type_param_mut_arena_non_opener_e4020.chi", "", []string{"arena"}, nil, nil, checkExportArenaHelp},
+	{"35.11", "export_ref_bool_e4020", "E4020", "35/type_param_ref_bool_e4020.chi", "", []string{"bool"}, nil, nil, checkExportBoolHelp},
+	{"35.11", "export_ref_distinct_bool_e4020", "E4020", "35/type_param_ref_distinct_bool_e4020.chi", "", []string{"bool"}, nil, nil, checkExportBoolHelp},
+	{"35.11", "export_mut_slice_bool_e4020", "E4020", "35/type_param_mut_slice_bool_e4020.chi", "", []string{"bool"}, nil, nil, checkExportBoolHelp},
 	{"35.11", "export_struct_no_mode_e4020", "E4020", "35/type_param_vec2_no_mode_e4020.chi", "", []string{"ref", "mut"}, nil, nil, nil},
 	{"35.11", "export_result_struct_e4020", "E4020", "35/type_result_struct_e4020.chi", "", []string{"ref", "mut"}, nil, nil, nil},
 	{"35.11", "export_list_no_mode_e4020", "E4020", "35/type_param_list_no_mode_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
@@ -2314,6 +2315,46 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 	return nil
 }
 
+func hasAnyHelpWord(help string, words ...string) bool {
+	lower := strings.ToLower(help)
+	for _, w := range words {
+		if helpTokenIndex(lower, w) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// checkExportArenaHelp verifies the meaning of the 35.11 help text for an
+// Arena parameter on a non-opening export: use an `arena` statement (whose
+// memory comes from the work block), allowing alternative wording.
+func checkExportArenaHelp(help string) error {
+	if !hasAnyHelpWord(help, "statement", "block", "work") {
+		return fmt.Errorf("help text %q must explain using an arena statement or work block (13.5, 35.11)", help)
+	}
+	lower := strings.ToLower(help)
+	against := slices.ContainsFunc([]string{"not use", "never use", "don't use", "avoid"}, func(s string) bool {
+		return strings.Contains(lower, s)
+	})
+	if against || !hasAnyHelpWord(help, "use", "open", "declare", "write", "inside", "comes") {
+		return fmt.Errorf("help text %q must suggest using an arena statement (13.5, 35.11)", help)
+	}
+	return nil
+}
+
+// checkExportBoolHelp verifies the meaning of the 35.11 help text for a `bool`
+// parameter with a mode on an export: pass numbers/integers and compare or
+// convert them, allowing alternative wording.
+func checkExportBoolHelp(help string) error {
+	if !hasAnyHelpWord(help, "number", "numbers", "integer", "integers", "u8", "i32") {
+		return fmt.Errorf("help text %q must suggest passing numbers/integers (13.5, 35.11)", help)
+	}
+	if !hasAnyHelpWord(help, "compare", "convert") {
+		return fmt.Errorf("help text %q must suggest comparing or converting them (13.5, 35.11)", help)
+	}
+	return nil
+}
+
 // TestCheckHelpContent checks the helper that verifies required definite tokens
 // and token order in help: lines (rule 13.5).
 func TestCheckHelpContent(t *testing.T) {
@@ -2339,6 +2380,25 @@ func TestCheckHelpContent(t *testing.T) {
 	}
 	checkErrSubstr(t, checkExclusiveRange("no ..= operator"), `does not contain ".."`)
 	checkErrSubstr(t, checkExclusiveRange("write ... instead"), `does not contain ".."`)
+	if err := checkExportArenaHelp("Use an `arena` statement: its memory comes from the work block."); err != nil {
+		t.Fatalf("checkExportArenaHelp failed on spec text: %v", err)
+	}
+	if err := checkExportArenaHelp("Open an arena block inside the function; it takes memory from the work block."); err != nil {
+		t.Fatalf("checkExportArenaHelp failed on alternative wording: %v", err)
+	}
+	if err := checkExportArenaHelp("This function opens no world: use an `arena` statement, its memory comes from the work block."); err != nil {
+		t.Fatalf("checkExportArenaHelp failed on a wording with \"no\": %v", err)
+	}
+	checkErrSubstr(t, checkExportArenaHelp("ignore arena"), "must explain using an arena statement")
+	checkErrSubstr(t, checkExportArenaHelp("Do not use an arena block."), "must suggest using an arena statement")
+	if err := checkExportBoolHelp("C could have left a byte that is no `bool`. Pass numbers and compare them."); err != nil {
+		t.Fatalf("checkExportBoolHelp failed on spec text: %v", err)
+	}
+	if err := checkExportBoolHelp("A C byte might not be a valid bool; pass integers and compare them."); err != nil {
+		t.Fatalf("checkExportBoolHelp failed on alternative wording: %v", err)
+	}
+	checkErrSubstr(t, checkExportBoolHelp("ignore bool"), "must suggest passing numbers")
+	checkErrSubstr(t, checkExportBoolHelp("Do not use a bool or a number."), "must suggest comparing or converting")
 	_, _, missingErr := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\n", 0)
 	checkErrSubstr(t, missingErr, "has no help line")
 	for _, tc := range helpContentCases {

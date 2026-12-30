@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"fmt"
@@ -1004,4 +1005,105 @@ func replayMixedOracle(record string) (out, stop string) {
 		return out, "R0602 5:4"
 	}
 	return out, ""
+}
+
+// 18.2, 18.4, 18.5: replaying numbers must not allocate per call, and must
+// keep every form and range check.
+func TestReplayNumberAllocsAndForm(t *testing.T) {
+	// Form and range checks for parseRecorded.
+	validCases := []struct {
+		typ  *Type
+		text string
+		want uint64
+	}{
+		{TypeI8, "0", 0},
+		{TypeI8, "127", 127},
+		{TypeI8, "-128", ^uint64(127)},
+		{TypeI16, "32767", 32767},
+		{TypeI16, "-32768", ^uint64(32767)},
+		{TypeI32, "2147483647", 2147483647},
+		{TypeI32, "-2147483648", ^uint64(2147483647)},
+		{TypeI64, "9223372036854775807", 9223372036854775807},
+		{TypeI64, "-9223372036854775808", 1 << 63},
+		{TypeU8, "0", 0},
+		{TypeU8, "255", 255},
+		{TypeU16, "65535", 65535},
+		{TypeU32, "4294967295", 4294967295},
+		{TypeU64, "18446744073709551615", math.MaxUint64},
+		{TypeBool, "true", 1},
+		{TypeBool, "false", 0},
+		{TypeF32, "0x00000000", 0},
+		{TypeF32, "0x80000000", 0x80000000},
+		{TypeF32, "0x7f800000", 0x7f800000},
+		{TypeF32, "0xff800000", 0xff800000},
+		{TypeF32, "nan", uint64(math.Float32bits(float32(math.NaN())))},
+		{TypeF64, "0x0000000000000000", 0},
+		{TypeF64, "0x8000000000000000", 0x8000000000000000},
+		{TypeF64, "0x7ff0000000000000", 0x7ff0000000000000},
+		{TypeF64, "0xfff0000000000000", 0xfff0000000000000},
+		{TypeF64, "0x3ff8000000000000", 0x3ff8000000000000},
+		{TypeF64, "nan", math.Float64bits(math.NaN())},
+	}
+	for _, tc := range validCases {
+		got, ok := parseRecorded(tc.typ, tc.text)
+		if !ok || got.u != tc.want {
+			t.Errorf("parseRecorded(%v, %q) = (%#x, %v), want (%#x, true)", tc.typ.Kind, tc.text, got.u, ok, tc.want)
+		}
+	}
+	invalidCases := []struct {
+		typ  *Type
+		text string
+	}{
+		{TypeI8, ""}, {TypeI8, "-0"}, {TypeI8, "00"}, {TypeI8, "01"}, {TypeI8, "-01"}, {TypeI8, "+1"},
+		{TypeI8, "128"}, {TypeI8, "-129"},
+		{TypeI16, "32768"}, {TypeI16, "-32769"},
+		{TypeI32, "2147483648"}, {TypeI32, "-2147483649"},
+		{TypeI64, "9223372036854775808"}, {TypeI64, "-9223372036854775809"}, {TypeI64, "-"}, {TypeI64, "1a"},
+		{TypeU8, ""}, {TypeU8, "-0"}, {TypeU8, "-1"}, {TypeU8, "00"}, {TypeU8, "01"}, {TypeU8, "+1"}, {TypeU8, "256"},
+		{TypeU64, "18446744073709551616"},
+		{TypeBool, ""}, {TypeBool, "1"}, {TypeBool, "TRUE"}, {TypeBool, "False"},
+		{TypeF32, ""}, {TypeF32, "0x0"}, {TypeF32, "0x3F800000"}, {TypeF32, "0x7fc00000"}, {TypeF32, "0x7f800001"}, {TypeF32, "0xffffffff"}, {TypeF32, "NaN"},
+		{TypeF64, ""}, {TypeF64, "0x0"}, {TypeF64, "0x3FF8000000000000"}, {TypeF64, "0x7ff8000000000000"}, {TypeF64, "0x7ff0000000000001"}, {TypeF64, "0xffffffffffffffff"}, {TypeF64, "NaN"},
+	}
+	for _, tc := range invalidCases {
+		if got, ok := parseRecorded(tc.typ, tc.text); ok {
+			t.Errorf("parseRecorded(%v, %q) = (%#x, true), want false", tc.typ.Kind, tc.text, got.u)
+		}
+	}
+
+	// Allocation checks for replaying i64 and f64.
+	pos := Pos{Line: 1, Col: 1}
+	i64Data := []byte("clock 123456789012345\n")
+	i64RS := bytes.NewReader(i64Data)
+	i64Rec := &Record{rs: i64RS, lines: bufio.NewReader(i64RS)}
+	i64Allocs := testing.AllocsPerRun(100, func() {
+		i64Rec.seekTo(0)
+		i64Rec.line = 2
+		v := i64Rec.clockNs(pos)
+		if v.u != 123456789012345 {
+			t.Fatalf("got %d", v.u)
+		}
+	})
+	t.Logf("i64 replay allocs/call: %.1f", i64Allocs)
+
+	f64Ext := &ExternDecl{CName: "root", ReturnType: TypeF64}
+	f64Data := []byte("call root = 0x3ff8000000000000\n")
+	f64RS := bytes.NewReader(f64Data)
+	f64Rec := &Record{rs: f64RS, lines: bufio.NewReader(f64RS)}
+	f64Allocs := testing.AllocsPerRun(100, func() {
+		f64Rec.seekTo(0)
+		f64Rec.line = 2
+		v := f64Rec.call(pos, f64Ext, nil, nil)
+		if v.u != 0x3ff8000000000000 {
+			t.Fatalf("got %#x", v.u)
+		}
+	})
+	t.Logf("f64 replay allocs/call: %.1f", f64Allocs)
+
+	if i64Allocs != 0 {
+		t.Errorf("i64 replay allocated %.1f times/call, want 0", i64Allocs)
+	}
+	if f64Allocs != 0 {
+		t.Errorf("f64 replay allocated %.1f times/call, want 0", f64Allocs)
+	}
 }

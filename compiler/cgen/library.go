@@ -175,7 +175,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 	fmt.Fprintf(out, "    chd_begin_run(%s);\n", names.cost)
 	out.WriteString("    if (_setjmp(chd_export_jump) != 0) {\n")
 	out.WriteString(close.String())
-	out.WriteString("        chd_begin_run(0);\n        return chd_unlock(chd_export_status);\n    }\n")
+	out.WriteString("        return chd_unlock(chd_export_status);\n    }\n")
 	if opening {
 		fmt.Fprintf(out, "    struct chd_world_head *head = %s;\n    head->open = 0;\n", block)
 		fmt.Fprintf(out, "    %s *world = (void *)((unsigned char *)%s + 32);\n", g.cType(result), block)

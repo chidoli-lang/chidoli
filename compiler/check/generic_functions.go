@@ -117,7 +117,6 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	for i, p := range fn.Params {
 		values[i] = inferenceArgument{n.Args[i].Value, head.types[p.Type].valueContext()}
 	}
-	validLayout := true
 	settled, typed := c.inferArguments(g, values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
 		if param.Mode.Kind == "" {
@@ -127,12 +126,10 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 			// A slice literal needs its element's layout to form an array.
 			// Diagnose an invalid parameter type at the call that gives it.
 			if _, literal := ungroup(arg.Value).(*ast.ArrayLiteral); literal &&
-				param.Mode.Kind == "ref" && want.kind == sliceKind && !want.columns {
-				validLayout = validLayout && c.givenLayouts(n.Callee.Position, want)
-				if !validLayout {
-					c.borrowArgument(arg, unknown, unknown, false, defaultBorrowHelp)
-					return invalid()
-				}
+				param.Mode.Kind == "ref" && want.kind == sliceKind && !want.columns &&
+				!c.givenLayouts(n.Callee.Position, want) {
+				c.borrowArgument(arg, unknown, unknown, false, defaultBorrowHelp)
+				return invalid()
 			}
 			return c.borrowArgument(arg, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 		}

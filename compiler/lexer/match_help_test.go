@@ -16,6 +16,8 @@ func TestMatchPlaceholderHelp(t *testing.T) {
 		{"match v {\n        Ok(@_ignored) {}\n    }", ""},
 		{"print(@_)", ""},
 		{"let @_ = 1", ""},
+		{"match v\n    {\n        @_ {}\n    }", ""},
+		{"let x = match v {\n        @_ {}\n    }", ""},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
 			source := "fn main() {\n    " + tc.body + "\n}\n"

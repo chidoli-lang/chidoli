@@ -233,7 +233,6 @@ type functionContext struct {
 	result        *checkedType
 	locals        map[string]*local
 	nextBindingID int
-	missingHelp   func() string
 }
 
 // statementState holds transfers for one statement and context for its
@@ -268,7 +267,7 @@ type diagnosticState struct {
 	report     func(lexer.Diagnostic)
 	problems   map[ast.Decl]lexer.Diagnostic
 	errorCount int
-	limitHelp  int
+	help       map[ast.Decl]func() string
 }
 
 // genericLimits tracks cumulative generic checking costs for the program.
@@ -303,6 +302,7 @@ type testCounts struct {
 	storedTypeSteps *int   // Counts stored type arguments inspected when set by a test.
 	inferenceSteps  *int   // Counts type visits for inference when set by a test.
 	substituteSteps *int   // Counts uncached substitutions when set by a test.
+	helpSteps       *int   // Counts candidates, names and cases visited to build help.
 	byteTypeStep    func() // Observes visits for byte classification when set by a test.
 	columnTypeStep  func() // Observes visits for column classification when set by a test.
 }
@@ -1061,11 +1061,14 @@ func (c *checker) wrongName(name ast.Reference, role nameRole, arity ...int) {
 	if predeclared(bare) || c.lookup(name) != nil || c.function.locals[bare] != nil || c.typeParameter(bare) != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Spelling(), "")
 	} else {
-		help := ""
-		if _, reported := c.diagnostic.problems[c.current]; !reported {
-			help = c.nearbyName(name, role, arity)
+		decl := c.current
+		var locals map[string]*local
+		if role == valueName && name.Qualifier == "" && !c.constantContext() {
+			locals = c.diagnosticLocals()
 		}
-		c.error(name.Position, "E3001", "undefined name "+name.Spelling(), help)
+		c.errorWithLazyHelp(name.Position, "E3001", "undefined name "+name.Spelling(), func() string {
+			return c.nearNameHelp(name, c.candidateNames(name, role, arity, decl, locals))
+		})
 	}
 }
 
