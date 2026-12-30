@@ -1,4 +1,4 @@
-// rule: 7.2, 9.3, 9.4, 9.5, 10.1
+// rule: 9.4, 7.2, 9.3, 9.5, 10.1
 // expect: run
 // stdout:
 // 0
@@ -9,11 +9,15 @@
 // 0
 // 21
 // 22
+// 0
 // 33
 // 9
 // 35
 // 31
 // 32
+// 36
+// 37
+// 1
 // 2
 // 0
 // 0
@@ -34,6 +38,11 @@ struct Box {
 
 struct Holder {
     cells: [2]i64
+}
+
+fn noisy(x: i64) -> i64 {
+    print(x)
+    return x
 }
 
 fn case_var() {
@@ -58,14 +67,16 @@ fn case_elem() {
 }
 
 fn case_struct_field() {
-    var q: [2]i64 = [31, 32]
+    var rows: [2][2]i64 = [[31, 32], [36, 37]]
     var xs: [3]i64 = [33, 34, 35]
-    xs[1] = Box{rows: filled(copy(q)), n: 9}.n
+    xs[1] = Box{rows: filled(copy(rows[noisy(0)])), n: 9}.n
     print(xs[0])
     print(xs[1])
     print(xs[2])
-    print(q[0])
-    print(q[1])
+    print(rows[0][0])
+    print(rows[0][1])
+    print(rows[1][0])
+    print(rows[1][1])
 }
 
 fn case_indexed_field() {
@@ -73,9 +84,8 @@ fn case_indexed_field() {
         Holder{cells: [41, 42]},
         Holder{cells: [43, 44]},
     ]
-    var i: i64 = 1
     var out: [2][0][2]i64 = zeroed()
-    out[0] = filled(copy(boxes[i].cells))
+    out[0] = filled(copy(boxes[noisy(1)].cells))
     print(out.len)
     print(out[0].len)
     print(out[1].len)
