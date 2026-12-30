@@ -3222,28 +3222,100 @@ func (g *structGen) emitLanesHelper(fnName, elem string, exported bool) {
 		arithOps := []string{"+", "-", "*", "/"}
 		assignOps := []string{"+=", "-=", "*=", "/="}
 		consts := []string{"0.25", "0.5", "1.5", "2.0"}
-		op1 := arithOps[g.rng.intn(len(arithOps))]
-		op2 := arithOps[g.rng.intn(3)]
-		aOp := assignOps[g.rng.intn(len(assignOps))]
-		aVal := consts[g.rng.intn(len(consts))]
-		op8a := arithOps[g.rng.intn(3)]
-		op8b := arithOps[g.rng.intn(3)]
+		rot := g.index / 2
+		pickPair := func(a, b string) (string, string) {
+			if g.rng.chance(1, 2) {
+				return a, b
+			}
+			return b, a
+		}
+		var op4a, op4b, aOp4a, aOp4b string
+		var op8a, op8b, aOp8a, aOp8b string
+		if rot%2 == 0 {
+			op4a, op4b = pickPair("/", "+")
+			aOp4a, aOp4b = pickPair("+=", "/=")
+			op8a, op8b = pickPair("/", "+")
+			aOp8a, aOp8b = pickPair("+=", "/=")
+		} else {
+			op4a, op4b = pickPair("*", "-")
+			aOp4a, aOp4b = pickPair("-=", "*=")
+			op8a, op8b = pickPair("*", "-")
+			aOp8a, aOp8b = pickPair("-=", "*=")
+		}
+		aVal4a := consts[g.rng.intn(len(consts))]
+		aVal4b := consts[g.rng.intn(len(consts))]
+		aVal8a := consts[g.rng.intn(len(consts))]
+		aVal8b := consts[g.rng.intn(len(consts))]
+		fOp4a := arithOps[g.rng.intn(len(arithOps))]
+		fOp4b := arithOps[g.rng.intn(len(arithOps))]
+		fAOp4 := assignOps[g.rng.intn(len(assignOps))]
+		fAVal4 := consts[g.rng.intn(len(consts))]
+		fOp8a := arithOps[g.rng.intn(len(arithOps))]
+		fOp8b := arithOps[g.rng.intn(len(arithOps))]
+		fAOp8 := assignOps[g.rng.intn(len(assignOps))]
+		fAVal8 := consts[g.rng.intn(len(consts))]
+		op8c := arithOps[g.rng.intn(len(arithOps))]
+		op8d := arithOps[g.rng.intn(len(arithOps))]
 
-		g.wf("    var r4: %s = (a4 %s s4) %s b4\n", l4.name, op1, op2)
-		g.wf("    r4 %s filled(%s)\n", aOp, aVal)
+		g.wf("    var r4: %s = (a4 %s s4) %s b4\n", l4.name, op4a, op4b)
+		g.wf("    r4 %s filled(%s)\n", aOp4a, aVal4a)
+		g.wf("    r4 %s filled(%s)\n", aOp4b, aVal4b)
+		g.wf("    let d4: %s = (a4 %s s4) %s b4\n", l4.name, fOp4a, fOp4b)
+		g.wf("    var f4: %s = d4\n", l4.name)
+		g.wf("    f4 %s filled(%s)\n", fAOp4, fAVal4)
 		g.wf("    let m4: %s = r4 %s b4\n", l4.mask, cmp1)
 		g.wf("    let n4: %s = (a4 %s z4) %s ~m4\n", l4.mask, cmp2, mOp1)
-		g.wf("    let sq4: %s = sqrt(select(r4 >= z4, r4, -r4))\n", l4.name)
+		g.wf("    let neg4: %s = -r4\n", l4.name)
+		g.wf("    let sq4: %s = sqrt(select(r4 >= z4, r4, neg4))\n", l4.name)
 		g.wf("    let c4: %s = select(om4, select(m4 %s n4, sq4, b4), r4 + filled(0.5))\n", l4.name, mOp2)
+		g.wf("    for k in 0..4 {\n")
+		g.wf("        print(r4[k])\n")
+		g.wf("        print(neg4[k])\n")
+		g.wf("        print(sq4[k])\n")
+		g.wf("        print(d4[k])\n")
+		g.wf("        print(f4[k])\n")
+		g.wf("    }\n")
 		g.wf("    store%d(mut xs, %d, c4)\n", l4.lanes, off4)
 		g.wf("    let a8: %s = load%d(xs, 0)\n", l8.name, l8.lanes)
 		g.wf("    let b8: %s = load%d(ys, 0)\n", l8.name, l8.lanes)
 		g.wf("    let s8: %s = filled(scale)\n", l8.name)
+		g.wf("    let z8: %s = zeroed()\n", l8.name)
+		g.wf("    var r8: %s = (a8 %s s8) %s b8\n", l8.name, op8a, op8b)
+		g.wf("    r8 %s filled(%s)\n", aOp8a, aVal8a)
+		g.wf("    r8 %s filled(%s)\n", aOp8b, aVal8b)
+		g.wf("    let d8: %s = (a8 %s s8) %s b8\n", l8.name, fOp8a, fOp8b)
+		g.wf("    var f8: %s = d8\n", l8.name)
+		g.wf("    f8 %s filled(%s)\n", fAOp8, fAVal8)
+		g.wf("    let neg8: %s = -r8\n", l8.name)
+		g.wf("    let sq8: %s = sqrt(select(r8 >= z8, r8, neg8))\n", l8.name)
 		g.wf("    var m8: %s = a8 %s b8\n", l8.mask, cmp3)
 		g.wf("    let m8b: %s = a8 %s s8\n", l8.mask, cmp4)
 		g.wf("    m8 %s m8b\n", maOp)
-		g.wf("    let c8: %s = select(om8, select(m8, a8 %s b8, a8 %s b8), a8 + s8)\n", l8.name, op8a, op8b)
+		g.wf("    let c8: %s = select(om8, select(m8, a8 %s b8, a8 %s b8), a8 + s8)\n", l8.name, op8c, op8d)
+		g.wf("    for k in 0..8 {\n")
+		g.wf("        print(r8[k])\n")
+		g.wf("        print(neg8[k])\n")
+		g.wf("        print(sq8[k])\n")
+		g.wf("        print(d8[k])\n")
+		g.wf("        print(f8[k])\n")
+		g.wf("    }\n")
 		g.wf("    store%d(mut xs, 0, c8)\n", l8.lanes)
+		sqnW := 4
+		if rot%2 == 1 {
+			sqnW = 8
+		}
+		sqnL := lanesTypeForElemAndWidth(elem, sqnW)
+		allSqnVals := []string{"0.25", "1.0", "2.25", "4.0", "6.25", "9.0", "12.25", "16.0"}
+		sqnVals := append([]string{}, allSqnVals[:sqnW]...)
+		negLane := g.rng.intn(sqnW)
+		sqnVals[negLane] = "-" + sqnVals[negLane]
+		g.wf("    let sqn_in: [%d]%s = [%s]\n", sqnW, elem, strings.Join(sqnVals, ", "))
+		g.wf("    let sqn_v: %s = sqrt(load%d(sqn_in, 0))\n", sqnL.name, sqnW)
+		g.wf("    var sqn_out: [%d]%s = zeroed()\n", sqnW, elem)
+		g.wf("    store%d(mut sqn_out, 0, sqn_v)\n", sqnW)
+		g.wf("    for k in 0..%d {\n", sqnW)
+		g.wf("        print(sqn_out[k])\n")
+		g.wf("    }\n")
 
 		// NaN in one lane of f32/f64 with all six comparison masks printed (22.1, 28.2).
 		nanW := 4

@@ -2677,59 +2677,115 @@ func TestRandomViewsWritesObserved(t *testing.T) {
 func TestRandomDefaultV007Coverage(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{
-		"column_arg_ref":       0,
-		"column_arg_mut":       0,
-		"load4":                0,
-		"load8":                0,
-		"store4":               0,
-		"store8":               0,
-		"any_of":               0,
-		"all_of":               0,
-		"count_of":             0,
-		"mask_select":          0,
-		"cross_mask_select_4":  0,
-		"cross_mask_select_8":  0,
-		"noalloc":              0,
-		"lanes_float_add":      0,
-		"lanes_float_sub":      0,
-		"lanes_float_mul":      0,
-		"lanes_float_div":      0,
-		"lanes_float_neg":      0,
-		"lanes_sqrt":           0,
-		"lanes_int_add_4":      0,
-		"lanes_int_add_8":      0,
-		"lanes_int_sub_4":      0,
-		"lanes_int_sub_8":      0,
-		"lanes_i32_neg_4":      0,
-		"lanes_i32_neg_8":      0,
-		"lanes_int_and_4":      0,
-		"lanes_int_and_8":      0,
-		"lanes_int_or_4":       0,
-		"lanes_int_or_8":       0,
-		"lanes_int_xor_4":      0,
-		"lanes_int_xor_8":      0,
-		"lanes_int_not_4":      0,
-		"lanes_int_not_8":      0,
-		"lanes_int_shr_4":      0,
-		"lanes_int_shr_8":      0,
-		"lanes_wrapping_add_4": 0,
-		"lanes_wrapping_add_8": 0,
-		"lanes_wrapping_sub_4": 0,
-		"lanes_wrapping_sub_8": 0,
-		"lanes_wrapping_mul_4": 0,
-		"lanes_wrapping_mul_8": 0,
-		"lanes_wrapping_shl_4": 0,
-		"lanes_wrapping_shl_8": 0,
-		"lanes_cmp":            0,
-		"mask_and":             0,
-		"mask_or":              0,
-		"mask_not":             0,
+		"column_arg_ref":         0,
+		"column_arg_mut":         0,
+		"load4":                  0,
+		"load8":                  0,
+		"store4":                 0,
+		"store8":                 0,
+		"any_of":                 0,
+		"all_of":                 0,
+		"count_of":               0,
+		"mask_select":            0,
+		"cross_mask_select_4":    0,
+		"cross_mask_select_8":    0,
+		"noalloc":                0,
+		"lanes_float_add":        0,
+		"lanes_float_sub":        0,
+		"lanes_float_mul":        0,
+		"lanes_float_div":        0,
+		"lanes_float_neg":        0,
+		"lanes_sqrt":             0,
+		"lanes_f32_add_4":        0,
+		"lanes_f32_add_8":        0,
+		"lanes_f32_sub_4":        0,
+		"lanes_f32_sub_8":        0,
+		"lanes_f32_mul_4":        0,
+		"lanes_f32_mul_8":        0,
+		"lanes_f32_div_4":        0,
+		"lanes_f32_div_8":        0,
+		"lanes_f32_neg_4":        0,
+		"lanes_f32_neg_8":        0,
+		"lanes_f32_sqrt_4":       0,
+		"lanes_f32_sqrt_8":       0,
+		"lanes_f32_sqrt_neg_4":   0,
+		"lanes_f32_sqrt_neg_8":   0,
+		"lanes_f32_add_assign_4": 0,
+		"lanes_f32_add_assign_8": 0,
+		"lanes_f32_sub_assign_4": 0,
+		"lanes_f32_sub_assign_8": 0,
+		"lanes_f32_mul_assign_4": 0,
+		"lanes_f32_mul_assign_8": 0,
+		"lanes_f32_div_assign_4": 0,
+		"lanes_f32_div_assign_8": 0,
+		"lanes_f64_add_4":        0,
+		"lanes_f64_add_8":        0,
+		"lanes_f64_sub_4":        0,
+		"lanes_f64_sub_8":        0,
+		"lanes_f64_mul_4":        0,
+		"lanes_f64_mul_8":        0,
+		"lanes_f64_div_4":        0,
+		"lanes_f64_div_8":        0,
+		"lanes_f64_neg_4":        0,
+		"lanes_f64_neg_8":        0,
+		"lanes_f64_sqrt_4":       0,
+		"lanes_f64_sqrt_8":       0,
+		"lanes_f64_sqrt_neg_4":   0,
+		"lanes_f64_sqrt_neg_8":   0,
+		"lanes_f64_add_assign_4": 0,
+		"lanes_f64_add_assign_8": 0,
+		"lanes_f64_sub_assign_4": 0,
+		"lanes_f64_sub_assign_8": 0,
+		"lanes_f64_mul_assign_4": 0,
+		"lanes_f64_mul_assign_8": 0,
+		"lanes_f64_div_assign_4": 0,
+		"lanes_f64_div_assign_8": 0,
+		"lanes_int_add_4":        0,
+		"lanes_int_add_8":        0,
+		"lanes_int_sub_4":        0,
+		"lanes_int_sub_8":        0,
+		"lanes_i32_neg_4":        0,
+		"lanes_i32_neg_8":        0,
+		"lanes_int_and_4":        0,
+		"lanes_int_and_8":        0,
+		"lanes_int_or_4":         0,
+		"lanes_int_or_8":         0,
+		"lanes_int_xor_4":        0,
+		"lanes_int_xor_8":        0,
+		"lanes_int_not_4":        0,
+		"lanes_int_not_8":        0,
+		"lanes_int_shr_4":        0,
+		"lanes_int_shr_8":        0,
+		"lanes_wrapping_add_4":   0,
+		"lanes_wrapping_add_8":   0,
+		"lanes_wrapping_sub_4":   0,
+		"lanes_wrapping_sub_8":   0,
+		"lanes_wrapping_mul_4":   0,
+		"lanes_wrapping_mul_8":   0,
+		"lanes_wrapping_shl_4":   0,
+		"lanes_wrapping_shl_8":   0,
+		"lanes_cmp":              0,
+		"mask_and":               0,
+		"mask_or":                0,
+		"mask_not":               0,
 	}
 	for _, lt := range lanesTypes {
 		counts[lt.name] = 0
 	}
 	for _, mt := range maskTypes {
 		counts[mt.name] = 0
+	}
+	floatBinOpName := map[interp.TokenKind]string{
+		interp.TokPlus:  "add",
+		interp.TokMinus: "sub",
+		interp.TokStar:  "mul",
+		interp.TokSlash: "div",
+	}
+	floatAssignOpName := map[interp.TokenKind]string{
+		interp.TokPlusEq:  "add",
+		interp.TokMinusEq: "sub",
+		interp.TokStarEq:  "mul",
+		interp.TokSlashEq: "div",
 	}
 	lanesStops := map[string]int{}
 	lanesTotal := 0
@@ -2778,6 +2834,10 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			}
 		}
 		maskOrigin := map[string]string{}
+		negFloatArr := map[string]bool{}
+		// Skip the fixed fallback 3rd arg of outer cross-mask select (r4 + filled(0.5)
+		// and a8 + s8) so per-width float + - * / counts reflect drawn operators only.
+		skipFixedFloatArith := false
 		maskElemOf := func(e interp.Expr) string {
 			e = unwrapParen(e)
 			switch x := e.(type) {
@@ -2810,6 +2870,8 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 					switch {
 					case isFloatLanesTypeKind(et.Kind) && x.Op == interp.TokMinus:
 						counts["lanes_float_neg"]++
+						lt, _ := lanesTypeForKind(et.Kind)
+						counts[fmt.Sprintf("lanes_%s_neg_%d", lt.elem, lt.lanes)]++
 					case et.Kind == interp.TyI32x4 && x.Op == interp.TokMinus:
 						counts["lanes_i32_neg_4"]++
 					case et.Kind == interp.TyI32x8 && x.Op == interp.TokMinus:
@@ -2827,15 +2889,12 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				if et := x.GetType(); et != nil {
 					switch {
 					case isFloatLanesTypeKind(et.Kind):
-						switch x.Op {
-						case interp.TokPlus:
-							counts["lanes_float_add"]++
-						case interp.TokMinus:
-							counts["lanes_float_sub"]++
-						case interp.TokStar:
-							counts["lanes_float_mul"]++
-						case interp.TokSlash:
-							counts["lanes_float_div"]++
+						if name, ok := floatBinOpName[x.Op]; ok {
+							counts["lanes_float_"+name]++
+							if !skipFixedFloatArith {
+								lt, _ := lanesTypeForKind(et.Kind)
+								counts[fmt.Sprintf("lanes_%s_%s_%d", lt.elem, name, lt.lanes)]++
+							}
 						}
 					case isIntLanesTypeKind(et.Kind):
 						if w, ok := lanesCountForKind(et.Kind); ok {
@@ -2891,6 +2950,14 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				case interp.CallSqrt:
 					if len(x.Args) == 1 && x.Args[0].GetType() != nil && isFloatLanesTypeKind(x.Args[0].GetType().Kind) {
 						counts["lanes_sqrt"]++
+						lt, _ := lanesTypeForKind(x.Args[0].GetType().Kind)
+						counts[fmt.Sprintf("lanes_%s_sqrt_%d", lt.elem, lt.lanes)]++
+						if loadCall, ok := unwrapParen(x.Args[0]).(*interp.CallExpr); ok && len(loadCall.Args) >= 1 &&
+							((lt.lanes == 4 && loadCall.Kind == interp.CallLoad4) || (lt.lanes == 8 && loadCall.Kind == interp.CallLoad8)) {
+							if id, ok := unwrapParen(loadCall.Args[0]).(*interp.IdentExpr); ok && negFloatArr[id.Name] {
+								counts[fmt.Sprintf("lanes_%s_sqrt_neg_%d", lt.elem, lt.lanes)]++
+							}
+						}
 					}
 				case interp.CallWrappingAdd:
 					if len(x.Args) == 2 && x.Args[0].GetType() != nil && isIntLanesTypeKind(x.Args[0].GetType().Kind) {
@@ -2928,6 +2995,11 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						}
 					}
 				}
+				outerSelect := x.Kind == interp.CallSelect && len(x.Args) == 3
+				if outerSelect {
+					inner, ok := unwrapParen(x.Args[1]).(*interp.CallExpr)
+					outerSelect = ok && inner.Kind == interp.CallSelect
+				}
 				for j, a := range x.Args {
 					if fe, ok := unwrapParen(a).(*interp.FieldExpr); ok && fe.IsSoaCol {
 						if j < len(x.ArgMut) && x.ArgMut[j] {
@@ -2936,7 +3008,14 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 							counts["column_arg_ref"]++
 						}
 					}
-					walkE(a)
+					if outerSelect && j == 2 {
+						prev := skipFixedFloatArith
+						skipFixedFloatArith = true
+						walkE(a)
+						skipFixedFloatArith = prev
+					} else {
+						walkE(a)
+					}
 				}
 			case *interp.StructLitExpr:
 				for _, f := range x.Fields {
@@ -2970,20 +3049,34 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						maskOrigin[st.Name] = orig
 					}
 				}
+				hasNeg := false
+				if al, ok := unwrapParen(st.Init).(*interp.ArrayLitExpr); ok {
+					for _, el := range al.Elems {
+						switch x := unwrapParen(el).(type) {
+						case *interp.FloatLitExpr:
+							if x.Neg {
+								hasNeg = true
+							}
+						case *interp.UnaryExpr:
+							if x.Op == interp.TokMinus {
+								hasNeg = true
+							}
+						}
+						if hasNeg {
+							break
+						}
+					}
+				}
+				negFloatArr[st.Name] = hasNeg
 				walkE(st.Init)
 			case *interp.AssignStmt:
 				if tt := st.Target.GetType(); tt != nil {
 					switch {
 					case isFloatLanesTypeKind(tt.Kind):
-						switch st.Op {
-						case interp.TokPlusEq:
-							counts["lanes_float_add"]++
-						case interp.TokMinusEq:
-							counts["lanes_float_sub"]++
-						case interp.TokStarEq:
-							counts["lanes_float_mul"]++
-						case interp.TokSlashEq:
-							counts["lanes_float_div"]++
+						if name, ok := floatAssignOpName[st.Op]; ok {
+							counts["lanes_float_"+name]++
+							lt, _ := lanesTypeForKind(tt.Kind)
+							counts[fmt.Sprintf("lanes_%s_%s_assign_%d", lt.elem, name, lt.lanes)]++
 						}
 					case isIntLanesTypeKind(tt.Kind):
 						if w, ok := lanesCountForKind(tt.Kind); ok {
@@ -3041,6 +3134,8 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 			}
 		}
 		for _, fn := range prog.Funcs {
+			clear(maskOrigin)
+			clear(negFloatArr)
 			walkS(fn.Body)
 		}
 	}
