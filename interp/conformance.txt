@@ -3305,6 +3305,7 @@ v0.5.0/28/stack_cost_load_store_r0401.chi
 v0.5.0/28/stack_cost_load_store_run.chi
 v0.5.0/28/stack_cost_ops_f32x8_r0401.chi
 v0.5.0/28/stack_cost_ops_f32x8_run.chi
+v0.5.0/28/store4_attempt_neighbours_run.chi
 v0.5.0/28/store4_empty_slice_r0201.chi
 v0.5.0/28/store4_eval_order_before_stop_r0201.chi
 v0.5.0/28/store4_eval_order_run.chi
@@ -3320,6 +3321,7 @@ v0.5.0/28/store4_pool_spare_cap_r0201.chi
 v0.5.0/28/store4_short_slice_r0201.chi
 v0.5.0/28/store4_u64_max_r0201.chi
 v0.5.0/28/store4_u64_wrap_r0201.chi
+v0.5.0/28/store8_attempt_neighbours_run.chi
 v0.5.0/28/store8_empty_slice_r0201.chi
 v0.5.0/28/store8_eval_order_before_stop_r0201.chi
 v0.5.0/28/store8_eval_order_run.chi
