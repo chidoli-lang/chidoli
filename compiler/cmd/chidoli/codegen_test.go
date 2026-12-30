@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -785,15 +787,29 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 }
 
 // The numbers of a stop's place are written into a buffer of a fixed size.
+// ASan sees a buffer that is too small also where the line comes out right.
 func TestStopAtLargePlace(t *testing.T) {
 	source := strings.Repeat("\n", 700000) + "fn main() {\n    let xs = [1, 2]\n    let i = 5\n" +
 		strings.Repeat(" ", 100000) + "print(xs[i])\n}\n"
-	exe, path := buildProgram(t, source)
+	var c bytes.Buffer
+	_, d, err := sourceToC(options{source: "large.chi"}, []byte(source), func() (io.Writer, error) {
+		return &c, nil
+	})
+	if d != nil || err != nil {
+		t.Fatalf("translate: %v, %v", d, err)
+	}
+	dir := t.TempDir()
+	path, exe := filepath.Join(dir, "large.c"), filepath.Join(dir, "large")
+	testFile(t, path, c.String(), 0600)
+	args := append(cCompilerFlags(true, unknownCompiler, runtime.GOARCH), "-fsanitize=address", path, "-o", exe, "-lm")
+	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+		t.Fatalf("sanitizer build: %v\n%s", err, out)
+	}
 	var stderr bytes.Buffer
 	cmd := exec.Command(exe)
 	cmd.Stderr = &stderr
-	err := cmd.Run()
-	want := "stop[R0201] " + path + ":700004:100009: index out of bounds\n"
+	err = cmd.Run()
+	const want = "stop[R0201] large.chi:700004:100009: index out of bounds\n"
 	if cmd.ProcessState.ExitCode() != 101 || stderr.String() != want {
 		t.Fatalf("run returned %v, stderr = %q, want exit 101 and %q", err, stderr.String(), want)
 	}

@@ -67,7 +67,7 @@ static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
     };
     struct iovec *chd_part = chd_parts;
     struct iovec *chd_last = chd_parts + sizeof chd_parts / sizeof chd_parts[0];
-    while (chd_part != chd_last) {
+    for (;;) {
         ssize_t chd_n = writev(STDERR_FILENO, chd_part, (int)(chd_last - chd_part));
         if (chd_n < 0 && errno == EINTR) continue;
         if (chd_n <= 0) break;
@@ -76,10 +76,9 @@ static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
             chd_written -= chd_part->iov_len;
             ++chd_part;
         }
-        if (chd_written != 0) {
-            chd_part->iov_base = (char *)chd_part->iov_base + chd_written;
-            chd_part->iov_len -= chd_written;
-        }
+        if (chd_part == chd_last) break;
+        chd_part->iov_base = (char *)chd_part->iov_base + chd_written;
+        chd_part->iov_len -= chd_written;
     }
     _Exit(101);
 }
