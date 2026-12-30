@@ -35,14 +35,12 @@ static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     }
 }
 
-// Prepend a signed decimal number, including INT64_MIN, to the text at end.
-static char *chd_stop_decimal(char *end, int64_t value) {
-    uint64_t n = value < 0 ? -(uint64_t)value : (uint64_t)value;
+// Prepend a decimal number to the text at end.
+static char *chd_stop_decimal(char *end, uint64_t n) {
     do {
         *--end = '0' + n % 10;
         n /= 10;
     } while (n != 0);
-    if (value < 0) *--end = '-';
     return end;
 }
 
@@ -51,14 +49,14 @@ static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
     CHD_STOP_PATH
     char chd_prefix[] = "stop[     ] ";
     memcpy(chd_prefix + 5, chd_code, 5); // All stop codes are R plus four digits.
-    char chd_position[2 * 20 + 4]; // Up to 20 characters per signed decimal.
+    char chd_position[2 * 20 + 4]; // Up to 20 characters per number.
     char *chd_end = chd_position + sizeof chd_position;
     char *chd_at = chd_end;
     *--chd_at = ' ';
     *--chd_at = ':';
-    chd_at = chd_stop_decimal(chd_at, chd_column);
+    chd_at = chd_stop_decimal(chd_at, (uint64_t)chd_column);
     *--chd_at = ':';
-    chd_at = chd_stop_decimal(chd_at, chd_line);
+    chd_at = chd_stop_decimal(chd_at, (uint64_t)chd_line);
     *--chd_at = ':';
     struct iovec chd_parts[] = {
         {chd_prefix, sizeof chd_prefix - 1},
@@ -78,7 +76,6 @@ static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
             chd_written -= chd_part->iov_len;
             ++chd_part;
         }
-        if (chd_part == chd_last) break;
         if (chd_written != 0) {
             chd_part->iov_base = (char *)chd_part->iov_base + chd_written;
             chd_part->iov_len -= chd_written;
@@ -142,10 +139,10 @@ static _Noreturn __attribute__((cold)) __attribute__((noinline)) void chd_arena_
     char text[sizeof prefix - 1 + 20 + sizeof middle - 1 + 20 + sizeof suffix];
     char *at = text + sizeof text - sizeof suffix;
     memcpy(at, suffix, sizeof suffix);
-    at = chd_stop_decimal(at, a->cap - a->used);
+    at = chd_stop_decimal(at, (uint64_t)(a->cap - a->used));
     at -= sizeof middle - 1;
     memcpy(at, middle, sizeof middle - 1);
-    at = chd_stop_decimal(at, (int64_t)needed);
+    at = chd_stop_decimal(at, needed);
     at -= sizeof prefix - 1;
     memcpy(at, prefix, sizeof prefix - 1);
     chd_stop("R0503", line, column, at);

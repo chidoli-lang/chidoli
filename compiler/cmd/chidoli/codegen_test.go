@@ -751,6 +751,7 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
     }
     case 2:
         if (strcmp(mode, "full") == 0) abort();
+        if (strcmp(mode, "zero") == 0) return 0;
         errno = strcmp(mode, "EIO") == 0 ? EIO : EINTR;
         return -1;
     case 3:
@@ -768,6 +769,7 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 		{"full", line},
 		{"EINTR", line},
 		{"EIO", line[:13]},
+		{"zero", line[:13]},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			cmd := exec.Command(exe)
@@ -779,6 +781,21 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 				t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit 101 and stderr %q", err, out, &stderr, tc.stderr)
 			}
 		})
+	}
+}
+
+// The numbers of a stop's place are written into a buffer of a fixed size.
+func TestStopAtLargePlace(t *testing.T) {
+	source := strings.Repeat("\n", 700000) + "fn main() {\n    let xs = [1, 2]\n    let i = 5\n" +
+		strings.Repeat(" ", 100000) + "print(xs[i])\n}\n"
+	exe, path := buildProgram(t, source)
+	var stderr bytes.Buffer
+	cmd := exec.Command(exe)
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	want := "stop[R0201] " + path + ":700004:100009: index out of bounds\n"
+	if cmd.ProcessState.ExitCode() != 101 || stderr.String() != want {
+		t.Fatalf("run returned %v, stderr = %q, want exit 101 and %q", err, stderr.String(), want)
 	}
 }
 
