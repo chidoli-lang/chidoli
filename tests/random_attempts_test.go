@@ -26,6 +26,18 @@ const (
 	attCovRetResult
 	attCovRetResultHandle
 	attCovRetStop
+	attCovRetVoid
+	attCovRetResultStop
+	attCovVoidKeep
+	attCovVoidKeepNested
+	attCovVoidStop
+	attCovTryStmt
+	attCovDropTry
+	attCovPropKeep
+	attCovPropStop
+	attCovPropTryStop
+	attCovPropDropStop
+	attCovPropDirect
 	attCovMutValue
 	attCovMutSlice
 	attCovMutSOA
@@ -52,6 +64,18 @@ var attCovNames = [attCovCount]string{
 	attCovRetResult:         "ret_Result",
 	attCovRetResultHandle:   "ret_Result_Handle",
 	attCovRetStop:           "ret_Stop",
+	attCovRetVoid:           "ret_void",
+	attCovRetResultStop:     "ret_Result_Stop",
+	attCovVoidKeep:          "void_keep",
+	attCovVoidKeepNested:    "void_keep_nested",
+	attCovVoidStop:          "void_stop",
+	attCovTryStmt:           "attempt_try_stmt",
+	attCovDropTry:           "drop_attempt_try",
+	attCovPropKeep:          "prop_keep",
+	attCovPropStop:          "prop_stop",
+	attCovPropTryStop:       "prop_try_stop",
+	attCovPropDropStop:      "prop_drop_stop",
+	attCovPropDirect:        "prop_direct",
 	attCovMutValue:          "mut_value",
 	attCovMutSlice:          "mut_slice",
 	attCovMutSOA:            "mut_soa",
@@ -86,6 +110,14 @@ const (
 	attRetResult
 	attRetResultHandle
 	attRetStop
+	attRetVoid
+	attRetResultStop
+)
+
+const (
+	attCallMatch = iota
+	attCallTryStmt
+	attCallDropTry
 )
 
 type attRoomMode int
@@ -194,6 +226,10 @@ func attRetType(rk attRetKind) string {
 		return "Result[i64, Option[Handle[i64]]]"
 	case attRetStop:
 		return "Stop"
+	case attRetVoid:
+		return ""
+	case attRetResultStop:
+		return "Result[Stop]"
 	default:
 		panic(fmt.Sprintf("unexpected attRetKind %d", rk))
 	}
@@ -214,6 +250,7 @@ type attFn struct {
 type attCall struct {
 	fn       *attFn
 	byAtt    bool
+	tryKind  int
 	roomMode attRoomMode
 	id       int
 	bankSlot int // for retResultHandle in main
@@ -299,6 +336,10 @@ func (g *attGen) recordRet(rk attRetKind) {
 		g.cov[attCovRetResultHandle]++
 	case attRetStop:
 		g.cov[attCovRetStop]++
+	case attRetVoid:
+		g.cov[attCovRetVoid]++
+	case attRetResultStop:
+		g.cov[attCovRetResultStop]++
 	}
 }
 
@@ -322,9 +363,10 @@ func (g *attGen) pickChildProfile(parent attProfile) attProfile {
 func (g *attGen) pickRetKind(prof attProfile) attRetKind {
 	hasPool := prof == attProfFull || prof == attProfPoolSaves || prof == attProfPoolOnly
 	if hasPool {
-		return attRetKind(g.r.intn(5))
+		choices := []attRetKind{attRetI64, attRetOption, attRetResult, attRetResultHandle, attRetStop, attRetVoid}
+		return choices[g.r.intn(len(choices))]
 	}
-	choices := []attRetKind{attRetI64, attRetOption, attRetResult, attRetStop}
+	choices := []attRetKind{attRetI64, attRetOption, attRetResult, attRetStop, attRetVoid}
 	return choices[g.r.intn(len(choices))]
 }
 
@@ -444,6 +486,128 @@ func (g *attGen) buildFn(prof attProfile, depth int, forceRet *attRetKind, force
 	return fn
 }
 
+// buildKeptVoidWithNested builds a void function with no direct stop that
+// contains a nested attempt with spare room, so the outer void attempt is
+// always kept even if the inner attempt catches a stop.
+func (g *attGen) buildKeptVoidWithNested(prof attProfile) *attFn {
+	g.fnID++
+	fn := &attFn{
+		name:     fmt.Sprintf("fn_%d", g.fnID),
+		prof:     prof,
+		ret:      attRetVoid,
+		depth:    1,
+		stopKind: 0,
+		stopPos:  -1,
+	}
+	g.recordProfile(prof)
+	g.recordRet(attRetVoid)
+	g.cov[attCovVoidKeepNested]++
+
+	cProf := g.pickChildProfile(prof)
+	child := g.buildFn(cProf, 3, nil, nil, 0)
+	g.cov[attCovNestedDepth2]++
+	g.arID++
+	fn.children = append(fn.children, attCall{
+		fn:       child,
+		byAtt:    true,
+		roomMode: attRoomSpare,
+		id:       g.arID,
+		bankSlot: 1,
+	})
+	fn.bodySteps = []attStep{
+		g.genMutStep(prof),
+		{kind: attStepCall, callIdx: 0},
+		g.genMutStep(prof),
+	}
+	g.funcs = append(g.funcs, fn)
+	return fn
+}
+
+// buildPropFn builds a Result[Stop] function that passes errors on via both
+// `attempt(...)?` as a statement (void callee) and `drop attempt(...)?` (value
+// callee). stopWhich: 0 = neither stops, 1 = try-stmt child stops, 2 = drop-try
+// child stops.
+func (g *attGen) buildPropFn(prof attProfile, stopWhich int) *attFn {
+	g.fnID++
+	fn := &attFn{
+		name:     fmt.Sprintf("fn_%d", g.fnID),
+		prof:     prof,
+		ret:      attRetResultStop,
+		depth:    1,
+		stopKind: 0,
+		stopPos:  -1,
+	}
+	g.recordProfile(prof)
+	g.recordRet(attRetResultStop)
+
+	cProf1 := g.pickChildProfile(prof)
+	rkVoid := attRetVoid
+	stop1 := 0
+	if stopWhich == 1 {
+		stop1 = g.pickStopKind(cProf1)
+	}
+	child1 := g.buildFn(cProf1, 3, &rkVoid, nil, stop1)
+	if stopWhich != 1 {
+		child1.stopKind = 0
+		child1.stopPos = -1
+	}
+	g.cov[attCovNestedDepth2]++
+	g.cov[attCovTryStmt]++
+	g.arID++
+	rm1 := attRoomSpare
+	if g.r.chance(1, 2) {
+		rm1 = attRoomExact
+		g.cov[attCovRoomExact]++
+	}
+	fn.children = append(fn.children, attCall{
+		fn:       child1,
+		byAtt:    true,
+		tryKind:  attCallTryStmt,
+		roomMode: rm1,
+		id:       g.arID,
+		bankSlot: 1,
+	})
+
+	cProf2 := g.pickChildProfile(prof)
+	nonKept := []attRetKind{attRetI64, attRetOption, attRetStop}
+	rkVal := nonKept[g.r.intn(len(nonKept))]
+	stop2 := 0
+	if stopWhich == 2 {
+		stop2 = g.pickStopKind(cProf2)
+	}
+	child2 := g.buildFn(cProf2, 3, &rkVal, nil, stop2)
+	if stopWhich != 2 {
+		child2.stopKind = 0
+		child2.stopPos = -1
+	}
+	g.cov[attCovNestedDepth2]++
+	g.cov[attCovDropTry]++
+	g.arID++
+	rm2 := attRoomSpare
+	if g.r.chance(1, 2) {
+		rm2 = attRoomExact
+		g.cov[attCovRoomExact]++
+	}
+	fn.children = append(fn.children, attCall{
+		fn:       child2,
+		byAtt:    true,
+		tryKind:  attCallDropTry,
+		roomMode: rm2,
+		id:       g.arID,
+		bankSlot: 2,
+	})
+
+	fn.bodySteps = []attStep{
+		g.genMutStep(prof),
+		{kind: attStepCall, callIdx: 0},
+		g.genMutStep(prof),
+		{kind: attStepCall, callIdx: 1},
+		g.genMutStep(prof),
+	}
+	g.funcs = append(g.funcs, fn)
+	return fn
+}
+
 func (g *attGen) genMutStep(prof attProfile) attStep {
 	var kinds []int
 	switch prof {
@@ -552,7 +716,7 @@ func emitProfileDump(b *strings.Builder, ind string, caller, prof attProfile, ha
 }
 
 func emitScratchFill(b *strings.Builder, ind, scratchName string, tag string) {
-	fmt.Fprintf(b, "%slet fill_%s: []i64 = alloc_zeroed(mut %s, 16)\n", ind, tag, scratchName)
+	fmt.Fprintf(b, "%slet fill_%s: []i64 = alloc_zeroed(mut %s, 64)\n", ind, tag, scratchName)
 	fmt.Fprintf(b, "%sprint(fill_%s.len)\n", ind, tag)
 }
 
@@ -561,11 +725,29 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 	openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
 	if openScratch {
 		scratchName = fmt.Sprintf("sc_%d%s", c.id, suffix)
-		fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
+		fmt.Fprintf(b, "%sarena %s(512) {\n", ind, scratchName)
 		ind += "    "
 	}
 	args := attCallArgs(caller, c.fn.prof, scratchName, handleMap)
 	tag := fmt.Sprintf("%d%s", c.id, suffix)
+	if c.tryKind == attCallTryStmt {
+		fmt.Fprintf(b, "%sattempt(mut %s, %s(%s))?\n", ind, arName, c.fn.name, args)
+		fmt.Fprintf(b, "%sprint(\"PROP_TRY_OK\")\n", ind)
+		if openScratch {
+			ind = ind[:len(ind)-4]
+			fmt.Fprintf(b, "%s}\n", ind)
+		}
+		return
+	}
+	if c.tryKind == attCallDropTry {
+		fmt.Fprintf(b, "%sdrop attempt(mut %s, %s(%s))?\n", ind, arName, c.fn.name, args)
+		fmt.Fprintf(b, "%sprint(\"PROP_DROP_OK\")\n", ind)
+		if openScratch {
+			ind = ind[:len(ind)-4]
+			fmt.Fprintf(b, "%s}\n", ind)
+		}
+		return
+	}
 	fmt.Fprintf(b, "%smatch attempt(mut %s, %s(%s)) {\n", ind, arName, c.fn.name, args)
 	switch c.fn.ret {
 	case attRetI64:
@@ -664,10 +846,35 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
 		fmt.Fprintf(b, "%s        print(sv_res.code)\n", ind)
 		fmt.Fprintf(b, "%s    }\n", ind)
+	case attRetVoid:
+		fmt.Fprintf(b, "%s    Ok {\n", ind)
+		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+		fmt.Fprintf(b, "%s        print(\"VOID_KEEP\")\n", ind)
+		fmt.Fprintf(b, "%s    }\n", ind)
+	case attRetResultStop:
+		fmt.Fprintf(b, "%s    Ok(rv) {\n", ind)
+		fmt.Fprintf(b, "%s        match rv {\n", ind)
+		fmt.Fprintf(b, "%s            Ok {\n", ind)
+		fmt.Fprintf(b, "%s                print(\"KEEP\")\n", ind)
+		fmt.Fprintf(b, "%s                print(\"PROP_KEEP\")\n", ind)
+		fmt.Fprintf(b, "%s            }\n", ind)
+		fmt.Fprintf(b, "%s            Err(e) {\n", ind)
+		fmt.Fprintf(b, "%s                print(\"DISC_ERR\")\n", ind)
+		fmt.Fprintf(b, "%s                print(e.code)\n", ind)
+		fmt.Fprintf(b, "%s                print(\"PROP_STOP\")\n", ind)
+		if openScratch {
+			emitScratchFill(b, ind+"                ", scratchName, tag+"p")
+		}
+		fmt.Fprintf(b, "%s            }\n", ind)
+		fmt.Fprintf(b, "%s        }\n", ind)
+		fmt.Fprintf(b, "%s    }\n", ind)
 	}
 	fmt.Fprintf(b, "%s    Err(stop) {\n", ind)
 	fmt.Fprintf(b, "%s        print(\"DISC_STOP\")\n", ind)
 	fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
+	if c.fn.ret == attRetVoid {
+		fmt.Fprintf(b, "%s        print(\"VOID_STOP\")\n", ind)
+	}
 	if openScratch {
 		emitScratchFill(b, ind+"        ", scratchName, tag+"s")
 	}
@@ -685,32 +892,44 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 		openScratch := c.fn.prof == attProfPoolSaves && caller != attProfPoolSaves
 		if openScratch {
 			scratchName = fmt.Sprintf("sc_%d", c.id)
-			fmt.Fprintf(b, "%sarena %s(128) {\n", ind, scratchName)
+			fmt.Fprintf(b, "%sarena %s(512) {\n", ind, scratchName)
 			ind += "    "
 		}
 		args := attCallArgs(caller, c.fn.prof, scratchName, handleMap)
-		resVar := fmt.Sprintf("dr_%d", c.id)
-		fmt.Fprintf(b, "%slet %s = %s(%s)\n", ind, resVar, c.fn.name, args)
-		switch c.fn.ret {
-		case attRetI64:
-			fmt.Fprintf(b, "%sprint(%s)\n", ind, resVar)
-		case attRetOption:
-			fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
-			fmt.Fprintf(b, "%s    Some(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s    None {\n%s        print(-2)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s}\n", ind)
-		case attRetResult:
-			fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
-			fmt.Fprintf(b, "%s    Ok(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s    Err(e) {\n%s        print(-e)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s}\n", ind)
-		case attRetResultHandle:
-			fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
-			fmt.Fprintf(b, "%s    Ok(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s    Err(oh) {\n%s        print(-3)\n%s    }\n", ind, ind, ind)
-			fmt.Fprintf(b, "%s}\n", ind)
-		case attRetStop:
-			fmt.Fprintf(b, "%sprint(%s.code)\n", ind, resVar)
+		if c.fn.ret == attRetVoid {
+			fmt.Fprintf(b, "%s%s(%s)\n", ind, c.fn.name, args)
+		} else {
+			if c.fn.ret == attRetResultStop {
+				fmt.Fprintf(b, "%sprint(\"PROP_DIRECT\")\n", ind)
+			}
+			resVar := fmt.Sprintf("dr_%d", c.id)
+			fmt.Fprintf(b, "%slet %s = %s(%s)\n", ind, resVar, c.fn.name, args)
+			switch c.fn.ret {
+			case attRetI64:
+				fmt.Fprintf(b, "%sprint(%s)\n", ind, resVar)
+			case attRetOption:
+				fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
+				fmt.Fprintf(b, "%s    Some(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s    None {\n%s        print(-2)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s}\n", ind)
+			case attRetResult:
+				fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
+				fmt.Fprintf(b, "%s    Ok(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s    Err(e) {\n%s        print(-e)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s}\n", ind)
+			case attRetResultHandle:
+				fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
+				fmt.Fprintf(b, "%s    Ok(v) {\n%s        print(v)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s    Err(oh) {\n%s        print(-3)\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s}\n", ind)
+			case attRetStop:
+				fmt.Fprintf(b, "%sprint(%s.code)\n", ind, resVar)
+			case attRetResultStop:
+				fmt.Fprintf(b, "%smatch %s {\n", ind, resVar)
+				fmt.Fprintf(b, "%s    Ok {\n%s        print(\"PROP_KEEP\")\n%s    }\n", ind, ind, ind)
+				fmt.Fprintf(b, "%s    Err(e) {\n%s        print(e.code)\n%s        print(\"PROP_STOP\")\n%s    }\n", ind, ind, ind, ind)
+				fmt.Fprintf(b, "%s}\n", ind)
+			}
 		}
 		if openScratch {
 			ind = ind[:len(ind)-4]
@@ -751,7 +970,11 @@ func emitCallSite(b *strings.Builder, ind string, caller attProfile, c attCall, 
 }
 
 func emitAttFn(b *strings.Builder, fn *attFn, handleMap bool) {
-	fmt.Fprintf(b, "fn %s(%s) -> %s {\n", fn.name, attProfileParams(fn.prof, handleMap), attRetType(fn.ret))
+	if fn.ret == attRetVoid {
+		fmt.Fprintf(b, "fn %s(%s) {\n", fn.name, attProfileParams(fn.prof, handleMap))
+	} else {
+		fmt.Fprintf(b, "fn %s(%s) -> %s {\n", fn.name, attProfileParams(fn.prof, handleMap), attRetType(fn.ret))
+	}
 	if fn.prof == attProfPoolSaves {
 		b.WriteString("    let sc_init: []i64 = alloc_zeroed(mut scratch, 2)\n")
 	}
@@ -904,6 +1127,9 @@ func emitAttFn(b *strings.Builder, fn *attFn, handleMap bool) {
 		}
 	case attRetStop:
 		fmt.Fprintf(b, "    return Stop{code: %d}\n", 101+fn.depth)
+	case attRetVoid:
+	case attRetResultStop:
+		b.WriteString("    return Ok\n")
 	}
 	b.WriteString("}\n\n")
 }
@@ -928,11 +1154,6 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 	for i, prof := range profs {
 		var forceRet *attRetKind
 		var forceDisc *bool
-		// Aim the first top-level call at a kept i64 attempt and one later
-		// pool-bearing top-level call at a discarded Err(Some(handle)) attempt.
-		// A stop in an inner call or in the body can still prevent an individual
-		// program from reaching both; TestRandomAttemptsGenerator checks that
-		// the default sample reaches both at run time.
 		if i == 0 {
 			rk := attRetI64
 			d := false
@@ -968,6 +1189,70 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 			bankSlot: 1 + (i % 2),
 		})
 	}
+
+	// Extra top-level call 1: void attempt (37.6), rotating kept (with and
+	// without a nested attempt) and stopping so no earlier profile slot is lost.
+	ord := index / 4
+	voidProf := profs[r.intn(len(profs))]
+	var voidFn *attFn
+	if ord%2 == 1 {
+		rk := attRetVoid
+		voidFn = g.buildFn(voidProf, 1, &rk, nil, g.pickStopKind(voidProf))
+	} else if ord%4 == 2 {
+		voidFn = g.buildKeptVoidWithNested(voidProf)
+	} else {
+		rk := attRetVoid
+		voidFn = g.buildFn(voidProf, 3, &rk, nil, 0)
+		voidFn.stopKind = 0
+		voidFn.stopPos = -1
+	}
+	voidRM := attRoomSpare
+	if r.chance(1, 2) {
+		voidRM = attRoomExact
+		g.cov[attCovRoomExact]++
+	}
+	g.arID++
+	topCalls = append(topCalls, attCall{
+		fn:       voidFn,
+		byAtt:    true,
+		roomMode: voidRM,
+		id:       g.arID,
+		bankSlot: 1,
+	})
+
+	// Extra top-level call 2: propagating Result[Stop] function using both
+	// `attempt(...)?` and `drop attempt(...)?`. In some programs call it
+	// directly from main so put-back of the inner attempts is visible without
+	// an outer attempt masking it.
+	propProf := profs[r.intn(len(profs))]
+	var stopWhich int
+	var propByAtt bool
+	switch ord % 5 {
+	case 0:
+		stopWhich, propByAtt = 0, (ord/5)%2 == 0
+	case 1:
+		stopWhich, propByAtt = 1, false
+	case 2:
+		stopWhich, propByAtt = 2, false
+	case 3:
+		stopWhich, propByAtt = 1, true
+	case 4:
+		stopWhich, propByAtt = 2, true
+	}
+	propFn := g.buildPropFn(propProf, stopWhich)
+	propRM := attRoomSpare
+	if propByAtt && r.chance(1, 2) {
+		propRM = attRoomExact
+		g.cov[attCovRoomExact]++
+	}
+	g.arID++
+	topCalls = append(topCalls, attCall{
+		fn:       propFn,
+		byAtt:    propByAtt,
+		roomMode: propRM,
+		id:       g.arID,
+		bankSlot: 2,
+	})
 
 	// Optionally add one final uncaught 1-byte-short attempt at the very end
 	// of main (about 1/4 of programs) so exit 101 after caught stops is also
@@ -1234,8 +1519,10 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	t.Parallel()
 	const sampleN = 64
 	var tot [attCovCount]int
+	var defCov [attCovCount]int
 	var cleanExits, stopExits, keptCount, discRetCount, discStopCount int
 	var defKeptCount, defKeptHandleCount int
+	var defPropTryOK, defPropDropOK int
 	wantStops := []string{"101", "102", "201", "301", "502", "503", "504", "506", "508", "509"}
 	obsStops := make(map[string]int, len(wantStops))
 
@@ -1246,8 +1533,12 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				t.Fatalf("non-deterministic attempt program for seed=%d index=%d", defaultRandomSeed, i)
 			}
 		}
+		inDefault := i < defaultRandomCount && i%4 == 0
 		for k := attCovKind(0); k < attCovCount; k++ {
 			tot[k] += cov[k]
+			if inDefault {
+				defCov[k] += cov[k]
+			}
 		}
 		toks, err := interp.Lex([]byte(src))
 		if err != nil {
@@ -1287,8 +1578,8 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 		} else {
 			stopExits++
 		}
-		inDefault := i < defaultRandomCount && i%4 == 0
 		lines := strings.Split(out.String(), "\n")
+		sawTryOK := false
 		for li, line := range lines {
 			switch line {
 			case "KEEP":
@@ -1307,6 +1598,54 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				tot[attCovKeptHandle]++
 				if inDefault {
 					defKeptHandleCount++
+					defCov[attCovKeptHandle]++
+				}
+			case "VOID_KEEP":
+				tot[attCovVoidKeep]++
+				if inDefault {
+					defCov[attCovVoidKeep]++
+				}
+			case "VOID_STOP":
+				tot[attCovVoidStop]++
+				if inDefault {
+					defCov[attCovVoidStop]++
+				}
+			case "PROP_DIRECT":
+				tot[attCovPropDirect]++
+				if inDefault {
+					defCov[attCovPropDirect]++
+				}
+			case "PROP_KEEP":
+				sawTryOK = false
+				tot[attCovPropKeep]++
+				if inDefault {
+					defCov[attCovPropKeep]++
+				}
+			case "PROP_STOP":
+				tot[attCovPropStop]++
+				if inDefault {
+					defCov[attCovPropStop]++
+				}
+				if !sawTryOK {
+					tot[attCovPropTryStop]++
+					if inDefault {
+						defCov[attCovPropTryStop]++
+					}
+				} else {
+					tot[attCovPropDropStop]++
+					if inDefault {
+						defCov[attCovPropDropStop]++
+					}
+				}
+				sawTryOK = false
+			case "PROP_TRY_OK":
+				sawTryOK = true
+				if inDefault {
+					defPropTryOK++
+				}
+			case "PROP_DROP_OK":
+				if inDefault {
+					defPropDropOK++
 				}
 			}
 		}
@@ -1347,6 +1686,27 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 	}
 	if defKeptHandleCount == 0 {
 		t.Errorf("default attempts sample (seed=%d, indices 0..%d step 4) never reached a discarded Err(Some(handle))", defaultRandomSeed, defaultRandomCount-1)
+	}
+	defSec37 := []attCovKind{
+		attCovRetVoid, attCovRetResultStop, attCovVoidKeep, attCovVoidKeepNested, attCovVoidStop,
+		attCovTryStmt, attCovDropTry, attCovPropKeep, attCovPropStop,
+		attCovPropTryStop, attCovPropDropStop, attCovPropDirect,
+	}
+	var defSec37Parts []string
+	for _, k := range defSec37 {
+		defSec37Parts = append(defSec37Parts, fmt.Sprintf("%s=%d", attCovNames[k], defCov[k]))
+		if defCov[k] == 0 {
+			t.Errorf("default attempts sample (seed=%d, indices 0..%d step 4) never covered %s",
+				defaultRandomSeed, defaultRandomCount-1, attCovNames[k])
+		}
+	}
+	t.Logf("default attempts section 37 counts: %s, prop_try_ok=%d, prop_drop_ok=%d",
+		strings.Join(defSec37Parts, ", "), defPropTryOK, defPropDropOK)
+	if defPropTryOK == 0 {
+		t.Errorf("default attempts sample never reached a succeeding attempt(...)? statement")
+	}
+	if defPropDropOK == 0 {
+		t.Errorf("default attempts sample never reached a succeeding drop attempt(...)?")
 	}
 
 	if cleanExits < sampleN/2 {
