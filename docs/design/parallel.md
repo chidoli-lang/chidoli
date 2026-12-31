@@ -26,7 +26,7 @@ fn step(forces: mut []Vec2, birds: ref []Bird, grid: ref Grid) {
 - `part.start` is the first index, `part.len` the length and `part.index` the number of the part, all `i64`. An element `mut sums[part.index]` takes one answer from each part.
 - **What it means:** the calls behave as if made one after the other, in the order of the parts, with the rules for stops below. Threads change only the time.
 
-**Before any part**, once and in this order: `n` and `size` are evaluated; the statement stops if `n < 0` or `size <= 0`; then, from left to right, what stands before each `[part]` or `[part.index]` is found (it may not use `part`), and its length is checked: `n` for `[part]`, at least the number of parts for `[part.index]`. This is done with no parts too. The number of parts is computed without overflow.
+**Before any part**, once and in this order: `n` and `size` are evaluated; the statement stops if `n < 0` or `size <= 0`; then, from left to right, what stands before each `[part]` or `[part.index]` is found (it may not use `part`), and its length is checked: `n` for `[part]`, at least the number of parts for `[part.index]`. Last, the calling thread must have 1 MiB of its stack budget left (R0401; point 10). All this is done with no parts too. The number of parts is computed without overflow.
 
 **In each part** its arguments are evaluated, then the call is made. An argument contains no call, no `move` and no `?`. So no argument changes anything, and none leaves the function around the statement. Inside the function that is called, all three are allowed.
 
@@ -34,7 +34,7 @@ fn step(forces: mut []Vec2, birds: ref []Bird, grid: ref Grid) {
 
 ### 1. Memory safety
 
-A `mut` argument is `x[part]` or `x[part.index]`. Every other argument is a copy or `ref`. The arguments of the call are places used in one statement, so by 8.7 **nothing else in it overlaps `x`**, not even a copy such as `x[0]`, which another part may be writing (E5009). Different parts have different indices. So what one part writes, no other part reads or writes, and there is no data race. No annotation is needed, and no check at run time but those above.
+A `mut` argument is `x[part]` or `x[part.index]`. Every other argument is a copy or `ref`. The arguments of the call are places used in one statement, so by 8.7 **nothing else in it overlaps `x`**, not even a copy such as `x[0]`, which another part may be writing (E5009). For this, the path of `x[part]` and `x[part.index]` is that of `x` itself, for a column that of 21.10, so `mut ps.pos[part]` overlaps `ps[0].pos.x`. Different parts have different indices. So what one part writes, no other part reads or writes, and there is no data race. No annotation is needed, and no check at run time but those above.
 
 The rows of a pool and the values of a map can be divided; the keys of a map are only read. `insert`, `remove` and `restore` need the whole pool or map as `mut`, so no part can call them. A piece has no elements that contain a resource, a pool, a map, a list or `Saves`. D15 changes only here: a piece may be an argument of this one call. A piece of a whole `soa` slice waits, since its layout needs the length of the whole (21.8); its columns can be divided one by one.
 
@@ -57,7 +57,7 @@ So neither the message nor the memory depends on which part was first in time. T
 - Later parts have written their own pieces, which is seen only from C as above.
 - If part 0 stops and part 1 never ends, the stop is never reported.
 
-Parts that have not begun could be skipped after a stop, with the same message. But then it would depend on time whether an endless later part begins, and so whether the program ends. To keep exactly what calls in order leave, each part would write to a copy, which costs memory and time for all programs, also those that never stop.
+Parts that have not begun could be skipped after a stop, with the same message. But then it would depend on time whether an endless later part begins, and so whether the program ends. The first difference could be avoided as long as a library runs its parts in order: it could stop at once (question 3). The second could be avoided only by ending a running part from outside.
 
 ### 4. Allocation
 
@@ -91,7 +91,7 @@ They cannot be written: there are no locks, channels or other ways for one part 
 
 ### 14. Compatibility with sequential execution
 
-- A program without `parallel` gives the same C as before, byte for byte in the same version of the compiler's formats, has no threads and is as fast (D19).
+- A program without `parallel` gives the same C as before, byte for byte in the same version of the compiler's formats, makes no further threads and is as fast (D19).
 - `parallel` is a keyword only where a name follows it on the same line at the start of a statement, which is an error today. `parts` is special only after its `in`. So every valid program stays valid.
 - Functions called in a part are ordinary ones; the same function can be called without `parallel`.
 - **Section 37 of v0.6.0 needs no change:** the call has no result, so no `Result` can be lost in it; errors go into `mut results[part.index]`, which is data (37.1). An `attempt` around a function with `parallel` gives and puts back what 37.6 and 34.4 say.
@@ -113,7 +113,7 @@ Each has the recommendation `A`.
 
 1. **The form** `parallel part in parts(n, size) {` with one call, and no new reserved word. `B`: another form; say which.
 2. **Determinism without a way out.** `B`: a mark gives it up in some functions; a replay of such a program could then differ, against D23.
-3. **Every part runs after a stop, the first by number counts.** `B`: the others may end early; then which stop is reported and what C sees after it depend on time, against D23. `C`: exactly what calls in order leave, with a copy of everything that parts write.
+3. **Every part runs after a stop, the first by number counts.** `B`: the others may end early; then which stop is reported and what C sees after it depend on time, against D23. `C`: as `A`, but a library stops at the first part that stops, so C sees exactly what calls in order leave; if C lends its threads one day, this needs copies of what the parts write.
 4. **No arenas in a part** in the first version. `B`: with a budget for each part from the start.
 5. **Threads and stack:** one thread for each core, at most 64, changed by `CHIDOLI_THREADS`; 1 MiB of stack budget for each part, and R0401 beyond it. `B`: one thread unless `CHIDOLI_THREADS` says more. `C`: another budget; say which.
 6. **A library makes no threads** in the first version. `B`: C can lend its threads from the start.

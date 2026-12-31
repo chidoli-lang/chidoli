@@ -5,7 +5,7 @@ The second part of [parallel.md](parallel.md), with the same numbers of points.
 ### 7. Checking
 
 - The interpreter runs the parts in order. In a second run of the program from the start, it runs them in reverse. A difference is a hole in the rule of point 1.
-- The compiled program runs with 1, 2, 3 and 8 threads, and with a mode for tests that mixes the order in which parts start. Output with the values that the parts wrote, every line of a stop and the exit code must be those of the interpreter, with `--virtual-clock` or a replay. The values after a stop in a library are checked from C.
+- The compiled program runs with 1, 2, 3 and 8 threads, and with a mode for tests that mixes the order in which parts start. Output, exit code and each stop up to its column (12.5) must be those of the interpreter, with `--virtual-clock` or a replay. The values that the parts wrote must be the same too; as in a record, all NaNs count as one value and the two zeros as different (18.4). The values after a stop in a library are checked from C.
 - ThreadSanitizer runs on all these programs, with Clang and GCC. The random programs of today get `parallel` statements.
 - Faults put in on purpose, such as parts that overlap by one element or a missing release, must be found.
 
@@ -15,20 +15,21 @@ A flock of 100,000 birds on a grid, with two statements in each frame. In the fi
 
 ### 9. Predictable time
 
-Threads take the next part from one counter, in order; the calling thread works too. If `W` threads run all the time, a statement takes about, and in an ideal machine at most
+Threads take the next part from one counter, in order; the calling thread works too. If `W` threads run all the time, a statement takes at most
 
-    (time of all parts + number of parts × cost of taking one) / W
-    + time of the longest part + cost of waking and joining
+    time of all parts / W + time of the longest part
+    + number of parts × cost of taking one
+    + cost of the checks before, of waking and of joining
 
-Memory that the threads share can make the parts themselves slower. The program controls the longest part and the number of parts by `size`. The two costs are measured on their own. Threads are made before `main` runs; no statement makes one or allocates.
+Memory that the threads share can make the parts themselves slower. The program controls the longest part and the number of parts by `size`. The costs in the last two lines are measured on their own. Threads are made before `main` runs; no statement makes one or allocates.
 
 **Not promised:** the operating system can take a processor away, and then the statement waits. Fewer threads than cores leave room for that.
 
 ### 10. Limits
 
 - **Threads:** 1 to 64 run parts, the calling thread included. The default is the number of cores, not of hardware threads, at most 64, and 1 if it is not known. The environment variable `CHIDOLI_THREADS` sets another number from 1 to 64; any other value is ignored, since this setting may change nothing but speed. If the system refuses a thread or its memory, the program runs with fewer. That is settled before `main` runs.
-- **Stack:** each part has a budget of 1 MiB, counted from 0 as in 11.3, on every thread. The arguments of the part and the call count in it, and it is checked before they are made; beyond it the part stops with R0401. The statement needs 1 MiB of the budget of its caller, or stops with R0401 before any part, so the calling thread can run parts within its own budget. The C function for a part is checked as in 11.8.
-- **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime, which also hold the functions for bytes (33.6). With its guard region and stack for signals, less than 13 MiB is reserved. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
+- **Stack:** each part has a budget of 1 MiB, counted from 0 as in 11.3, on every thread. Its arguments are not counted in the function around the statement (11.3) but in a frame of the part, which is checked before it is made. Then the arguments are evaluated, and then the cost of the called function is checked as for each call (6.17). Beyond the budget the part stops with R0401. The statement needs 1 MiB of the budget of its caller, or stops with R0401 before any part, so the calling thread can run parts within its own budget. The C function for a part is checked as in 11.8.
+- **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime, which also hold the functions for bytes (33.6). With its guard region and stack for signals, less than 13 MiB is reserved. The guard region of these stacks is small on both systems, so their C is compiled with checks that touch each page of a large frame (14.9, today only on Linux); if macOS cannot do this, its guard region is larger and the bound is stated anew. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
 
 ### 13. When it is fast enough
 
