@@ -644,6 +644,9 @@ func (rec *Record) readHexByte() (byte, bool) {
 	return h<<4 | l, true
 }
 
+// decodeHexChunk reads the pairs of hex digits in src, into dst if write is
+// true; dst may be nil otherwise. It returns how many digits it took. On a
+// wrong digit that includes the wrong one, as in readHexByte.
 func decodeHexChunk(dst []byte, src []byte, write bool) (int, bool) {
 	n := len(src) / 2
 	if n == 0 {
@@ -678,6 +681,8 @@ func decodeHexChunk(dst []byte, src []byte, write bool) (int, bool) {
 	return 2 * n, true
 }
 
+// readHexBytes does what n calls of readHexByte do, and stops at the same
+// place: a digit alone at the end of the line is taken too.
 func (rec *Record) readHexBytes(dst []byte, n int64, write bool) bool {
 	if rec.mem != nil {
 		pairs := int64(len(rec.mem) / 2)
