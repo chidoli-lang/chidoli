@@ -1600,7 +1600,7 @@ fn main() {
 		// left by break in a multi-round loop, with a None round closing nothing.
 		{
 			name: "is_defer_break",
-			rule: "37.5, 7.12, 26.5, 26.6",
+			rule: "37.5, 7.7, 7.12, 26.5, 26.6",
 			files: map[string]string{
 				"main.chi": resHeader + `fn id_for(i: i64) -> i64 {
     if i == 0 {
@@ -1632,7 +1632,7 @@ fn main() {
 		// left by continue in a multi-round loop, with a None round closing nothing.
 		{
 			name: "is_defer_continue",
-			rule: "37.5, 7.12, 26.5, 26.6",
+			rule: "37.5, 7.7, 7.12, 26.5, 26.6",
 			files: map[string]string{
 				"main.chi": resHeader + `fn id_for(i: i64) -> i64 {
     if i == 1 {
@@ -1768,6 +1768,104 @@ fn main() {
 			},
 			stdout: "1\n1\n0\n1\n0\n1\n2\n0\n12\n",
 		},
+		// 37.5, 7.7, 7.12, 26.5, 26.6: the block is left by continue and by break before
+		// its defer is reached, after a close by hand; that defer must not run then.
+		{
+			name: "is_before_defer",
+			rule: "37.5, 7.7, 7.12, 26.5, 26.6",
+			files: map[string]string{
+				"main.chi": resHeader + `fn main() {
+    for i in 1..5 {
+        if open_res(i) is Some(h) {
+            if i == 2 {
+                close_res(move h)
+                continue
+            }
+            if i == 4 {
+                close_res(move h)
+                break
+            }
+            defer close_res(move h)
+            print(read_res(h))
+        }
+        print(open_count())
+        print(close_log())
+    }
+    print(99)
+    print(open_count())
+    print(close_log())
+}
+`,
+			},
+			stdout: "1\n0\n1\n3\n0\n123\n99\n0\n1234\n",
+		},
+		// 37.5, 7.11, 26.2, 26.5: the block is left without defer: the payload is given
+		// away by return Some(move h), or closed by hand before return and before ?.
+		{
+			name: "is_leave_by_hand",
+			rule: "37.5, 7.11, 26.2, 26.5",
+			files: map[string]string{
+				"main.chi": resHeader + `fn give(id: i64) -> Option[Token] {
+    if open_res(id) is Some(h) {
+        return Some(move h)
+    }
+    return None
+}
+
+fn by_return(id: i64) -> i64 {
+    if open_res(id) is Some(h) {
+        let v = read_res(h)
+        close_res(move h)
+        return v
+    }
+    return 0
+}
+
+fn check_val(v: i64) -> Option[i64] {
+    if v < 0 {
+        return None
+    }
+    return Some(v)
+}
+
+fn by_try(id: i64, step: i64) -> Option[i64] {
+    if open_res(id) is Some(h) {
+        close_res(move h)
+        let ok = check_val(step)?
+        return Some(ok)
+    }
+    return Some(0)
+}
+
+fn main() {
+    if give(5) is Some(h) {
+        print(open_count())
+        print(read_res(h))
+        close_res(move h)
+    }
+    if give(-1) is Some(h) {
+        close_res(move h)
+    }
+    print(open_count())
+    print(close_log())
+    print(by_return(6))
+    print(open_count())
+    print(close_log())
+    if by_try(7, -1) is None {
+        print(-1)
+    }
+    print(open_count())
+    print(close_log())
+    if by_try(8, 3) is Some(v) {
+        print(v)
+    }
+    print(open_count())
+    print(close_log())
+}
+`,
+			},
+			stdout: "1\n5\n0\n5\n6\n0\n56\n-1\n0\n567\n3\n0\n5678\n",
+		},
 		// 37.5, 7.12, 26.5, 26.6: two nested is with a defer each; inner closes first.
 		{
 			name: "is_nested_defer",
@@ -1815,10 +1913,10 @@ fn main() {
 			},
 			stdout: "102\n1\n2\n0\n21\n304\n0\n2143\n1\n2143\n0\n21435\n",
 		},
-		// 37.5, 26.2, 26.5, 26.6: if move found is Some(h) with let found = open_res(...).
+		// 37.5, 7.12, 26.2, 26.5, 26.6: if move x is Some(h) with let x = open_res(...).
 		{
 			name: "is_move_var",
-			rule: "37.5, 26.2, 26.5, 26.6",
+			rule: "37.5, 7.12, 26.2, 26.5, 26.6",
 			files: map[string]string{
 				"main.chi": resHeader + `fn main() {
     let first = open_res(1)
@@ -1859,6 +1957,7 @@ fn main() {
         defer close_res(move h)
         print(read_res(h))
     }
+    print(open_count())
 }
 
 fn main() {
@@ -1877,7 +1976,7 @@ fn main() {
 }
 `,
 			},
-			stdout: "0\n0\n0\n2\n0\n2\n0\n2\n3\n0\n23\n",
+			stdout: "0\n0\n0\n0\n2\n0\n0\n2\n0\n0\n2\n3\n0\n0\n23\n",
 		},
 		// 37.5, 26.2, 26.5, 27.1, 27.2: touch example of 37.5 opening by path: ref str.
 		{

@@ -89,7 +89,11 @@ struct Token *res_open(int64_t id) {
     return NULL;
 }
 
+// Opens the id that the text names, one digit from 1 to 9; NULL for any other text.
 struct Token *res_open_path(const uint8_t *path, int64_t path_len) {
+    if (path_len < 0 || (path == NULL && path_len > 0)) {
+        res_fail("res_open_path", "not a text");
+    }
     if (path_len != 1 || path == NULL) {
         return NULL;
     }
