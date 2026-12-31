@@ -127,9 +127,14 @@ func TestDeferralsOffered(t *testing.T) {
 		{"row without a number sign", "| Issue | To |\n|---|---|\n| #5 | v1.11.0 |\n| 9 | v1.11.0 |", 1, "names no issue at its start: | 9 | v1.11.0 |"},
 		{"such a row beside None.", "None.\n\n| 9 | v1.11.0 |", 1, "names no issue at its start"},
 		{"such a row before the rule", "| Issue | To |\n| 9 | v1.11.0 |\n|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
+		{"a bad row before a second rule", "| Issue | To |\n|---|---|\n| #5 | v1.11.0 |\n| 9 | v1.11.0 |\n|---|---|", 1, "names no issue at its start: | 9 | v1.11.0 |"},
 		{"a second rule", "| Issue | To |\n|---|---|\n|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
 		{"a rule without a head", "|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
 		{"indented row", "| #5 | v1.11.0 |\n  | 9 | v1.11.0 |", 1, "names no issue at its start"},
+		{"row without a bar at its start", "| Issue | To |\n|---|---|\n| #5 | v1.11.0 |\n9 | v1.11.0 |", 1, "names no issue at its start: 9 | v1.11.0"},
+		{"table without bars at its ends", "Issue | To\n--- | :---:\n#5 | v1.11.0\n#9 | v1.11.0\n\nNothing else.", 0, "#6 defers #9 to v1.11.0"},
+		{"such a table with a bad row", "Issue | To\n---|---\n#5 | v1.11.0\n9 | v1.11.0", 1, "names no issue at its start"},
+		{"a row for a head", "| #5 | v1.11.0 |\n|---|---|\n| #9 | v1.11.0 |", 1, "names no issue at its start: |---|---|"},
 		{"item without a number sign", "- #5 v1.11.0\n- 9 v1.11.0", 1, "names no issue at its start: - 9 v1.11.0"},
 		{"None. and a row", "None.\n- #5 v1.11.0", 1, "says None. and lists deferrals"},
 		{"prose beside the rows", "These wait.\n\n- #5 v1.11.0\n\nNothing else does.", 0, "#6 defers #5"},
@@ -151,7 +156,7 @@ func TestDeferralsOffered(t *testing.T) {
 	check("no labels", change(good, "issues/6", `"labels":[{"name":"acceptance"}]`, `"labels":null`), 6, 1, "invalid data")
 	check("a closed issue", change(good, "issues/5", `"state":"open"`, `"state":"closed"`), 6, 0, "#6 defers #5")
 	last := offerFixture("")
-	last["pulls/6"] = `{"number":6,"state":"open","merged":false,"milestone":{"title":"v1.10.0"},"body":"## Deferred improvements\n- #5 v1.11.0"}`
+	last["pulls/6"] = `{"number":6,"state":"open","merged":false,"milestone":{"title":"v1.10.0"},"body":"## Deferred improvements\n- #5 v1.11.0\n\nEnd."}`
 	check("nothing around the list", last, 6, 0, "#6 defers #5")
 	check("nothing deferred and no next milestone", change("None.", milestones, `[{"title":"v1.9.0"},{"title":"v1.11.0"}][{"title":"v1.10.0"},{"title":"v2.0.0"}]`, `[{"title":"v1.9.0"},{"title":"v1.10.0"}]`), 6, 0, "")
 	check("no milestone", change(good, "pulls/6", `{"title":"v1.10.0"}`, "null"), 6, 1, "no milestone of one")
@@ -200,6 +205,7 @@ func TestOffered(t *testing.T) {
 		// What the check reads must not change in the command it is for.
 		{"pr|edit|7|--body-file|x|--add-label|ready-for-human", "command of its own, after --body-file"},
 		{"pr|edit|7|-bx|--add-label|ready-for-human", "after --body"}, {"pr|edit|7|-m|v1|--add-label|ready-for-human", "after --milestone"},
+		{"pr|edit|7|--title|x|--add-label|ready-for-human", " [7]"},
 		{"pr|edit|7|--remove-milestone|--add-label|ready-for-human", "after --remove-milestone"},
 		{"pr|edit|7|--add-label|ready-for-human,acceptance", "command of its own"},
 		{"pr|edit|7|--add-label|ready-for-human|--remove-label|acceptance", "after --remove-label"},
@@ -212,6 +218,10 @@ func TestOffered(t *testing.T) {
 		{"api|-X|PATCH|repos/a/b/%69ssues/7?x=y|--input|x", "labels cannot be checked"},
 		{"api|-X|PATCH|repos/a/b/pulls/7|--input|x", " []"}, {"api|-X|GET|repos/a/b/issues/7|--input|x", " []"},
 		{"api|repos/a/b/issues/7/labels?x=y|--input|x", "labels cannot be checked"}, {"api|user|--new", "not a listed flag"},
+		{"api|-X|GET|-X|PATCH|repos/a/b/issues/7|--input|x", "labels cannot be checked"}, {"api|-X|PATCH|-X|GET|repos/a/b/issues/7|--input|x", " []"},
+		{"api|graphql|-f|query=mutation{removeLabelsFromLabelable(input:{labelIds:[]}){clientMutationId}}", " []"},
+		{"api|graphql|-f|query=mutation{updatePullRequest(input:{title:\"x\"}){clientMutationId}}", " []"},
+		{"api|graphql|-f|query=mutation{a:removeLabelsFromLabelable(input:{labelIds:[]}){clientMutationId}\nb:addLabelsToLabelable(input:{labelIds:[]}){clientMutationId}}", "none can be added"},
 		{"api|repos/a/b/issues/7/labels|-F|labels[]=@x", "from a file"}, {"api|repos/a/b/issues/7/labels|-f|labels[]=@x", " []"},
 		{"api|repos/a/b/issues/7/labels|-f|labels[]=needs-human", " []"},
 		{"api|graphql|-F|query=@deferrals.go", "none can be added"}, {"api|graphql|-F|query=@gone", "no such file"},

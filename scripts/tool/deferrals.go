@@ -54,10 +54,10 @@ var offerFlags = map[string][]string{
 
 // The flags that may stand beside the label in the command that adds it. The
 // others change what the check reads, so they need a command of their own.
-var besideOffer = map[string]bool{"repo": true, "add-label": true, "remove-label": true, "add-assignee": true, "remove-assignee": true,
+var besideOffer = map[string]bool{"repo": true, "title": true, "add-label": true, "remove-label": true, "add-assignee": true, "remove-assignee": true,
 	"add-project": true, "remove-project": true, "add-reviewer": true, "remove-reviewer": true}
 
-var offerMutation = regexp.MustCompile(`(?i)\b(?:markPullRequestReadyForReview|addLabelsToLabelable|labelIds)\b`)
+var offerMutation = regexp.MustCompile(`(?i)\b(?:markPullRequestReadyForReview|addLabelsToLabelable|(?:create|update)(?:Issue|PullRequest)\b[\s\S]*\blabelIds)\b`)
 
 // The endpoints of the GitHub API that set the labels of an item.
 var labelEndpoint = regexp.MustCompile(`(?i)(?:^|/)issues/[^/]+(?:/labels)?/*$`)
@@ -167,7 +167,9 @@ func offeredByAPI(args []string) error {
 		labels = labels || labelEndpoint.MatchString(t)
 	}
 	for _, f := range flags {
-		reads = reads || f.name == "method" && strings.EqualFold(f.value, "GET")
+		if f.name == "method" { // the last one counts
+			reads = strings.EqualFold(f.value, "GET")
+		}
 	}
 	for _, f := range flags {
 		key, value, _ := strings.Cut(f.value, "=")
@@ -275,31 +277,34 @@ func (g *gate) offeredRows(n int) {
 	}
 }
 
-var tableRule = regexp.MustCompile(`^\s*\|[\s:|-]*-[\s:|-]*$`)
+// The line below the head of a table, which needs no bar at its ends.
+var tableRule = regexp.MustCompile(`^\s*(?:\|(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?|:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|(?:\s*:?-+:?)?)\s*$`)
 
 // strayRows fails for a row or an item of the section that names no issue in
 // the way that the check of a version reads, which would pass over it: its
 // deferral would be lost. Only the head of a table and its rule may stand there.
 func (g *gate) strayRows(p gatePull) {
-	inside, rows, none := false, 0, false
+	inside, head, table, rows, none := false, false, false, 0, false
 	lines := strings.Split(strings.ReplaceAll(p.Body, "\r\n", "\n"), "\n")
-	// Asked only for lines inside the section, or for its heading.
-	table := func(i int) bool { return strings.HasPrefix(strings.TrimSpace(lines[i]), "|") }
 	for i, line := range lines {
 		if strings.HasPrefix(line, "## ") {
-			inside = strings.HasPrefix(line, "## Deferred improvements")
+			inside, table = strings.HasPrefix(line, "## Deferred improvements"), false
 			continue
 		}
 		if !inside {
 			continue
 		}
 		none = none || line == "None."
-		head := i+1 < len(lines) && tableRule.MatchString(lines[i+1])
-		rule := tableRule.MatchString(line) && table(i-1) && !table(i-2)
 		switch {
+		case head: // this is its rule
+			head, table = false, true
+		case strings.TrimSpace(line) == "":
+			table = false
 		case listedIssue.MatchString(line):
 			rows++
-		case itemStart.MatchString(line) && !head && !rule:
+		case !table && i+1 < len(lines) && tableRule.MatchString(lines[i+1]):
+			head = true
+		case table || itemStart.MatchString(line):
 			g.fail("#%d: this row of the deferrals names no issue at its start: %s", p.Number, line)
 		}
 	}
