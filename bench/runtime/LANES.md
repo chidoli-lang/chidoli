@@ -37,8 +37,8 @@ and `all_of` (19 passes/frame; one third of blocks are cold so `any_of` is
 with one hot lane of eight, so `any_of` is `true` and `all_of` is `false`). Before each pass of every part,
 one element whose index depends on `frame`, the pass, and `bias` is changed so
 no pass can be elided or hoisted. The per-frame repetitions (14, 24, 6, 13, 19)
-balance the five parts so each takes about 19%–21% (at least a tenth) of
-Chidoli's frame time (~0.95 ms on Apple M5, Darwin arm64, with Apple Clang
+balance the five parts so each takes about 19%–22% (at least a tenth) of
+Chidoli's frame time (~1.1 ms on Apple M5, Darwin arm64, with Apple Clang
 21.0.0). The final `u64` checksum mixes the accumulated hit and block counts,
 every element of `pos`, `noise`, and `zone`, and the IEEE-754 bytes of every
 element of `dx` and `dy`.
