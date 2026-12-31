@@ -861,7 +861,8 @@ func TestNewerVersion(t *testing.T) {
 
 // TestSampleTargetMatchesSpec checks that the 300 ms sample target
 // (D26, 3) is on the newest sample in the specification of sampleVersion. Each
-// sample appendix names the version that added it, as "The vX.Y.Z sample".
+// appendix-*-sample.md names the version that added it, as "The vX.Y.Z sample";
+// its further files are found by their links.
 func TestSampleTargetMatchesSpec(t *testing.T) {
 	version := sampleVersion
 
@@ -942,8 +943,8 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 		t.Fatalf("target3Sample workload %q library=%v, want %v for spec/%s", sample.name, sample.library, wantLibrary, version)
 	}
 
-	// Extract every named code block (`name.chi` or `name.c`) from the version's
-	// sample appendix (or appendices).
+	// Extract every named code block (`name.chi` or `name.c`) from the
+	// appendix (or appendices) of that sample.
 	wantChi := map[string][]byte{}
 	wantC := map[string][]byte{}
 	reFile := regexp.MustCompile("`([a-z0-9_]+\\.(?:chi|c))`")
