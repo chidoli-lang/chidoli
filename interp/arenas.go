@@ -35,9 +35,7 @@ type arenaObj struct {
 	used         int64
 	closed       bool
 	mem          *memObj
-	mems         []*memObj // memObjs created for active attempts on this arena
 	attemptDepth int
-	allocCount   uint64
 	// Weak pointers let out-of-scope pools and maps be collected while the
 	// arena is open, while still clearing tables of live ones on close.
 	pools []weak.Pointer[poolObj]
@@ -49,7 +47,7 @@ func checkArena(mem *memObj) {
 	if mem == nil {
 		internalf("access through uninitialized view or place")
 	}
-	if mem.discarded {
+	if mem.isDiscarded() {
 		internalf("access through view from discarded attempt")
 	}
 	if mem.arena != nil && mem.arena.closed {
@@ -114,7 +112,6 @@ func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ra
 func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) [3]int64 {
 	starts, newUsed := ev.planArena(ar, n, negMsg, pos, ranges...)
 	ar.used = newUsed
-	ar.allocCount++
 	return starts
 }
 

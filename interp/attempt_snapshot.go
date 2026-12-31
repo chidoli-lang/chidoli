@@ -436,11 +436,10 @@ func (s *savesSnap) finishKept() {}
 // Arena snapshots.
 
 type arenaSnap struct {
-	arena      *arenaObj
-	arenaUsed  int64
-	arenaMem   *memObj
-	memsLen    int
-	allocCount uint64
+	arena     *arenaObj
+	arenaUsed int64
+	arenaMem  *memObj
+	ownMem    *memObj
 }
 
 func arenaArgRoom(slot localSlot) roomSum {
@@ -453,20 +452,17 @@ func arenaArgRoom(slot localSlot) roomSum {
 
 func newArenaAttemptSnap(a *arenaObj) *arenaSnap {
 	return &arenaSnap{
-		arena:      a,
-		arenaUsed:  a.used,
-		arenaMem:   a.mem,
-		memsLen:    len(a.mems),
-		allocCount: a.allocCount,
+		arena:     a,
+		arenaUsed: a.used,
+		arenaMem:  a.mem,
 	}
 }
 
 func (s *arenaSnap) activateArena() {
 	ar := s.arena
 	ar.attemptDepth++
-	newMem := &memObj{arena: ar, buf: ar.mem.buf}
-	ar.mems = append(ar.mems, newMem)
-	ar.mem = newMem
+	s.ownMem = &memObj{arena: ar, parent: ar.mem, buf: ar.mem.buf}
+	ar.mem = s.ownMem
 }
 
 func snapshotArenaArg(slot localSlot) attemptSnapshot {
@@ -479,22 +475,14 @@ func (s *arenaSnap) restore() {
 	ar := s.arena
 	ar.attemptDepth--
 	ar.used = s.arenaUsed
-	for _, m := range ar.mems[s.memsLen:] {
-		m.discarded = true
-		m.buf = nil
-	}
-	ar.mems = truncate(ar.mems, s.memsLen)
+	s.ownMem.discarded = true
+	s.ownMem.buf = nil
 	ar.mem = s.arenaMem
 }
 
 func (s *arenaSnap) finishKept() {
 	ar := s.arena
 	ar.attemptDepth--
-	if ar.allocCount == s.allocCount {
-		ar.mems = truncate(ar.mems, s.memsLen)
-		ar.mem = s.arenaMem
-	} else if ar.attemptDepth == 0 {
-		clear(ar.mems)
-		ar.mems = ar.mems[:0]
-	}
+	s.ownMem.kept = true
+	ar.mem = s.arenaMem
 }

@@ -85,7 +85,6 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		stopf("R0507", pos, "no pool id left")
 	}
 	ar.used = newUsed
-	ar.allocCount++
 	ev.poolsMade++
 	initGen := ev.initialSlotGen
 	if initGen == 0 {

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 )
 
 func runWithStops(t *testing.T, src string, startPoolsMade, startSlotGen uint32) (stdout string, caught []*StopError, finalStop *StopError) {
@@ -732,10 +734,9 @@ fn main() {
 		if work.used != 24 {
 			t.Errorf("work_a: used = %d, want 24", work.used)
 		}
-		// Once the outer attempt has ended, nothing can be put back, so the
-		// arena keeps no list of earlier memories.
-		if work.attemptDepth != 0 || len(work.mems) != 0 {
-			t.Errorf("work_a: attemptDepth = %d, %d memories, want 0 and 0", work.attemptDepth, len(work.mems))
+		// Once the outer attempt has ended, the arena is back on its root memory.
+		if work.attemptDepth != 0 || work.mem.parent != nil {
+			t.Errorf("work_a: attemptDepth = %d, mem.parent = %v, want 0 and nil", work.attemptDepth, work.mem.parent)
 		}
 		return nil
 	}
@@ -758,7 +759,7 @@ func TestAttemptKeptWithoutAllocation(t *testing.T) {
 	ar := newTestArena(64)
 	outer := newArenaAttemptSnap(ar)
 	outer.activateArena()
-	mem, listed := ar.mem, len(ar.mems)
+	mem := ar.mem
 
 	inner := newArenaAttemptSnap(ar)
 	inner.activateArena()
@@ -766,14 +767,391 @@ func TestAttemptKeptWithoutAllocation(t *testing.T) {
 	if ar.mem != mem {
 		t.Error("the kept attempt left another current memory")
 	}
-	if len(ar.mems) != listed {
-		t.Errorf("%d memories in the list, want %d", len(ar.mems), listed)
-	}
 
 	taken, _ := ev.allocArena(ar, 1, 8, 8, Pos{})
 	outer.restore()
 	if !taken.discarded {
 		t.Error("memory taken after the kept attempt is not discarded with the outer one")
+	}
+}
+
+func expectDiscardedView(t *testing.T, name string, fn func()) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		se, ok := r.(*StopError)
+		if !ok || !se.IsInternal || !strings.Contains(se.Msg, "access through view from discarded attempt") {
+			t.Fatalf("%s: got panic %+v, want discarded-attempt internal error", name, r)
+		}
+	}()
+	fn()
+}
+
+// TestAttemptManyKeptInnerBounded checks that many kept inner attempts inside
+// one outer attempt (allocating either 0 bytes or non-zero bytes) do not keep
+// inner memObjs alive on the arena, while still marking views from both the
+// outer attempt and any kept inner attempt as discarded when the outer attempt
+// is discarded, and preserving used and validity when the outer attempt is kept
+// (34.4, 34.5).
+//
+// Determinism: arenaObj holds only ar.mem (restored to outer.ownMem on every
+// finishKept) and no slice of past memObjs. After the inner loop, no live
+// variable references any unretained inner memObj, so two runtime.GC calls
+// deterministically clear every weak.Pointer to an unretained inner memObj.
+func TestAttemptManyKeptInnerBounded(t *testing.T) {
+	const innerCount = 2000
+
+	for _, allocElems := range []int64{0, 1} {
+		allocName := "zero_bytes"
+		if allocElems > 0 {
+			allocName = "some_bytes"
+		}
+		for _, keepOuter := range []bool{false, true} {
+			outerName := "outer_discarded"
+			if keepOuter {
+				outerName = "outer_kept"
+			}
+			t.Run(allocName+"/"+outerName, func(t *testing.T) {
+				ev := &evaluator{}
+				capBytes := int64(256) + innerCount*allocElems*8
+				ar := newTestArena(capBytes)
+				preMem := ar.mem
+				preViewMem, preOff := ev.allocArena(ar, 1, 8, 8, Pos{})
+				preView := &sliceView{mem: preViewMem, off: preOff, elemType: TypeI64, length: 1}
+				preUsed := ar.used
+
+				outer := newArenaAttemptSnap(ar)
+				outer.activateArena()
+				outerMem := ar.mem
+				outerWeak := weak.Make(outerMem)
+
+				outerBeforeMem, outerBeforeOff := ev.allocArena(ar, 1, 8, 8, Pos{})
+				outerBefore := &sliceView{mem: outerBeforeMem, off: outerBeforeOff, elemType: TypeI64, length: 1}
+
+				weaks := make([]weak.Pointer[memObj], 0, innerCount)
+				var retainedInner *sliceView
+				var retainedInnerPool *poolObj
+				for i := range innerCount {
+					inner := newArenaAttemptSnap(ar)
+					inner.activateArena()
+					m, off := ev.allocArena(ar, allocElems, 8, 8, Pos{})
+					weaks = append(weaks, weak.Make(m))
+					if i == innerCount/2 {
+						retainedInner = &sliceView{mem: m, off: off, elemType: TypeI64, length: allocElems}
+						retainedInnerPool = ev.allocPool(ar, 0, TypeI64, Pos{})
+					}
+					inner.finishKept()
+				}
+
+				if ar.mem != outerMem {
+					t.Fatalf("after kept inner attempts: ar.mem != outerMem")
+				}
+				if ar.attemptDepth != 1 {
+					t.Fatalf("after kept inner attempts: attemptDepth = %d, want 1", ar.attemptDepth)
+				}
+
+				// Two GC cycles collect all unreachable inner memObjs and clear their weak pointers.
+				runtime.GC()
+				runtime.GC()
+
+				liveInner := 0
+				for i, wp := range weaks {
+					if wp.Value() != nil {
+						liveInner++
+						if i != innerCount/2 {
+							t.Fatalf("inner memObj %d still live after GC", i)
+						}
+					}
+				}
+				if liveInner != 1 {
+					t.Fatalf("live inner memObjs = %d, want 1 (only the explicitly retained view)", liveInner)
+				}
+
+				// An allocation in the outer attempt after the kept inner loop uses outerMem.
+				outerAfterMem, outerAfterOff := ev.allocArena(ar, 1, 8, 8, Pos{})
+				outerAfter := &sliceView{mem: outerAfterMem, off: outerAfterOff, elemType: TypeI64, length: 1}
+				usedBeforeOuterEnd := ar.used
+
+				// Retained inner views are still valid while outer is active.
+				checkRef(TySlice, retainedInner)
+				checkPool(retainedInnerPool)
+
+				if !keepOuter {
+					outer.restore()
+					if ar.used != preUsed {
+						t.Fatalf("after outer discard: used = %d, want %d", ar.used, preUsed)
+					}
+					if ar.mem != preMem || ar.attemptDepth != 0 {
+						t.Fatalf("after outer discard: memRestored=%v depth=%d, want true and 0",
+							ar.mem == preMem, ar.attemptDepth)
+					}
+					checkRef(TySlice, preView)
+					expectDiscardedView(t, "outer_before", func() { checkRef(TySlice, outerBefore) })
+					expectDiscardedView(t, "outer_after", func() { checkRef(TySlice, outerAfter) })
+					expectDiscardedView(t, "retained_inner_slice", func() { checkRef(TySlice, retainedInner) })
+					expectDiscardedView(t, "retained_inner_pool", func() { checkPool(retainedInnerPool) })
+				} else {
+					outer.finishKept()
+					if ar.used != usedBeforeOuterEnd {
+						t.Fatalf("after outer kept: used = %d, want %d", ar.used, usedBeforeOuterEnd)
+					}
+					if ar.mem != preMem || ar.attemptDepth != 0 {
+						t.Fatalf("after outer kept: memRestored=%v depth=%d, want true and 0",
+							ar.mem == preMem, ar.attemptDepth)
+					}
+					checkRef(TySlice, preView)
+					checkRef(TySlice, outerBefore)
+					checkRef(TySlice, outerAfter)
+					checkRef(TySlice, retainedInner)
+					checkPool(retainedInnerPool)
+
+					// Drop all references to attempt views and verify outerMem is collected too.
+					outerBefore = nil
+					outerAfter = nil
+					retainedInner = nil
+					retainedInnerPool = nil
+					outerMem = nil
+					outer = nil
+					runtime.GC()
+					runtime.GC()
+					if outerWeak.Value() != nil {
+						t.Fatalf("outer memObj still live after outer kept and all views dropped")
+					}
+				}
+				runtime.KeepAlive(ar)
+				runtime.KeepAlive(preView)
+			})
+		}
+	}
+
+	// Full Chidoli program check for 0-byte and non-zero-byte inner kept attempts
+	// inside both a discarded and a kept outer attempt.
+	t.Run("program", func(t *testing.T) {
+		const src = `fn inner_zero(a: mut Arena) -> i64 {
+    let s: []i64 = alloc_zeroed(mut a, 0)
+    return s.len
+}
+
+fn inner_some(a: mut Arena) -> i64 {
+    let s: []i64 = alloc_zeroed(mut a, 1)
+    return s.len
+}
+
+fn outer_run(att: mut Arena, a: mut Arena, fail: bool) -> Result[i64, i64] {
+    var total: i64 = 0
+    for i in 0..500 {
+        match attempt(mut att, inner_zero(mut a)) {
+            Ok(n) {
+                total += n
+            }
+            Err(stop) {
+                return Err(stop.code)
+            }
+        }
+        match attempt(mut att, inner_some(mut a)) {
+            Ok(n) {
+                total += n
+            }
+            Err(stop) {
+                return Err(stop.code)
+            }
+        }
+    }
+    if fail {
+        return Err(total)
+    }
+    return Ok(total)
+}
+
+fn main() {
+    arena att1(128) {
+        arena att2(128) {
+            arena work(8192) {
+                let s0: []i64 = alloc_zeroed(mut work, 1)
+                let r1 = attempt(mut att1, outer_run(mut att2, mut work, true))
+                print(1)
+                let r2 = attempt(mut att1, outer_run(mut att2, mut work, false))
+                print(2)
+            }
+        }
+    }
+}
+`
+		cp := mustCheck(t, src)
+		step := 0
+		ev := &evaluator{
+			globals:       make([]localSlot, len(cp.Globals)),
+			stackUsed:     cp.Main.FrameCost,
+			allocArenaMem: func(n int64) ([]byte, error) { return make([]byte, n), nil },
+			freeArenaMem:  func([]byte) {},
+		}
+		ev.writeLine = func([]byte) error {
+			step++
+			work := ev.openArenas[2]
+			switch step {
+			case 1:
+				if work.used != 8 || work.attemptDepth != 0 || work.mem.parent != nil {
+					t.Errorf("after discarded outer: used=%d depth=%d parent=%v, want 8, 0, nil",
+						work.used, work.attemptDepth, work.mem.parent)
+				}
+			case 2:
+				wantUsed := int64(8 + 500*8)
+				if work.used != wantUsed || work.attemptDepth != 0 || work.mem.parent != nil {
+					t.Errorf("after kept outer: used=%d depth=%d parent=%v, want %d, 0, nil",
+						work.used, work.attemptDepth, work.mem.parent, wantUsed)
+				}
+			}
+			return nil
+		}
+		ev.onStop = func(se *StopError) { t.Errorf("unexpected stop: %v", se) }
+		ev.pushFrame(cp.Main, cp.Main.code)
+		ev.exec()
+		if step != 2 {
+			t.Fatalf("reached %d checkpoints, want 2", step)
+		}
+	})
+}
+
+// TestAttemptThreeLevelsMixed checks three nested attempt levels with kept and
+// discarded attempts mixed, verifying used, attemptDepth, mem restoration, and
+// discarded-view detection across all three levels (34.4, 34.5).
+func TestAttemptThreeLevelsMixed(t *testing.T) {
+	t.Parallel()
+
+	for _, keepL1 := range []bool{false, true} {
+		name := "L1_discarded"
+		if keepL1 {
+			name = "L1_kept"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ev := &evaluator{}
+			ar := newTestArena(1024)
+			preMem := ar.mem
+			allocSlice := func(n int64) *sliceView {
+				m, off := ev.allocArena(ar, n, 8, 8, Pos{})
+				return &sliceView{mem: m, off: off, elemType: TypeI64, length: n}
+			}
+
+			preView := allocSlice(1) // +8 bytes
+			preUsed := ar.used
+
+			// Level 1 (outer).
+			l1 := newArenaAttemptSnap(ar)
+			l1.activateArena()
+			vL1 := allocSlice(1) // +8 bytes
+
+			// Level 2a (kept), containing Level 3a (discarded) and Level 3b (kept, 0-len + non-0-len).
+			l2a := newArenaAttemptSnap(ar)
+			l2a.activateArena()
+			vL2a := allocSlice(1) // +8 bytes
+
+			l3a := newArenaAttemptSnap(ar)
+			l3a.activateArena()
+			vL3a := allocSlice(1)
+			vL3aZero := allocSlice(0)
+			l3a.restore()
+
+			expectDiscardedView(t, "L3a_after_L3a_discard", func() { checkRef(TySlice, vL3a) })
+			expectDiscardedView(t, "L3aZero_after_L3a_discard", func() { checkRef(TySlice, vL3aZero) })
+			checkRef(TySlice, vL2a)
+
+			l3b := newArenaAttemptSnap(ar)
+			l3b.activateArena()
+			vL3b := allocSlice(1) // +8 bytes
+			vL3bZero := allocSlice(0)
+			vL3bPool := ev.allocPool(ar, 0, TypeI64, Pos{})
+			vL3bMap := ev.allocMap(ar, 0, TypeI64, TypeI64, Pos{})
+			vL3bSaves := ev.allocSaves(ar, NewPoolType(TypeI64), vL3bPool, 0, Pos{})
+			l3b.finishKept()
+
+			l2a.finishKept()
+			checkRef(TySlice, vL2a)
+			checkRef(TySlice, vL3b)
+			checkRef(TySlice, vL3bZero)
+			checkPool(vL3bPool)
+			checkMap(vL3bMap)
+			checkSaves(vL3bSaves)
+
+			// Level 2b (discarded), containing Level 3c (kept).
+			l2b := newArenaAttemptSnap(ar)
+			l2b.activateArena()
+			vL2b := allocSlice(1)
+			l3c := newArenaAttemptSnap(ar)
+			l3c.activateArena()
+			vL3c := allocSlice(1)
+			vL3cZero := allocSlice(0)
+			l3c.finishKept()
+			checkRef(TySlice, vL3c)
+			l2b.restore()
+
+			expectDiscardedView(t, "L2b_after_L2b_discard", func() { checkRef(TySlice, vL2b) })
+			expectDiscardedView(t, "L3c_after_L2b_discard", func() { checkRef(TySlice, vL3c) })
+			expectDiscardedView(t, "L3cZero_after_L2b_discard", func() { checkRef(TySlice, vL3cZero) })
+
+			// Level 2c (kept), containing Level 3d (kept).
+			l2c := newArenaAttemptSnap(ar)
+			l2c.activateArena()
+			vL2c := allocSlice(1) // +8 bytes
+			l3d := newArenaAttemptSnap(ar)
+			l3d.activateArena()
+			vL3d := allocSlice(1) // +8 bytes
+			l3d.finishKept()
+			l2c.finishKept()
+
+			// Kept bytes inside L1: vL1(8) + vL2a(8) + vL3b(8) + vL2c(8) + vL3d(8) = 40.
+			wantKeptUsed := preUsed + 40
+			if ar.used != wantKeptUsed {
+				t.Fatalf("before L1 end: used = %d, want %d", ar.used, wantKeptUsed)
+			}
+
+			if !keepL1 {
+				l1.restore()
+				if ar.used != preUsed || ar.mem != preMem || ar.attemptDepth != 0 {
+					t.Fatalf("after L1 discard: used=%d memRestored=%v depth=%d, want %d, true, 0",
+						ar.used, ar.mem == preMem, ar.attemptDepth, preUsed)
+				}
+				checkRef(TySlice, preView)
+				for _, tc := range []struct {
+					name string
+					fn   func()
+				}{
+					{"L1", func() { checkRef(TySlice, vL1) }},
+					{"L2a", func() { checkRef(TySlice, vL2a) }},
+					{"L3a", func() { checkRef(TySlice, vL3a) }},
+					{"L3b", func() { checkRef(TySlice, vL3b) }},
+					{"L3bZero", func() { checkRef(TySlice, vL3bZero) }},
+					{"L3bPool", func() { checkPool(vL3bPool) }},
+					{"L3bMap", func() { checkMap(vL3bMap) }},
+					{"L3bSaves", func() { checkSaves(vL3bSaves) }},
+					{"L2b", func() { checkRef(TySlice, vL2b) }},
+					{"L3c", func() { checkRef(TySlice, vL3c) }},
+					{"L2c", func() { checkRef(TySlice, vL2c) }},
+					{"L3d", func() { checkRef(TySlice, vL3d) }},
+				} {
+					expectDiscardedView(t, tc.name, tc.fn)
+				}
+			} else {
+				l1.finishKept()
+				if ar.used != wantKeptUsed || ar.mem != preMem || ar.attemptDepth != 0 {
+					t.Fatalf("after L1 kept: used=%d memRestored=%v depth=%d, want %d, true, 0",
+						ar.used, ar.mem == preMem, ar.attemptDepth, wantKeptUsed)
+				}
+				checkRef(TySlice, preView)
+				checkRef(TySlice, vL1)
+				checkRef(TySlice, vL2a)
+				checkRef(TySlice, vL3b)
+				checkRef(TySlice, vL3bZero)
+				checkPool(vL3bPool)
+				checkMap(vL3bMap)
+				checkSaves(vL3bSaves)
+				checkRef(TySlice, vL2c)
+				checkRef(TySlice, vL3d)
+				expectDiscardedView(t, "L3a", func() { checkRef(TySlice, vL3a) })
+				expectDiscardedView(t, "L2b", func() { checkRef(TySlice, vL2b) })
+				expectDiscardedView(t, "L3c", func() { checkRef(TySlice, vL3c) })
+			}
+		})
 	}
 }
 

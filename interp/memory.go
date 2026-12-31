@@ -13,12 +13,24 @@ const (
 
 type memObj struct {
 	arena     *arenaObj
+	parent    *memObj // enclosing attempt's arena memObj, if created inside an attempt
 	buf       []byte
 	words     []wordState // non-nil for a frame's scalar or byte-local block
 	slotOffs  []int64     // nil for scalar block (off>>3); sorted offsets for frame byte block
 	uninit    bool        // whole-block uninit flag (unused when words != nil)
 	moved     bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
 	discarded bool        // true for arena memObjs created inside a discarded attempt
+	kept      bool        // true once the attempt it was created for has ended and was kept
+}
+
+// isDiscarded reports whether the attempt of m, or one around it, was
+// discarded. Attempts end from the inside out: while the one of m runs, none
+// around it has ended, so only memory of a kept attempt looks further.
+func (m *memObj) isDiscarded() bool {
+	for m.kept {
+		m = m.parent
+	}
+	return m.discarded
 }
 
 func newScalarMem(n int) *memObj {
