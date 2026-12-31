@@ -37,6 +37,13 @@ func TestRuntimeSharesAlignment(t *testing.T) {
 	}
 }
 
+func TestRuntimeStackCounterArray(t *testing.T) {
+	code := translateConstantData(t, "fn main() {}\n")
+	if !strings.Contains(code, "\nstatic uint64_t chd_used[1];\n") {
+		t.Fatal("the stack counter must use a one-element array so Clang's IPSCCPPass skips tracking it through long call chains")
+	}
+}
+
 // 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7, 27.2–27.5 and 33.6.
 func TestRuntimeParts(t *testing.T) {
 	const entry = "process.c"

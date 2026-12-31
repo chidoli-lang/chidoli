@@ -197,7 +197,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 		}
 		if pass.stackCounterAlias {
-			g.emit(fn.Position(), "uint64_t *chd_used_ptr = &chd_used;")
+			g.emit(fn.Position(), "uint64_t *chd_used_ptr = chd_used;")
 		}
 		for width, typ := range pass.vectorUpdates {
 			if typ != "" {
@@ -342,6 +342,7 @@ type bodyState struct {
 
 const userPrefix = "chdu_"
 const mainSymbol = userPrefix + "main"
+const stackCounterElement = "chd_used[0]"
 
 func user(name string) string { return userPrefix + name }
 

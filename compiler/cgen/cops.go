@@ -1046,7 +1046,7 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", g.stopLine(at), at.Column)
 	}
-	counter := "chd_used"
+	counter := stackCounterElement
 	if !external {
 		g.callees = append(g.callees, inlineCall{symbol: names.symbol, source: source})
 		if shared {
