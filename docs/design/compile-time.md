@@ -166,7 +166,7 @@ Pass rules:
   statements (median of three, the same day, while the machine did other
   work; the last varied from 1.5 to 2.4 s). With `f64x4`, 500 take 0.32 s and
   1,000 take 0.64 s. For comparison, `f32x8`, which did not change, takes
-  0.27 s and 0.49 s in these runs. A comparison of `f64` lanes still writes
+  0.27 s for 500 and 0.49 s for 1,000 in these runs. A comparison of `f64` lanes still writes
   its result lane by lane. Writing it in pairs made GCC compile faster, but
   the program that GCC built ran slower, so it stays.
   With the 500 loops of shape 4 in four functions, 125 in each, which `main`
