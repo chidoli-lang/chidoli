@@ -6,8 +6,9 @@ typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 
 #define CHD_ARENA_BUDGET (INT64_C(1) << 30)
 
-// Keep Clang's IPSCCPPass from tracking the stack counter through call chains.
-static __attribute__((used)) uint64_t chd_used;
+// A one-element array only affects C compilation time. Clang's IPSCCPPass
+// tracks scalars through long call chains and skips arrays. Behavior is unchanged.
+static uint64_t chd_used[1];
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
 static _Noreturn void chd_arena_stop(const chd_arena *, uint64_t, int, int);

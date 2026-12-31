@@ -37,10 +37,10 @@ func TestRuntimeSharesAlignment(t *testing.T) {
 	}
 }
 
-func TestRuntimeStackCounterUsed(t *testing.T) {
+func TestRuntimeStackCounterArray(t *testing.T) {
 	code := translateConstantData(t, "fn main() {}\n")
-	if !strings.Contains(code, "\nstatic __attribute__((used)) uint64_t chd_used;\n") {
-		t.Fatal("generated stack counter must be marked __attribute__((used))")
+	if !strings.Contains(code, "\nstatic uint64_t chd_used[1];\n") {
+		t.Fatal("the stack counter must use a one-element array so Clang's IPSCCPPass skips tracking it through long call chains")
 	}
 }
 
