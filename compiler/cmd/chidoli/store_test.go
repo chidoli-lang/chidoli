@@ -374,8 +374,21 @@ func TestResultNotPublished(t *testing.T) {
 }
 
 func TestUnsafeResults(t *testing.T) {
-	for _, tc := range []string{"directory link", "directory mode", "file link", "file mode", "hard link"} {
-		t.Run(tc, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"directory link", 0},
+		{"directory mode", 0777},
+		{"directory group writable", 0720},
+		{"directory other writable", 0702},
+		{"file link", 0},
+		{"file mode", 0777},
+		{"file group writable", 0720},
+		{"file other writable", 0702},
+		{"hard link", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := setupResults(t)
 			buildResult(t, "out")
 			st, err := os.Stat(dir)
@@ -387,21 +400,21 @@ func TestUnsafeResults(t *testing.T) {
 				t.Fatal("accepted another owner")
 			}
 			path := resultEntries(t, dir, 1)[0]
-			if strings.HasPrefix(tc, "directory") {
+			if strings.HasPrefix(tc.name, "directory") {
 				path = dir
 			}
-			switch tc {
+			switch tc.name {
 			case "directory link", "file link":
 				if err := os.Rename(path, path+".real"); err != nil {
 					t.Fatal(err)
 				}
 				linkResultsTestPath(t, filepath.Base(path)+".real", path)
-			case "directory mode", "file mode":
-				if err := os.Chmod(path, 0777); err != nil {
-					t.Fatal(err)
-				}
 			case "hard link":
 				if err := os.Link(path, "alias"); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := os.Chmod(path, tc.mode); err != nil {
 					t.Fatal(err)
 				}
 			}
