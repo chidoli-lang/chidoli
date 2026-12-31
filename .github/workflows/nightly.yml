@@ -40,9 +40,9 @@ jobs:
         # Together the parts of a build run every test of tests/ once.
         # TestCompilerConformance has a job of its own (#1235), and without a
         # sanitizer TestCompilerStopAgreement too (#1319): there the other tests
-        # take longer. The random programs run in two jobs (#997, #1319): "plain"
-        # has those named idx, "other" all the rest. With a sanitizer the plain
-        # ones take longer, so there the even and the odd numbers are apart.
+        # take longer. The random programs are two groups (#997, #1319): "plain"
+        # has those named idx, "other" all the rest. Each is one job, but with a
+        # sanitizer the plain ones take longer: two jobs, even and odd numbers.
         include:
           - { build: clang, cc: clang, sanitize: "0", part: compiler conformance }
           - { build: clang, cc: clang, sanitize: "0", part: other tests }
