@@ -140,7 +140,12 @@ func TestLineCountsAndLimits(t *testing.T) {
 	if !bytes.Equal(LaneKinds(0), LaneKinds(minLaneKinds)) {
 		t.Errorf("LaneKinds(0) differs from LaneKinds(%d)", minLaneKinds)
 	}
-	for _, n := range []int{minLaneKinds, minLaneKinds + 1, 200, 1000, 2000} {
+	// Every size where the parts of a small program change, and some larger ones.
+	laneKindsSizes := []int{1000, 2000}
+	for n := minLaneKinds; n <= 250; n++ {
+		laneKindsSizes = append(laneKindsSizes, n)
+	}
+	for _, n := range laneKindsSizes {
 		src := LaneKinds(n)
 		st := Measure(src)
 		if st.Lines != n {
@@ -168,78 +173,58 @@ func TestLineCountsAndLimits(t *testing.T) {
 	}
 }
 
-// TestLaneKindsCoverage checks that each kind of lanes and each operation
-// stands in a worker function. The patterns name the lanes' variables, so that
-// scalar code such as the loops does not count.
+// TestLaneKindsCoverage checks for each kind of lanes that the worker functions
+// contain its loads, stores and operations. A part of a worker belongs to the
+// lanes of its first line, up to the end of its loop. The patterns name the
+// lanes' variables, so that the loops and other scalar code do not count.
 func TestLaneKindsCoverage(t *testing.T) {
 	src := string(LaneKinds(1000))
 	start := strings.Index(src, "fn lane_kind_work_0(")
 	if start < 0 {
 		t.Fatal("LaneKinds(1000): missing worker function lane_kind_work_0")
 	}
-	workers := src[start:]
-	for _, tc := range []struct{ desc, pattern string }{
-		{"i32x4 arithmetic", `var v\d+: i32x4 = `},
-		{"i32x8 arithmetic", `var v\d+: i32x8 = `},
-		{"u32x4 arithmetic", `var v\d+: u32x4 = `},
-		{"u32x8 arithmetic", `var v\d+: u32x8 = `},
-		{"f64x4 arithmetic", `var d\d+: f64x4 = `},
-		{"f64x8 arithmetic", `var r\d+: f64x8 = `},
-		{"boolx4 mask", `var m\d+: boolx4 = `},
-		{"boolx8 mask", `var m\d+: boolx8 = `},
-		{"load4", `load4\(`},
-		{"load8", `load8\(`},
-		{"store4", `store4\(`},
-		{"store8", `store8\(`},
-		{"checked + of integer lanes", `a\d+ \+ b\d+`},
-		{"checked - of integer lanes", `a\d+ - b\d+`},
-		{"unary - of i32 lanes", `, -v\d+`},
-		{"unary - of f64 lanes", `= -d\d+`},
-		{"wrapping_add", `wrapping_add\(v\d+, `},
-		{"wrapping_sub", `wrapping_sub\(`},
-		{"wrapping_mul", `wrapping_mul\([ab]\d+, `},
-		{"wrapping_shl", `wrapping_shl\([ab]\d+, `},
-		{"&", ` & [iu]m\d+`},
-		{"|", `w\d+ \| b\d+`},
-		{"^", ` \^ b\d+`},
-		{"~ of lanes", `~[vb]\d+`},
-		{"~ of a mask", `~\(`},
-		{">>", `[ab]\d+ >> `},
-		{"+ of f64 lanes", `x\d+ \+ y\d+`},
-		{"*", `x\d+ \* x\d+`},
-		{"/", `\) / two\d+`},
-		{"sqrt", `sqrt\([xy]\d+`},
-		{"& of masks", `\) & (\(|~\()`},
-		{"| of masks", `\) \| \(`},
-		{"== of integer lanes", `[abvw]\d+ == [a-z]+\d+`},
-		{"!= of integer lanes", `[abvw]\d+ != [a-z]+\d+`},
-		{"< of integer lanes", `[abvw]\d+ < [a-z]+\d+`},
-		{"<= of integer lanes", `[abvw]\d+ <= [a-z]+\d+`},
-		{"> of integer lanes", `[abvw]\d+ > [a-z]+\d+`},
-		{">= of integer lanes", `[abvw]\d+ >= [a-z]+\d+`},
-		{"< of f64 lanes", `r\d+ < [a-z]+\d+`},
-		{"<= of f64 lanes", `d\d+ <= [a-z]+\d+`},
-		{">= of f64 lanes", `x\d+ >= [a-z]+\d+`},
-		{"select", `select\(m\d+`},
-		{"any_of", `any_of\(m\d+`},
-		{"all_of", `all_of\(m\d+`},
-		{"count_of", `count_of\(m\d+`},
-		{"integer lanes +=", `v\d+ \+= `},
-		{"integer lanes -=", `v\d+ \-= `},
-		{"integer lanes &=", `v\d+ \&= `},
-		{"integer lanes |=", `v\d+ \|= `},
-		{"integer lanes ^=", `v\d+ \^= `},
-		{"integer lanes >>=", `v\d+ >>= `},
-		{"f64 lanes +=", `d\d+ \+= `},
-		{"f64 lanes -=", `d\d+ \-= `},
-		{"f64 lanes *=", `r\d+ \*= `},
-		{"f64 lanes /=", `r\d+ /= `},
-		{"a mask &=", `m\d+ \&= `},
-		{"a mask |=", `m\d+ \|= `},
-	} {
-		if !regexp.MustCompile(tc.pattern).MatchString(workers) {
-			t.Errorf("LaneKinds(1000) workers miss %s (%s)", tc.desc, tc.pattern)
+	parts := map[string]string{}
+	re := regexp.MustCompile(`(?ms)^    let (?:im|um|fl)\d+: (\w+) = .*?^    }$`)
+	for _, m := range re.FindAllStringSubmatch(src[start:], -1) {
+		parts[m[1]] += m[0] + "\n"
+	}
+	// i32 and u32 share the names of their variables.
+	const v, cmp = `[abvw]\d+`, ` [a-z]+\d+`
+	// The parts with 4 and with 8 lanes have these operations together.
+	operations := map[string][]string{
+		"i32": {
+			v + ` \+ ` + v, `\) - \(` + v, `v\d+ \+= `, `v\d+ -= `, `v\d+ &= `, `v\d+ \^= `, `v\d+ >>= `, `, -v\d+`,
+			`wrapping_add\(v`, `wrapping_sub\(`, `wrapping_mul\(a`, `wrapping_shl\(a`,
+			` & im\d+`, `v\d+ \| b\d+`, `~v\d+`, `a\d+ >> `, `m\d+ \|= `, `m\d+ &= ~\(`,
+			v + ` ==` + cmp, v + ` !=` + cmp, v + ` <=` + cmp, v + ` >` + cmp,
+			`any_of\(m`, `all_of\(m`, `count_of\(m`,
+		},
+		"u32": {
+			`\) \+ bias\d+`, v + ` - ` + v, `v\d+ \+= `, `v\d+ -= `, `v\d+ &= `, `v\d+ \|= `, `v\d+ >>= `,
+			`wrapping_add\(wrapping`, `wrapping_sub\(`, `wrapping_mul\(b`, `wrapping_shl\(b`,
+			` & um\d+`, `w\d+ \| b\d+`, `\) \^ b\d+`, `~b\d+`, `b\d+ >> `, `m\d+ \|= `, `\) & ~\(`,
+			v + ` !=` + cmp, v + ` <` + cmp, v + ` >` + cmp, v + ` >=` + cmp,
+			`any_of\(m`, `count_of\(m`,
+		},
+		"f64": {
+			`x\d+ \+ y\d+`, `x\d+ \* x\d+`, `\) / two\d+`, `= -d\d+`, `sqrt\(x`, `sqrt\(y`,
+			`d\d+ \+= `, `d\d+ -= `, `r\d+ \*= `, `r\d+ /= `, `\) \| \(`, `\) & \(`,
+			`x\d+ ==` + cmp, `neg\d+ !=` + cmp, `neg\d+ <` + cmp, `d\d+ <=` + cmp, `r\d+ >` + cmp, `x\d+ >=` + cmp,
+			`any_of\(m`, `all_of\(m`, `count_of\(m`,
+		},
+	}
+	check := func(kind, text string, patterns []string) {
+		for _, p := range patterns {
+			if !regexp.MustCompile(p).MatchString(text) {
+				t.Errorf("LaneKinds(1000): no %q in the parts with lanes of %s", p, kind)
+			}
 		}
+	}
+	for elem, patterns := range operations {
+		for _, n := range []string{"4", "8"} {
+			check(elem+"x"+n, parts[elem+"x"+n], []string{`load` + n + `\(`, `store` + n + `\(`})
+		}
+		check(elem, parts[elem+"x4"]+parts[elem+"x8"], patterns)
 	}
 }
 
@@ -1298,7 +1283,7 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			t.Fatalf("running lane_kinds_1k failed: %v\n%s", err, out)
 		}
 		// Floats and lane operations are the same on every target (22.1, 28.2).
-		if want := "300131\n15053\n13817\n42.900507550374321\n"; string(out) != want {
+		if want := "303822\n18025\n13817\n61.974073989574158\n"; string(out) != want {
 			t.Fatalf("lane_kinds_1k printed %q, want %q", out, want)
 		}
 	})

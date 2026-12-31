@@ -71,7 +71,7 @@ fn sum_f64_8(xs: ref []f64) -> f64 {
 
 // LaneKinds returns a deterministic, valid v0.5.0 Chidoli program in canonical
 // layout with exactly lines non-blank, non-comment lines (or the smallest
-// possible number, about 95, if lines is less). It mixes lanes of i32, u32 and
+// possible number, 95, if lines is less). It mixes lanes of i32, u32 and
 // f64 with 4 and 8 lanes, their masks, comparisons, loads, stores, checked and
 // wrapping operations, bitwise operations, f64 arithmetic and sqrt, select,
 // mask queries and compound assignments.
@@ -182,7 +182,7 @@ func emitLaneKindsChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng)
 			fmt.Fprintf(b, "        if any_of(m%d) {\n", id)
 			fmt.Fprintf(b, "            score = wrapping_add(score, count_of(m%d))\n", id)
 			b.WriteString("        }\n")
-			fmt.Fprintf(b, "        store8(mut ps.si, j%d, select(m%d, ~v%d & im%d, v%d & im%d))\n", id, id, id, id, id, id)
+			fmt.Fprintf(b, "        store8(mut ps.si, j%d, select(m%d, ~v%d & im%d, (v%d | b%d) & im%d))\n", id, id, id, id, id, id, id)
 			fmt.Fprintf(b, "        j%d += 8\n", id)
 			b.WriteString("    }\n")
 			return 18
@@ -265,7 +265,7 @@ func emitLaneKindsChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng)
 			fmt.Fprintf(b, "        var r%d: f64x8 = sqrt(x%d * x%d + one%d)\n", id, id, id, id)
 			fmt.Fprintf(b, "        r%d /= y%d + one%d\n", id, id, id)
 			fmt.Fprintf(b, "        r%d *= half%d\n", id, id)
-			fmt.Fprintf(b, "        let m%d = (r%d < fl%d) | (x%d >= y%d)\n", id, id, id, id, id)
+			fmt.Fprintf(b, "        let m%d = (r%d > fl%d) | (x%d == y%d) | (x%d >= y%d)\n", id, id, id, id, id, id, id)
 			fmt.Fprintf(b, "        if any_of(m%d) {\n", id)
 			fmt.Fprintf(b, "            score = wrapping_add(score, count_of(m%d))\n", id)
 			b.WriteString("        }\n")
@@ -287,7 +287,7 @@ func emitLaneKindsChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng)
 			fmt.Fprintf(b, "        d%d += sqrt(y%d) * q%d\n", id, id, id)
 			fmt.Fprintf(b, "        d%d -= q%d\n", id, id)
 			fmt.Fprintf(b, "        let neg%d = -d%d\n", id, id)
-			fmt.Fprintf(b, "        let m%d = (d%d <= fl%d) & (neg%d < d%d)\n", id, id, id, id, id)
+			fmt.Fprintf(b, "        let m%d = (d%d <= fl%d) & (neg%d < d%d) & (neg%d != d%d)\n", id, id, id, id, id, id, id)
 			fmt.Fprintf(b, "        if all_of(m%d) {\n", id)
 			b.WriteString("            score = wrapping_add(score, 4)\n")
 			b.WriteString("        }\n")
