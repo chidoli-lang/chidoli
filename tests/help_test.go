@@ -1261,6 +1261,7 @@ var helpNotDueEntries = map[string]bool{
 	"35/several_errors_doubtful_param_e4020.chi:10:22":        true,
 
 	// Rule 37.8 (v0.6.0): no help row in 37.8, 13.5 or 26.8
+	"v0.6.0/26/move_in_if_cond_e2010.chi":                       true,
 	"v0.6.0/37/drop_generic_resource_e4020.chi":                 true,
 	"v0.6.0/37/drop_in_let_e2001.chi":                           true,
 	"v0.6.0/37/is_move_no_is_e2001.chi":                         true,
