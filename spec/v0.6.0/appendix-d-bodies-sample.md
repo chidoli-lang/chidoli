@@ -26,32 +26,19 @@ fn age_all(rows: mut []Body) {
 }
 
 fn is_root(body: Body) -> bool {
-    match body.parent {
-        Some(p) {
-            return false
-        }
-        None {
-            return true
-        }
+    if body.parent is None {
+        return true
     }
+    return false
 }
 
 fn parent_gone(bodies: ref Pool[Body], body: Body) -> bool {
-    match body.parent {
-        Some(p) {
-            match get(bodies, p) {
-                Some(parent) {
-                    return false
-                }
-                None {
-                    return true
-                }
-            }
-        }
-        None {
-            return false
+    if body.parent is Some(p) {
+        if get(bodies, p) is None {
+            return true
         }
     }
+    return false
 }
 
 // Queues the removal of each body whose life ran out or whose parent is

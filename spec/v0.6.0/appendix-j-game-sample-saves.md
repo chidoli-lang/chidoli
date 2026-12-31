@@ -31,21 +31,12 @@ struct SavedShot {
 let version: i64 = 1
 
 fn row_of(rows: ref Map[Handle[game.Enemy], i64], target: Option[Handle[game.Enemy]]) -> i64 {
-    match target {
-        Some(h) {
-            match get(rows, h) {
-                Some(row) {
-                    return row
-                }
-                None {
-                    return -1
-                }
-            }
-        }
-        None {
-            return -1
+    if target is Some(h) {
+        if get(rows, h) is Some(row) {
+            return row
         }
     }
+    return -1
 }
 
 pub fn write(world: ref game.World, rows: mut Map[Handle[game.Enemy], i64], out: mut List[u8]) {
