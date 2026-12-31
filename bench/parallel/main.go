@@ -1,0 +1,386 @@
+// Command parallel builds and runs the C11 parallel flock trial across thread
+// counts and part sizes, checks bit-for-bit reproducibility, prints a Markdown
+// report, and optionally writes every frame time to a JSON file.
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chidoli-lang/chidoli/bench/benchutil"
+)
+
+//go:embed src/flock.c
+var flockSource []byte
+
+var cCompileFlags = []string{"-std=c11", "-O2", "-Wall", "-Wextra", "-ffp-contract=off", "-pthread"}
+var defaultPartSizes = []int{64, 1024, 4096, 50000}
+
+const (
+	defaultPartSize = 1024
+	partSizeThreads = 8
+)
+
+type config struct {
+	birds, frames, spin, emptyIters, idleIters int
+	seed                                       uint64
+	jsonOut                                    string
+}
+
+type runResult struct {
+	Threads      int       `json:"threads"`
+	PartSize     int       `json:"part_size"`
+	MedianUs     float64   `json:"median_us"`
+	P99Us        float64   `json:"p99_us"`
+	MaxUs        float64   `json:"max_us"`
+	SeqMeanUs    float64   `json:"seq_mean_us"`
+	EmptyUs      float64   `json:"empty_us"`
+	IdleMedianUs float64   `json:"idle_median_us"`
+	IdleP99Us    float64   `json:"idle_p99_us"`
+	BirdHash     string    `json:"bird_hash"`
+	SumBits      string    `json:"sum_bits"`
+	FrameTimesUs []float64 `json:"frame_times_us"`
+}
+
+type reportData struct {
+	Date            string      `json:"date"`
+	Commit          string      `json:"commit"`
+	Compiler        string      `json:"compiler"`
+	CompilerVersion string      `json:"compiler_version"`
+	Flags           []string    `json:"flags"`
+	OS              string      `json:"os"`
+	Arch            string      `json:"arch"`
+	System          string      `json:"system"`
+	CPU             string      `json:"cpu"`
+	Cores           int         `json:"cores"`
+	HardwareThreads int         `json:"hardware_threads"`
+	Birds           int         `json:"birds"`
+	Frames          int         `json:"frames"`
+	Seed            uint64      `json:"seed"`
+	Runs            []runResult `json:"runs"`
+}
+
+var errMismatch = errors.New("result mismatch")
+
+func main() {
+	cfg, err := parseArgs(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
+		os.Exit(2)
+	}
+	rep, err := execute(cfg, threadCounts(runtime.NumCPU()), defaultPartSizes)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
+		if errors.Is(err, errMismatch) {
+			os.Exit(1)
+		}
+		os.Exit(2)
+	}
+	if cfg.jsonOut != "" {
+		if err := writeJSON(cfg.jsonOut, rep); err != nil {
+			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", err)
+			os.Exit(2)
+		}
+	}
+	if err := printReport(os.Stdout, rep); err != nil {
+		fmt.Fprintf(os.Stderr, "parallel: write report: %v\n", err)
+		os.Exit(2)
+	}
+}
+
+func parseArgs(args []string) (config, error) {
+	fs := flag.NewFlagSet("parallel", flag.ContinueOnError)
+	var cfg config
+	fs.IntVar(&cfg.birds, "birds", 100000, "number of birds")
+	fs.IntVar(&cfg.frames, "frames", 200, "number of frames")
+	fs.IntVar(&cfg.spin, "spin", 1, "spin before sleeping (1 or 0)")
+	fs.IntVar(&cfg.emptyIters, "empty", 20000, "empty statement iterations")
+	fs.IntVar(&cfg.idleIters, "idle", 200, "after-2ms-idle iterations")
+	fs.Uint64Var(&cfg.seed, "seed", 1, "PRNG seed")
+	fs.StringVar(&cfg.jsonOut, "json", "", "write metadata and all frame times as JSON")
+	if err := fs.Parse(args); err != nil {
+		return cfg, err
+	}
+	if fs.NArg() != 0 {
+		return cfg, fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if cfg.birds < 1 || cfg.frames < 1 || cfg.emptyIters < 1 || cfg.idleIters < 1 {
+		return cfg, errors.New("birds, frames, empty, and idle must be positive")
+	}
+	if cfg.spin != 0 && cfg.spin != 1 {
+		return cfg, errors.New("spin must be 0 or 1")
+	}
+	return cfg, nil
+}
+
+func threadCounts(hwThreads int) []int {
+	counts := []int{1, 2, 4, 8}
+	if hwThreads > 0 && !slices.Contains(counts, hwThreads) {
+		counts = append(counts, hwThreads)
+	}
+	sort.Ints(counts)
+	return counts
+}
+
+func buildFlock(cc, tmpDir string) (string, error) {
+	src, bin := filepath.Join(tmpDir, "flock.c"), filepath.Join(tmpDir, "flock")
+	if err := os.WriteFile(src, flockSource, 0o644); err != nil {
+		return "", err
+	}
+	args := append(slices.Clone(cCompileFlags), "-o", bin, src, "-lm")
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%s %s: %v\n%s", cc, strings.Join(args, " "), err, out)
+	}
+	return bin, nil
+}
+
+func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) {
+	cmd := exec.Command(bin,
+		strconv.Itoa(threads), strconv.Itoa(partSize), strconv.Itoa(cfg.birds),
+		strconv.Itoa(cfg.frames), strconv.Itoa(cfg.spin), strconv.Itoa(cfg.emptyIters),
+		strconv.Itoa(cfg.idleIters), strconv.FormatUint(cfg.seed, 10))
+	out, err := cmd.Output()
+	if err != nil {
+		return runResult{}, fmt.Errorf("flock (W=%d size=%d): %w", threads, partSize, err)
+	}
+	res := runResult{Threads: threads, PartSize: partSize}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		var perr error
+		switch f[0] {
+		case "hash":
+			res.BirdHash = f[1]
+		case "sum":
+			res.SumBits = f[1]
+		case "empty_us":
+			res.EmptyUs, perr = strconv.ParseFloat(f[1], 64)
+		case "idle_median_us":
+			res.IdleMedianUs, perr = strconv.ParseFloat(f[1], 64)
+		case "idle_p99_us":
+			res.IdleP99Us, perr = strconv.ParseFloat(f[1], 64)
+		case "seq_mean_us":
+			res.SeqMeanUs, perr = strconv.ParseFloat(f[1], 64)
+		case "frames_us":
+			res.FrameTimesUs = make([]float64, 0, len(f)-1)
+			for _, s := range f[1:] {
+				v, ferr := strconv.ParseFloat(s, 64)
+				if ferr != nil {
+					return res, ferr
+				}
+				res.FrameTimesUs = append(res.FrameTimesUs, v)
+			}
+		}
+		if perr != nil {
+			return res, perr
+		}
+	}
+	if res.BirdHash == "" || res.SumBits == "" || len(res.FrameTimesUs) != cfg.frames {
+		return res, fmt.Errorf("incomplete output for W=%d size=%d", threads, partSize)
+	}
+	sorted := slices.Clone(res.FrameTimesUs)
+	sort.Float64s(sorted)
+	res.MedianUs, res.P99Us, res.MaxUs = sorted[cfg.frames/2], sorted[(cfg.frames*99)/100], sorted[cfg.frames-1]
+	return res, nil
+}
+
+func execute(cfg config, threadsList, partSizes []int) (reportData, error) {
+	tmpDir, err := os.MkdirTemp("", "chidoli-parallel-bench-*")
+	if err != nil {
+		return reportData{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	cc := benchutil.CCompiler()
+	bin, err := buildFlock(cc, tmpDir)
+	if err != nil {
+		return reportData{}, err
+	}
+
+	var runs []runResult
+	seen := make(map[[2]int]bool)
+	addRun := func(w, sz int) error {
+		if seen[[2]int{w, sz}] {
+			return nil
+		}
+		seen[[2]int{w, sz}] = true
+		r, rerr := runFlock(bin, w, sz, cfg)
+		if rerr != nil {
+			return rerr
+		}
+		runs = append(runs, r)
+		return nil
+	}
+	for _, w := range threadsList {
+		if err := addRun(w, defaultPartSize); err != nil {
+			return reportData{}, err
+		}
+	}
+	for _, sz := range partSizes {
+		if err := addRun(partSizeThreads, sz); err != nil {
+			return reportData{}, err
+		}
+	}
+	if err := checkResults(runs); err != nil {
+		return reportData{}, err
+	}
+
+	commit := "unknown"
+	if root, err := benchutil.FindRepoRoot(); err == nil {
+		commit = benchutil.CmdFirstLine("git", "-C", root, "rev-parse", "HEAD")
+	}
+	return reportData{
+		Date: time.Now().Format(time.RFC3339), Commit: commit, Compiler: cc,
+		CompilerVersion: benchutil.CmdFirstLine(cc, "--version"),
+		Flags:           append(slices.Clone(cCompileFlags), "-lm"),
+		OS:              runtime.GOOS, Arch: runtime.GOARCH,
+		System: benchutil.CmdFirstLine("uname", "-sr"), CPU: benchutil.CPUModel(),
+		Cores: physicalCores(), HardwareThreads: runtime.NumCPU(),
+		Birds: cfg.birds, Frames: cfg.frames, Seed: cfg.seed, Runs: runs,
+	}, nil
+}
+
+func checkResults(runs []runResult) error {
+	if len(runs) == 0 {
+		return errors.New("no runs to check")
+	}
+	baseHash := runs[0].BirdHash
+	sumBySize := make(map[int]string)
+	for _, r := range runs {
+		if r.BirdHash != baseHash {
+			return fmt.Errorf("%w: bird hash for W=%d size=%d is %s, want %s",
+				errMismatch, r.Threads, r.PartSize, r.BirdHash, baseHash)
+		}
+		if want, ok := sumBySize[r.PartSize]; ok && r.SumBits != want {
+			return fmt.Errorf("%w: sum for W=%d size=%d is %s, want %s",
+				errMismatch, r.Threads, r.PartSize, r.SumBits, want)
+		}
+		sumBySize[r.PartSize] = r.SumBits
+	}
+	return nil
+}
+
+func physicalCores() int {
+	if runtime.GOOS == "darwin" {
+		if n, err := strconv.Atoi(benchutil.CmdFirstLine("sysctl", "-n", "hw.physicalcpu")); err == nil && n > 0 {
+			return n
+		}
+	}
+	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		cores := make(map[string]struct{})
+		var physID, coreID string
+		for _, line := range strings.Split(string(data), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if !ok {
+				if physID != "" && coreID != "" {
+					cores[physID+":"+coreID] = struct{}{}
+				}
+				physID, coreID = "", ""
+				continue
+			}
+			switch strings.TrimSpace(k) {
+			case "physical id":
+				physID = strings.TrimSpace(v)
+			case "core id":
+				coreID = strings.TrimSpace(v)
+			}
+		}
+		return len(cores)
+	}
+	return 0
+}
+
+func writeJSON(path string, rep reportData) error {
+	data, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+func printReport(w io.Writer, rep reportData) error {
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "# Parallel Flock C Trial Report\n\n- Date: %s\n- Commit: `%s`\n- Compiler: `%s` (%s)\n- Flags: `%s`\n- System: %s/%s (%s), %s\n",
+		rep.Date, rep.Commit, rep.Compiler, rep.CompilerVersion, strings.Join(rep.Flags, " "),
+		rep.OS, rep.Arch, rep.System, rep.CPU)
+	coresStr := "unknown"
+	if rep.Cores > 0 {
+		coresStr = strconv.Itoa(rep.Cores)
+	}
+	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n- Workload: %d birds, %d frames, seed %d\n",
+		coresStr, rep.HardwareThreads, rep.Birds, rep.Frames, rep.Seed)
+
+	baseMedian := 0.0
+	for _, r := range rep.Runs {
+		if r.Threads == 1 && r.PartSize == defaultPartSize {
+			baseMedian = r.MedianUs
+			break
+		}
+	}
+
+	fmt.Fprintf(&buf, "\n## Threads (part size %d)\n\n| Threads | Median frame | Speed-up | 99%% of frames within | Empty statement | The same after 2 ms idle |\n| ---: | ---: | ---: | ---: | ---: | ---: |\n", defaultPartSize)
+	for _, r := range rep.Runs {
+		if r.PartSize == defaultPartSize {
+			fmt.Fprintf(&buf, "| %d | %s | %s | %s | %s | %s |\n",
+				r.Threads, fmtFrameUs(r.MedianUs), fmtSpeedup(baseMedian, r.MedianUs),
+				fmtFrameUs(r.P99Us), fmtShortUs(r.EmptyUs), fmtShortUs(r.IdleMedianUs))
+		}
+	}
+
+	fmt.Fprintf(&buf, "\n## Part sizes (%d threads)\n\n| Part size | Threads | Median frame | Speed-up | 99%% of frames within | Empty statement | The same after 2 ms idle |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n", partSizeThreads)
+	var sizeRuns []runResult
+	for _, r := range rep.Runs {
+		if r.Threads == partSizeThreads {
+			sizeRuns = append(sizeRuns, r)
+		}
+	}
+	sort.Slice(sizeRuns, func(i, j int) bool { return sizeRuns[i].PartSize < sizeRuns[j].PartSize })
+	for _, r := range sizeRuns {
+		fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %s | %s |\n",
+			r.PartSize, r.Threads, fmtFrameUs(r.MedianUs), fmtSpeedup(baseMedian, r.MedianUs),
+			fmtFrameUs(r.P99Us), fmtShortUs(r.EmptyUs), fmtShortUs(r.IdleMedianUs))
+	}
+	fmt.Fprintf(&buf, "\nBird hash (all runs): `%s`\n", rep.Runs[0].BirdHash)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+func fmtFrameUs(us float64) string {
+	if us >= 1000 {
+		return fmt.Sprintf("%.1f ms", us/1000)
+	}
+	return fmt.Sprintf("%.1f µs", us)
+}
+
+func fmtShortUs(us float64) string {
+	if us < 10 {
+		return fmt.Sprintf("%.2f µs", us)
+	}
+	return fmt.Sprintf("%.1f µs", us)
+}
+
+func fmtSpeedup(base, cur float64) string {
+	if base <= 0 || cur <= 0 {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.1f", base/cur)
+}
