@@ -265,8 +265,9 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 | `is` in the condition of a `for` (this row before the next one) | E2012 | Write `for {` with a `match` in it, and `break` in one arm. |
 | `is` with `and`, `or` or `not` in the same condition | E2012 | `e is Some(x)` is a whole condition. Write a second `if` around it or inside. |
 | Any other E2012 | E2012 | `is` stands only in an `if`: `if e is Some(x) {`. |
-| E4039 after `drop`, for a `Result[E]` and no `?` | E4039 | An error would be lost. Write `f(x)?` without `drop`, or `match`. |
-| The same for a `Result[T, E]` whose `T` is no kept type | E4039 | An error would be lost. Write `?` after the call, or `match`. |
+| E4039 after `drop`, for a `Result[E]` and no `?` | E4039 | An error would be lost. If the function can pass it on (37.4), write `f(x)?` without `drop`. Otherwise write `match`. |
+| E4039 after `drop`, for a resource alone, also where a `?` leaves it | E4039 | Give it a name with `let`, and end it. |
+| E4039 after `drop`, for a `Result[T, E]` whose `T` is no kept type and none that 37.1 leaves to each use | E4039 | An error would be lost. If the function can pass it on (37.4), write `?` after the call. Otherwise write `match`. |
 | Any other E4039 after `drop`, also where a `?` leaves a kept type | E4039 | It would be lost. Write `match`, and end the resource or look at the result. |
 | E4039 at a `None` | E4039 | In the other case the value would be lost. Write `match`, with an arm for each case. |
 | E4039 at an origin | E4039 | With these type arguments, a `Result` is lost: in the function that is named, with its module if that is another one than that of the origin, and in the line that is named. It is the first such place in the order of the program (23.3). |
