@@ -1156,9 +1156,9 @@ func TestAttemptThreeLevelsMixed(t *testing.T) {
 	}
 }
 
-// A view that comes out of many nested kept attempts walks past them once:
-// afterwards the memory of the outermost one is its parent, or that of the
-// arena when that one is kept too, and it is still marked with the outermost.
+// Each check of a view that comes out of many nested kept attempts halves its
+// way past them, until the memory of the outermost one is its parent, or that
+// of the arena when that one is kept too. It is still marked with the outermost.
 func TestAttemptDeepKeptShortWalk(t *testing.T) {
 	t.Parallel()
 
