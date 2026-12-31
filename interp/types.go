@@ -565,7 +565,8 @@ func NewOptionType(elem *Type) *Type {
 	return t
 }
 
-// NewResultType is laid out as a union with the cases Ok(T) and Err(E).
+// NewResultType is laid out as a union with the cases Ok(T) and Err(E), or
+// Ok (with ok == nil) and Err(E) for Result[E] (37.3).
 func NewResultType(ok, err *Type) *Type {
 	return newTaggedType(TyResult, "Result", []UnionCase{{Name: "Ok", Payload: ok}, {Name: "Err", Payload: err}})
 }

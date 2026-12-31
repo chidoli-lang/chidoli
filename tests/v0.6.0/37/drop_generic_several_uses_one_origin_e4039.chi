@@ -1,0 +1,23 @@
+// rule: 37.1, 37.2, 24.6
+// expect: compile-error E4039 line 22 column 5
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn first[T](v: ref T) {
+    drop keep(copy(v))
+}
+
+fn second[T](v: ref T) {
+    drop keep(copy(v))
+}
+
+fn outer[T](v: ref T) {
+    first(v)
+    second(v)
+}
+
+fn main() {
+    let r: Result[i64] = Ok
+    outer(r)
+}

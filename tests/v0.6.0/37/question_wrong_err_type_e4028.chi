@@ -1,0 +1,19 @@
+// rule: 37.4, 7.11
+// expect: compile-error E4028 line 8 column 13
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn other(n: i64) -> Result[i64] {
+    check(n)?
+    return Ok
+}
+
+fn main() {
+    match other(1) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

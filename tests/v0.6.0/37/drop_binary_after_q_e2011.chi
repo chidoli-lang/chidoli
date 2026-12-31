@@ -1,0 +1,23 @@
+// rule: 37.2
+// expect: compile-error E2011 line 10 column 10
+fn next(at: mut i64) -> Result[i64, bool] {
+    at += 1
+    return Ok(at)
+}
+
+fn step() -> Result[i64, bool] {
+    var at: i64 = 0
+    drop next(mut at)? + 1
+    return Ok(at)
+}
+
+fn main() {
+    match step() {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}

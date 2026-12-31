@@ -1,0 +1,6 @@
+// rule: 37.5
+// expect: compile-error E2012 line 5 column 11
+fn main() {
+    let o: Option[i64] = None
+    for o is Some(n) {}
+}

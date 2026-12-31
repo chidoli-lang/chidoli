@@ -1,0 +1,8 @@
+// rule: 37.4, 37.8
+// expect: compile-error E4017 line 4 column 14
+fn pass(r: Result[bool]) -> Result[i64, bool] {
+    let x = r?
+    return Ok(1)
+}
+
+fn main() {}

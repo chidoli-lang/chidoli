@@ -1,0 +1,21 @@
+// rule: 37.5, 26.2
+// expect: compile-error E6004 line 17 column 8
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+fn close_opt(o: move Option[File]) {
+    if move o is Some(f) {
+        close_file(move f)
+    }
+}
+
+fn main() {
+    let found = open_file("a.txt")
+    if found is Some(file) {
+        close_file(move file)
+    }
+    close_opt(move found)
+}

@@ -1,0 +1,12 @@
+// rule: 37.6, 34.2
+// expect: compile-error E4007 line 10 column 32
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn main() {
+    arena a(64) {
+        var total: i64 = 1
+        let r = attempt(mut a, add(mut total))
+    }
+}

@@ -1,0 +1,7 @@
+// rule: 37.5, 26.2
+// expect: compile-error E5008 line 6 column 13
+fn main() {
+    let a: bool = true
+    let b: bool = false
+    if move a and b is None {}
+}

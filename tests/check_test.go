@@ -194,6 +194,14 @@ var knownCopySizes = map[string][]int{
 	"21/column_arg_list_pool_map_run.chi":                        {16},
 	"28/generic_select_lanes_run.chi":                            {32, 32},
 	"34/result_shapes_run.chi":                                   {16},
+	"37/drop_builtins_run.chi":                                   {16},
+	"37/drop_generic_run.chi":                                    {32, 32},
+	"37/drop_generic_unused_run.chi":                             {0, 0},
+	"37/is_none_generic_run.chi":                                 {16},
+	"37/is_operand_index_and_copy_run.chi":                       {24},
+	"37/is_some_none_run.chi":                                    {24},
+	"37/result_one_type_layout_and_bytes_run.chi":                {8, 8, 8, 8, 12, 12, 24, 24, 40, 40},
+	"37/result_one_type_values_run.chi":                          {24, 24},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {

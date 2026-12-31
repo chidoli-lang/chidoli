@@ -1,0 +1,16 @@
+// rule: 37.2, 37.4
+// expect: run
+// stdout:
+// 1
+// end
+fn unwrap_some() -> Option[i64] {
+    drop Some(2)?
+    return Some(1)
+}
+
+fn main() {
+    drop Some(1)
+    if unwrap_some() is Some(v) {
+        print(v)
+    }
+}

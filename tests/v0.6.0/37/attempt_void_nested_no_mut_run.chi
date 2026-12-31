@@ -1,0 +1,62 @@
+// rule: 37.6, 34.4, 34.6
+// expect: run
+// caught: stop R0102 line 18 column 14
+// caught: stop R0102 line 18 column 14
+// stdout:
+// 2
+// inner kept
+// outer done
+// kept
+// 102
+// outer done
+// kept
+// 102
+// end
+
+// Nothing is passed as mut, so only the output and the code show the outcome.
+fn halve(n: i64) {
+    print(10 / n)
+}
+
+fn outer(n: i64) {
+    arena inner(0) {
+        match attempt(mut inner, halve(n)) {
+            Ok {
+                print("inner kept")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+    print("outer done")
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, outer(5)) {
+            Ok {
+                print("kept")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        match attempt(mut room, outer(0)) {
+            Ok {
+                print("kept")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        match attempt(mut room, halve(0)) {
+            Ok {
+                print("kept")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

@@ -203,6 +203,28 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		if s.Call.Typ != nil {
 			l.emit(instr{op: opPopN, arg: 1})
 		}
+	case *DropStmt:
+		l.lowerExpr(s.Expr)
+		l.emit(instr{op: opPopN, arg: 1})
+	case *QuestionStmt:
+		l.lowerExpr(s.Expr)
+	case *IfIsStmt:
+		l.lowerExpr(s.Subject)
+		st := s.Subject.GetType()
+		targets := make([]matchTarget, len(st.Cases))
+		for i := range targets {
+			targets[i] = matchTarget{pc: -1, slot: -1}
+		}
+		matchPC := l.emit(instr{op: opMatch, typ: st})
+		targets[s.CaseIdx] = matchTarget{pc: len(l.code), slot: s.Slot, isBytes: s.IsBytes}
+		l.lowerBlock(s.Body)
+		endPC := len(l.code)
+		for i := range targets {
+			if targets[i].pc < 0 {
+				targets[i].pc = endPC
+			}
+		}
+		l.code[matchPC].extra = &instrExtra{arms: targets}
 	case *DeferStmt:
 		idx := l.emit(instr{op: opDefer, arg2: l.item})
 		l.lowerCall(s.Call)

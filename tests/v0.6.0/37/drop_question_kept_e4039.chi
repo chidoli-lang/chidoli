@@ -1,0 +1,19 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 8 column 10
+fn nested() -> Result[Result[i64], bool] {
+    return Ok(Ok)
+}
+
+fn step() -> Result[bool] {
+    drop nested()?
+    return Ok
+}
+
+fn main() {
+    match step() {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

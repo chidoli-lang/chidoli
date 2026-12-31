@@ -1,0 +1,150 @@
+// rule: 37.3, 10.5, 20.2, 21.2, 25.2, 32.2
+// expect: run
+// stdout:
+// zero ok
+// pool ok
+// pool err 7
+// restored ok
+// map err 9
+// union err 11
+// soa err 13
+// end
+struct World {
+    items: Pool[Result[i64]]
+}
+
+union Wrap {
+    Empty
+    Status(Result[i64])
+}
+
+struct Row {
+    id: i64
+    status: Result[i64]
+}
+
+fn check_col(xs: ref []Result[i64]) -> i64 {
+    match xs[1] {
+        Ok {
+            return 0
+        }
+        Err(e) {
+            return e
+        }
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        // alloc_zeroed: Result[i64] zero value is Ok.
+        let zs: []Result[i64] = alloc_zeroed(mut a, 2)
+        match zs[0] {
+            Ok {
+                print("zero ok")
+            }
+            Err(e) {
+                assert(false)
+            }
+        }
+
+        // Pool and Saves (save and restore).
+        var w = World{items: alloc_pool(mut a, 4)}
+        let h = insert(mut w.items, Ok)
+        if get(w.items, h) is Some(r) {
+            match r {
+                Ok {
+                    print("pool ok")
+                }
+                Err(e) {
+                    assert(false)
+                }
+            }
+        }
+
+        var saves: Saves[World] = alloc_saves(mut a, w, 2)
+        save(mut saves, 0, w)
+
+        if set(mut w.items, h, Err(7)) is Some(old) {
+            match old {
+                Ok {}
+                Err(e) {
+                    assert(false)
+                }
+            }
+        }
+        if get(w.items, h) is Some(r) {
+            match r {
+                Ok {
+                    assert(false)
+                }
+                Err(e) {
+                    assert(e == 7)
+                    print("pool err 7")
+                }
+            }
+        }
+
+        restore(mut w, saves, 0)
+        if get(w.items, h) is Some(r) {
+            match r {
+                Ok {
+                    print("restored ok")
+                }
+                Err(e) {
+                    assert(false)
+                }
+            }
+        }
+
+        // Map
+        var m: Map[i64, Result[i64]] = alloc_map(mut a, 4)
+        if put(mut m, 1, Err(9)) is Some(old) {
+            assert(false)
+        }
+        if get(m, 1) is Some(r) {
+            match r {
+                Ok {
+                    assert(false)
+                }
+                Err(e) {
+                    assert(e == 9)
+                    print("map err 9")
+                }
+            }
+        }
+
+        // Union
+        let u = Wrap.Status(Err(11))
+        match u {
+            Wrap.Empty {
+                assert(false)
+            }
+            Wrap.Status(r) {
+                match r {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 11)
+                        print("union err 11")
+                    }
+                }
+            }
+        }
+
+        // Columns (soa)
+        var rows: soa [2]Row = zeroed()
+        rows[0].id = 1
+        rows[1].id = 2
+        rows[1].status = Err(13)
+        match rows[0].status {
+            Ok {}
+            Err(e) {
+                assert(false)
+            }
+        }
+        let got = check_col(rows.status)
+        assert(got == 13)
+        print("soa err 13")
+    }
+}

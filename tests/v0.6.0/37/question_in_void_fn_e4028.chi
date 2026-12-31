@@ -1,0 +1,9 @@
+// rule: 37.4, 7.11
+// expect: compile-error E4028 line 8 column 13
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn main() {
+    check(1)?
+}

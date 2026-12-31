@@ -1,0 +1,12 @@
+// rule: 37.2, 10.2
+// expect: compile-error E4009 line 10 column 14
+struct World {
+    items: Pool[i64]
+}
+
+fn main() {
+    arena a(1024) {
+        var w = World{items: alloc_pool(mut a, 4)}
+        drop alloc_saves(mut a, w, 2)
+    }
+}

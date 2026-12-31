@@ -1,0 +1,10 @@
+pub fn step(n: mut i64) -> i64 {
+    n += 1
+    print(n)
+    return n
+}
+
+pub fn checked_step(n: mut i64) -> Result[i64, bool] {
+    n += 1
+    return Ok(n)
+}

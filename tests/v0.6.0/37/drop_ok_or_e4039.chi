@@ -1,0 +1,6 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 5 column 10
+fn main() {
+    let o: Option[i64] = Some(1)
+    drop ok_or(o, true)
+}

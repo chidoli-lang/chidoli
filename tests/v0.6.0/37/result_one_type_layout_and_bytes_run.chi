@@ -1,0 +1,391 @@
+// rule: 37.3, 5.5, 5.7, 33.1, 36.2
+// expect: run
+// stdout:
+// ok
+// end
+union U8 {
+    A
+    B(u8)
+}
+
+union U16 {
+    A
+    B(u16)
+}
+
+union U32 {
+    A
+    B(u32)
+}
+
+union U64 {
+    A
+    B(i64)
+}
+
+union UF64x4 {
+    A
+    B(f64x4)
+}
+
+fn check_bytes_same(a: ref []u8, b: ref []u8) {
+    assert(a.len == b.len)
+    for i in 0..a.len {
+        assert(a[i] == b[i])
+    }
+}
+
+fn main() {
+    // Layout: Result[E] matches union { Ok; Err(E) } for E alignments 1, 2, 4, 8.
+    // Result[u8]: align 4, size 8. Pad 1 + align to 4 (3) + 8 = 12.
+    arena a1(12) {
+        let pad: []u8 = alloc_zeroed(mut a1, 1)
+        let xs: []Result[u8] = alloc_filled(mut a1, 1, Err(7))
+        assert(xs.len == 1)
+    }
+    arena b1(12) {
+        let pad: []u8 = alloc_zeroed(mut b1, 1)
+        let xs: []U8 = alloc_filled(mut b1, 1, U8.B(7))
+        assert(xs.len == 1)
+    }
+
+    // Result[u16]: align 4, size 8. Pad 1 + 3 + 8 = 12.
+    arena a2(12) {
+        let pad: []u8 = alloc_zeroed(mut a2, 1)
+        let xs: []Result[u16] = alloc_filled(mut a2, 1, Err(300))
+        assert(xs.len == 1)
+    }
+    arena b2(12) {
+        let pad: []u8 = alloc_zeroed(mut b2, 1)
+        let xs: []U16 = alloc_filled(mut b2, 1, U16.B(300))
+        assert(xs.len == 1)
+    }
+
+    // Result[u32]: align 4, size 8. Pad 1 + 3 + 8 = 12.
+    arena a3(12) {
+        let pad: []u8 = alloc_zeroed(mut a3, 1)
+        let xs: []Result[u32] = alloc_filled(mut a3, 1, Err(70000))
+        assert(xs.len == 1)
+    }
+    arena b3(12) {
+        let pad: []u8 = alloc_zeroed(mut b3, 1)
+        let xs: []U32 = alloc_filled(mut b3, 1, U32.B(70000))
+        assert(xs.len == 1)
+    }
+
+    // Result[i64]: align 8, size 16. Pad 1 + 7 + 16 = 24.
+    arena a4(24) {
+        let pad: []u8 = alloc_zeroed(mut a4, 1)
+        let xs: []Result[i64] = alloc_filled(mut a4, 1, Err(999))
+        assert(xs.len == 1)
+    }
+    arena b4(24) {
+        let pad: []u8 = alloc_zeroed(mut b4, 1)
+        let xs: []U64 = alloc_filled(mut b4, 1, U64.B(999))
+        assert(xs.len == 1)
+    }
+
+    // Result[f64x4]: align 8, size 40 (tag 4, pad 4, payload 32). Pad 1 + 7 + 40 = 48.
+    arena a5(48) {
+        let pad: []u8 = alloc_zeroed(mut a5, 1)
+        let xs: []Result[f64x4] = alloc_filled(mut a5, 1, Err(filled(2.5)))
+        assert(xs.len == 1)
+    }
+    arena b5(48) {
+        let pad: []u8 = alloc_zeroed(mut b5, 1)
+        let xs: []UF64x4 = alloc_filled(mut b5, 1, UF64x4.B(filled(2.5)))
+        assert(xs.len == 1)
+    }
+
+    // Bytes round-trip and exact match with union { Ok; Err(E) } for each alignment.
+    arena ser(512) {
+        // Alignment 1 (u8)
+        var r1_buf: List[u8] = alloc_list(mut ser, 32)
+        var u1_buf: List[u8] = alloc_list(mut ser, 32)
+        let r1_ok: Result[u8] = Ok
+        let u1_ok: U8 = U8.A
+        let r1_err: Result[u8] = Err(7)
+        let u1_err: U8 = U8.B(7)
+        append_bytes(mut r1_buf, r1_ok)
+        append_bytes(mut u1_buf, u1_ok)
+        append_bytes(mut r1_buf, r1_err)
+        append_bytes(mut u1_buf, u1_err)
+        check_bytes_same(r1_buf, u1_buf)
+        var at1: i64 = 0
+        let d1a: Option[Result[u8]] = read_bytes(r1_buf, mut at1)
+        match d1a {
+            Some(v) {
+                match v {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let d1b: Option[Result[u8]] = read_bytes(r1_buf, mut at1)
+        match d1b {
+            Some(v) {
+                match v {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 7)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at1 == r1_buf.len)
+
+        // Alignment 2 (u16)
+        var r2_buf: List[u8] = alloc_list(mut ser, 32)
+        var u2_buf: List[u8] = alloc_list(mut ser, 32)
+        let r2_ok: Result[u16] = Ok
+        let u2_ok: U16 = U16.A
+        let r2_err: Result[u16] = Err(300)
+        let u2_err: U16 = U16.B(300)
+        append_bytes(mut r2_buf, r2_ok)
+        append_bytes(mut u2_buf, u2_ok)
+        append_bytes(mut r2_buf, r2_err)
+        append_bytes(mut u2_buf, u2_err)
+        check_bytes_same(r2_buf, u2_buf)
+        var at2: i64 = 0
+        let d2a: Option[Result[u16]] = read_bytes(r2_buf, mut at2)
+        match d2a {
+            Some(v) {
+                match v {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let d2b: Option[Result[u16]] = read_bytes(r2_buf, mut at2)
+        match d2b {
+            Some(v) {
+                match v {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 300)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at2 == r2_buf.len)
+
+        // Alignment 4 (u32)
+        var r4_buf: List[u8] = alloc_list(mut ser, 32)
+        var u4_buf: List[u8] = alloc_list(mut ser, 32)
+        let r4_ok: Result[u32] = Ok
+        let u4_ok: U32 = U32.A
+        let r4_err: Result[u32] = Err(70000)
+        let u4_err: U32 = U32.B(70000)
+        append_bytes(mut r4_buf, r4_ok)
+        append_bytes(mut u4_buf, u4_ok)
+        append_bytes(mut r4_buf, r4_err)
+        append_bytes(mut u4_buf, u4_err)
+        check_bytes_same(r4_buf, u4_buf)
+        var at4: i64 = 0
+        let d4a: Option[Result[u32]] = read_bytes(r4_buf, mut at4)
+        match d4a {
+            Some(v) {
+                match v {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let d4b: Option[Result[u32]] = read_bytes(r4_buf, mut at4)
+        match d4b {
+            Some(v) {
+                match v {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 70000)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at4 == r4_buf.len)
+
+        // Alignment 8 (i64)
+        var r_buf: List[u8] = alloc_list(mut ser, 64)
+        var u_buf: List[u8] = alloc_list(mut ser, 64)
+
+        let r_ok: Result[i64] = Ok
+        let u_ok: U64 = U64.A
+        let r_err: Result[i64] = Err(123456)
+        let u_err: U64 = U64.B(123456)
+
+        append_bytes(mut r_buf, r_ok)
+        append_bytes(mut u_buf, u_ok)
+        check_bytes_same(r_buf, u_buf)
+
+        append_bytes(mut r_buf, r_err)
+        append_bytes(mut u_buf, u_err)
+        check_bytes_same(r_buf, u_buf)
+
+        var at: i64 = 0
+        let dec1: Option[Result[i64]] = read_bytes(r_buf, mut at)
+        match dec1 {
+            Some(v) {
+                match v {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let dec2: Option[Result[i64]] = read_bytes(r_buf, mut at)
+        match dec2 {
+            Some(v) {
+                match v {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 123456)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(at == r_buf.len)
+
+        // Alignment 8 (f64x4)
+        var rf_buf: List[u8] = alloc_list(mut ser, 64)
+        var uf_buf: List[u8] = alloc_list(mut ser, 64)
+        let rf_ok: Result[f64x4] = Ok
+        let uf_ok: UF64x4 = UF64x4.A
+        let rf_err: Result[f64x4] = Err(filled(2.5))
+        let uf_err: UF64x4 = UF64x4.B(filled(2.5))
+        append_bytes(mut rf_buf, rf_ok)
+        append_bytes(mut uf_buf, uf_ok)
+        append_bytes(mut rf_buf, rf_err)
+        append_bytes(mut uf_buf, uf_err)
+        check_bytes_same(rf_buf, uf_buf)
+        var atf: i64 = 0
+        let dfa: Option[Result[f64x4]] = read_bytes(rf_buf, mut atf)
+        match dfa {
+            Some(v) {
+                match v {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        let dfb: Option[Result[f64x4]] = read_bytes(rf_buf, mut atf)
+        match dfb {
+            Some(v) {
+                match v {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e[0] == 2.5)
+                        assert(e[3] == 2.5)
+                    }
+                }
+            }
+            None {
+                assert(false)
+            }
+        }
+        assert(atf == rf_buf.len)
+    }
+
+    // Explicit copy for an E of each alignment (1, 2, 4, 8).
+    let c1: Result[[2]u8] = Err([3, 4])
+    let c1_copy = copy(c1)
+    match copy(c1_copy) {
+        Ok {
+            assert(false)
+        }
+        Err(v) {
+            assert(v[0] == 3 and v[1] == 4)
+        }
+    }
+
+    let c2: Result[[2]u16] = Err([300, 400])
+    let c2_copy = copy(c2)
+    match copy(c2_copy) {
+        Ok {
+            assert(false)
+        }
+        Err(v) {
+            assert(v[0] == 300 and v[1] == 400)
+        }
+    }
+
+    let c4: Result[[2]u32] = Err([70000, 80000])
+    let c4_copy = copy(c4)
+    match copy(c4_copy) {
+        Ok {
+            assert(false)
+        }
+        Err(v) {
+            assert(v[0] == 70000 and v[1] == 80000)
+        }
+    }
+
+    let c8: Result[[2]i64] = Err([100000, 200000])
+    let c8_copy = copy(c8)
+    match copy(c8_copy) {
+        Ok {
+            assert(false)
+        }
+        Err(v) {
+            assert(v[0] == 100000 and v[1] == 200000)
+        }
+    }
+
+    let cf: Result[[1]f64x4] = Err([filled(1.25)])
+    let cf_copy = copy(cf)
+    match copy(cf_copy) {
+        Ok {
+            assert(false)
+        }
+        Err(v) {
+            assert(v[0][0] == 1.25)
+        }
+    }
+
+    print("ok")
+}
