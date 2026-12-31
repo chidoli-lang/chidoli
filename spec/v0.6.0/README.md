@@ -12,8 +12,8 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. The rules of
 [v0.5.0](../v0.5.0/README.md), revision 3, keep their numbers here.
 
-The syntax of the new parts, a way to drop the value of a call with a `Result`
-without a value ([#1306](https://github.com/chidoli-lang/chidoli/issues/1306))
+The syntax of the new parts, a way to drop the value of a call and a `Result`
+without a value (both [#1306](https://github.com/chidoli-lang/chidoli/issues/1306))
 and a condition on one case of an `Option`
 ([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), is not confirmed
 yet, so no rule here has them.
