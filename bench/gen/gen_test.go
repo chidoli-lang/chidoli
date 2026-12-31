@@ -35,6 +35,9 @@ func TestDeterminism(t *testing.T) {
 	if !bytes.Equal(Lanes(1000), Lanes(1000)) {
 		t.Fatal("Lanes(1000) is not deterministic")
 	}
+	if !bytes.Equal(LaneKinds(1000), LaneKinds(1000)) {
+		t.Fatal("LaneKinds(1000) is not deterministic")
+	}
 	if !bytes.Equal(AllocFilled(200), AllocFilled(200)) {
 		t.Fatal("AllocFilled(200) is not deterministic")
 	}
@@ -132,6 +135,23 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkFuncLengths(t, fmt.Sprintf("Lanes(%d)", n), src, 10, 50)
 	}
 
+	minLaneKinds := Measure(LaneKinds(1)).Lines
+	if !bytes.Equal(LaneKinds(0), LaneKinds(minLaneKinds)) {
+		t.Errorf("LaneKinds(0) differs from LaneKinds(%d)", minLaneKinds)
+	}
+	for _, n := range []int{minLaneKinds, minLaneKinds + 1, 200, 1000, 2000} {
+		src := LaneKinds(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("LaneKinds(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("LaneKinds(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("LaneKinds(%d)", n), src)
+		checkFuncLengths(t, fmt.Sprintf("LaneKinds(%d)", n), src, 10, 50)
+	}
+
 	for _, n := range []int{200, 10000} {
 		files := Modules(n)
 		st := MeasureFiles(files)
@@ -143,6 +163,72 @@ func TestLineCountsAndLimits(t *testing.T) {
 				t.Errorf("Modules(%d)/%s: %v", n, f.Name, err)
 			}
 			checkCanonicalLayout(t, fmt.Sprintf("Modules(%d)/%s", n, f.Name), f.Src)
+		}
+	}
+}
+
+func TestLaneKindsCoverage(t *testing.T) {
+	src := string(LaneKinds(1000))
+	start := strings.Index(src, "fn lane_kind_work_0(")
+	if start < 0 {
+		t.Fatal("LaneKinds(1000): missing worker function lane_kind_work_0")
+	}
+	workers := src[start:]
+
+	required := []struct {
+		desc  string
+		token string
+	}{
+		{"i32x4 type", "i32x4"},
+		{"i32x8 type", "i32x8"},
+		{"u32x4 type", "u32x4"},
+		{"u32x8 type", "u32x8"},
+		{"f64x4 type", "f64x4"},
+		{"f64x8 type", "f64x8"},
+		{"boolx4 mask", "boolx4"},
+		{"boolx8 mask", "boolx8"},
+		{"load4", "load4("},
+		{"load8", "load8("},
+		{"store4", "store4("},
+		{"store8", "store8("},
+		{"checked +", " + "},
+		{"checked -", " - "},
+		{"unary - on i32 lanes", "-v"},
+		{"unary - on f64 lanes", "-d"},
+		{"wrapping_add", "wrapping_add("},
+		{"wrapping_sub", "wrapping_sub("},
+		{"wrapping_mul", "wrapping_mul("},
+		{"wrapping_shl", "wrapping_shl("},
+		{"bitwise &", " & "},
+		{"bitwise |", " | "},
+		{"bitwise ^", " ^ "},
+		{"bitwise ~", "~"},
+		{"shift >>", " >> "},
+		{"f64 *", " * "},
+		{"f64 /", " / "},
+		{"f64 sqrt", "sqrt("},
+		{"comparison ==", " == "},
+		{"comparison !=", " != "},
+		{"comparison <", " < "},
+		{"comparison <=", " <= "},
+		{"comparison >", " > "},
+		{"comparison >=", " >= "},
+		{"select", "select("},
+		{"any_of", "any_of("},
+		{"all_of", "all_of("},
+		{"count_of", "count_of("},
+		{"compound +=", " += "},
+		{"compound -=", " -= "},
+		{"compound &=", " &= "},
+		{"compound |=", " |= "},
+		{"compound ^=", " ^= "},
+		{"compound >>=", " >>= "},
+		{"compound *=", " *= "},
+		{"compound /=", " /= "},
+	}
+	for _, tc := range required {
+		if !strings.Contains(workers, tc.token) {
+			t.Errorf("LaneKinds(1000) workers missing %s (%q)", tc.desc, tc.token)
 		}
 	}
 }
@@ -1168,6 +1254,42 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		// every target (22.1, 28.2).
 		if want := "5580\n191.28125\n"; string(out) != want {
 			t.Fatalf("lanes_1k printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("lane_kinds_1k.chi", func(t *testing.T) {
+		src := LaneKinds(1000)
+		p := filepath.Join(tmp, "lane_kinds_1k.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmtCmd := exec.Command(bin, "fmt", "--check", "lane_kinds_1k.chi")
+		fmtCmd.Dir = tmp
+		if out, err := fmtCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified lane_kinds_1k.chi (err=%v)", err)
+		}
+		chkCmd := exec.Command(bin, "check", "lane_kinds_1k.chi")
+		chkCmd.Dir = tmp
+		if out, err := chkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli check lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		exePath := filepath.Join(tmp, "lane_kinds_1k")
+		cmd := exec.Command(bin, "build", "lane_kinds_1k.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running lane_kinds_1k failed: %v\n%s", err, out)
+		}
+		// Floats and lane operations are the same on every target (22.1, 28.2).
+		if want := "300131\n15053\n13817\n42.900507550374321\n"; string(out) != want {
+			t.Fatalf("lane_kinds_1k printed %q, want %q", out, want)
 		}
 	})
 
