@@ -1075,16 +1075,23 @@ func TestModulesENAMETOOLONG(t *testing.T) {
 	}
 }
 
-// 23.2: a directory is listed once if it has few module names. If it has more
-// than maxListedNames, none is kept and each question lists it.
+// 23.2: a directory is listed once if it has at most limit (default
+// maxListedNames) module names. If it has more, none is kept and each question
+// lists it.
 func TestModulesDirLookupBounded(t *testing.T) {
+	if maxListedNames != 65536 {
+		t.Fatalf("maxListedNames = %d, want 65536", maxListedNames)
+	}
+	const smallLimit = 16
 	for _, tc := range []struct {
 		name         string
+		limit        int // 0 uses maxListedNames
 		chi          int // besides helper.chi
 		keep, listed int
 	}{
-		{"few", maxListedNames - 1, maxListedNames, 1},
-		{"many", maxListedNames, 0, 4},
+		{"default_above_old_limit", 0, 4096, 4097, 1},
+		{"at_limit", smallLimit, smallLimit - 1, smallLimit, 1},
+		{"over_limit", smallLimit, smallLimit, 0, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -1093,7 +1100,7 @@ func TestModulesDirLookupBounded(t *testing.T) {
 				files[fmt.Sprintf("unrelated_%04d.chi", i)] = ""
 			}
 			writeFiles(t, dir, files)
-			d := &dirNames{dir: dir}
+			d := &dirNames{dir: dir, limit: tc.limit}
 			for _, q := range []struct {
 				name string
 				want bool

@@ -41,6 +41,19 @@ const (
 var (
 	canonF32NaNBytes = [4]byte{0x00, 0x00, 0xc0, 0x7f}
 	canonF64NaNBytes = [8]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
+	unhexLower       = func() [256]byte {
+		var t [256]byte
+		for i := range t {
+			t[i] = 0xff
+		}
+		for c := byte('0'); c <= '9'; c++ {
+			t[c] = c - '0'
+		}
+		for c := byte('a'); c <= 'f'; c++ {
+			t[c] = c - 'a' + 10
+		}
+		return t
+	}()
 )
 
 func validRecordVersion(version string) bool {
@@ -631,6 +644,105 @@ func (rec *Record) readHexByte() (byte, bool) {
 	return h<<4 | l, true
 }
 
+// decodeHexChunk reads the pairs of hex digits in src, into dst if write is
+// true; dst may be nil otherwise. It returns how many digits it took. On a
+// wrong digit that includes the wrong one, as in readHexByte.
+func decodeHexChunk(dst []byte, src []byte, write bool) (int, bool) {
+	n := len(src) / 2
+	if n == 0 {
+		return 0, true
+	}
+	_ = src[2*n-1]
+	if write {
+		_ = dst[n-1]
+		for j := 0; j < n; j++ {
+			hi := unhexLower[src[2*j]]
+			lo := unhexLower[src[2*j+1]]
+			if (hi|lo)&0xf0 != 0 {
+				if hi == 0xff {
+					return 2*j + 1, false
+				}
+				return 2*j + 2, false
+			}
+			dst[j] = hi<<4 | lo
+		}
+		return 2 * n, true
+	}
+	for j := 0; j < n; j++ {
+		hi := unhexLower[src[2*j]]
+		lo := unhexLower[src[2*j+1]]
+		if (hi|lo)&0xf0 != 0 {
+			if hi == 0xff {
+				return 2*j + 1, false
+			}
+			return 2*j + 2, false
+		}
+	}
+	return 2 * n, true
+}
+
+// readHexBytes does what n calls of readHexByte do, and stops at the same
+// place: a digit alone at the end of the line is taken too.
+func (rec *Record) readHexBytes(dst []byte, n int64, write bool) bool {
+	if rec.mem != nil {
+		pairs := int64(len(rec.mem) / 2)
+		if pairs > n {
+			pairs = n
+		}
+		var out []byte
+		if write {
+			out = dst[:pairs]
+		}
+		consumed, ok := decodeHexChunk(out, rec.mem[:2*pairs], write)
+		rec.mem = rec.mem[consumed:]
+		if !ok {
+			return false
+		}
+		if pairs < n {
+			if len(rec.mem) > 0 {
+				rec.mem = rec.mem[1:]
+			}
+			return false
+		}
+		return true
+	}
+	for i := int64(0); i < n; {
+		avail := rec.lines.Buffered()
+		if avail < 2 {
+			b, ok := rec.readHexByte()
+			if !ok {
+				return false
+			}
+			if write {
+				dst[i] = b
+			}
+			i++
+			continue
+		}
+		pairs := int64(avail / 2)
+		if pairs > n-i {
+			pairs = n - i
+		}
+		chunk, err := rec.lines.Peek(int(2 * pairs))
+		if err != nil {
+			panic(&StopError{IsReadErr: true})
+		}
+		var out []byte
+		if write {
+			out = dst[i : i+pairs]
+		}
+		consumed, ok := decodeHexChunk(out, chunk, write)
+		if _, err := rec.lines.Discard(consumed); err != nil {
+			panic(&StopError{IsReadErr: true})
+		}
+		if !ok {
+			return false
+		}
+		i += pairs
+	}
+	return true
+}
+
 // unwrapSingle skips levels that hold a single part at offset 0. The answer
 // is stored in the type, so it takes no longer for a deep chain.
 func unwrapSingle(typ *Type) *Type {
@@ -725,7 +837,17 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 				buf = sv.mem.buf
 			}
 		}
-		elem := sv.elemType
+		elem := unwrapSingle(sv.elemType)
+		if elem.Kind == TyU8 || elem.Kind == TyI8 {
+			if sv.length == 0 {
+				return true
+			}
+			var dst []byte
+			if write {
+				dst = buf[sv.off : sv.off+sv.length]
+			}
+			return rec.readHexBytes(dst, sv.length, write)
+		}
 		stride := elem.Size
 		for i := int64(0); i < sv.length; i++ {
 			if !rec.readValueHex(elem, buf, sv.off+i*stride, write) {

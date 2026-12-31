@@ -168,14 +168,16 @@ func LoadProgram(mainPath string) (*Program, error) {
 	return mainProg, nil
 }
 
-// maxListedNames bounds the names kept of one directory: four for each module.
-const maxListedNames = 4 * maxModules
+// maxListedNames bounds the ".chi" names kept from one directory listing.
+const maxListedNames = 65536
 
 // dirNames answers which names a directory has, letter for letter. It keeps
 // the names ending in ".chi" of the first listing. If there are more than
-// maxListedNames, it keeps none and lists the directory for each question.
+// limit (maxListedNames when zero), it keeps none and lists the directory for
+// each question.
 type dirNames struct {
 	dir     string
+	limit   int // maximum ".chi" names to keep; 0 uses maxListedNames
 	names   map[string]struct{}
 	tooMany bool
 	lists   int // listings so far
@@ -199,6 +201,10 @@ func (d *dirNames) list(name string) (bool, error) {
 	}
 	defer f.Close()
 	d.lists++
+	limit := d.limit
+	if limit <= 0 {
+		limit = maxListedNames
+	}
 	kept := make(map[string]struct{})
 	found := false
 	for {
@@ -207,7 +213,7 @@ func (d *dirNames) list(name string) (bool, error) {
 			found = found || n == name
 			if !d.tooMany && strings.HasSuffix(n, ".chi") {
 				kept[n] = struct{}{}
-				d.tooMany = len(kept) > maxListedNames
+				d.tooMany = len(kept) > limit
 			}
 		}
 		if found && d.tooMany {
