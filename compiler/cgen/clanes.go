@@ -201,8 +201,9 @@ func (g *generator) laneGroupsInto(at lexer.Position, operand, t check.Type, op,
 			pending = append(pending, r)
 		case scratch == doubleLaneForm && t.Mask():
 			g.emit(at, "%s = %s;", dst, expr)
-			g.emit(at, "chd_mask2 = __builtin_convertvector(%s, __typeof__(chd_mask2));", dst)
-			g.emit(at, "__builtin_memcpy(&%s.e[%d], &chd_mask2, sizeof(chd_mask2));", result, offset)
+			for i := range step {
+				g.emit(at, "%s.e[%d] = (int32_t)%s[%d];", result, offset+i, dst, i)
+			}
 		default:
 			g.emit(at, "%s = %s;", dst, expr)
 			g.emit(at, "__builtin_memcpy(&%s.e[%d], &%s, %d);", result, offset, dst, laneVectorBytes)

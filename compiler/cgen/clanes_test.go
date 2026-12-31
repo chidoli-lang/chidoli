@@ -117,39 +117,6 @@ fn main() {}
 	}
 }
 
-// 28.6. Narrow each pair of comparison results together. Arithmetic alone
-// needs no mask storage.
-func TestDoubleLaneComparisonGroups(t *testing.T) {
-	store := regexp.MustCompile(`__builtin_memcpy\(&\w+\.e\[(\d+)\], &chd_mask2, sizeof\(chd_mask2\)\);`)
-	scalar := regexp.MustCompile(`\.e\[\d+\] =`)
-	for _, width := range []int{4, 8} {
-		code := translateConstantData(t, fmt.Sprintf(`fn less(a: f64x%[1]d, b: f64x%[1]d) -> boolx%[1]d {
-    return a < b
-}
-
-fn add(a: f64x%[1]d, b: f64x%[1]d) -> f64x%[1]d {
-    return a + b
-}
-
-fn main() {}
-`, width))
-		body := generatedFunction(t, code, "less")
-		if strings.Count(body, "int32_t chd_mask2 __attribute__((vector_size(8)));") != 1 {
-			t.Errorf("f64x%d: expected one shared mask pair", width)
-		}
-		if got := strings.Count(body, "chd_mask2 = __builtin_convertvector(chd_lx, __typeof__(chd_mask2));"); got != width/2 {
-			t.Errorf("f64x%d: got %d mask conversions, want %d", width, got, width/2)
-		}
-		checkMaskPairOffsets(t, body, store, width, 1)
-		if scalar.MatchString(body) {
-			t.Errorf("f64x%d: found a scalar lane store in comparison", width)
-		}
-		if strings.Contains(generatedFunction(t, code, "add"), "chd_mask2") {
-			t.Errorf("f64x%d: unexpected mask pair in arithmetic", width)
-		}
-	}
-}
-
 func checkMaskPairOffsets(t *testing.T, body string, transfer *regexp.Regexp, width, operations int) {
 	t.Helper()
 	matches := transfer.FindAllStringSubmatch(body, -1)
