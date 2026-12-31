@@ -43,7 +43,7 @@ slice_type   = "[" "]" type ;
 soa_type     = "soa" ( array_type | slice_type ) ;    (* 3.22 *)
 list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
-result_type  = "Result" "[" type "," type "]" ;
+result_type  = "Result" "[" type [ "," type ] "]" ;
 pool_type    = "Pool" "[" type "]" ;
 saves_type   = "Saves" "[" type "]" ;      (* section 32 *)
 map_type     = "Map" "[" type "," type "]" ;
@@ -52,7 +52,7 @@ handle_type  = "Handle" "[" type "]" ;
 block        = "{" { stmt NL } "}" ;
 stmt         = let_decl | var_decl | assign | call_stmt
              | if_stmt | for_stmt | arena_stmt | match_stmt
-             | defer_stmt | "break" | "continue"
+             | defer_stmt | drop_stmt | "break" | "continue"
              | "return" [ source ] ;
 global_let   = "let" ident [ ":" type ] [ "=" expr ] ;
 let_decl     = "let" ident [ ":" type ] [ "=" source ] ;
@@ -61,8 +61,9 @@ source       = [ "move" ] expr ;           (* after "move", see 26.2 *)
 assign       = expr assign_op expr ;      (* target restricted by 3.7 *)
 assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%="
              | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
-call_stmt    = call ;
-if_stmt      = "if" expr block [ "else" ( if_stmt | block ) ] ;
+call_stmt    = call [ "?" ] ;             (* 37.4 *)
+if_stmt      = "if" expr block [ "else" ( if_stmt | block ) ]
+             | "if" [ "move" ] bor_expr "is" pattern block ;    (* 37.5 *)
 for_stmt     = "for" [ ident "in" expr ".." expr | expr ] block ;
 
 arena_stmt   = "arena" ident "(" expr ")" block ;
@@ -71,6 +72,7 @@ match_stmt   = "match" source "{" { arm NL } "}" ;
 arm          = pattern block ;
 pattern      = [ qual ] ident [ "." ident ] [ "(" ident ")" ] ;
 defer_stmt   = "defer" call ;
+drop_stmt    = "drop" call [ "?" ] ;       (* 37.2 *)
 
 expr         = or_expr ;
 or_expr      = and_expr { "or" and_expr } ;
@@ -175,7 +177,7 @@ fn main() {
 **3.4** The body of a function, `if`, `else`, `for`, `arena` and an arm of `match` must be a block. Where a block is
 expected, the parser looks at the next token, and past one `NL` if there is
 one: `{` after `NL` is E2006 (3.10); a **statement-start token** (exactly
-`let`, `var`, `if`, `for`, `arena`, `match`, `defer`, `break`, `continue`, `return` or an identifier;
+`let`, `var`, `if`, `for`, `arena`, `match`, `defer`, `drop`, `break`, `continue`, `return` or an identifier;
 not `(`, `[` or a literal, even where the grammar could begin a statement
 with one) is error **E2004**, reported at that token; anything else is E2001,
 and so is an identifier on the same line as a `?` right before it (3.20).
@@ -336,7 +338,7 @@ case 2), `[` / `1,` / `2]` and `[1, 2,` / `3]` (case 3), and a line that
 starts with `and b > 0` (case 1).
 
 **3.12** Expression statements. A statement that is an expression but neither
-an assignment nor a call (`x`, `a + b`, `x == 1`, `(f(x))`, `f(x)?`,
+an assignment nor a call, with a `?` or without (37.4), (`x`, `a + b`, `x == 1`, `(f(x))`, `x?`,
 `Shape.Circle(1.0)`) is error
 **E2008**, reported at the first token of the statement. It applies only to a
 statement followed by `NL` or the end of the file; otherwise the error at
@@ -388,11 +390,11 @@ Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
 (E5008).
 
 **3.15** Types with brackets. `[N]T` is an array, `[]T` a slice, `List[T]`
-a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool, `Saves[T]` saves, `Map[K, V]` a map and
+a list, `Option[T]` an option, `Result[T, E]` and `Result[E]` a result, `Pool[T]` a pool, `Saves[T]` saves, `Map[K, V]` a map and
 `Handle[T]` a handle. Where the grammar reads a `type`, the identifiers
 `List`, `Option`, `Pool`, `Saves` and `Handle` are always
-followed by `[`, one type and `]`, and `Result` and `Map` by `[`, two types with a `,`
-between them and `]`. Any other identifier may be followed by `[`, one or more types with a `,` between them, and `]`: the type
+followed by `[`, one type and `]`, `Map` by `[`, two types with a `,`
+between them and `]`, and `Result` by one or two in this way. Any other identifier may be followed by `[`, one or more types with a `,` between them, and `]`: the type
 arguments of a generic struct or union (24.2). There is no `,` before the `]`. The length in `[N]T` is an ordinary
 expression: `[sizes[0]]i32` matches the grammar. The grammar lets
 these types stand wherever a type can; where each may be used is in
@@ -404,7 +406,7 @@ Accepted: `fn total(scores: ref []i32) -> i32 {`,
 Rejected: `fn f(near: mut List) {` (E2001 at `)`),
 `fn f(bodies: mut Pool) {` (E2001 at `)`),
 `fn f(near: mut List<i64>) {` (E2001 at `<`), `fn f(p: Pair[]) {` (E2001
-at `]`), `fn f() -> Result[i32] {` (E2001 at `]`).
+at `]`), `fn f(m: ref Map[i32]) {` (E2001 at `]`).
 
 **3.16** `arena` is a statement: a name, the capacity in bytes in parentheses,
 and a block. It has no value and cannot stand outside a function.

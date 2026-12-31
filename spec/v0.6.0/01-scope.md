@@ -1,8 +1,8 @@
 # 1. Scope
 
-## 1.1 Included in v0.5.0
+## 1.1 Included in v0.6.0
 
-Everything v0.4.0 has: primitive types, functions, value structs, fixed-size
+Everything v0.5.0 has: primitive types, functions, value structs, fixed-size
 arrays, global immutable constants, `if`, `for`, `break`, `continue`,
 `return`, assertions, bounds checks, initialization checks, checked integer
 arithmetic, explicit `copy`, the argument modes `ref` and `mut`, arenas,
@@ -20,7 +20,7 @@ built-ins `dot`, `cross` and `sqrt`, a list of the layout of types
 functions, structs and unions, the map `Map[K, V]`, resource types, whose values
 are ended exactly once, and the argument mode `move`, C functions that take
 pointers, a list of their declarations in C (`chidoli check --c-header`), lanes of 4 or 8
-`f32` that are computed together, their masks, and
+`f32`, `f64`, `i32` or `u32` that are computed together, their masks, and
 loads and stores between them and slices, one column of a column array as the
 argument for a slice, the mark `@noalloc` for functions that take no memory,
 checks that the compiler proves needless (30), byte literals, such as
@@ -28,12 +28,12 @@ checks that the compiler proves needless (30), byte literals, such as
 bytes from values, for files and networks (33), attempts, which call a function, put back what it changed if it fails, and go on, also after a stop (34),
 and calls from C, with which a C program calls functions of Chidoli, goes on after a stop in one, and keeps pools from one call to the next (35).
 
-New in v0.5.0: lanes of 4 or 8 `i32`, `u32` or `f64`, whose integer operations stop on overflow or wrap where the program says so (28, 36).
-The names `i32x4`, `i32x8`, `u32x4`, `u32x8`, `f64x4` and `f64x8` are now predeclared (2.6).
+New in v0.6.0 (37): `drop f(x)`, which calls a function and drops its value; `Result[E]`, a `Result` without a value on success, also for an attempt of a function
+without a result; and `if e is Some(x)`, which asks for one case of an `Option`. The words `drop` and `is` are now keywords (2.4).
 
 ## 1.2 Not included
 
-The following do not exist in v0.5.0. Using a word reserved for them is error
+The following do not exist in v0.6.0. Using a word reserved for them is error
 **E1004** (examples in 2.5); other uses fail as ordinary syntax, name or type
 errors.
 
@@ -55,7 +55,7 @@ errors.
 | Several calls from C at once; resources in functions that C calls, and lists, maps and unions as their parameters and results; the text of a stop for C; shared libraries | not scheduled |
 | Structs by value, unions, callbacks and pointers inside structs in C functions | not scheduled |
 | An arm of `match` for all other cases, conditions in arms, patterns inside patterns | not scheduled |
-| A `Result` that carries no value on success | not scheduled |
+| `is` for a `Result` or a union, an `else` after it, `is` with a second condition; `drop` after `defer` | not scheduled |
 | Parts of a slice (`a[1..3]`), removing one element of a list | not scheduled |
 | Returning a slice, list, map, saves, string, pool or pool struct from a function (but see 35.3); slices, lists, maps, saves, strings and pool structs in struct fields; any of these and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
 | Comparing or joining strings, a type for characters | not scheduled |
@@ -65,7 +65,7 @@ errors.
 
 ## 1.3 Platforms
 
-v0.5.0 supports Linux and macOS on x86-64 and AArch64, built with Clang or
+v0.6.0 supports Linux and macOS on x86-64 and AArch64, built with Clang or
 GCC. On all four, bytes have 8 bits, `float` and `double` are IEEE 754
 binary32 and binary64, and the type layout of section 5.5 holds. Other
 platforms are out of scope.
@@ -74,4 +74,4 @@ platforms are out of scope.
 
 The direction of the syntax of later features is fixed in
 [`docs/design/syntax.md`](../../docs/design/syntax.md). None of it is part of
-v0.5.0, and a v0.5.0 implementation must not accept any of it.
+v0.6.0, and a v0.6.0 implementation must not accept any of it.
