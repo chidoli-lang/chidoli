@@ -580,6 +580,7 @@ var helpDueEntries = map[string]bool{
 	"v0.6.0/37/result_ok_missing_arg_e4007.chi":        true,
 	"v0.6.0/37/result_ok_with_arg_e4007.chi":           true,
 	"v0.6.0/37/drop_read_bytes_e4009.chi":              true,
+	"v0.6.0/37/drop_q_read_bytes_e4009.chi":            true,
 	"v0.6.0/37/result_ok_two_args_one_type_e4007.chi":  true,
 }
 

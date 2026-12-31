@@ -13,10 +13,10 @@
 //              + 16388 (Ok)
 //              + 16388 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
 //              = 65857
-//   cost(main) = 256 + 16384 (e) + 16388 (down(...)) + 8 (1017) + 1 (e[0]) + 8 (0) = 33045
-//   Note: "ok" is a str (16 bytes), so cost(main) = 33045 + 16 = 33061.
+//   cost(main) = 256 + 16384 (e) + 16388 (down(...)) + 8 (1017) + 32 ("ok" and its ref)
+//              + 1 (e[0]) + 8 (0) = 33077
 // Peak stack for N = 1017 (1018 frames of down + leaf):
-//   33061 + 1018 * 65857 + 33032 = 67,108,519 <= 67,108,864 (fits with 345 bytes to spare).
+//   33077 + 1018 * 65857 + 33032 = 67,108,535 <= 67,108,864 (fits with 329 bytes to spare).
 
 fn leaf() -> Result[[16384]u8] {
     return Ok

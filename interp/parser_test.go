@@ -177,11 +177,11 @@ fn main() {
 	t.Run("drop_in_generic_used_twice", func(t *testing.T) {
 		t.Parallel()
 		src := `fn keep[T](v: T) -> T {
-    return v
+    return copy(v)
 }
 
 fn waste[T](v: T) {
-    drop keep(v)
+    drop keep(copy(v))
 }
 
 fn main() {

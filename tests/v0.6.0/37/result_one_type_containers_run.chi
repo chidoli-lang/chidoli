@@ -64,7 +64,14 @@ fn main() {
         var saves: Saves[World] = alloc_saves(mut a, w, 2)
         save(mut saves, 0, w)
 
-        drop set(mut w.items, h, Err(7))
+        if set(mut w.items, h, Err(7)) is Some(old) {
+            match old {
+                Ok {}
+                Err(e) {
+                    assert(false)
+                }
+            }
+        }
         if get(w.items, h) is Some(r) {
             match r {
                 Ok {
@@ -109,10 +116,10 @@ fn main() {
         // Union
         let u = Wrap.Status(Err(11))
         match u {
-            Empty {
+            Wrap.Empty {
                 assert(false)
             }
-            Status(r) {
+            Wrap.Status(r) {
                 match r {
                     Ok {
                         assert(false)
