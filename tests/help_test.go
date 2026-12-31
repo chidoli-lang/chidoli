@@ -1273,6 +1273,7 @@ var helpNotDueEntries = map[string]bool{
 	"v0.6.0/37/result_ok_empty_parens_wrong_expected_e4007.chi": true,
 	"v0.6.0/37/result_ok_two_args_no_expected_e4007.chi":        true,
 	"v0.6.0/37/result_ok_two_args_wrong_expected_e4007.chi":     true,
+	"v0.6.0/26/move_in_if_cond_e2010.chi":                       true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
