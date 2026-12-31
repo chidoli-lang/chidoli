@@ -92,7 +92,7 @@ translation. The checks that 30 leaves out are not in the C.
 | `ok_or(o, e)` | Evaluate `o` and `e` into temporaries, then build `Ok` or `Err` by the `tag` of `o` |
 | `Meters(x)`, `f32(m)` for a distinct type | The value itself |
 | `match e { ... }` | Evaluate `e` into a temporary, then `goto` the label of a `switch` on its `tag` that comes after the arms and has only a `goto` for each case, to the label of the arm of that case, the last one as `default`. Before the arms, a label whose only statement is a `goto` to the end. Each arm is a C block with a label of its own, which first copies the member of its case, if the case has a payload, into a `const` local and ends with a `goto` back to the label before the arms. So a C `break` or `continue` in an arm belongs to the loop around the `match`, and the C of the `match` itself has only two forward `goto`s |
-| `e?` | Evaluate `e` into a temporary. For `None` or `Err`, build the value that the function returns in a temporary and leave as 14.15 says; otherwise read the member of `Some` or `Ok` |
+| `e?` | Evaluate `e` into a temporary. For `None` or `Err`, build the value that the function returns in a temporary and leave as 14.15 says; otherwise read the member of `Some` or `Ok`, if the case has one (37.7) |
 | A call of an external function | 19.2 |
 | `select(c, a, b)` | Evaluate `c`, `a`, `b` into temporaries in order, then `c ? a : b` |
 | `zeroed()` | For an integer `0`, for a float `0.0`, for `bool` `false`; for any other type a temporary whose bytes are all set to zero with `memset` (the first case has the tag 0, 5.5). A global constant may instead keep the zero bytes that C gives an object of static storage without an initializer |
