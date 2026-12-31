@@ -12,11 +12,11 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. The rules of
 [v0.5.0](../v0.5.0/README.md), revision 3, keep their numbers here.
 
-The syntax of the new parts, a way to drop the value of a call and a `Result`
+The new parts, a way to drop the value of a call and a `Result`
 without a value (both [#1306](https://github.com/chidoli-lang/chidoli/issues/1306))
 and a condition on one case of an `Option`
-([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), is not confirmed
-yet, so no rule here has them.
+([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), are in section 37.
+Their syntax is confirmed ([#1332](https://github.com/chidoli-lang/chidoli/pull/1332)).
 Until v0.6.0 has a quick reference, [that of v0.5.0](../v0.5.0-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements
@@ -67,6 +67,7 @@ each must do and where they must agree.
 | [34. Attempts](34-attempts.md) |
 | [35. Calls from C](35-calls-from-c.md) |
 | [36. Order of operations and memory of lanes](36-order-and-memory-of-lanes.md) |
+| [37. Dropped values, results without a value, one case of an `Option`](37-dropped-values-and-one-case.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

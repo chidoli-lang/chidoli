@@ -31,21 +31,12 @@ struct SavedShot {
 let version: i64 = 1
 
 fn row_of(rows: ref Map[Handle[game.Enemy], i64], target: Option[Handle[game.Enemy]]) -> i64 {
-    match target {
-        Some(h) {
-            match get(rows, h) {
-                Some(row) {
-                    return row
-                }
-                None {
-                    return -1
-                }
-            }
-        }
-        None {
-            return -1
+    if target is Some(h) {
+        if get(rows, h) is Some(row) {
+            return row
         }
     }
+    return -1
 }
 
 pub fn write(world: ref game.World, rows: mut Map[Handle[game.Enemy], i64], out: mut List[u8]) {
@@ -63,7 +54,7 @@ pub fn write(world: ref game.World, rows: mut Map[Handle[game.Enemy], i64], out:
     append_bytes(mut out, header)
     for i in 0..world.enemies.rows.len {
         append_bytes(mut out, world.enemies.rows[i])
-        let old = put(mut rows, handle_at(world.enemies, i), i)
+        drop put(mut rows, handle_at(world.enemies, i), i)
     }
     for i in 0..world.shots.rows.len {
         let shot = world.shots.rows[i]
@@ -85,7 +76,7 @@ pub fn read(world: mut game.World, data: ref []u8) -> Option[i64] {
     }
     for i in 0..header.enemies {
         let enemy: Option[game.Enemy] = read_bytes(data, mut at)
-        let h = insert(mut world.enemies, enemy?)
+        drop insert(mut world.enemies, enemy?)
     }
     for i in 0..header.shots {
         let next: Option[SavedShot] = read_bytes(data, mut at)
@@ -97,7 +88,7 @@ pub fn read(world: mut game.World, data: ref []u8) -> Option[i64] {
         if shot.target >= 0 {
             target = Some(handle_at(world.enemies, shot.target))
         }
-        let h = insert(mut world.shots, game.Shot{at: shot.at, speed: shot.speed, life: shot.life, target: target})
+        drop insert(mut world.shots, game.Shot{at: shot.at, speed: shot.speed, life: shot.life, target: target})
     }
     if at != data.len {
         return None

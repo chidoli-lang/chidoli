@@ -44,7 +44,7 @@ pub fn retain[T](pool: mut Pool[T], keep: ref []bool) {
         let at = keep.len - 1 - i
         if not keep[at] {
             let h = handle_at(pool, at)
-            let gone = remove(mut pool, h)
+            drop remove(mut pool, h)
         }
     }
 }
@@ -68,10 +68,10 @@ struct Coin {
 fn count_byte(seen: mut Map[u8, i64], b: u8) {
     match get(seen, b) {
         Some(n) {
-            let old = put(mut seen, b, n + 1)
+            drop put(mut seen, b, n + 1)
         }
         None {
-            let old = put(mut seen, b, 1)
+            drop put(mut seen, b, 1)
         }
     }
 }
@@ -85,9 +85,9 @@ fn play(text: ref []u8, count: i64) {
             let b = text[i]
             count_byte(mut seen, b)
             if b == 69 {
-                let h = insert(mut enemies, Enemy{x: i, hp: i % 3})
+                drop insert(mut enemies, Enemy{x: i, hp: i % 3})
             } else if b == 67 {
-                let h = insert(mut coins, Coin{x: i})
+                drop insert(mut coins, Coin{x: i})
             }
         }
         var alive: []bool = alloc_zeroed(mut world, enemies.rows.len)

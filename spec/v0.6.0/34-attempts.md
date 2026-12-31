@@ -17,7 +17,7 @@ An attempt is an expression like the call of a function with a result. It is che
 5. It is a call `f(...)` or `m.f(...)`, without parentheses around it and with nothing after it. Anything else, such as a literal, a name, `f(1) + 1`, `f(1)?` or `(f(1))`, is error **E4036** at the first token of the argument, which is here the `(` if it begins with one, and nothing in it is checked, its names neither.
 6. The name before the `(` is looked up as in every other call, with the same errors. If it is that of a built-in, of a type, as in the conversion `i64(1)`, of an external function or of anything else that is not a function declared with `fn` and that a call can name, the argument is E4036 too, at its first token, and nothing else in it is checked. 17.2 goes before this: a name with an error, or a doubtful one, has no E4036, and the arguments are checked in point 7 as for every unknown function.
 7. The call is checked as every other one, with no expected type.
-8. If `f` has no result, that is **E4017**, at the name of `f`. If its result type is a resource type, it is **E4020** there.
+8. If `f` has no result, the attempt is a `Result[Stop]` (37.6). If its result type is a resource type, it is **E4020** there.
 
 After an error of points 4 to 6 or 8, or if the type of the call of `f` is unknown, the type of the attempt is unknown (13.3). Otherwise it is checked for 5.6: a `Result[T, Stop]` that is too large or too deep is **E4012** at `attempt`, or, if a type parameter stands in it, at the origin in phase 7 (24.6).
 
@@ -69,7 +69,7 @@ fn main() {
 ```
 
 The second attempt is discarded because `pay` returns an `Err`, the third by a stop at `+=` and the fifth by one at `append`. These two write their lines to standard error (34.6). The program ends with exit code 0.
-Rejected there, each after `let x = `: `attempt(mut storage, 1)`, `attempt(mut storage, missing)` and `attempt(mut storage, print(missing))` (E4036), `attempt(mut storage, missing(1))` (E3001), `attempt(mut storage, print(1), 0)` (E4007 at `attempt`, and E4017 at `print`), `attempt(mut storage, (pay(mut total, mut amounts, 1)))` (E4036 at `(`), `attempt(storage, pay(mut total, mut amounts, 1))` (E4021), `attempt(mut storage, show(Err(Stop{code: 1})))` (E4017 at `show`),
+Rejected there, each after `let x = `: `attempt(mut storage, 1)`, `attempt(mut storage, missing)` and `attempt(mut storage, print(missing))` (E4036), `attempt(mut storage, missing(1))` (E3001), `attempt(mut storage, print(1), 0)` (E4007 at `attempt`, and E4017 at `print`), `attempt(mut storage, (pay(mut total, mut amounts, 1)))` (E4036 at `(`), `attempt(storage, pay(mut total, mut amounts, 1))` (E4021),
  `attempt(mut storage, pay(mut total, mut amounts, total))` (E5009 at the `mut` before `total`), and `attempt(mut storage, fill(mut storage))` with `fn fill(a: mut Arena) -> i64` (E5009 at the first `mut`).
 Rejected as statements: `attempt(mut storage, missing(1))` and `defer attempt(mut storage, 1)` (E4017 at `attempt` alone).
 Rejected (E4020 at `open_it`): `let x = attempt(mut storage, open_it(path))` with `fn open_it(path: ref str) -> Option[File]` of a `resource File`.
@@ -308,7 +308,6 @@ The examples of 34.1 to 34.7 apply to this translation.
 | The first argument of `attempt` is a place of another type than `Arena` | E4001 | The first argument is the arena that keeps the copy: `attempt(mut mem, f(...))`. |
 | The argument is a call in one or more pairs of parentheses, with nothing else in any of them | E4036 | Leave out the parentheses. |
 | Any other argument with E4036 | E4036 | Write a function that does the whole phase, and call it: `attempt(mut a, step(mut world))`. |
-| `f` has no result | E4017 | Give the function a result, such as the number of rows that it changed. |
 | `f` uses resources | E5019 | A stop runs no `defer`, so a resource opened here would stay open. Open it outside and lend it with `ref`. If only the third point of 34.7 holds for `f`, one way follows by the names of the functions, as for E5018, with the module of a function in another module than the attempt; it ends with the first function for which one of the first two points holds. |
 | `a` is also an argument of `f` | E5009 | The attempt keeps its copy in this arena. Use another arena for one of the two. |
 

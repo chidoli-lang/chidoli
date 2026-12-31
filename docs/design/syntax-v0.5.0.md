@@ -163,7 +163,7 @@ sprites pasted with a clear color, a half-dark shade by `>>` and `&`, a checksum
 
 The maintainer put the structure of the compiler first in v0.5.0 (#1250). One part of it is the lanes types, written out in many places; that is changed without waiting for this page, since no program's C changes. The other is that the C keeps the
 state of a run in static variables. Lanes do not need that changed. For threads, some of it would need one copy for each thread (where a stop goes, the bytes of open arenas), some one for all (the record, the numbers of pools, the work block
-of a library), and which is which follows from how threads may use memory, which v0.6.0 or later decides. Moving it now could make each call slower, before anything gains.
+of a library), and which is which follows from how threads may use memory, which the design of parallel execution in v0.6.0 decides (#1341). Moving it now could make each call slower, before anything gains.
 
 ## Alternatives not taken
 

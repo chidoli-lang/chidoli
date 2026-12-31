@@ -22,7 +22,7 @@ Rejected (E4020, at `File` unless said otherwise): a struct field `file: File`, 
 `Pair[File, i64]`, `fn f(found: ref Option[File])` (at `Option`), `fn f(n: move i64)` (at `i64`).
 
 **26.2** The word `move`. Beside the mode of a parameter, there is `move x`. It gives away the resource of the variable `x`. It stands only as an argument in a call, after the `=` of a
-`let` or `var` in a function, after `return` and after `match`. Anywhere else, in parentheses too, a `move` at which E2001 would be reported is error **E2010** instead, as in 3.14. What follows is an expression, as long as the
+`let` or `var` in a function, after `return`, after `match` and before an `is` (37.5). Anywhere else, in parentheses too, a `move` at which E2001 would be reported is error **E2010** instead, as in 3.14. What follows is an expression, as long as the
 grammar allows; if it is not an identifier alone, or is `None`, that is error **E5008** at its first token, a syntax error as in 3.14.
 
 - An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The arguments of `Some` and `Ok` and the first
@@ -41,11 +41,11 @@ with `n: i64` (E4034), `let other = file`, `return file`, `match found {` and `f
 **26.3** Where a resource goes. A variable of a resource type has an initializer (otherwise **E4022**). A place of a resource type is never assigned, that of a `mut` parameter neither (**E5003**, 7.3). For `mut` it must be a `var` or a `mut` parameter;
 a payload and a `move` parameter are neither (E5003), so begin with `var own = move file`.
 
-An expression of a resource type that is no place stands only as the initializer of a `let` or `var`, as an argument that takes `move` (26.2), after `return`, after `match`
-or before `?`, possibly in parentheses. As an argument for a parameter `ref R` with the same `R`, it would never be ended: error **E6006**, at its first token. In other places its type does not fit, or
-it is a result that is not used (E4017). For `select`, a resource type counts as a view type does (10.2).
+An expression of a resource type that is no place stands only as the initializer of a `let` or `var`, as an argument that takes `move` (26.2), after `return`, after `match`,
+before `is` or before `?`, possibly in parentheses. As an argument for a parameter `ref R` with the same `R`, it would never be ended: error **E6006**, at its first token. In other places its type does not fit, or
+it is a result that is not used (E4017; E4039 after `drop`, 37.2). For `select`, a resource type counts as a view type does (10.2).
 
-`Some`, `Ok` and `ok_or` take a resource `R` where 5.14 speaks of `T`, never an `Option` or a `Result` of one and never as the `E`, also when no type is written (E4020, at `Some` or `ok_or`), and `match` (7.10) and `?` (7.11) take apart a `Result` or an `Option` of one: its owner then
+`Some`, `Ok` and `ok_or` take a resource `R` where 5.14 speaks of `T`, never an `Option` or a `Result` of one and never as the `E`, also when no type is written (E4020, at `Some` or `ok_or`), and `match` (7.10), `is` (37.5) and `?` (7.11) take apart a `Result` or an `Option` of one: its owner then
 is the payload name, or whatever takes the value of `e?`. `ok_or` drops an error that it does not need; it is a value.
 
 Accepted: `let file = open_file(path)?`, `close_file(ok_or(open_file(path), 1)?)`, `match open_file(path) {`.
@@ -179,7 +179,7 @@ is at the first token of the argument, a `move` or `mut` included. In 13.4, E201
 | No `move`, or a `mut`, before an argument for a `move` parameter | E4021 | The function takes this over. Write `move x`. |
 | `move` before an argument that does not take it | E4021 | The function does not take this over. Write `x`, or `mut x` for a `mut` parameter. |
 | E5009 at a `move` | E5009 | Nothing else in the statement may use what is given away. Do that in a statement before it. |
-| `move` in a place that 26.2 does not name | E2010 | `move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`. |
+| `move` in a place that 26.2 does not name | E2010 | `move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |
 | E5016 after a `move` in the statement | E5016 | Write `match` on the result of the call, or put the `?` in a statement of its own. |

@@ -50,7 +50,7 @@ initializer, `n += 1` where `n` is a `let` declared without one, and
 `bodies = alloc_pool(mut a, 4)` where `bodies` is a `var` pool.
 Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
 
-**7.4** A call statement must call a function with no result type, or `print`,
+**7.4** A call statement, other than `f(x)?` (37.4), must call a function with no result type, or `print`,
 `assert`, `append`, `clear`, `store4`, `store8`, `save`, `restore` or `append_bytes`. Any other call statement — of a function that returns a value,
 a conversion (`bool(...)` included) or another built-in — is error
 **E4017**, and the call is not
@@ -233,7 +233,7 @@ Rejected, in `show`: the same without the arm for `Shape.Nothing` (E4026 at
 `Some(r) {` (E4024), with `Shape.Circle {` (E4007), and `r = 1.0` in the arm of
 `Shape.Circle(r)` (E5003). Rejected: `match 1 {}` (E4023).
 
-**7.11** `e?` takes the value out of an `Option` or a `Result`, or leaves the function.
+**7.11** `e?` takes the value out of an `Option` or a `Result`, or leaves the function. For `Result[E]` see 37.4.
 `e` is evaluated and used as a value (9.3), with no expected type; its type must be an
 `Option[T]` or a `Result[T, E]`, otherwise error **E4027** at the `?`, and the type of `e?` is `T`. If `e` is `Some(v)` or `Ok(v)`, the value of
 `e?` is `v`. If it is `None`, the function returns a `None` of its own result type, and if it is `Err(x)`, an
