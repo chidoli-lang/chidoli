@@ -17,7 +17,7 @@ without a value (both [#1306](https://github.com/chidoli-lang/chidoli/issues/130
 and a condition on one case of an `Option`
 ([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), are in section 37.
 Their syntax is confirmed ([#1332](https://github.com/chidoli-lang/chidoli/pull/1332)).
-Until v0.6.0 has a quick reference, [that of v0.5.0](../v0.5.0-quick-reference.md) sums up the rest.
+The [quick reference](../v0.6.0-quick-reference.md) sums it up.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
