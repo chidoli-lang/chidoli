@@ -37,7 +37,7 @@ func (c *checker) badAttempt(e ast.Expr) expression {
 const attemptArenaHelp = "The first argument is the arena that keeps the copy: `attempt(mut mem, f(...))`."
 
 func (c *checker) attempt(n *ast.Call) expression {
-	c.borrowArgument(n.Args[0], arenaType, nil, true, attemptArenaBorrowHelp)
+	arena := c.borrowArgument(n.Args[0], arenaType, nil, true, attemptArenaBorrowHelp)
 	arg := n.Args[1]
 	if arg.Mut.Line != 0 || moving(arg.Value) {
 		c.unexpectedMode(arg)
@@ -47,12 +47,22 @@ func (c *checker) attempt(n *ast.Call) expression {
 	if !ok {
 		return c.badAttempt(arg.Value)
 	}
+	before := c.diagnostic.errorCount
 	e := c.recordBodyExpr(call, c.checkCall(call, nil, false, true))
+	if before != c.diagnostic.errorCount {
+		return invalid()
+	}
+	if e.noValue && arena.known() {
+		return expression{typ: c.tagged(n.Position(), nil, stopType)}
+	}
 	if !e.known() {
 		return invalid()
 	}
 	if e.typ.owns() {
 		c.error(call.Callee.Position, "E4020", "an attempted call cannot return a resource", "")
+		return invalid()
+	}
+	if !arena.known() {
 		return invalid()
 	}
 	return expression{typ: c.tagged(n.Position(), e.typ, stopType)}

@@ -243,8 +243,8 @@ func (c *checker) handle(elem *checkedType) *checkedType {
 // inside Cell, the array has an identity now but can only be sized
 // after Cell. Revisit such arguments inside out, in resolution order.
 func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedType {
-	if !c.preparation.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
-		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
+	if !c.preparation.preparing || (t.elem == nil || t.elem.size != 0) && (t.errType == nil || t.errType.size != 0) ||
+		t.elem != nil && !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
 		return nil
 	}
 	// In a generic program the shape can itself be a storage dependency
@@ -256,7 +256,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedT
 		c.current = decl
 		if t.pending {
 			c.layout(deferred)
-			if deferred.layoutError != "" && t.elem.layoutError == "" && (t.errType == nil || t.errType.layoutError == "") {
+			if deferred.layoutError != "" && (t.elem == nil || t.elem.layoutError == "") && (t.errType == nil || t.errType.layoutError == "") {
 				c.error(at, "E4012", deferred.layoutError, "")
 			}
 			return
@@ -441,7 +441,7 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	if errType != nil {
 		t.kind = resultKind
 	}
-	if elem.open || errType != nil && errType.open {
+	if elem != nil && elem.open || errType != nil && errType.open {
 		t.open, t.pending = true, true
 		typ := c.internShape(t)
 		if c.function.locals != nil && c.function.body != nil {
@@ -456,14 +456,16 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 		return deferred
 	}
 	c.sizeTagged(&t, at)
-	t.layoutLimited = elem.layoutLimited || errType != nil && errType.layoutLimited
+	t.layoutLimited = elem != nil && elem.layoutLimited || errType != nil && errType.layoutLimited
 	t.pending = t.layoutLimited
 	return c.registerBodyComposite(c.internComposite(t))
 }
 
 func (c *checker) sizeTagged(t *checkedType, at lexer.Position) {
 	var l taggedLayout
-	l.add(c, t.elem)
+	if t.elem != nil {
+		l.add(c, t.elem)
+	}
 	if t.errType != nil {
 		l.add(c, t.errType)
 	}

@@ -263,6 +263,10 @@ func TestFrameCostAtBudget(t *testing.T) {
 		name, prelude, params, result, body string
 		extra                               int
 	}{
+		{"37.2 drop", "fn number() -> i64 {\n    return 1\n}\n", "", "", "    drop number()\n", 8},
+		{"37.2 drop after propagation", "fn number() -> Result[i64, bool] {\n    return Ok(1)\n}\n", "", " -> Result[bool]", "    drop number()?\n    return Ok\n", 8 + 16 + 8 + 8},
+		{"37.4 no value", "fn check() -> Result[bool] {\n    return Ok\n}\n", "", " -> Result[bool]", "    check()?\n    return Ok\n", 8 + 8 + 8},
+		{"37.5 payload", "", "o: Option[i64]", "", "    if o is Some(x) {}\n", 16 + 16 + 8},
 		{"place exclusions", "", "", "", `    var a: [4]i32 = zeroed()
     var x: i32 = 0
     x = x + 1

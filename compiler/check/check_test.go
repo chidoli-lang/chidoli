@@ -136,7 +136,7 @@ func TestV003PredeclaredNames(t *testing.T) {
 }
 
 func TestWrongRoleV003PredeclaredUses(t *testing.T) {
-	for _, expr := range []string{"Option", "Result", "Some", "None()", "Ok", "Err",
+	for _, expr := range []string{"Option", "Result", "Some", "None()", "Err",
 		"ok_or", "checked_add", "saturating_add"} {
 		t.Run(expr, func(t *testing.T) {
 			source, at := marked(t, "fn main() {\n    let x = @"+expr+"\n}")

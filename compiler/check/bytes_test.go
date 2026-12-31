@@ -99,7 +99,7 @@ fn probe[T](out: mut List[u8], numbers: mut List[i32], raw: mut List[Raw], xs: r
 		{"let b: Option[Result[T, Handle[Enemy]]] = @read_bytes(data, mut at)", "E4020", byteHandleHelp},
 		{"let b: Option[T] = @read_bytes(data, mut at)", "E4020", byteParameterHelp},
 		{"let b: Option[File] = @read_bytes(data, mut at)", "E4020", ""},
-		{"@read_bytes(data, mut at)", "E4017", ""},
+		{"@read_bytes(data, mut at)", "E4017", "Give the value a name and a type: `let x: T = zeroed()`."},
 		{"for i in 0..6 {\n        " + read + "read_bytes(data, mut @i)\n    }", "E5003", ""},
 		{"let b: @Option[[16777216]u8] = read_bytes(data, mut at)", "E4012", ""},
 		{"let tag: Tag[Handle[Enemy]] = Tag{number: 1}\n    append_bytes(mut out, tag)", "", ""},

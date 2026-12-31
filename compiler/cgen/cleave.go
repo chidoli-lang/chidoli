@@ -176,5 +176,9 @@ func (g *generator) propagate(n *ast.Propagate) string {
 	}
 	g.leave(at, "return", g.returnValue)
 	g.emit(at, "%s: ;", success)
-	return g.storage(at, g.body.Expression(n).Type, source.member(g.taggedPayload(t, tag).access()).load())
+	p := g.taggedPayload(t, tag)
+	if p.typ == (check.Type{}) {
+		return ""
+	}
+	return g.storage(at, p.typ, source.member(p.access()).load())
 }

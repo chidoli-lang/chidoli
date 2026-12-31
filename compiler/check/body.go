@@ -98,7 +98,7 @@ func (c *checker) block(block *ast.Block) {
 func (c *checker) statement(stmt ast.Stmt) {
 	switch n := stmt.(type) {
 	case *ast.Match:
-		c.match(n)
+		c.match(n, false)
 	case *ast.Defer:
 		c.stmt.inDefer = true
 		c.bodyCall(n.Call, nil, true)
@@ -142,9 +142,13 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.Assign:
 		c.assignment(n)
 	case *ast.CallStmt:
-		c.bodyCall(n.Call, nil, true)
+		c.callStatement(n)
 	case *ast.If:
 		for branch := n; branch != nil; branch = branch.ElseIf {
+			if branch.Is != nil {
+				c.match(&ast.Match{At: branch.At, Value: branch.Cond, Arms: []ast.Arm{{Pattern: *branch.Is, Body: branch.Then}}}, true)
+				continue
+			}
 			c.condition(branch.Cond)
 			c.block(branch.Then)
 			if branch.Else != nil {

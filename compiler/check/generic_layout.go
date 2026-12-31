@@ -257,7 +257,7 @@ func (c *checker) summarizeCopy(t *checkedType) symbolicCopyResult {
 		if t.errType != nil {
 			result = c.summarizeCopy(t.errType)
 		}
-		if result.class != copyExplicit && result.class != copyForbidden {
+		if t.elem != nil && result.class != copyExplicit && result.class != copyForbidden {
 			result.add(c.summarizeCopy(t.elem))
 		}
 	default:

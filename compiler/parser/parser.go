@@ -43,12 +43,13 @@ const (
 )
 
 type parser struct {
-	tokens     []lexer.Token
-	next       int
-	exprCount  int
-	indexDepth int
-	callCount  uint32
-	layout     []Layout
+	tokens         []lexer.Token
+	next           int
+	exprCount      int
+	indexDepth     int
+	conditionStart int // First token of a condition, for the is diagnostic.
+	callCount      uint32
+	layout         []Layout
 
 	imports map[string]bool
 }
@@ -111,6 +112,9 @@ func (p *parser) expect(kind lexer.Kind) lexer.Token {
 }
 
 func fail(at lexer.Token, code, message, help string) {
+	if code == "E2001" && at.Kind == "is" {
+		code, message, help = "E2012", "misplaced is", helpIs
+	}
 	panic(parseFailure{&lexer.Diagnostic{Position: at.Position, Code: code, Message: message, Help: help}})
 }
 
@@ -135,8 +139,11 @@ func modeDiagnostic(at lexer.Token, help string) *lexer.Diagnostic {
 
 func (p *parser) expectedWithHelp(message, help string) {
 	at := p.afterNL()
+	if at.Kind == "is" && p.conditionStart > 0 {
+		p.misplacedIs(at)
+	}
 	if at.Kind == "move" {
-		misplacedMode(at, "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`.")
+		misplacedMode(at, "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`.")
 	}
 	if hasKind(at.Kind, "ref", "mut") {
 		misplacedMode(at, helpMode)
@@ -475,7 +482,8 @@ func (p *parser) parseType(inside bool) ast.Type {
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
 	ref := p.qualify(name)
-	arity := builtin.Types[ref.Unqualified()].Arity
+	info := builtin.Types[ref.Unqualified()]
+	arity := info.Arity
 	if arity == 0 {
 		if !p.accept("[") {
 			*tail = &ast.NamedType{At: at, Name: ref}
@@ -505,6 +513,10 @@ func (p *parser) parseType(inside bool) ast.Type {
 	p.mark(p.next-1, TightBefore)
 	args := make([]ast.Type, arity)
 	for i := range args {
+		if info.AcceptsArity(i) && p.peek().Kind == "]" {
+			args = args[:1]
+			break
+		}
 		if i != 0 {
 			p.expectInside(",")
 		}

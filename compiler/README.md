@@ -35,6 +35,7 @@ Section numbers refer to the [v0.5.0 specification](../spec/v0.5.0/README.md).
 | `check/dependencies.go` | Type and constant dependency ordering and cycles (§§5.4, 6.10, 24.6) |
 | `check/diagnostic_text.go` | Type names, argument counts, and suggestions (§13) |
 | `check/diagnostics.go` | Checker phase order and diagnostic selection and recovery (§§13.3, 17) |
+| `check/drop.go` | Dropped values, obligations at generic uses, and call statement diagnostics (§37) |
 | `check/eval.go` | Constant evaluation and stops (§§6.9–6.10, 11) |
 | `check/expr.go` | Expression typing, operators, constant contexts, and copy checks (§§6, 9) |
 | `check/external.go`, `check/export.go` | C-facing signatures, export names and worlds (§§19, 27, 35) |

@@ -48,10 +48,19 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if t != nil {
 		return c.conversionCall(n, t)
 	}
-	if !c.arity(n, int(b.Arity)) {
+	if !c.builtinArity(n, b, want) {
 		return invalid()
 	}
 	return c.constantBuiltinCall(n, b, want)
+}
+
+func (c *checker) builtinArity(n *ast.Call, b builtin.Function, want *checkedType) bool {
+	if n.Callee.Unqualified() == builtin.OkCase && want != nil && want.kind == resultKind && want.elem == nil {
+		c.okShape(n.Callee.Position, want)
+		c.uncheckedArguments(n)
+		return false
+	}
+	return c.arity(n, int(b.Arity))
 }
 
 func (c *checker) arity(n *ast.Call, count int) bool {
@@ -394,6 +403,14 @@ func taggedValue(t *checkedType, tag int, args ...expression) expression {
 	})
 }
 
+func (c *checker) okShape(at lexer.Position, t *checkedType) {
+	help := "This `Result` has a value on success. Write `Ok(x)`."
+	if t.elem == nil {
+		help = "This `Result` has no value on success. Write `Ok`."
+	}
+	c.error(at, "E4007", "wrong payload for Ok", help)
+}
+
 // Arity is checked by the caller. Only Some and ok_or infer bracket types.
 func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin.Function, want *checkedType) expression {
 	kind := resultKind
@@ -403,7 +420,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 	if want == nil && !(b.Option && len(args) != 0 || b.Op == builtin.OptionOr) {
 		c.error(name.Position, "E4009", "cannot determine constructor type", "")
 		want = unknown
-	} else if want != nil && want != unknown && want.kind != kind {
+	} else if want != nil && want != unknown && (want.kind != kind || b.Op == builtin.OptionOr && want.elem == nil) {
 		actual := "an Option"
 		if kind == resultKind {
 			actual = "a Result"
@@ -426,6 +443,10 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 	if want != nil {
 		switch b.Op {
 		case builtin.Tagged:
+			if kind == resultKind && b.Tag == 0 && want.elem != nil && len(args) == 0 {
+				c.okShape(name.Position, want)
+				return invalid()
+			}
 			if len(args) == 0 {
 				return taggedValue(want, int(b.Tag))
 			}

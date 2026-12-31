@@ -182,6 +182,9 @@ func (t *checkedType) argumentCount() int {
 	if t.generic != nil {
 		return len(t.generic.args)
 	}
+	if t.errType != nil && t.elem == nil {
+		return 1
+	}
 	if t.errType != nil || t.keyType != nil {
 		return 2
 	}
@@ -201,7 +204,7 @@ func (t *checkedType) argument(i int) *checkedType {
 		}
 		return t.elem
 	}
-	if i == 0 {
+	if i == 0 && t.elem != nil {
 		return t.elem
 	}
 	return t.errType
@@ -257,7 +260,9 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 				memo[s] = c.instance(s.generic.decl, replaced)
 			default:
 				shaped := *s
-				if s.kind == mapKind {
+				if s.elem == nil {
+					shaped.errType = replaced[0]
+				} else if s.kind == mapKind {
 					shaped.keyType, shaped.elem = replaced[0], replaced[1]
 				} else {
 					shaped.elem = replaced[0]

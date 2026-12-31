@@ -27,3 +27,15 @@ func TestForwardsResource(t *testing.T) {
 		}
 	}
 }
+func TestSection37NamesAndArity(t *testing.T) {
+	for _, s := range []string{"drop", "is"} {
+		if Importable(s) {
+			t.Errorf("%s is a keyword", s)
+		}
+	}
+	for i := range 4 {
+		if Types["Result"].AcceptsArity(i) != (i == 1 || i == 2) || Types["Map"].AcceptsArity(i) != (i == 2) {
+			t.Fatalf("arity %d", i)
+		}
+	}
+}

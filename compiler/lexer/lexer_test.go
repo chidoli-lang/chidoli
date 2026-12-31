@@ -58,7 +58,7 @@ func TestScanFileRetainsIndexOnDiagnostic(t *testing.T) {
 
 func TestTokens(t *testing.T) {
 	const source = "fn struct let var if else for in break continue return and or not true false ref mut arena " +
-		"match type distinct defer union extern " +
+		"match type distinct defer union extern drop is " +
 		"name_2 i64 print Option Result ref_count 0 1_000 0x1A 0b1_0 " +
 		"0.5 1_000.2_3E-5_6 18446744073709551616.0 0x1e-3 0..n " +
 		"0xFFFF_FFFF_FFFF_FFFF 18446744073709551615 " +
@@ -67,7 +67,7 @@ func TestTokens(t *testing.T) {
 	want := []Kind{
 		"fn", "struct", "let", "var", "if", "else", "for", "in", "break", "continue",
 		"return", "and", "or", "not", "true", "false", "ref", "mut", "arena",
-		"match", "type", "distinct", "defer", "union", "extern",
+		"match", "type", "distinct", "defer", "union", "extern", "drop", "is",
 		Identifier, Identifier, Identifier, Identifier, Identifier, Identifier, Integer, Integer, Integer, Integer,
 		Float, Float, Float, Integer, "-", Integer, Integer, "..", Identifier, Integer, Integer,
 		"+", "-", "*", "/", "%", Identifier, "&", "|", "^", "~", "<<", ">>",
@@ -102,7 +102,7 @@ func TestTokens(t *testing.T) {
 func TestLineEnds(t *testing.T) {
 	const ends = "name i64 42 0x1F 0.5 \"s\" 'a' true false break continue return ) ] } ? @noalloc"
 	const goesOn = "fn struct soa let var if else for in and or not ref mut arena match type distinct defer union extern " +
-		"import pub resource move + - * / % & | ^ ~ << >> == != < <= > >= " +
+		"import pub resource move drop is + - * / % & | ^ ~ << >> == != < <= > >= " +
 		"= += -= *= /= %= &= |= ^= <<= >>= ( [ { , : . .. ->"
 	for _, tc := range []struct {
 		tokens string

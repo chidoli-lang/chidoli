@@ -33,7 +33,7 @@ fn main() {
 		{"let x: Option[u8] = checked_rem(1, @256)", "E4004", ""},
 		{"let x: i64 = @checked_mul(None, None)", "E4001", ""},
 		{"let x = saturating_sub(@true, false)", "E4001", ""},
-		{"defer @checked_div(Some(0)?)", "E4017", ""},
+		{"defer @checked_div(Some(0)?)", "E4017", "Write a function without a result that makes the call, and put `defer` before a call of that one."},
 		{"defer print(" + strings.Repeat("saturating_add(1, ", 253) + "Some(1)@?" + strings.Repeat(")", 253) + ")", "E5010", ""},
 	} {
 		source, at := marked(t, prefix+tt.body+"\n}")

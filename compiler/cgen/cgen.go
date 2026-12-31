@@ -1091,7 +1091,17 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			}
 			g.live = live
 		case *ast.CallStmt:
-			g.callCode(n.Call, check.Type{})
+			var unused string
+			if n.Try != nil {
+				unused = g.propagate(n.Try)
+			} else if n.Drop && !g.functionCall(n.Call) {
+				unused = g.expression(n.Call)
+			} else {
+				g.callCode(n.Call, check.Type{})
+			}
+			if unused != "" {
+				g.emit(at, "(void)%s;", unused)
+			}
 		case *ast.If:
 			g.ifCode(n)
 		case *ast.For:
@@ -1127,6 +1137,13 @@ func (g *generator) arenaCode(n *ast.Arena) {
 	g.emit(n.Body.Close, "}")
 }
 
+func (g *generator) functionCall(call *ast.Call) bool {
+	decl := g.body.Call(call).Decl
+	_, fn := decl.(*ast.Function)
+	_, ext := decl.(*ast.Extern)
+	return fn || ext
+}
+
 func (g *generator) ifCode(n *ast.If) {
 	var end string
 	if n.ElseIf != nil {
@@ -1141,7 +1158,13 @@ func (g *generator) ifCode(n *ast.If) {
 		n = n.ElseIf
 	}
 	cond := g.expression(n.Cond)
-	g.emit(n.Position(), "if (%s) {", cond)
+	if n.Is != nil {
+		tag, _ := g.body.MatchArm(n.Then)
+		g.emit(n.Position(), "if (%s.tag == %d) {", cond, tag)
+		g.bindPayload(n.Then, n.Is.Binding, cond, g.body.Expression(n.Cond).Type)
+	} else {
+		g.emit(n.Position(), "if (%s) {", cond)
+	}
 	g.blockCode(n.Then, "")
 	close := n.Then.Close
 	if n.Else != nil {

@@ -17,6 +17,7 @@ func TestFormat(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, want string
 	}{
+		{"16.2 and 37", "fn f()->Result [bool]{\nif a and\nb{}else if move o is\nSome (x){\ndrop g (x) ?\n}\nh () ?\nreturn Ok\n}", "fn f() -> Result[bool] {\n    if a and\n        b {} else if move o is\n        Some(x) {\n        drop g(x)?\n    }\n    h()?\n    return Ok\n}\n"},
 		{"16.2 attempts", "fn f(a:mut Arena){\nlet x:Result[i64,Stop]=attempt(mut a,g())\n}", "fn f(a: mut Arena) {\n    let x: Result[i64, Stop] = attempt(mut a, g())\n}\n"},
 		{"16.2 saves", "fn f(s:ref Saves [ Pool [ u8 ] ]){}", "fn f(s: ref Saves[Pool[u8]]) {}\n"},
 		{"line endings", "\r\n\tfn main() {} \r\n\r\n", "fn main() {}\n"},

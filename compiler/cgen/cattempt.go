@@ -173,12 +173,16 @@ if (_setjmp(here) == 0) {
 		fmt.Fprintln(out)
 	})
 	payload := g.taggedPayload(result, 0).access()
-	fmt.Fprintf(out, `    out->%s = %s(%s);
+	lhs := ""
+	if fn.Result != nil {
+		lhs = "out->" + payload + " = "
+	}
+	fmt.Fprintf(out, `    %s%s(%s);
     %s = used;
     out->tag = 0;
-`, payload, names.symbol, g.bodyArguments(fn, arg), stackCounterElement)
+`, lhs, names.symbol, g.bodyArguments(fn, arg), stackCounterElement)
 	t := result.Elem()
-	if t.Kind() == check.OptionKind || t.Kind() == check.ResultKind {
+	if fn.Result != nil && (t.Kind() == check.OptionKind || t.Kind() == check.ResultKind) {
 		success := 0
 		if t.Kind() == check.OptionKind {
 			success = 1

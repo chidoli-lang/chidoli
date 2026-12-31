@@ -23,6 +23,8 @@ func statementParser(kind lexer.Kind) func(*parser) ast.Stmt {
 		return func(p *parser) ast.Stmt { return p.arenaStmt() }
 	case "match":
 		return (*parser).matchStmt
+	case "drop":
+		return (*parser).dropStmt
 	case "defer":
 		return (*parser).deferStmt
 	case "break", "continue", "return":
@@ -167,9 +169,33 @@ func (p *parser) ifStmt() *ast.If {
 	var root *ast.If
 	tail := &root
 	for {
-		p.mark(p.next, Item)
 		at := ast.At(p.expect("if").Position)
-		branch := &ast.If{At: at, Cond: p.expression(true), Then: p.block(true)}
+		p.conditionStart = p.next
+		move := p.peek().Kind == "move"
+		branch := &ast.If{At: at, Cond: p.moveExpression(true)}
+		p.conditionStart = 0
+		if move || p.peek().Kind == "is" {
+			is := p.expect("is")
+			if b, ok := branch.Cond.(*ast.Binary); ok && binaryPrecedence[b.Op.Kind] <= comparePrec {
+				help := helpIs
+				if hasKind(b.Op.Kind, "and", "or") {
+					help = helpLogic
+				}
+				fail(is, "E2012", "expected one operand before is", help)
+			}
+			if u, ok := branch.Cond.(*ast.Unary); ok && u.Op.Kind == "not" {
+				fail(is, "E2012", "unexpected not before is", helpLogic)
+			}
+			pattern := p.pattern(p.expect(lexer.Identifier))
+			branch.Is = &pattern
+			if hasKind(p.peek().Kind, "and", "or") {
+				fail(p.peek(), "E2012", "unexpected condition after pattern", helpLogic)
+			}
+		}
+		branch.Then = p.block(true)
+		if branch.Is != nil && p.peek().Kind == "else" {
+			fail(p.peek(), "E2012", "unexpected else after is", "Write `match`, with one arm for each case.")
+		}
 		*tail = branch
 		if p.peek().Kind != "else" {
 			return root
@@ -203,7 +229,12 @@ func (p *parser) forStmt() *ast.For {
 	case stmtStart(t.Kind) && t.Kind != lexer.Identifier:
 		fail(t, "E2004", "expected a loop header or block", "")
 	default:
+		p.conditionStart = p.next
 		f.Cond = p.expression(true)
+		if p.afterNL().Kind == "is" {
+			p.misplacedIs(p.afterNL())
+		}
+		p.conditionStart = 0
 	}
 	f.Body = p.block(false)
 	return f
@@ -244,21 +275,7 @@ func (p *parser) matchStmt() ast.Stmt {
 		}
 		name := p.expect(lexer.Identifier)
 		checkCount(name, len(m.Arms), maxMembers, "arms")
-		pattern := ast.Pattern{At: ast.At(name.Position)}
-		ref := p.qualify(name)
-		if p.accept(".") {
-			pattern.Union = ref
-			pattern.Case = p.expect(lexer.Identifier)
-		} else if ref.Qualifier != "" {
-			pattern.Union = ref
-		} else {
-			pattern.Case = name
-		}
-		if p.accept("(") {
-			p.mark(p.next-1, TightBefore)
-			pattern.Binding = p.expect(lexer.Identifier)
-			p.expectInside(")")
-		}
+		pattern := p.pattern(name)
 		m.Arms = append(m.Arms, ast.Arm{Pattern: pattern, Body: p.block(false)})
 		p.expect(lexer.NL)
 	}
@@ -266,8 +283,49 @@ func (p *parser) matchStmt() ast.Stmt {
 	return m
 }
 
+const helpIs = "`is` stands only in an `if`: `if e is Some(x) {`."
+const helpLogic = "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."
+
+// A misplaced is inside parentheses may fail before the condition is built.
+func (p *parser) misplacedIs(at lexer.Token) {
+	help := helpIs
+	if p.tokens[p.conditionStart-1].Kind == "for" {
+		help = "Write `for {` with a `match` in it, and `break` in one arm."
+	} else {
+		for _, token := range p.tokens[p.conditionStart:p.next] {
+			if hasKind(token.Kind, "and", "or", "not") {
+				help = helpLogic
+				break
+			}
+		}
+	}
+	fail(at, "E2012", "misplaced is", help)
+}
+
+func (p *parser) pattern(name lexer.Token) ast.Pattern {
+	pattern := ast.Pattern{At: ast.At(name.Position)}
+	ref := p.qualify(name)
+	if p.accept(".") {
+		pattern.Union = ref
+		pattern.Case = p.expect(lexer.Identifier)
+	} else if ref.Qualifier != "" {
+		pattern.Union = ref
+	} else {
+		pattern.Case = name
+	}
+	if p.accept("(") {
+		p.mark(p.next-1, TightBefore)
+		pattern.Binding = p.expect(lexer.Identifier)
+		p.expectInside(")")
+	}
+	return pattern
+}
+
 func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
+	if p.peek().Kind == "drop" {
+		fail(p.peek(), "E2001", "expected a call after defer", "Write a function without a result that makes the call, and put `defer` before a call of that one.")
+	}
 	fallback, message := p.next, "expected identifier"
 	outerError := false
 	defer func() {
@@ -344,6 +402,28 @@ func (p *parser) outerMethodAfter(start int, anchor lexer.Position) bool {
 	return false
 }
 
+func callStatement(start lexer.Token, e ast.Expr) *ast.CallStmt {
+	try, _ := e.(*ast.Propagate)
+	if try != nil {
+		e = try.Value
+	}
+	call, ok := e.(*ast.Call)
+	if !ok {
+		return nil
+	}
+	return &ast.CallStmt{At: ast.At(start.Position), Call: call, Try: try, Drop: start.Kind == "drop"}
+}
+
+func (p *parser) dropStmt() ast.Stmt {
+	start := p.take()
+	at := p.peek()
+	stmt := callStatement(start, p.expression(false))
+	if stmt == nil {
+		fail(at, "E2011", "expected a call after drop", "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`.")
+	}
+	return stmt
+}
+
 func (p *parser) exprStmt() ast.Stmt {
 	start := p.peek()
 	e := p.expression(false)
@@ -353,8 +433,8 @@ func (p *parser) exprStmt() ast.Stmt {
 		}
 		return &ast.Assign{At: ast.At(start.Position), Target: e, Op: p.take(), Value: p.expression(false)}
 	}
-	if call, ok := e.(*ast.Call); ok {
-		return &ast.CallStmt{At: ast.At(start.Position), Call: call}
+	if stmt := callStatement(start, e); stmt != nil {
+		return stmt
 	}
 	if hasKind(p.peek().Kind, lexer.NL, lexer.EOF) {
 		fail(start, "E2008", "expression used as a statement", helpValue)

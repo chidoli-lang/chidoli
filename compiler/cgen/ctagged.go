@@ -118,10 +118,7 @@ func (g *generator) matchCode(n *ast.Match) {
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
-		if tag, p := g.body.MatchArm(arm.Body); p != (check.Type{}) {
-			value := cLvalue(x).member(g.taggedPayload(t, tag).access()).load()
-			g.emit(arm.Binding.Position, "const %s %s = %s;", g.cType(p), user(arm.Binding.Text), value)
-		}
+		g.bindPayload(arm.Body, arm.Binding, x, t)
 		g.blockCode(arm.Body, "")
 		g.emit(arm.Body.Close, "goto %s; }", exit)
 	}
@@ -137,4 +134,12 @@ func (g *generator) matchCode(n *ast.Match) {
 	}
 	g.emit(close, "}")
 	g.emit(close, "%s: ;", end)
+}
+func (g *generator) bindPayload(body *ast.Block, binding lexer.Token, x string, t check.Type) {
+	if tag, p := g.body.MatchArm(body); p != (check.Type{}) {
+		value := cLvalue(x).member(g.taggedPayload(t, tag).access()).load()
+		name := user(binding.Text)
+		g.emit(binding.Position, "const %s %s = %s;", g.cType(p), name, value)
+		g.emit(binding.Position, "(void)%s;", name)
+	}
 }

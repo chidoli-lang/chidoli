@@ -109,26 +109,13 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 	if opening {
 		c.error(n.Callee.Position, "E4038", "only C can open a world", "Write the literal in a `let` or `var` in the program: this function is for C.")
 	} else if statement && !noResult && !unknownOpening {
-		arity := int(b.Arity)
-		if userFunction {
-			arity = len(fn.Params)
-		} else if conversion != nil {
-			arity = 1
-		}
-		if len(n.Args) == arity && !c.stmt.inDefer && !b.NeedsResultType() {
-			locals := c.diagnosticLocals()
-			c.errorWithLazyHelp(n.Callee.Position, "E4017", "call result cannot be discarded", func() string {
-				return c.bindResultHelp(n.Callee.File, locals)
-			})
-		} else {
-			c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "")
-		}
+		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", c.discardHelp(fn, b))
 		return invalid()
 	}
-	if !statement && noResult {
+	if !statement && noResult && !attempted {
 		help := ""
-		if attempted {
-			help = "Give the function a result, such as the number of rows that it changed."
+		if s := c.stmt.callStmt; s != nil && s.Drop && s.Call == n {
+			help = nothingToDrop
 		}
 		c.error(n.Callee.Position, "E4017", "call does not return a value", help)
 	}
@@ -148,6 +135,9 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			types = body.types
 		}
 		t := unknown
+		if attempted && noResult {
+			t = nil
+		}
 		if fn.Result != nil && !opening {
 			t = types[fn.Result].valueContext()
 		}
@@ -166,9 +156,12 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 				t = unknown
 			}
 		}
+		if t == nil {
+			return expression{typ: unknown, noValue: true}
+		}
 		return expression{typ: t}
 	}
-	if !c.arity(n, int(b.Arity)) {
+	if !c.builtinArity(n, b, want) {
 		return invalid()
 	}
 	if b.Constant {
