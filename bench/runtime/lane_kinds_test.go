@@ -92,6 +92,26 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 			"                chd_i32x8 nv = i32x8_add_chk(v, delta_v);\n                nv.e[7] = v.e[7];\n                store8_i32_chk(zone, off, nv);\n",
 		},
 		{
+			"lost_lane_normalize8_dy",
+			"        store8_f64_chk(dy, off, f64x8_div(y, len));\n",
+			"        chd_f64x8 ny = f64x8_div(y, len);\n        ny.e[7] = dy.p[off + 7];\n        store8_f64_chk(dy, off, ny);\n",
+		},
+		{
+			"lost_lane_filter_mixed",
+			"i32x8_select(active, i32x8_sub_chk(v, delta_v), v)",
+			"i32x8_select(active, i32x8_sub_chk(v, i32x8_filled(0)), v)",
+		},
+		{
+			"lost_upper_clamp_move_clamp8",
+			"i32x8_select(i32x8_gt(low, hi_v), hi_v, low)",
+			"low",
+		},
+		{
+			"any_for_all_filter_blocks8",
+			"if (boolx8_all(hot)) {",
+			"if (boolx8_any(hot)) {",
+		},
+		{
 			"lost_rest_move_clamp8",
 			"    for (int64_t i = rest; i < pos.len; i++) {\n",
 			"    for (int64_t i = rest; i < rest; i++) {\n",

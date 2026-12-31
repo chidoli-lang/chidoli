@@ -160,7 +160,7 @@ fn main() {
         let bias: i64 = select(clock_ns() < 0, 1, 0)
         let full_blocks = count / 8 * 8
         for i in 0..count {
-            pos[i] = i32((i * 17 + bias * 3) % 19001) - 9500
+            pos[i] = i32((i * 4177 + bias * 3) % 19001) - 9500
             vel[i] = i32((i * 13 + 7 + bias * 5) % 81) - 40
             noise[i] = u32((i * 2654435761 + 17 + bias * 11) % 4294967296)
             salt[i] = u32((i * 2246822519 + 31 + bias * 13) % 4294967296)
@@ -176,7 +176,7 @@ fn main() {
                 } else if kind == 1 {
                     zone[i] = -30 + i32((i + bias) % 20)
                 } else {
-                    zone[i] = select(i % 2 == 0, -20 + i32((i + bias) % 10), 30 + i32((i + bias) % 40))
+                    zone[i] = select(i % 2 == 0, -20 + i32((i + bias) % 10), select(i % 8 == 1, 140, 30) + i32((i + bias) % 40))
                 }
             }
         }

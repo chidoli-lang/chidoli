@@ -611,7 +611,7 @@ static void *bench_main(void *arg) {
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     int64_t full_blocks = (COUNT / 8) * 8;
     for (int64_t i = 0; i < COUNT; i++) {
-        pos.p[i] = (int32_t)((i * 17 + bias * 3) % 19001) - 9500;
+        pos.p[i] = (int32_t)((i * 4177 + bias * 3) % 19001) - 9500;
         vel.p[i] = (int32_t)((i * 13 + 7 + bias * 5) % 81) - 40;
         noise.p[i] = (uint32_t)((i * INT64_C(2654435761) + 17 + bias * 11) % INT64_C(4294967296));
         salt.p[i] = (uint32_t)((i * INT64_C(2246822519) + 31 + bias * 13) % INT64_C(4294967296));
@@ -627,7 +627,7 @@ static void *bench_main(void *arg) {
             } else if (kind == 1) {
                 zone.p[i] = -30 + (int32_t)((i + bias) % 20);
             } else {
-                zone.p[i] = (i % 2 == 0) ? (-20 + (int32_t)((i + bias) % 10)) : (30 + (int32_t)((i + bias) % 40));
+                zone.p[i] = (i % 2 == 0) ? (-20 + (int32_t)((i + bias) % 10)) : ((i % 8 == 1 ? 140 : 30) + (int32_t)((i + bias) % 40));
             }
         }
     }

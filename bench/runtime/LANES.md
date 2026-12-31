@@ -21,8 +21,9 @@ Apple M5, Darwin arm64, with Apple Clang 21.0.0).
 The final `u64` checksum mixes the accumulated and final light sums, pixel
 checksums, and the IEEE-754 bytes of the accumulated mean and spread.
 
-`lane_kinds` measures `i32x8`, `u32x4` and `f64x8` with operations that
-`picture` does not have, in `@noalloc` functions
+`lane_kinds` measures `i32x8`, `u32x4` and `f64x8`, which `picture` does not
+have, and with them checked `-`, division, `sqrt`, ordered comparisons,
+`any_of`, `all_of` and `count_of`, in `@noalloc` functions
 over arena-allocated slices of length `65,539` (not a multiple of 8 or 4, so
 every part runs a scalar rest): (1) moving and clamping `i32x8` positions with
 checked `-`, checked `+`, `<`, `>`, and `select` (14 passes/frame), (2) mixing
@@ -32,8 +33,8 @@ vectors with `*`, `+`, `/`, and `sqrt` (6 passes/frame), (4) counting hits in
 a band with `f64x8` `>=`, `<=`, mask `&`, and `count_of` (13 passes/frame),
 and (5) block-level early skip and fast-path updates on `i32x8` with `any_of`
 and `all_of` (19 passes/frame; one third of blocks are cold so `any_of` is
-`false`, one third are all-hot so `all_of` is `true`, and one third are mixed
-so `any_of` is `true` and `all_of` is `false`). Before each pass of every part,
+`false`, one third are all-hot so `all_of` is `true`, and one third are mixed,
+with one hot lane of eight, so `any_of` is `true` and `all_of` is `false`). Before each pass of every part,
 one element whose index depends on `frame`, the pass, and `bias` is changed so
 no pass can be elided or hoisted. The per-frame repetitions (14, 24, 6, 13, 19)
 balance the five parts so each takes about 19%–21% (at least a tenth) of
