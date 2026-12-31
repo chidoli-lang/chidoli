@@ -34,14 +34,15 @@ jobs:
       fail-fast: false
       # After a merge at most 4 of these jobs run at once, so that CI, which
       # runs beside them, waits less for machines. A trial (#1292). At night
-      # and when started by hand, all 18 may.
-      max-parallel: ${{ github.event_name == 'push' && 4 || 18 }}
+      # and when started by hand, all 20 may.
+      max-parallel: ${{ github.event_name == 'push' && 4 || 20 }}
       matrix:
         # Together the parts of a build run every test of tests/ once.
         # TestCompilerConformance has a job of its own (#1235), and without a
         # sanitizer TestCompilerStopAgreement too (#1319): there the other tests
-        # take longer. The random programs run in two jobs (#997, #1319): "plain"
-        # has those named idx, "other" all the rest.
+        # take longer. The random programs are two groups (#997, #1319): "plain"
+        # has those named idx, "other" all the rest. Each is one job, but with a
+        # sanitizer the plain ones take longer: two jobs, even and odd numbers.
         include:
           - { build: clang, cc: clang, sanitize: "0", part: compiler conformance }
           - { build: clang, cc: clang, sanitize: "0", part: other tests }
@@ -55,11 +56,13 @@ jobs:
           - { build: gcc, cc: gcc, sanitize: "0", part: other random programs }
           - { build: undefined behavior, cc: clang, sanitize: "1", part: compiler conformance }
           - { build: undefined behavior, cc: clang, sanitize: "1", part: stop agreement and other tests }
-          - { build: undefined behavior, cc: clang, sanitize: "1", part: plain random programs }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: even plain random programs }
+          - { build: undefined behavior, cc: clang, sanitize: "1", part: odd plain random programs }
           - { build: undefined behavior, cc: clang, sanitize: "1", part: other random programs }
           - { build: addresses, cc: clang, sanitize: address, part: compiler conformance }
           - { build: addresses, cc: clang, sanitize: address, part: stop agreement and other tests }
-          - { build: addresses, cc: clang, sanitize: address, part: plain random programs }
+          - { build: addresses, cc: clang, sanitize: address, part: even plain random programs }
+          - { build: addresses, cc: clang, sanitize: address, part: odd plain random programs }
           - { build: addresses, cc: clang, sanitize: address, part: other random programs }
     name: checks (${{ matrix.build }}, ${{ matrix.part }})
     steps:
@@ -81,10 +84,13 @@ jobs:
           grep -q '^v0' interp/conformance.txt
           all='^TestRandomDifferential$'
           plain="$all/^seed_[0-9]+\$/^idx_"
+          even="$all/^seed_[0-9]+\$/^idx_[0-9]*[02468]\$"
+          odd="$all/^seed_[0-9]+\$/^idx_[0-9]*[13579]\$"
           conformance='^TestCompilerConformance$'
           stops='^TestCompilerStopAgreement$'
           # go test passes when a filter matches nothing, so these parts
           # look first whether theirs matches.
+          first=0 step=1 # the numbers of the plain programs in this part
           case "$PART" in
             "compiler conformance")
               test "$(go test -list "$conformance" ./tests/ | grep -c '^Test')" = 1
@@ -101,6 +107,8 @@ jobs:
               go test -count=1 -timeout 9m -skip "$skip" ./tests/
               exit ;;
             "plain random programs") filter=(-run "$plain") kinds="idx" ;;
+            "even plain random programs") filter=(-run "$even") kinds="idx" step=2 ;;
+            "odd plain random programs") filter=(-run "$odd") kinds="idx" first=1 step=2 ;;
             "other random programs") filter=(-run "$all" -skip "$plain") kinds="checks mod attempt" ;;
             *) echo "unknown part: $PART" >&2; exit 1 ;;
           esac
@@ -111,13 +119,15 @@ jobs:
           # go test passes when a filter matches nothing or a test is skipped.
           # So exactly these programs must have passed, each once, all with this
           # run's seed: idx and checks for every index below the count, mod and
-          # attempt for every fourth. (checks has more programs than a count below
+          # attempt for every fourth; of idx only the even or the odd ones, if the
+          # part has only those. (checks has more programs than a count below
           # its number of required cases, 138 today; then this fails, and says so.)
-          awk -v seed="$CHIDOLI_RANDOM_SEED" -v count="$CHIDOLI_RANDOM_COUNT" -v kinds="$kinds" '
+          awk -v seed="$CHIDOLI_RANDOM_SEED" -v count="$CHIDOLI_RANDOM_COUNT" -v kinds="$kinds" \
+            -v first="$first" -v step="$step" '
             BEGIN {
               n = split(kinds, kind, " ")
               for (i = 1; i <= n; i++)
-                for (k = 0; k < count; k += kind[i] == "mod" || kind[i] == "attempt" ? 4 : 1) {
+                for (k = first; k < count; k += kind[i] == "mod" || kind[i] == "attempt" ? 4 : step) {
                   want["TestRandomDifferential/seed_" seed "/" kind[i] "_" k] = 1
                   total++
                 }

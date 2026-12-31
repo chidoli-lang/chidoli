@@ -1,0 +1,8 @@
+particles_columns.chi:22:11: bounds check
+particles_columns.chi:22:24: bounds check
+particles_columns.chi:25:19: bounds check
+particles_columns.chi:27:11: bounds check
+particles_columns.chi:30:24: bounds check
+particles_columns.chi:30:35: bounds check
+particles_columns.chi:57:22: bounds check
+particles_columns.chi:57:51: overflow check

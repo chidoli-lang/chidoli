@@ -13,7 +13,7 @@ tokens and other comments, on a line of its own or at the end of one.
 | Item | Canonical form |
 | --- | --- |
 | Line endings | LF. A file with a token or a comment ends with exactly one newline; any other file has no bytes. No line ends with a space, a blank line has no characters, and there is no tab outside comments |
-| Indentation | 4 spaces per block level, never tabs. A continuation line (2.12) is indented 4 more spaces than the line that starts the innermost statement, top-level declaration, struct field, case, arm or element of a multi-line list it belongs to; the first line of each element of a multi-line list is indented 4 more spaces than the line with the opening bracket (its other lines are continuation lines), and the closing bracket is back at that line's indentation, which comes before the other rules. A line with only a comment is indented like the next line with code, or 4 more spaces if that line starts with `}`, `)` or `]`; with no code after it, not at all |
+| Indentation | 4 spaces per block level, never tabs. A continuation line (2.12) is indented 4 more spaces than the line that starts the innermost statement, top-level declaration, struct field, case, arm or element of a multi-line list it belongs to; the first line of each element of a multi-line list is indented 4 more spaces than the line with the opening bracket (its other lines are continuation lines), and the closing bracket is back at that line's indentation, which comes before the other rules. An `if` after `else` starts no statement here: a chain of `else if` is one statement, which starts at its first `if`. A line with only a comment is indented like the next line with code, or 4 more spaces if that line starts with `}`, `)` or `]`; with no code after it, not at all |
 | Block braces | For blocks and the bodies of a struct, a union and a `match`: `{` at the end of the line, after one space. A non-empty body's `}` on its own line, except `} else {` and `} else if c {`. A body with no statements, fields, cases, arms or comments is `{}`; a body with only comments is laid out like a non-empty one. A comment between the `{` and the `}`, also one on the line of the `{`, is in the body |
 | Blank lines | Between two consecutive top-level declarations, also when comments stand there, only the first blank line is kept; if there is none, one is added after the earlier declaration's last line, unless both are global `let`s or both imports. Anywhere else, several in a row become one, one stays, and none is added. None at the start of the file, directly after a line whose last token is `{`, `(`, `[` or `@noalloc` (a comment may follow it), or directly before a line whose first token is `}`, `)` or `]` |
 | Spaces | These apply between two tokens on the same line; a line never ends with a space. One space on each side of binary operators, `and`, `or`, `=`, `op=` and `->`. None around `..` (`0..n`) and `.`. One space after `,` and `:`, none before them. None just inside `( )`, `[ ]` and the `{ }` of a struct literal. None before `?`, and after it as after a name. None between a name and the `(` of a call, conversion, payload (`Circle(f32)`, `Shape.Circle(r) {`), function declaration (`fn f()`; with type parameters, none between their `]` and the `(` either: `fn f[T](x: ref T)`) or `arena` statement (`arena frame(64) {`) or the `{` of a struct literal. None after unary `-` and `~`. Wherever removing a space would make two tokens lex differently, one space is kept (`- -1`, never `--1`; `1 .foo`, never `1.foo`); one after `not`. One space after a keyword other than `true` and `false` when a token follows it on the same line, and one before `in`, `else` and the `fn` of an external or exported function; the rules for `,`, `)` and `]` above take precedence. None between `]` and the element type in `[N]T` and `[]T`, nor before the `[` of an index (`a[i]`) or of `List[T]`, `Option[T]`, `Result[T, E]`, `Pool[T]`, `Saves[T]`, `Map[K, V]`, `Handle[T]`, type parameters and type arguments |
@@ -65,14 +65,25 @@ fn show(shape: Option[Shape]) -> Option[f32] {
 fn main() {}
 ```
 
-Rejected: in this file `Circle (f32)`, `shape ?`, `match shape?{` or `Option [f32]`. Rejected: the first file with `i32` indented by 4 or by 12 spaces, or with
+Accepted too, with both continuation lines indented 4 more spaces than the line of the first `if`:
+
+```text
+fn f(a: bool, b: bool, c: bool, d: bool) {
+    if a and
+        b {} else if c and
+        d {}
+}
+```
+
+Rejected: this file with 12 spaces before `d`. Rejected: in the file before it `Circle (f32)`, `shape ?`, `match shape?{` or `Option [f32]`. Rejected: the first file with `i32` indented by 4 or by 12 spaces, or with
 `main` not indented, with a blank first line, or with a tab after a `}`.
 
 **16.3** Guarantees of `chidoli fmt`:
 
 - It accepts only files with no error of phases 1 to 3 of 13.3 (limits, lexical and
   syntax errors); otherwise it reports the error as the compiler would and
-  changes nothing.
+  changes nothing. The limit of 1,024 modules (23.3) is not one of them: it is
+  counted over a program, and `fmt` looks at one file (23.14). Accepted: a file with 1,025 different imports.
 - If its output would break a limit of 12.6 that the input meets, it
   reports **E9001** for that limit, anchored at line 1, column 1, with
   exit code 1, and changes nothing.

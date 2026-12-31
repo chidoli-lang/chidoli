@@ -59,10 +59,16 @@ static void *bench_main(void *arg) {
     const int64_t *misaligned = (const int64_t *)((uintptr_t)in_buf + 4u);
     if (((uintptr_t)misaligned & 7u) == 0) stop_now();
     int64_t checksum = 0;
+#ifdef PATH_TIMES
+    int64_t path_ns[5] = {0, 0, 0, 0, 0};
+#endif
 
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t frame_sum = 0;
         int64_t t0 = clock_ns();
+#ifdef PATH_TIMES
+        int64_t p0 = t0;
+#endif
         for (int64_t s = 0; s < COUNT; s++) {
             /* Kind 1: call with ref str (39-43 bytes, non-ASCII UTF-8). */
             for (int64_t r = 0; r < TEXT_REPS; r++) {
@@ -72,6 +78,9 @@ static void *bench_main(void *arg) {
                 frame_sum = mix_hash(frame_sum, (int64_t)rc);
                 frame_sum = mix_hash(frame_sum, res);
             }
+#ifdef PATH_TIMES
+            int64_t p1 = clock_ns();
+#endif
 
             /* Kind 2: call with >6 words of parameters (2 slices + 4 i64s = 8 words). */
             for (int64_t r = 0; r < WIDE_REPS; r++) {
@@ -88,6 +97,9 @@ static void *bench_main(void *arg) {
                 frame_sum = mix_hash(frame_sum, (int64_t)rc);
                 frame_sum = mix_hash(frame_sum, res);
             }
+#ifdef PATH_TIMES
+            int64_t p2 = clock_ns();
+#endif
 
             /* Kind 3: refused calls (misaligned/null -> -3, overlap -> -6). */
             for (int64_t r = 0; r < REFUSE_REPS; r++) {
@@ -103,6 +115,9 @@ static void *bench_main(void *arg) {
                 frame_sum = mix_hash(frame_sum, (int64_t)rc_b);
                 frame_sum = mix_hash(frame_sum, res_b);
             }
+#ifdef PATH_TIMES
+            int64_t p3 = clock_ns();
+#endif
 
             /* Kind 4: stop (R0201) closing world, then refused call (-7) on closed world. */
             {
@@ -116,6 +131,9 @@ static void *bench_main(void *arg) {
                 frame_sum = mix_hash(frame_sum, (int64_t)rc_p);
                 frame_sum = mix_hash(frame_sum, res_p);
             }
+#ifdef PATH_TIMES
+            int64_t p4 = clock_ns();
+#endif
 
             /* Kind 5: close world and open it again in the same block. */
             for (int64_t r = 0; r < REOPEN_REPS; r++) {
@@ -130,6 +148,17 @@ static void *bench_main(void *arg) {
                 frame_sum = mix_hash(frame_sum, (int64_t)rc_k);
                 frame_sum = mix_hash(frame_sum, res_k);
             }
+#ifdef PATH_TIMES
+            int64_t p5 = clock_ns();
+            if (frame >= WARMUP_FRAMES) {
+                path_ns[0] += p1 - p0;
+                path_ns[1] += p2 - p1;
+                path_ns[2] += p3 - p2;
+                path_ns[3] += p4 - p3;
+                path_ns[4] += p5 - p4;
+            }
+            p0 = p5;
+#endif
         }
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
@@ -150,6 +179,11 @@ static void *bench_main(void *arg) {
         printf("%" PRId64 "\n", times[i]);
     }
     printf("%" PRId64 "\n", checksum);
+#ifdef PATH_TIMES
+    for (int i = 0; i < 5; i++) {
+        printf("path %d %" PRId64 "\n", i + 1, path_ns[i]);
+    }
+#endif
 
     free(block);
     free(work);

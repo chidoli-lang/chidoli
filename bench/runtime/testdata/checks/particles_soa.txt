@@ -1,0 +1,2 @@
+particles_soa.chi:28:18: bounds check
+particles_soa.chi:28:47: overflow check
