@@ -726,6 +726,14 @@ var helpNotDueEntries = map[string]bool{
 	"24/type_args_trailing_comma_e2001.chi":       true,
 	"24/type_params_trailing_comma_e2001.chi":     true,
 
+	// E2001, E2006: an else on the line of something that is no if (3.3, 3.10): no row
+	"v0.6.0/03/else_same_line_after_arena.chi": true,
+	"v0.6.0/03/else_same_line_after_call.chi":  true,
+	"v0.6.0/03/else_same_line_after_else.chi":  true,
+	"v0.6.0/03/else_same_line_after_fn.chi":    true,
+	"v0.6.0/03/else_same_line_after_for.chi":   true,
+	"v0.6.0/03/else_same_line_after_match.chi": true,
+
 	// E2006: layout errors without a 13.5 trigger
 	"03/block_close_same_line_as_stmt.chi":         true,
 	"03/match_arm_close_brace_after_statement.chi": true,
