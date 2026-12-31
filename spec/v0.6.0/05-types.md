@@ -251,7 +251,7 @@ payload takes parentheses with exactly one value, and a case without one takes n
 parentheses, not even empty ones; otherwise error **E4007**, a wrong shape (13.3). The payload's
 value is evaluated and has the payload's type (**E4001**).
 
-The payload is read with `match` only (7.10); unions, `Option`, `Result` and distinct types have no
+The payload is read with `match` only (7.10), that of an `Option` also with `is` (37.5); unions, `Option`, `Result` and distinct types have no
 fields, so `shape.radius` is E4005 (6.11). No operator applies to unions, `==` included (E4002).
 
 Accepted, with `Shape` of 3.17: `let a = Shape.Circle(2.0)`, `let b = Shape.Nothing`.
@@ -259,7 +259,7 @@ Rejected: `Shape.Square` (E4005), `Shape.Circle`, `Shape.Circle(1.0, 2.0)` and
 `Shape.Nothing()` (E4007), `Shape.Circle(true)` (E4001), `union Empty {}`
 (E4013), `Text(str)` as a case (E4020).
 
-**5.14** `Option[T]` and `Result[T, E]`. An `Option[T]` is `None` or has a `T`, a
+**5.14** `Option[T]` and `Result[T, E]`; for `Result[E]` and `Ok` alone see 37.3. An `Option[T]` is `None` or has a `T`, a
 `Result[T, E]` has a `T` or an error of type `E`. Their values are written with
 predeclared names alone (2.6):
 

@@ -61,7 +61,7 @@ no other `x` is visible. Parameters are visible in
 the whole function body. The loop variable of a range `for` is visible in the
 loop body only, not in its bounds, the name of an arena in the block of its
 `arena` statement only, not in its capacity, and the name of a payload (7.10) in
-the block of its arm only.
+the block of its arm, or of its `is` (37.5), only.
 
 Accepted: `let x: i64 = 1` followed by `let y = x + 1`.
 Rejected: `let x: i64 = x` (E3001, no other `x`), and:
