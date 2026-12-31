@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
@@ -28,6 +29,7 @@ func TestFlockSmallReproducible(t *testing.T) {
 		emptyIters: 50,
 		idleIters:  2,
 		seed:       1,
+		timeout:    time.Minute,
 	}
 	partSizes := []int{64, 512, 5000}
 	threadsList := []int{1, 2, 3}
@@ -203,6 +205,7 @@ func TestReportAndJSON(t *testing.T) {
 		emptyIters: 20,
 		idleIters:  2,
 		seed:       1,
+		timeout:    time.Minute,
 	}
 	rep, err := execute(cfg, []int{1, 2, 3}, []int{64, 200})
 	if err != nil {

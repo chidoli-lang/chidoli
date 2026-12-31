@@ -126,23 +126,27 @@ static int pool_init(int threads, int spin) {
     return 0;
 }
 
-static int64_t pool_destroy(void) {
-    if (pool.threads <= 1 || !pool.workers) return 0;
+/* Parts taken by the workers so far. Call it only between two runs. */
+static int64_t pool_worker_parts(void) {
+    int64_t sum = 0;
+    for (int i = 1; i < pool.threads; i++) sum += pool.workers[i].parts_done;
+    return sum;
+}
+
+static void pool_destroy(void) {
+    if (pool.threads <= 1 || !pool.workers) return;
     atomic_store_explicit(&pool.stop, 1, memory_order_seq_cst);
     for (int i = 1; i < pool.threads; i++) {
         pthread_mutex_lock(&pool.workers[i].mu);
         pthread_cond_signal(&pool.workers[i].cv);
         pthread_mutex_unlock(&pool.workers[i].mu);
     }
-    int64_t worker_parts = 0;
     for (int i = 1; i < pool.threads; i++) {
         pthread_join(pool.workers[i].thread, NULL);
-        worker_parts += pool.workers[i].parts_done;
         pthread_cond_destroy(&pool.workers[i].cv);
         pthread_mutex_destroy(&pool.workers[i].mu);
     }
     free(pool.workers);
-    return worker_parts;
 }
 
 static void pool_run(job_fn fn, int64_t parts) {
@@ -280,6 +284,9 @@ int main(int argc, char **argv) {
         seq_total += t1 - t0;
     }
 
+    /* Before the empty statements, so that only parts with birds count. */
+    int64_t worker_parts = pool_worker_parts();
+
     uint64_t h = UINT64_C(14695981039346656037);
     for (int i = 0; i < num_birds; i++)
         h = fnv_float(fnv_float(fnv_float(fnv_float(h, px[i]), py[i]), vx[i]), vy[i]);
@@ -297,7 +304,7 @@ int main(int argc, char **argv) {
         pool_run(empty_part, threads);
         idle_us[i] = now_us() - q0;
     }
-    int64_t worker_parts = pool_destroy();
+    pool_destroy();
 
     printf("hash %016" PRIx64 "\nsum %016" PRIx64 "\nworker_parts %" PRId64 "\n"
            "empty_us %.6f\nseq_mean_us %.6f\nframes_us",

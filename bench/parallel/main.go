@@ -35,13 +35,13 @@ const (
 	defaultPartSize = 1024
 	partSizeThreads = 8
 	maxBirds        = 1000000
-	runTimeout      = 10 * time.Minute
 )
 
 type config struct {
 	birds, frames, spin, emptyIters, idleIters int
 	seed                                       uint64
 	jsonOut                                    string
+	timeout                                    time.Duration // of each run
 }
 
 type runResult struct {
@@ -78,6 +78,7 @@ type reportData struct {
 	EmptyIters      int         `json:"empty"`
 	IdleIters       int         `json:"idle"`
 	Seed            uint64      `json:"seed"`
+	Mismatch        string      `json:"mismatch,omitempty"`
 	Runs            []runResult `json:"runs"`
 }
 
@@ -97,14 +98,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 		os.Exit(2)
 	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
+	}
 	if cfg.jsonOut != "" {
 		if jerr := writeJSON(cfg.jsonOut, rep); jerr != nil {
 			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", jerr)
-			os.Exit(2)
+			if err == nil {
+				os.Exit(2)
+			}
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 		os.Exit(1)
 	}
 	if err := printReport(os.Stdout, rep); err != nil {
@@ -115,7 +120,7 @@ func main() {
 
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("parallel", flag.ContinueOnError)
-	var cfg config
+	cfg := config{timeout: 10 * time.Minute}
 	fs.IntVar(&cfg.birds, "birds", 100000, "number of birds")
 	fs.IntVar(&cfg.frames, "frames", 200, "number of frames")
 	fs.IntVar(&cfg.spin, "spin", 1, "spin before sleeping (1 or 0)")
@@ -192,7 +197,7 @@ func parseFloatList(fields []string) ([]float64, error) {
 }
 
 func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		strconv.Itoa(threads), strconv.Itoa(partSize), strconv.Itoa(cfg.birds),
@@ -205,9 +210,9 @@ func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) 
 		msg := strings.TrimSpace(stderr.String())
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			if msg != "" {
-				return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w: %s", threads, partSize, runTimeout, err, msg)
+				return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w: %s", threads, partSize, cfg.timeout, err, msg)
 			}
-			return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w", threads, partSize, runTimeout, err)
+			return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w", threads, partSize, cfg.timeout, err)
 		}
 		if msg != "" {
 			return runResult{}, fmt.Errorf("flock (W=%d size=%d): %w: %s", threads, partSize, err, msg)
@@ -306,7 +311,11 @@ func execute(cfg config, threadsList, partSizes []int) (reportData, error) {
 		EmptyIters: cfg.emptyIters, IdleIters: cfg.idleIters, Seed: cfg.seed,
 		Runs: runs,
 	}
-	return rep, checkResults(runs)
+	err = checkResults(runs)
+	if err != nil {
+		rep.Mismatch = err.Error()
+	}
+	return rep, err
 }
 
 func checkResults(runs []runResult) error {

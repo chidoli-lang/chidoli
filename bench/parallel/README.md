@@ -20,6 +20,7 @@ birds across all runs and of the force sum across thread counts at part size
 
 - Speed-up in both tables is relative to 1 thread with part size `1,024`.
 - The empty-statement column is a mean; the after-2-ms-idle column is a median.
+- Each run may take at most 10 minutes.
 - The spinning limit (`SPIN_LIMIT = 20000`) counts CPU pause iterations, not elapsed time.
 
 ## Running
