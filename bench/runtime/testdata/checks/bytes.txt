@@ -1,0 +1,18 @@
+bytes.chi:30:15: copy of 48 bytes
+bytes.chi:32:28: copy of 40 bytes
+bytes.chi:35:33: copy of 40 bytes
+bytes.chi:36:20: overflow check
+bytes.chi:71:22: copy of 8 bytes
+bytes.chi:73:27: copy of 40 bytes
+bytes.chi:91:22: bounds check
+bytes.chi:91:51: overflow check
+bytes.chi:96:21: copy of 40 bytes
+bytes.chi:101:51: conversion check
+bytes.chi:102:51: conversion check
+bytes.chi:103:51: conversion check
+bytes.chi:104:51: conversion check
+bytes.chi:111:21: copy of 40 bytes
+bytes.chi:116:51: conversion check
+bytes.chi:117:51: conversion check
+bytes.chi:118:51: conversion check
+bytes.chi:119:51: conversion check

@@ -117,6 +117,7 @@ func buildWorkloads() []*workload {
 		timed(mk("SliceLoops 250", "sl250.chi", "sliceloops", true, gen.SliceLoops(250)), "3: Build SliceLoops 250", 0),
 		timed(mod10k, "3: Build Modules 10,000", 0),
 		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
+		timed(mk("LaneKinds 1,000", "lane_kinds1k.chi", "", true, gen.LaneKinds(1000)), "3: Build LaneKinds 1,000", 0),
 		timed(mk("AllocFilled 200", "alloc_filled200.chi", "", true, gen.AllocFilled(200)), "3: Build AllocFilled 200", 0),
 	}
 }

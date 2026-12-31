@@ -580,6 +580,41 @@ func TestPictureWorkloadSpec(t *testing.T) {
 	}
 }
 
+func TestLaneKindsWorkloadSpec(t *testing.T) {
+	var found *workloadSpec
+	for i := range defaultWorkloads {
+		if defaultWorkloads[i].name == "lane_kinds" {
+			found = &defaultWorkloads[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("lane_kinds missing from defaultWorkloads")
+	}
+	if found.targetChecked != 1.05 || found.targetUnchecked != 1.50 {
+		t.Fatalf("lane_kinds targets = (%v, %v), want (1.05, 1.50)", found.targetChecked, found.targetUnchecked)
+	}
+	if found.count%8 == 0 || found.count%4 == 0 {
+		t.Fatalf("lane_kinds count = %d, want no multiple of 8 or 4", found.count)
+	}
+	for _, f := range []struct {
+		name string
+		isC  bool
+	}{
+		{"workloads/lane_kinds.chi", false},
+		{"workloads/lane_kinds_checked.c", true},
+		{"workloads/lane_kinds_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(f.name)
+		if err != nil {
+			t.Fatalf("read %s: %v", f.name, err)
+		}
+		if _, err := patchSource(raw, f.isC, 85, 2, 5); err != nil {
+			t.Fatalf("patchSource(%s): %v", f.name, err)
+		}
+	}
+}
+
 func TestDefaultWorkloadsTable(t *testing.T) {
 	want := []workloadSpec{
 		{name: "particles_aos", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
@@ -601,6 +636,7 @@ func TestDefaultWorkloadsTable(t *testing.T) {
 		{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 		{name: "calls_rare", count: 32, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_rare_host.c", libSymbol: "calls_rare_wide"},
 		{name: "picture", count: 1025, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "lane_kinds", count: 65539, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	}
 	if len(defaultWorkloads) != len(want) {
 		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))

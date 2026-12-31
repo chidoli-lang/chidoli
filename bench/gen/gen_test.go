@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,9 @@ func TestDeterminism(t *testing.T) {
 	}
 	if !bytes.Equal(Lanes(1000), Lanes(1000)) {
 		t.Fatal("Lanes(1000) is not deterministic")
+	}
+	if !bytes.Equal(LaneKinds(1000), LaneKinds(1000)) {
+		t.Fatal("LaneKinds(1000) is not deterministic")
 	}
 	if !bytes.Equal(AllocFilled(200), AllocFilled(200)) {
 		t.Fatal("AllocFilled(200) is not deterministic")
@@ -132,6 +136,28 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkFuncLengths(t, fmt.Sprintf("Lanes(%d)", n), src, 10, 50)
 	}
 
+	minLaneKinds := Measure(LaneKinds(1)).Lines
+	if !bytes.Equal(LaneKinds(0), LaneKinds(minLaneKinds)) {
+		t.Errorf("LaneKinds(0) differs from LaneKinds(%d)", minLaneKinds)
+	}
+	// Every size where the parts of a small program change, and some larger ones.
+	laneKindsSizes := []int{1000, 2000}
+	for n := minLaneKinds; n <= 250; n++ {
+		laneKindsSizes = append(laneKindsSizes, n)
+	}
+	for _, n := range laneKindsSizes {
+		src := LaneKinds(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("LaneKinds(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("LaneKinds(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("LaneKinds(%d)", n), src)
+		checkFuncLengths(t, fmt.Sprintf("LaneKinds(%d)", n), src, 10, 50)
+	}
+
 	for _, n := range []int{200, 10000} {
 		files := Modules(n)
 		st := MeasureFiles(files)
@@ -144,6 +170,62 @@ func TestLineCountsAndLimits(t *testing.T) {
 			}
 			checkCanonicalLayout(t, fmt.Sprintf("Modules(%d)/%s", n, f.Name), f.Src)
 		}
+	}
+}
+
+// TestLaneKindsCoverage checks for each kind of lanes that the worker functions
+// contain its loads, its stores, `select` and the operations listed for its
+// type. A part of a worker belongs to the
+// lanes of its first line, up to the end of its loop. The patterns name the
+// lanes' variables, so that the loops and other scalar code do not count.
+func TestLaneKindsCoverage(t *testing.T) {
+	src := string(LaneKinds(1000))
+	start := strings.Index(src, "fn lane_kind_work_0(")
+	if start < 0 {
+		t.Fatal("LaneKinds(1000): missing worker function lane_kind_work_0")
+	}
+	parts := map[string]string{}
+	re := regexp.MustCompile(`(?ms)^    let (?:im|um|fl)\d+: (\w+) = .*?^    }$`)
+	for _, m := range re.FindAllStringSubmatch(src[start:], -1) {
+		parts[m[1]] += m[0] + "\n"
+	}
+	// i32 and u32 share the names of their variables.
+	const v, cmp = `[abvw]\d+`, ` [a-z]+\d+`
+	// The parts with 4 and with 8 lanes have these operations together.
+	operations := map[string][]string{
+		"i32": {
+			v + ` \+ ` + v, `\) - \(` + v, `v\d+ \+= `, `v\d+ -= `, `v\d+ &= `, `v\d+ \^= `, `v\d+ >>= `, `, -v\d+`,
+			`wrapping_add\(v`, `wrapping_sub\(`, `wrapping_mul\(a`, `wrapping_shl\(a`,
+			` & im\d+`, `v\d+ \| b\d+`, `~v\d+`, `a\d+ >> `, `m\d+ \|= `, `m\d+ &= ~\(`,
+			v + ` ==` + cmp, v + ` !=` + cmp, v + ` <=` + cmp, v + ` >` + cmp,
+			`any_of\(m`, `all_of\(m`, `count_of\(m`,
+		},
+		"u32": {
+			`\) \+ bias\d+`, v + ` - ` + v, `v\d+ \+= `, `v\d+ -= `, `v\d+ &= `, `v\d+ \|= `, `v\d+ >>= `,
+			`wrapping_add\(wrapping`, `wrapping_sub\(`, `wrapping_mul\(b`, `wrapping_shl\(b`,
+			` & um\d+`, `w\d+ \| b\d+`, `\) \^ b\d+`, `~b\d+`, `b\d+ >> `, `m\d+ \|= `, `\) & ~\(`,
+			v + ` !=` + cmp, v + ` <` + cmp, v + ` >` + cmp, v + ` >=` + cmp,
+			`any_of\(m`, `count_of\(m`,
+		},
+		"f64": {
+			`x\d+ \+ y\d+`, `x\d+ \* x\d+`, `\) / two\d+`, `= -d\d+`, `sqrt\(x`, `sqrt\(y`,
+			`d\d+ \+= `, `d\d+ -= `, `r\d+ \*= `, `r\d+ /= `, `\) \| \(`, `\) & \(`,
+			`x\d+ ==` + cmp, `neg\d+ !=` + cmp, `neg\d+ <` + cmp, `d\d+ <=` + cmp, `r\d+ >` + cmp, `x\d+ >=` + cmp,
+			`any_of\(m`, `all_of\(m`, `count_of\(m`,
+		},
+	}
+	check := func(kind, text string, patterns []string) {
+		for _, p := range patterns {
+			if !regexp.MustCompile(p).MatchString(text) {
+				t.Errorf("LaneKinds(1000): no %q in the parts with lanes of %s", p, kind)
+			}
+		}
+	}
+	for elem, patterns := range operations {
+		for _, n := range []string{"4", "8"} {
+			check(elem+"x"+n, parts[elem+"x"+n], []string{`load` + n + `\(`, `store` + n + `\(`, `select\(m\d+, `})
+		}
+		check(elem, parts[elem+"x4"]+parts[elem+"x8"], patterns)
 	}
 }
 
@@ -1168,6 +1250,42 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		// every target (22.1, 28.2).
 		if want := "5580\n191.28125\n"; string(out) != want {
 			t.Fatalf("lanes_1k printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("lane_kinds_1k.chi", func(t *testing.T) {
+		src := LaneKinds(1000)
+		p := filepath.Join(tmp, "lane_kinds_1k.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmtCmd := exec.Command(bin, "fmt", "--check", "lane_kinds_1k.chi")
+		fmtCmd.Dir = tmp
+		if out, err := fmtCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified lane_kinds_1k.chi (err=%v)", err)
+		}
+		chkCmd := exec.Command(bin, "check", "lane_kinds_1k.chi")
+		chkCmd.Dir = tmp
+		if out, err := chkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli check lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		exePath := filepath.Join(tmp, "lane_kinds_1k")
+		cmd := exec.Command(bin, "build", "lane_kinds_1k.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build lane_kinds_1k.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running lane_kinds_1k failed: %v\n%s", err, out)
+		}
+		// Floats and lane operations are the same on every target (22.1, 28.2).
+		if want := "303822\n18025\n13817\n61.974073989574158\n"; string(out) != want {
+			t.Fatalf("lane_kinds_1k printed %q, want %q", out, want)
 		}
 	})
 

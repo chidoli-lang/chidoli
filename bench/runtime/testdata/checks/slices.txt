@@ -1,0 +1,9 @@
+slices.chi:7:24: bounds check
+slices.chi:17:12: bounds check
+slices.chi:17:22: bounds check
+slices.chi:17:35: bounds check
+slices.chi:17:44: bounds check
+slices.chi:31:15: bounds check
+slices.chi:43:22: bounds check
+slices.chi:43:51: overflow check
+slices.chi:48:39: bounds check

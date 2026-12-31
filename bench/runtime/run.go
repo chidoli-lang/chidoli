@@ -57,6 +57,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 	{name: "calls_rare", count: 32, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_rare_host.c", libSymbol: "calls_rare_wide"},
 	{name: "picture", count: 1025, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "lane_kinds", count: 65539, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 }
 
 type versionStats struct {
@@ -166,6 +167,10 @@ func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpe
 // numPlaces alignment-shifted binaries per implementation; when false, it
 // builds one unshifted binary per implementation (stored at index 0).
 func buildLibraryBins(compilerBin, cc, tmpDir string, w workloadSpec, placed bool) ([3][numPlaces]string, error) {
+	return buildLibraryBinsWithHostFlags(compilerBin, cc, tmpDir, w, placed, nil)
+}
+
+func buildLibraryBinsWithHostFlags(compilerBin, cc, tmpDir string, w workloadSpec, placed bool, hostFlags []string) ([3][numPlaces]string, error) {
 	var bins [3][numPlaces]string
 
 	chiName := w.name + ".chi"
@@ -218,6 +223,7 @@ func buildLibraryBins(compilerBin, cc, tmpDir string, w workloadSpec, placed boo
 		if placed {
 			args = append(args, "-include", hostAF.padHeaders[p])
 		}
+		args = append(args, hostFlags...)
 		args = append(args, compileFlags...)
 		args = append(args, "-c", hostPath, "-o", hostObj)
 		cmd := exec.Command(cc, args...)
