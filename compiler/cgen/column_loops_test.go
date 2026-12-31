@@ -268,6 +268,52 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 	}
 }
 
+// For doubled loops (21.9), four lane updates with a 64-bit index cost
+// 4*3 values and a local lane update costs 3+1, filling the budget of 16.
+func TestColumnLoopLaneBudget(t *testing.T) {
+	for _, tc := range []struct{ typ, op string }{
+		{"f32x4", "+="}, {"f64x8", "*="},
+		{"i32x8", "+="}, {"u32x4", "^="},
+		{"boolx4", "&="}, {"boolx8", "|="},
+	} {
+		for _, limit := range []struct {
+			name, extra string
+			copies      int
+		}{
+			{"at limit", "", 2},
+			{"one over", "        sum += 1.0\n", 1},
+		} {
+			t.Run(tc.typ+"/"+limit.name, func(t *testing.T) {
+				code := translateConstantData(t, fmt.Sprintf(`struct Row {
+    x: %[1]s
+}
+
+fn step(ps: mut soa []Row, n: i64, v: %[1]s) {
+    var sum: f32 = 0.0
+    for i in 0..n {
+        var x = v
+        x %[2]s v
+        ps[i].x %[2]s x
+        ps[i].x %[2]s x
+        ps[i].x %[2]s x
+        ps[i].x %[2]s x
+%[3]s    }
+}
+
+fn main() {}
+`, tc.typ, tc.op, limit.extra))
+				body := generatedFunction(t, code, "step")
+				if guarded := strings.Contains(body, "<= (int64_t)chdu_ps.len"); guarded != (limit.copies == 2) {
+					t.Errorf("range guard present = %t, want %t", guarded, limit.copies == 2)
+				}
+				if got := strings.Count(body, "for (int64_t chdu_i = "); got != limit.copies {
+					t.Errorf("got %d loop copies, want %d", got, limit.copies)
+				}
+			})
+		}
+	}
+}
+
 // Each local update costs one of the 16 values for doubled loops (21.9).
 func TestColumnLoopBudgetPriority(t *testing.T) {
 	const proved = `    for i in 0..ps.len {
