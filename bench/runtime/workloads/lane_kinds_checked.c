@@ -16,7 +16,7 @@
 #define FILTER_REPS ((int64_t)19)
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(4089 + 16 * MEASURED_FRAMES))
+#define COST_MAIN ((int64_t)(4041 + 16 * MEASURED_FRAMES))
 #define COST_MOVE_CLAMP8 ((int64_t)1486)
 #define COST_MIX_NOISE4 ((int64_t)988)
 #define COST_NORMALIZE8 ((int64_t)2784)
@@ -661,7 +661,7 @@ static void *bench_main(void *arg) {
         dx.p[chk_idx(i, dx.len)] = (double)((i * 19 + 5 + bias * 7) % 200 - 100) * 0.01 + 0.005;
         dy.p[chk_idx(i, dy.len)] = (double)((i * 23 + 11 + bias * 9) % 200 - 100) * 0.01 - 0.005;
         if (i >= full_blocks) {
-            zone.p[chk_idx(i, zone.len)] = (i % 2 == 0) ? (40 + (int32_t)((i + bias) % 30)) : (100 + (int32_t)((i + bias) % 3));
+            zone.p[chk_idx(i, zone.len)] = (i % 2 == 0) ? (40 + (int32_t)((i + bias) % 30)) : 100;
         } else {
             int64_t blk = i / 8;
             int64_t kind = blk % 3;

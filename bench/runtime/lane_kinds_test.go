@@ -97,7 +97,7 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 			"        chd_f64x8 ny = f64x8_div(y, len);\n        ny.e[7] = dy.p[off + 7];\n        store8_f64_chk(dy, off, ny);\n",
 		},
 		{
-			"lost_lane_filter_mixed",
+			"lost_sub_filter_mixed",
 			"i32x8_select(active, i32x8_sub_chk(v, delta_v), v)",
 			"i32x8_select(active, i32x8_sub_chk(v, i32x8_filled(0)), v)",
 		},
