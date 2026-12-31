@@ -152,6 +152,7 @@ Pass rules:
   | --- | --- | --- |
   | 1, until #1339 | 125 statements: 0.35 s, 250: 1.4 s, 500: 4.3 s | `SROAPass`, 5.9 of 6.8 s |
   | 1 with `f64x4`, until #1339 | 500: 1.2 s, 1,000: 4.3 s | not looked at |
+  | 1 with `f32x8` | 500: 0.24 s | not looked at |
   | 2 | 1,000 functions: 0.74 s, 2,000: 2.1 s, 4,000: 6.4 s | `IPSCCPPass`, 5.6 of 11.0 s |
   | 3 | 125 loops: 0.29 s, 250: 0.82 s, 500: 4.8 s | `ConstraintEliminationPass`, 3.6 of 5.3 s |
   | 4 | 125 loops: 0.26 s, 250: 0.84 s, 500: 5.2 s | `ConstraintEliminationPass`, 3.6 of 5.5 s |
@@ -159,13 +160,15 @@ Pass rules:
   The builds are processor time. The shares are elapsed time, of the largest
   size, from one run of Clang with `-ftime-report` while the other three
   files were compiled too; compare them only with each other.
-  Since #1339, `select` for lanes of `f64` works in groups of 16 bytes, and
-  shape 1 takes 0.27 s, 0.41 s, 0.90 s and about 2.3 s for 125, 250, 500 and
-  1,000 statements (median of three, the same day, while the machine did
-  other work; the last varied from 1.5 to 2.4 s). With `f64x4`, 500 take
-  0.32 s and 1,000 take 0.64 s; with `f32x8`, 0.27 s and 0.49 s. A comparison
-  of `f64` lanes still writes its result lane by lane. Writing it in pairs
-  made the C faster to compile with GCC and the program slower, so it stays.
+  Since #1339, the C for `select` on lanes of `f64` chooses two values at a
+  time, with the two 32-bit lanes of the mask made wider first. Shape 1 takes
+  0.27 s, 0.41 s, 0.90 s and about 2.3 s for 125, 250, 500 and 1,000
+  statements (median of three, the same day, while the machine did other
+  work; the last varied from 1.5 to 2.4 s). With `f64x4`, 500 take 0.32 s and
+  1,000 take 0.64 s. For comparison, `f32x8`, which did not change, takes
+  0.27 s and 0.49 s in these runs. A comparison of `f64` lanes still writes
+  its result lane by lane. Writing it in pairs made GCC compile faster, but
+  the program that GCC built ran slower, so it stays.
   With the 500 loops of shape 4 in four functions, 125 in each, which `main`
   calls in turn with the same array, the build takes 0.88 s.
 - **Many instances of generic functions.** The ceiling of 12.6 on time and
