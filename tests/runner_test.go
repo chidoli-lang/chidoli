@@ -2266,6 +2266,7 @@ func TestLanesStopMessagesForbidLaneNumber(t *testing.T) {
 		line("R0101", "overflow (per lane: 32 bits)"),
 		line("R0101", "overflow in a lane: 2147483647 + 1"),
 		line("R0101", "overflow in a lane: 1 + 2147483647"),
+		line("R0101", "overflow in a lane of 4 i32 values"),
 		line("R0103", "shift amount too large for a lane: 33 >= 32"),
 		line("R0103", "shift amount out of range (must be < 32)"),
 		line("R0201", "index out of bounds: 8 >= 4"),

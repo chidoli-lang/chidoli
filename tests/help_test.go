@@ -2506,7 +2506,7 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 // loop, in any of several wordings. A lone "for" says nothing about a loop,
 // and bare "each value" / "every number" can describe a lane operation such as
 // `v >> n` rather than a loop over single numbers.
-var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|single numbers|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|(?:each|every) (?:single )?(?:number|value|element|lane) (?:by itself|separately|individually|on its own)|for \w+ in)\b`)
+var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|single numbers|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|numbers (?:individually|separately)|individual numbers|(?:each|every) (?:single )?(?:number|value|element) (?:by itself|separately|individually|on its own)|for \w+ in)\b`)
 
 func checkHelpEachNumber(help string) error {
 	if !helpEachNumberRe.MatchString(help) {
@@ -2595,6 +2595,8 @@ func TestCheckHelpContent(t *testing.T) {
 		"traverse the lanes, dividing one number at a time; v >> n rounds down",
 		"wrapping_shl(v, n) loses bits; shift each number by itself",
 		"write for i in 0..4 { ... }",
+		"divide the numbers individually",
+		"divide individual numbers",
 	} {
 		if err := checkHelpEachNumber(good); err != nil {
 			t.Errorf("checkHelpEachNumber: %v", err)
@@ -2611,6 +2613,7 @@ func TestCheckHelpContent(t *testing.T) {
 		"wrapping_mul(a, b) multiplies each element without checking for overflow",
 		"wrapping_shl(v, n) shifts every value left and drops high bits",
 		"wrapping_mul(a, b) multiplies individual values without checking",
+		"wrapping_mul(a, b) multiplies each lane separately",
 	} {
 		checkErrSubstr(t, checkHelpEachNumber(bad), "does not advise")
 	}

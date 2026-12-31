@@ -1936,7 +1936,7 @@ func checkStopDiagnostics(stderr, baseName string, wantStops []expectedError) er
 // larger number is some other value. Other wording is open (D23), for example
 // "integer overflow", "lanes overflow" or "a 4-lane 32-bit vector".
 var (
-	laneNumberMentionRe = regexp.MustCompile(`(?i)(?:\blane[\s:=#(\[-]*(?:(?:at|with|of|in|numbered|pos(?:ition)?|slot|idx|no\.?|number|index|id)[\s:=#(\[-]*)*[0-8]\b|\b(?:\d+(?:th|st|nd|rd)|first|second|third|fourth|fifth|sixth|seventh|eighth|last|lowest|highest)\s+lane\b)`)
+	laneNumberMentionRe = regexp.MustCompile(`(?i)(?:\blane[\s:=#(\[-]*(?:(?:at|with\s+(?:index|number|id|pos(?:ition)?)|numbered|pos(?:ition)?|slot|idx|no\.?|number|index|id)[\s:=#(\[-]*)*[0-8]\b|\b(?:\d+(?:th|st|nd|rd)|first|second|third|fourth|fifth|sixth|seventh|eighth|last|lowest|highest)\s+lane\b)`)
 	laneOtherNumberRe   = regexp.MustCompile(`(?i)\b\d+(?:[\s-]*(?:bits?|bytes?|lanes?)\b|\s*(?:[-+*/%]|<<|>>|[<>=]=?)\s*-?\d+)`)
 )
 

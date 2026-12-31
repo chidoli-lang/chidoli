@@ -2680,6 +2680,8 @@ int main(void) {
     int32_t rc = ls_start(NULL, 0, 1048576);
     printf("start: %d\n", (int)rc);
 
+    /* The stops are compared in order, so no two calls share a printf. */
+    int r4, r8;
     static const float f32_4[4] = {1.25f, -2.5f, 3.75f, -4.5f};
     static const float f32_8[8] = {1.25f, -2.5f, 3.75f, -4.5f, 5.25f, -6.5f, 7.75f, -8.5f};
     static const int32_t i32_4[4] = {101, -202, 303, -404};
@@ -2689,10 +2691,18 @@ int main(void) {
     static const double f64_4[4] = {1.125, -2.25, 3.375, -4.5};
     static const double f64_8[8] = {1.125, -2.25, 3.375, -4.5, 5.625, -6.75, 7.875, -8.5};
 
-    printf("f32: %d %d\n", check_store4_f32(f32_4), check_store8_f32(f32_8));
-    printf("i32: %d %d\n", check_store4_i32(i32_4), check_store8_i32(i32_8));
-    printf("u32: %d %d\n", check_store4_u32(u32_4), check_store8_u32(u32_8));
-    printf("f64: %d %d\n", check_store4_f64(f64_4), check_store8_f64(f64_8));
+    r4 = check_store4_f32(f32_4);
+    r8 = check_store8_f32(f32_8);
+    printf("f32: %d %d\n", r4, r8);
+    r4 = check_store4_i32(i32_4);
+    r8 = check_store8_i32(i32_8);
+    printf("i32: %d %d\n", r4, r8);
+    r4 = check_store4_u32(u32_4);
+    r8 = check_store8_u32(u32_8);
+    printf("u32: %d %d\n", r4, r8);
+    r4 = check_store4_f64(f64_4);
+    r8 = check_store8_f64(f64_8);
+    printf("f64: %d %d\n", r4, r8);
     return 0;
 }
 `,
