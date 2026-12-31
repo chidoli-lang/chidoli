@@ -76,7 +76,8 @@ fn main() {
 
 Rejected (E4017): `one()` and `i32(1)` as statements in that `main`.
 
-**7.5** `if` conditions and condition-`for` conditions must have type `bool`;
+**7.5** The condition of an `if` without an `is` (37.5) and that of a
+condition-`for` must have type `bool`;
 otherwise error **E4003**, also when the condition is a literal (`if 1 {`).
 There is no truthiness. An operand of `and`, `or` or `not` that is not `bool`
 is E4002 (6.4); `assert` with a non-`bool` argument is E4001.

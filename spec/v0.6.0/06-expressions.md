@@ -63,7 +63,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (6.1) |
-| `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
+| `and` `or` `not`, `if` (not 37.5), `for` conditions, `assert` | Expect `bool` |
 
 Within a pair, the operand that is not a literal expression is typed first
 (the left one first if neither or both are literal expressions), then the other. Typing is a single pass from
@@ -424,8 +424,8 @@ fn main() {
 function has parameters (**E4007**; then no argument is checked against a
 parameter, 13.3), and each argument must have the
 parameter's type (**E4001**). An argument for a parameter without a mode is
-copied into it (9.1, 9.3); 6.20 and 26.2 cover the others. The call's type is the function's result type; a function with no
-result type can only be called as a statement (7.4).
+copied into it (9.1, 9.3); 6.20 and 26.2 cover the others. The call's type is the function's result type; without one,
+it is only a statement (7.4) or in an attempt (37.6).
 
 With `fn scale(x: f32, k: f32) -> f32`: accepted, `let y = scale(1.0, 2.0)`;
 rejected, `let y = scale(1.0)` (E4007) and `let y = scale(d, 2.0)` with
