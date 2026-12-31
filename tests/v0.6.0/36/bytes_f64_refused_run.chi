@@ -1,0 +1,97 @@
+// rule: 36.2, 33.1, 33.2, 33.3
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 248
+// 127
+// none
+// 0
+// none
+// 1
+// nan
+// 32
+// none
+// 0
+// end
+fn main() {
+    arena mem(512) {
+        var out: List[u8] = alloc_list(mut mem, 128)
+        let z = 0.0
+        let nan = z / z
+        // Either sign of a NaN is written with the same bits.
+        let signs: [4]f64 = [1.0, nan, -nan, 2.0]
+        append_bytes(mut out, load4(signs, 0))
+        for i in 8..24 {
+            print(out[i])
+        }
+
+        // One bit more in the NaN of the last lane.
+        clear(mut out)
+        let ends: [4]f64 = [1.0, 2.0, 3.0, nan]
+        append_bytes(mut out, load4(ends, 0))
+        out[24] = 1
+        var at: i64 = 0
+        let odd: Option[f64x4] = read_bytes(out, mut at)
+        match odd {
+            Some(v) {
+                print(v[3])
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+        out[24] = 0
+        at = 1
+        let short: Option[f64x4] = read_bytes(out, mut at)
+        match short {
+            Some(v) {
+                print(v[3])
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+        at = 0
+        let whole: Option[f64x4] = read_bytes(out, mut at)
+        match whole {
+            Some(v) {
+                print(v[3])
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+
+        clear(mut out)
+        let wides: [8]f64 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, nan]
+        append_bytes(mut out, load8(wides, 0))
+        out[63] = 255
+        at = 0
+        let wide: Option[f64x8] = read_bytes(out, mut at)
+        match wide {
+            Some(v) {
+                print(v[7])
+            }
+            None {
+                print("none")
+            }
+        }
+        print(at)
+    }
+}

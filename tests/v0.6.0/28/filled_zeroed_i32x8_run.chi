@@ -1,0 +1,38 @@
+// rule: 28.1, 10.1
+// expect: run
+// stdout:
+// 1
+// -42
+// -42
+// -42
+// -42
+// -42
+// -42
+// -42
+// -42
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// end
+fn make(calls: mut i64) -> i32 {
+    calls += 1
+    return -42
+}
+
+fn main() {
+    var calls: i64 = 0
+    let f: i32x8 = filled(make(mut calls))
+    let z: i32x8 = zeroed()
+    print(calls)
+    for k in 0..8 {
+        print(f[k])
+    }
+    for k in 0..8 {
+        print(z[k])
+    }
+}

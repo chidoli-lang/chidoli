@@ -1,0 +1,7 @@
+// rule: 28.5, 10.1, 11.2
+// expect: stop R0103 line 5 column 13
+fn main() {
+    let v: u32x4 = filled(10)
+    let r = wrapping_shl(v, 32)
+    print(r[0])
+}

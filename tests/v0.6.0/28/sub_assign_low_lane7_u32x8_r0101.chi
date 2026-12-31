@@ -1,0 +1,9 @@
+// rule: 28.2, 6.5, 7.3, 11.2
+// expect: stop R0101 line 7 column 7
+fn main() {
+    let a_arr: [8]u32 = [10, 10, 10, 10, 10, 10, 10, 0]
+    let b_arr: [8]u32 = [2, 2, 2, 2, 2, 2, 2, 1]
+    var v = load8(a_arr, 0)
+    v -= load8(b_arr, 0)
+    print(v[0])
+}

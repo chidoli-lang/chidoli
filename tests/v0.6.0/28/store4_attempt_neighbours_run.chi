@@ -1,0 +1,37 @@
+// rule: 28.4, 34.4, 34.5, 34.6
+// expect: run
+// caught: stop R0201 line 12 column 5
+// caught: stop R0201 line 12 column 5
+// stdout:
+// 201
+// 201
+// 7.5
+// 7.5
+// end
+fn write_at(xs: mut []f64, i: i64) -> i64 {
+    store4(mut xs, i, filled(1.5))
+    return 0
+}
+
+fn main() {
+    arena room(256) {
+        arena mem(512) {
+            var before: []f64 = alloc_filled(mut mem, 8, 7.5)
+            var xs: []f64 = alloc_filled(mut mem, 8, 2.5)
+            var after: []f64 = alloc_filled(mut mem, 8, 7.5)
+            let places: [2]i64 = [-1, 5]
+            for j in 0..2 {
+                match attempt(mut room, write_at(mut xs, places[j])) {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+            }
+            print(before[7])
+            print(after[0])
+        }
+    }
+}

@@ -1,0 +1,51 @@
+// rule: 36.1, 28.2, 28.4
+// expect: run
+// stdout:
+// 2147483647
+// 2147483647
+// 36
+// 36
+// 36
+// end
+fn single(xs: ref []i32) -> i32 {
+    var sum: i32 = 0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn in_lanes4(xs: ref []i32) -> i32 {
+    var sums: i32x4 = zeroed()
+    for b in 0..xs.len / 4 {
+        sums += load4(xs, b * 4)
+    }
+    var sum: i32 = 0
+    for k in 0..4 {
+        sum += sums[k]
+    }
+    return sum
+}
+
+fn in_lanes8(xs: ref []i32) -> i32 {
+    var sums: i32x8 = zeroed()
+    for b in 0..xs.len / 8 {
+        sums += load8(xs, b * 8)
+    }
+    var sum: i32 = 0
+    for k in 0..8 {
+        sum += sums[k]
+    }
+    return sum
+}
+
+fn main() {
+    let row1: [8]i32 = [2147483647, 1, 0, 0, -1, 0, 0, 0]
+    let row2: [8]i32 = [2147483647, -1, 0, 0, 1, 0, 0, 0]
+    let both: [8]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    print(in_lanes4(row1))
+    print(single(row2))
+    print(single(both))
+    print(in_lanes4(both))
+    print(in_lanes8(both))
+}

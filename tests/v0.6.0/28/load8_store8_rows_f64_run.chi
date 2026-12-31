@@ -1,0 +1,54 @@
+// rule: 28.4, 20.1, 25.1, 10.2
+// expect: run
+// stdout:
+// 13
+// 1
+// 15
+// 21
+// 17
+// 23
+// 19
+// 25
+// 21
+// 27
+// 23
+// 29
+// 25
+// 31
+// 27
+// 33
+// 17
+// 35
+// 13
+// 7
+// 7
+// 7
+// 7
+// 7
+// 7
+// 7
+// 7
+// end
+fn main() {
+    arena a(2048) {
+        var p: Pool[f64] = alloc_pool(mut a, 9)
+        var m: Map[i32, f64] = alloc_map(mut a, 9)
+        for i in 0..9 {
+            let h = insert(mut p, f64(2 * i + 1))
+            let o = put(mut m, i32(i), f64(2 * i + 1))
+        }
+        let pv: f64x8 = load8(p.rows, 1) + filled(10.0)
+        store8(mut p.rows, 0, pv)
+        let mv: f64x8 = load8(m.values, 0) + filled(20.0)
+        store8(mut m.values, 1, mv)
+        for i in 0..9 {
+            print(p.rows[i])
+            print(m.values[i])
+        }
+        // The type of filled comes from the slice.
+        store8(mut p.rows, 1, filled(7.0))
+        for i in 0..9 {
+            print(p.rows[i])
+        }
+    }
+}

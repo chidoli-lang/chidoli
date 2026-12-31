@@ -1,0 +1,42 @@
+// rule: 28.1, 28.2, 6.9
+// expect: run
+// stdout:
+// -75
+// -125
+// 24
+// -99
+// -123
+// -13
+// 99
+// 100
+// false
+// true
+// true
+// end
+let ca: i32x8 = filled(-100)
+let cb: i32x8 = filled(25)
+let c0: i32x8 = ca + cb
+let c1: i32x8 = ca - cb
+let c2: i32x8 = ca & cb
+let c3: i32x8 = ca | cb
+let c4: i32x8 = ca ^ cb
+let cshr: i32x8 = ca >> 3
+let cinv: i32x8 = ~ca
+let cneg: i32x8 = -ca
+let cgt: boolx8 = ca > cb
+let clt: boolx8 = ca < cb
+let cne: boolx8 = ca != cb
+
+fn main() {
+    print(c0[0])
+    print(c1[3])
+    print(c2[6])
+    print(c3[1])
+    print(c4[4])
+    print(cshr[7])
+    print(cinv[7])
+    print(cneg[7])
+    print(cgt[7])
+    print(clt[7])
+    print(cne[7])
+}

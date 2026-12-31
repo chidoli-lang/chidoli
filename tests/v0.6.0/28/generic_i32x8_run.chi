@@ -1,0 +1,44 @@
+// rule: 28.1, 24.1, 24.3, 24.4
+// expect: run
+// stdout:
+// 10
+// 1
+// 10
+// -80
+// 10
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn id[T](x: T) -> T {
+    return copy(x)
+}
+
+fn swap[T](a: mut T, b: mut T) {
+    let tmp = copy(a)
+    a = copy(b)
+    b = copy(tmp)
+}
+
+fn first[T](xs: ref []T) -> T {
+    return copy(xs[0])
+}
+
+fn main() {
+    let a_arr: [8]i32 = [10, -20, 30, -40, 50, -60, 70, -80]
+    let b_arr: [8]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    var a = load8(a_arr, 0)
+    var b = load8(b_arr, 0)
+    let c = id(a)
+    print(c[0])
+    swap(mut a, mut b)
+    print(a[0])
+    print(b[0])
+    let p = Pair{first: b, second: a}
+    print(p.first[7])
+    let arr: [1]i32x8 = [b]
+    let f = first(arr)
+    print(f[0])
+}

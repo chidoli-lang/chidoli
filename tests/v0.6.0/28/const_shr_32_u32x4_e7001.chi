@@ -1,0 +1,6 @@
+// rule: 28.2, 6.9
+// expect: compile-error E7001 line 4 column 20
+let v: u32x4 = filled(10)
+let bad: u32x4 = v >> 32
+
+fn main() {}
