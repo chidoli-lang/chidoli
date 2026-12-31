@@ -2511,6 +2511,200 @@ int main(void) {
 		"de_DE", "fr_FR", "es_ES", "it_IT", "pt_BR", "nl_NL", "pl_PL"),
 	buildLocaleLibraryCase("locale_long_decimal_point_35_8", "ps_AF", "\u066b",
 		"ps_AF", "fa_IR", "ar_SA", "ar_EG"),
+
+	// Case 8: Rules 28.4, 35.8, 36.2.
+	// A store4 or store8 that stops with R0201 writes no byte, inside or
+	// outside the slice, as seen from C; a store4 or store8 that succeeds
+	// writes exactly those lanes and nothing else.
+	buildLanesStoreStopCase(),
+}
+
+// buildLanesStoreStopCase checks rules 28.4, 35.8 and 36.2 from C: for each
+// lane element type (f32, i32, u32, f64) and width (store4, store8), stopping
+// indices and a slice shorter than the lanes return 201 and leave every byte
+// of the buffer (including guard elements before and after the slice) intact;
+// indices 0 and len - lanes return 0 and change only those lanes.
+func buildLanesStoreStopCase() libraryCallCase {
+	// Each of the 8 exported functions runs 8 stopping calls (6 bad indices on
+	// len=11 plus short slices of len=lanes-1 and len=0 at index 0).
+	storeLines := []int{5, 10, 15, 20, 25, 30, 35, 40}
+	wantStops := make([]expectedError, 0, len(storeLines)*8)
+	for _, line := range storeLines {
+		for range 8 {
+			wantStops = append(wantStops, expectedError{code: "R0201", line: line, column: 5})
+		}
+	}
+
+	return libraryCallCase{
+		name: "lanes_store_stop_no_write_28_35_8",
+		libs: []librarySource{
+			{
+				fileName:   "lanes_store.chi",
+				headerName: "lanes_store.h",
+				wantDefined: []string{
+					"ls_start",
+					"ls_store4_f32", "ls_store8_f32",
+					"ls_store4_i32", "ls_store8_i32",
+					"ls_store4_u32", "ls_store8_u32",
+					"ls_store4_f64", "ls_store8_f64",
+				},
+				chiSrc: `export "ls_start"
+
+export "ls_store4_f32" fn store4_f32(xs: mut []f32, idx: i64) {
+    let vals: [4]f32 = [1.25, -2.5, 3.75, -4.5]
+    store4(mut xs, idx, load4(vals, 0))
+}
+
+export "ls_store8_f32" fn store8_f32(xs: mut []f32, idx: i64) {
+    let vals: [8]f32 = [1.25, -2.5, 3.75, -4.5, 5.25, -6.5, 7.75, -8.5]
+    store8(mut xs, idx, load8(vals, 0))
+}
+
+export "ls_store4_i32" fn store4_i32(xs: mut []i32, idx: i64) {
+    let vals: [4]i32 = [101, -202, 303, -404]
+    store4(mut xs, idx, load4(vals, 0))
+}
+
+export "ls_store8_i32" fn store8_i32(xs: mut []i32, idx: i64) {
+    let vals: [8]i32 = [101, -202, 303, -404, 505, -606, 707, -808]
+    store8(mut xs, idx, load8(vals, 0))
+}
+
+export "ls_store4_u32" fn store4_u32(xs: mut []u32, idx: i64) {
+    let vals: [4]u32 = [1001, 2002, 3003, 4004]
+    store4(mut xs, idx, load4(vals, 0))
+}
+
+export "ls_store8_u32" fn store8_u32(xs: mut []u32, idx: i64) {
+    let vals: [8]u32 = [1001, 2002, 3003, 4004, 5005, 6006, 7007, 8008]
+    store8(mut xs, idx, load8(vals, 0))
+}
+
+export "ls_store4_f64" fn store4_f64(xs: mut []f64, idx: i64) {
+    let vals: [4]f64 = [1.125, -2.25, 3.375, -4.5]
+    store4(mut xs, idx, load4(vals, 0))
+}
+
+export "ls_store8_f64" fn store8_f64(xs: mut []f64, idx: i64) {
+    let vals: [8]f64 = [1.125, -2.25, 3.375, -4.5, 5.625, -6.75, 7.875, -8.5]
+    store8(mut xs, idx, load8(vals, 0))
+}
+`,
+				handHeader: `#ifndef CHIDOLI_HEADER_ls_start
+#define CHIDOLI_HEADER_ls_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t ls_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t ls_store4_f32(float *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store8_f32(float *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store4_i32(int32_t *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store8_i32(int32_t *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store4_u32(uint32_t *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store8_u32(uint32_t *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store4_f64(double *xs, int64_t xs_len_, int64_t idx);
+int32_t ls_store8_f64(double *xs, int64_t xs_len_, int64_t idx);
+#endif
+`,
+			},
+		},
+		cSrc: `#include "lanes_store.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define GUARD 4
+#define SLICE_LEN 11
+#define TOTAL (GUARD + SLICE_LEN + GUARD)
+
+#define DEFINE_CHECK(NAME, CTYPE, LANES, FN, INIT_EXPR) \
+static int check_##NAME(const CTYPE vals[LANES]) { \
+    CTYPE buf[TOTAL]; \
+    CTYPE want[TOTAL]; \
+    const int64_t bad_indices[6] = { \
+        -1, \
+        INT64_MIN, \
+        SLICE_LEN - (LANES) + 1, \
+        SLICE_LEN - 1, \
+        SLICE_LEN, \
+        INT64_MAX, \
+    }; \
+    int ok = 1; \
+    for (int j = 0; j < 6; j++) { \
+        for (int k = 0; k < TOTAL; k++) { \
+            buf[k] = (INIT_EXPR); \
+        } \
+        memcpy(want, buf, sizeof(buf)); \
+        int32_t rc = FN(buf + GUARD, SLICE_LEN, bad_indices[j]); \
+        if (rc != 201 || memcmp(buf, want, sizeof(buf)) != 0) { \
+            ok = 0; \
+        } \
+    } \
+    const int64_t short_lens[2] = {(LANES) - 1, 0}; \
+    for (int j = 0; j < 2; j++) { \
+        for (int k = 0; k < TOTAL; k++) { \
+            buf[k] = (INIT_EXPR); \
+        } \
+        memcpy(want, buf, sizeof(buf)); \
+        int32_t rc = FN(buf + GUARD, short_lens[j], 0); \
+        if (rc != 201 || memcmp(buf, want, sizeof(buf)) != 0) { \
+            ok = 0; \
+        } \
+    } \
+    const int64_t ok_indices[2] = {0, SLICE_LEN - (LANES)}; \
+    for (int j = 0; j < 2; j++) { \
+        for (int k = 0; k < TOTAL; k++) { \
+            buf[k] = (INIT_EXPR); \
+        } \
+        memcpy(want, buf, sizeof(buf)); \
+        for (int l = 0; l < (LANES); l++) { \
+            want[GUARD + ok_indices[j] + l] = vals[l]; \
+        } \
+        int32_t rc = FN(buf + GUARD, SLICE_LEN, ok_indices[j]); \
+        if (rc != 0 || memcmp(buf, want, sizeof(buf)) != 0) { \
+            ok = 0; \
+        } \
+    } \
+    return ok; \
+}
+
+DEFINE_CHECK(store4_f32, float, 4, ls_store4_f32, 100.0f + (float)k)
+DEFINE_CHECK(store8_f32, float, 8, ls_store8_f32, 100.0f + (float)k)
+DEFINE_CHECK(store4_i32, int32_t, 4, ls_store4_i32, (int32_t)(10000 + k))
+DEFINE_CHECK(store8_i32, int32_t, 8, ls_store8_i32, (int32_t)(10000 + k))
+DEFINE_CHECK(store4_u32, uint32_t, 4, ls_store4_u32, (uint32_t)(10000 + k))
+DEFINE_CHECK(store8_u32, uint32_t, 8, ls_store8_u32, (uint32_t)(10000 + k))
+DEFINE_CHECK(store4_f64, double, 4, ls_store4_f64, 100.0 + (double)k)
+DEFINE_CHECK(store8_f64, double, 8, ls_store8_f64, 100.0 + (double)k)
+
+int main(void) {
+    int32_t rc = ls_start(NULL, 0, 1048576);
+    printf("start: %d\n", (int)rc);
+
+    static const float f32_4[4] = {1.25f, -2.5f, 3.75f, -4.5f};
+    static const float f32_8[8] = {1.25f, -2.5f, 3.75f, -4.5f, 5.25f, -6.5f, 7.75f, -8.5f};
+    static const int32_t i32_4[4] = {101, -202, 303, -404};
+    static const int32_t i32_8[8] = {101, -202, 303, -404, 505, -606, 707, -808};
+    static const uint32_t u32_4[4] = {1001u, 2002u, 3003u, 4004u};
+    static const uint32_t u32_8[8] = {1001u, 2002u, 3003u, 4004u, 5005u, 6006u, 7007u, 8008u};
+    static const double f64_4[4] = {1.125, -2.25, 3.375, -4.5};
+    static const double f64_8[8] = {1.125, -2.25, 3.375, -4.5, 5.625, -6.75, 7.875, -8.5};
+
+    printf("f32: %d %d\n", check_store4_f32(f32_4), check_store8_f32(f32_8));
+    printf("i32: %d %d\n", check_store4_i32(i32_4), check_store8_i32(i32_8));
+    printf("u32: %d %d\n", check_store4_u32(u32_4), check_store8_u32(u32_8));
+    printf("f64: %d %d\n", check_store4_f64(f64_4), check_store8_f64(f64_8));
+    return 0;
+}
+`,
+		wantStdout: "" +
+			"start: 0\n" +
+			"f32: 1 1\n" +
+			"i32: 1 1\n" +
+			"u32: 1 1\n" +
+			"f64: 1 1\n",
+		wantStops: wantStops,
+		wantExit:  0,
+	}
 }
 
 // buildLocaleLibraryCase returns a case that prints floats from a library

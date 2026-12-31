@@ -2098,6 +2098,12 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"extern_mut_bool_e4020", "27/extern_mut_bool_e4020.chi", 0},
 		{"extern_mut_slice_bool_e4020", "27/extern_mut_slice_bool_e4020.chi", 0},
 		{"extern_ref_list_e4020", "27/extern_ref_list_e4020.chi", 0},
+		// 28.7
+		{"lanes_scalar_op_e4001", "28/mul_scalar_right_e4001.chi", 0},
+		{"int_lanes_mul_e4002", "28/mul_i32x4_e4002.chi", 0},
+		{"int_lanes_shr_lanes_amount_e4015", "28/shr_lanes_i32x8_e4015.chi", 0},
+		{"mask_if_cond_e4003", "28/mask_if_cond_e4003.chi", 0},
+		{"lane_assign_e5008", "28/lane_assign_e5008.chi", 0},
 		// 35.11 and 27.7 for exports
 		{"export_missing_start_line_e3013", "35/missing_start_line_e3013.chi", 0},
 		{"export_arena_non_opener_e4020", "35/type_param_mut_arena_non_opener_e4020.chi", 0},
@@ -2169,6 +2175,25 @@ func TestHelpDueMissingFails(t *testing.T) {
 		stderr := buildStderr(base, hdr, 1) // omit help on line 10 (distinct Box)
 		if err := checkCompileErrorDiagnosticsForPath(stderr, base, p, hdr); err != nil {
 			t.Fatalf("omitting help on non-due diagnostic failed: %v", err)
+		}
+	})
+
+	// Verify a lanes program in helpNotDueEntries passes when compared with no help line.
+	t.Run("lanes_non_due_allows_no_help", func(t *testing.T) {
+		t.Parallel()
+		p := cur + "/28/add_diff_widths_e4001.chi"
+		raw, err := os.ReadFile(filepath.FromSlash(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("%s:%d: %s", p, issues[0].line, issues[0].msg)
+		}
+		base := filepath.Base(p)
+		stderr := buildStderr(base, hdr, 0)
+		if err := checkCompileErrorDiagnosticsForPath(stderr, base, p, hdr); err != nil {
+			t.Fatalf("omitting help on non-due lanes diagnostic failed: %v", err)
 		}
 	})
 }
@@ -2478,8 +2503,10 @@ func checkHelpContent(help string, contains, absent, ordered []string) error {
 }
 
 // helpEachNumberRe matches the advice of 28.7 to work on single numbers in a
-// loop, in any of several wordings. A lone "for" says nothing about a loop.
-var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|(?:each|every) (?:single )?(?:number|value|element)|single numbers|individual(?:ly)?|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|for \w+ in)\b`)
+// loop, in any of several wordings. A lone "for" says nothing about a loop,
+// and bare "each value" / "every number" can describe a lane operation such as
+// `v >> n` rather than a loop over single numbers.
+var helpEachNumberRe = regexp.MustCompile(`(?i)\b(?:loop(?:s|ing)?|single numbers|iterat(?:e|es|ing)|travers(?:e|es|ing)|(?:one|lane|number) (?:by (?:one|lane|number)|at a time)|(?:each|every) (?:single )?(?:number|value|element|lane) (?:by itself|separately|individually|on its own)|for \w+ in)\b`)
 
 func checkHelpEachNumber(help string) error {
 	if !helpEachNumberRe.MatchString(help) {
@@ -2579,6 +2606,11 @@ func TestCheckHelpContent(t *testing.T) {
 		"Integer lanes have no division. `v >> n` divides by 2 to the power `n`, but rounds down: -7 gives -4 for `n` = 1.",
 		"use wrapping_shl(v, n) for integer lanes",
 		"Integer lanes have no division. v >> n divides every lane by a power of two and rounds down.",
+		"v >> n divides each value by a power of two",
+		"v >> n divides every number by 2 to the power n and rounds down",
+		"wrapping_mul(a, b) multiplies each element without checking for overflow",
+		"wrapping_shl(v, n) shifts every value left and drops high bits",
+		"wrapping_mul(a, b) multiplies individual values without checking",
 	} {
 		checkErrSubstr(t, checkHelpEachNumber(bad), "does not advise")
 	}

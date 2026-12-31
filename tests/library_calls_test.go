@@ -2892,7 +2892,7 @@ var stopAnchorPrefixes = map[string][]string{
 	"R0102": {"/"},
 	"R0103": {"<<"},
 	"R0104": {"u8"},
-	"R0201": {"["},
+	"R0201": {"[", "load4", "load8", "store4", "store8"},
 	"R0301": {"assert"},
 	"R0401": {"down", "recurse", "do_deep"},
 	"R0501": {"arena", "alloc_pool"},
