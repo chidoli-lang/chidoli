@@ -23,6 +23,9 @@ Chidoli v0.5.0. Targets:
   `checks_test.go`, `paths_test.go`, `picture_test.go`, `lane_kinds_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   linked C (`sprites_draw.c`), library hosts (`calls_host.c`, `calls_rare_host.c`), and `common.h`.
+- `bench/parallel`: C11/pthreads parallel flock trial (`src/flock.c`) and Go runner
+  repeating the table in point 13 of `docs/design/parallel-performance.md`, with
+  bit-for-bit verification and JSON frame-time export.
 
 Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
