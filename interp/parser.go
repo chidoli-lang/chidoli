@@ -455,13 +455,11 @@ func (p *parser) parseStmt() Stmt {
 	case TokDrop:
 		kw := p.next()
 		expr := p.parseExpr()
-		switch x := expr.(type) {
-		case *CallExpr:
-			return &DropStmt{Pos: kw.Pos, Expr: x}
-		case *QuestionExpr:
-			if _, ok := x.Operand.(*CallExpr); ok {
-				return &DropStmt{Pos: kw.Pos, Expr: x}
-			}
+		if isCallExpr(expr) {
+			return &DropStmt{Pos: kw.Pos, Expr: expr}
+		}
+		if q, ok := expr.(*QuestionExpr); ok && isCallExpr(q.Operand) {
+			return &DropStmt{Pos: kw.Pos, Expr: q}
 		}
 		failf("E2011: drop requires a call at %d:%d", kw.Pos.Line, kw.Pos.Col)
 		return nil
@@ -485,10 +483,8 @@ func (p *parser) parseStmt() Stmt {
 		if call, ok := lhs.(*CallExpr); ok {
 			return &CallStmt{Call: call}
 		}
-		if q, ok := lhs.(*QuestionExpr); ok {
-			if _, ok := q.Operand.(*CallExpr); ok {
-				return &QuestionStmt{Expr: q}
-			}
+		if q, ok := lhs.(*QuestionExpr); ok && isCallExpr(q.Operand) {
+			return &QuestionStmt{Expr: q}
 		}
 		tok := p.peek()
 		failf("syntax error at %d:%d: invalid statement", tok.Pos.Line, tok.Pos.Col)
@@ -799,6 +795,19 @@ func isUpper(s string) bool {
 	return len(s) > 0 && s[0] >= 'A' && s[0] <= 'Z'
 }
 
+// isCallExpr reports whether e is a call in the grammar (3.6, 5.14): a
+// *CallExpr or a parenthesized Some(...), Ok(...) or Err(...) constructor.
+func isCallExpr(e Expr) bool {
+	switch x := e.(type) {
+	case *CallExpr:
+		return true
+	case *CaseValueExpr:
+		return x.Union == "" && x.HasParens && (x.Case == "Some" || x.Case == "Ok" || x.Case == "Err")
+	default:
+		return false
+	}
+}
+
 func (p *parser) parsePrimary() Expr {
 	tok := p.peek()
 	switch tok.Kind {
@@ -853,6 +862,7 @@ func (p *parser) parsePrimary() Expr {
 				cv := &CaseValueExpr{Module: mod, Union: nameTok.Text, Case: c.Text, Pos: nameTok.Pos}
 				if p.peek().Kind == TokLParen {
 					p.next()
+					cv.HasParens = true
 					cv.Args, _, _ = p.parseArgs()
 				}
 				return cv
@@ -874,6 +884,7 @@ func (p *parser) parsePrimary() Expr {
 			cv := &CaseValueExpr{Union: tok.Text, Case: c.Text, Pos: tok.Pos}
 			if p.peek().Kind == TokLParen {
 				p.next()
+				cv.HasParens = true
 				cv.Args, _, _ = p.parseArgs()
 			}
 			return cv
@@ -890,7 +901,7 @@ func (p *parser) parsePrimary() Expr {
 			args, argMut, argMutPos := p.parseArgs()
 			switch tok.Text {
 			case "Some", "Ok", "Err":
-				return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos, Args: args}
+				return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos, Args: args, HasParens: true}
 			}
 			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args, ArgMut: argMut, ArgMutPos: argMutPos}
 		}

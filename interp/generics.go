@@ -1294,7 +1294,7 @@ func cloneExpr(e Expr) Expr {
 				args[i] = cloneExpr(a)
 			}
 		}
-		return &CaseValueExpr{Module: x.Module, Union: x.Union, Case: x.Case, Pos: x.Pos, Args: args}
+		return &CaseValueExpr{Module: x.Module, Union: x.Union, Case: x.Case, Pos: x.Pos, Args: args, HasParens: x.HasParens}
 	case *QuestionExpr:
 		return &QuestionExpr{Operand: cloneExpr(x.Operand), Pos: x.Pos}
 	case *MoveExpr:

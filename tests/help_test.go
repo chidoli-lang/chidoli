@@ -568,6 +568,7 @@ var helpDueEntries = map[string]bool{
 	"v0.6.0/37/drop_defer_e2001.chi":                   true,
 	"v0.6.0/37/drop_void_builtin_e4017.chi":            true,
 	"v0.6.0/37/drop_void_fn_e4017.chi":                 true,
+	"v0.6.0/37/help_question_void_non_call_e4017.chi":  true,
 	"v0.6.0/37/question_stmt_call_without_q_e4017.chi": true,
 	"v0.6.0/37/question_stmt_leaves_generic_e4017.chi": true,
 	"v0.6.0/37/question_stmt_leaves_kept_e4017.chi":    true,
@@ -2506,36 +2507,42 @@ var helpContentCases = []helpContentCase{
 	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer", "C"}, nil, nil, nil},
 
 	// Rule 37.8 (v0.6.0)
-	{"37.8", "call_stmt_result_one_e4017", "E4017", "v0.6.0/37/question_stmt_call_without_q_e4017.chi", "", []string{"?", "match"}, nil, nil, nil},
-	{"37.8", "call_stmt_result_two_nonkept_e4017", "E4017", "v0.6.0/37/call_stmt_result_nonkept_e4017.chi", "", []string{"drop", "?", "match"}, nil, nil, nil},
-	{"37.8", "call_stmt_attempt_e4017", "E4017", "v0.6.0/37/attempt_void_stmt_e4017.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "call_stmt_resource_e4017", "E4017", "v0.6.0/37/call_stmt_resource_e4017.chi", "", []string{"let"}, nil, nil, nil},
-	{"37.8", "call_stmt_generic_t_e4017", "E4017", "v0.6.0/37/call_stmt_generic_t_e4017.chi", "", []string{"let", "drop"}, nil, nil, nil},
-	{"37.8", "defer_value_call_e4017", "E4017", "v0.6.0/07/defer_value_function_e4017.chi", "", []string{"defer"}, nil, nil, nil},
-	{"37.8", "call_stmt_other_e4017", "E4017", "v0.6.0/07/call_stmt_discard_user_fn.chi", "", []string{"drop", "let"}, nil, nil, nil},
-	{"37.8", "question_stmt_generic_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_generic_e4017.chi", "", []string{"let", "drop"}, nil, nil, nil},
-	{"37.8", "question_stmt_nonkept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_value_e4017.chi", "", []string{"drop", "let"}, nil, nil, nil},
-	{"37.8", "question_stmt_kept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_kept_e4017.chi", "", []string{"let", "match"}, nil, nil, nil},
-	{"37.8", "drop_void_fn_e4017", "E4017", "v0.6.0/37/drop_void_fn_e4017.chi", "", []string{"drop"}, nil, nil, nil},
-	{"37.8", "drop_void_question_e4017", "E4017", "v0.6.0/37/question_void_in_drop_e4017.chi", "", []string{"drop"}, nil, nil, nil},
-	{"37.8", "question_void_value_e4017", "E4017", "v0.6.0/37/question_void_in_let_e4017.chi", "", []string{"?"}, nil, nil, nil},
-	{"37.8", "defer_drop_e2001", "E2001", "v0.6.0/37/drop_defer_e2001.chi", "", []string{"defer"}, nil, nil, nil},
-	{"37.8", "drop_non_call_e2011", "E2011", "v0.6.0/37/drop_ident_e2011.chi", "", []string{"drop"}, nil, nil, nil},
-	{"37.8", "is_else_e2012", "E2012", "v0.6.0/37/is_else_same_line_e2012.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "is_in_for_e2012", "E2012", "v0.6.0/37/is_in_for_e2012.chi", "", []string{"for", "match", "break"}, nil, nil, nil},
-	{"37.8", "is_with_and_e2012", "E2012", "v0.6.0/37/is_after_and_e2012.chi", "", []string{"if"}, nil, nil, nil},
-	{"37.8", "is_other_e2012", "E2012", "v0.6.0/37/is_in_let_e2012.chi", "", []string{"is", "if"}, nil, nil, nil},
-	{"37.8", "drop_result_e4039", "E4039", "v0.6.0/37/drop_result_one_e4039.chi", "", []string{"?", "match"}, nil, nil, nil},
-	{"37.8", "drop_other_kept_e4039", "E4039", "v0.6.0/37/drop_option_result_e4039.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "is_none_kept_e4039", "E4039", "v0.6.0/37/is_none_option_result_e4039.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "generic_origin_e4039", "E4039", "v0.6.0/37/drop_generic_result_e4039.chi", "", []string{"waste"}, nil, nil, nil},
-	{"37.8", "generic_origin_other_mod_e4039", "E4039", "v0.6.0/37/drop_generic_other_module_e4039/main.chi", "", []string{"util", "waste"}, nil, nil, nil},
-	{"37.8", "is_on_result_e4040", "E4040", "v0.6.0/37/is_result_e4040.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "is_on_union_e4040", "E4040", "v0.6.0/37/is_union_e4040.chi", "", []string{"match"}, nil, nil, nil},
-	{"37.8", "is_on_other_e4040", "E4040", "v0.6.0/37/is_bool_e4040.chi", "", []string{"Option", "is"}, nil, nil, nil},
+	{"37.8", "call_stmt_result_one_e4017", "E4017", "v0.6.0/37/question_stmt_call_without_q_e4017.chi", "", []string{"?", "match"}, []string{"drop", "let"}, nil, nil},
+	{"37.8", "call_stmt_result_two_nonkept_e4017", "E4017", "v0.6.0/37/call_stmt_result_nonkept_e4017.chi", "", []string{"drop", "?", "match"}, []string{"let"}, nil, nil},
+	{"37.8", "call_stmt_attempt_e4017", "E4017", "v0.6.0/37/attempt_void_stmt_e4017.chi", "", []string{"match"}, []string{"?", "drop", "let", "value"}, nil, nil},
+	{"37.8", "call_stmt_resource_e4017", "E4017", "v0.6.0/37/call_stmt_resource_e4017.chi", "", []string{"let", "end"}, []string{"drop", "match", "?", "type"}, nil, nil},
+	{"37.8", "call_stmt_generic_t_e4017", "E4017", "v0.6.0/37/call_stmt_generic_t_e4017.chi", "", []string{"let", "drop", "Result"}, []string{"?", "match"}, nil, nil},
+	{"37.8", "defer_value_call_e4017", "E4017", "v0.6.0/07/defer_value_function_e4017.chi", "", []string{"function", "defer"}, []string{"drop", "let", "match", "?"}, nil, nil},
+	{"37.8", "call_stmt_builtin_expected_e4017", "E4017", "v0.6.0/07/call_stmt_discard_builtin_zeroed.chi", "", []string{"let", "type"}, []string{"drop", "match", "?", "end"}, nil, nil},
+	{"37.8", "call_stmt_other_e4017", "E4017", "v0.6.0/07/call_stmt_discard_user_fn.chi", "", []string{"drop", "let"}, []string{"?", "match", "Result"}, nil, nil},
+	{"37.8", "question_stmt_generic_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_generic_e4017.chi", "", []string{"let", "drop", "?", "Result"}, []string{"match"}, nil, nil},
+	{"37.8", "question_stmt_nonkept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_value_e4017.chi", "", []string{"drop", "?", "let"}, []string{"Result", "match"}, nil, nil},
+	{"37.8", "question_stmt_kept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_kept_e4017.chi", "", []string{"let", "match"}, []string{"drop", "?"}, nil, nil},
+	{"37.8", "drop_void_fn_e4017", "E4017", "v0.6.0/37/drop_void_fn_e4017.chi", "", []string{"drop"}, []string{"let", "match", "?"}, nil, nil},
+	{"37.8", "drop_void_question_e4017", "E4017", "v0.6.0/37/question_void_in_drop_e4017.chi", "", []string{"drop"}, []string{"let", "match", "?"}, nil, nil},
+	{"37.8", "question_void_value_e4017", "E4017", "v0.6.0/37/question_void_in_let_e4017.chi", "", []string{"?"}, []string{"drop", "match", "let"}, nil, nil},
+	{"37.8", "question_void_non_call_e4017", "E4017", "v0.6.0/37/help_question_void_non_call_e4017.chi", "", []string{"match", "value"}, []string{"?", "drop", "let"}, nil, nil},
+	{"37.8", "defer_drop_e2001", "E2001", "v0.6.0/37/drop_defer_e2001.chi", "", []string{"function", "defer"}, []string{"drop"}, nil, nil},
+	{"37.8", "drop_non_call_e2011", "E2011", "v0.6.0/37/drop_ident_e2011.chi", "", []string{"drop", "?"}, nil, nil, nil},
+	{"37.8", "is_else_e2012", "E2012", "v0.6.0/37/is_else_same_line_e2012.chi", "", []string{"match"}, []string{"for {", "if", "break"}, nil, nil},
+	{"37.8", "is_in_for_e2012", "E2012", "v0.6.0/37/is_in_for_e2012.chi", "", []string{"for {", "match", "break"}, []string{"if"}, nil, nil},
+	{"37.8", "is_with_and_e2012", "E2012", "v0.6.0/37/is_after_and_e2012.chi", "", []string{"if", "condition"}, []string{"match", "break", "only"}, nil, nil},
+	{"37.8", "is_other_e2012", "E2012", "v0.6.0/37/is_in_let_e2012.chi", "", []string{"is", "if", "only"}, []string{"match", "break", "condition"}, nil, nil},
+	{"37.8", "drop_result_one_e4039", "E4039", "v0.6.0/37/drop_result_one_e4039.chi", "", []string{"?", "drop", "match"}, []string{"let"}, nil, nil},
+	{"37.8", "drop_resource_e4039", "E4039", "v0.6.0/37/drop_resource_e4039.chi", "", []string{"let", "end"}, []string{"?", "match", "drop"}, nil, nil},
+	{"37.8", "drop_result_two_e4039", "E4039", "v0.6.0/37/drop_result_two_e4039.chi", "", []string{"?", "match"}, []string{"drop", "let"}, nil, nil},
+	{"37.8", "drop_other_kept_e4039", "E4039", "v0.6.0/37/drop_option_result_e4039.chi", "", []string{"match", "resource"}, []string{"?", "let", "drop", "arm"}, nil, nil},
+	{"37.8", "is_none_kept_e4039", "E4039", "v0.6.0/37/is_none_option_result_e4039.chi", "", []string{"match", "arm"}, []string{"?", "let", "drop", "resource", "end"}, nil, nil},
+	{"37.8", "generic_origin_e4039", "E4039", "v0.6.0/37/drop_generic_result_e4039.chi", "", []string{"waste", "8"}, []string{"?", "match", "let"}, nil, nil},
+	{"37.8", "generic_origin_other_mod_e4039", "E4039", "v0.6.0/37/drop_generic_other_module_e4039/main.chi", "", []string{"util", "waste", "6"}, []string{"?", "match", "let"}, nil, nil},
+	{"37.8", "generic_origin_two_levels_e4039", "E4039", "v0.6.0/37/drop_generic_two_levels_e4039.chi", "", []string{"waste", "8"}, []string{"?", "match", "let"}, nil, nil},
+	{"37.8", "is_on_result_e4040", "E4040", "v0.6.0/37/is_result_e4040.chi", "", []string{"match"}, []string{"Option", "is"}, nil, nil},
+	{"37.8", "is_on_union_e4040", "E4040", "v0.6.0/37/is_union_e4040.chi", "", []string{"match"}, []string{"Option", "is"}, nil, nil},
+	{"37.8", "is_on_other_e4040", "E4040", "v0.6.0/37/is_bool_e4040.chi", "", []string{"Option", "is"}, []string{"match"}, nil, nil},
 	{"37.8", "ok_missing_payload_e4007", "E4007", "v0.6.0/37/result_ok_missing_arg_e4007.chi", "", []string{"Ok("}, nil, nil, nil},
-	{"37.8", "ok_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_ok_with_arg_e4007.chi", "", []string{"Ok"}, nil, nil, nil},
-	{"37.8", "ok_pattern_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_match_ok_payload_e4007.chi", "", []string{"Ok"}, nil, nil, nil},
+	{"37.8", "ok_pattern_missing_payload_e4007", "E4007", "v0.6.0/07/match_result_ok_payload_missing_e4007.chi", "", []string{"Ok("}, nil, nil, nil},
+	{"37.8", "ok_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_ok_with_arg_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
+	{"37.8", "ok_pattern_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_match_ok_payload_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
@@ -2780,6 +2787,90 @@ func TestCheckHelpContent(t *testing.T) {
 	for _, tc := range helpContentCases {
 		if len(tc.contains) == 0 && len(tc.absent) == 0 && len(tc.ordered) == 0 && tc.check == nil {
 			t.Errorf("helpContentCases row %s/%s has no expectation", tc.rule, tc.trigger)
+		}
+	}
+}
+
+// TestHelp37_8PairwiseDistinct checks that every 37.8 row's specification help
+// text satisfies its own helpContentCases entry and fails every other 37.8 row
+// with the same error code.
+func TestHelp37_8PairwiseDistinct(t *testing.T) {
+	t.Parallel()
+	type rowSpec struct {
+		triggers []string
+		help     string
+	}
+	rows := []rowSpec{
+		{[]string{"call_stmt_result_one_e4017"}, "It can fail. Write `f(x)?` to pass the error on, or `match f(x) {`."},
+		{[]string{"call_stmt_result_two_nonkept_e4017"}, "It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`."},
+		{[]string{"call_stmt_attempt_e4017"}, "Write `match f(x) {`, so that nothing is lost."},
+		{[]string{"call_stmt_resource_e4017"}, "Give it a name with `let`, and end it."},
+		{[]string{"call_stmt_generic_t_e4017"}, "Give it a name with `let`. If no `Result` is lost by it, `drop f(x)` drops it."},
+		{[]string{"defer_value_call_e4017"}, "Write a function without a result that makes the call, and put `defer` before a call of that one."},
+		{[]string{"call_stmt_builtin_expected_e4017"}, "Give the value a name and a type: `let x: T = zeroed()`."},
+		{[]string{"call_stmt_other_e4017"}, "Write `drop f(x)` if the value is not needed, or give it a name with `let`."},
+		{[]string{"question_stmt_generic_e4017"}, "Give the value a name with `let`. If no `Result` is lost by it, `drop f(x)?` drops it."},
+		{[]string{"question_stmt_nonkept_e4017"}, "Write `drop f(x)?` if the value is not needed, or give it a name with `let`."},
+		{[]string{"question_stmt_kept_e4017"}, "Give the value a name with `let`. Then look at it with `match`, or, for a resource, end it."},
+		{[]string{"drop_void_fn_e4017", "drop_void_question_e4017"}, "There is nothing to drop. Leave out `drop`."},
+		{[]string{"question_void_value_e4017"}, "On success there is no value here. Write `f(x)?` as a statement of its own."},
+		{[]string{"question_void_non_call_e4017"}, "On success there is no value here. Write `match`, with an arm for each case."},
+		{[]string{"defer_drop_e2001"}, "Write a function without a result that makes the call, and put `defer` before a call of that one."},
+		{[]string{"drop_non_call_e2011"}, "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`."},
+		{[]string{"is_else_e2012"}, "Write `match`, with one arm for each case."},
+		{[]string{"is_in_for_e2012"}, "Write `for {` with a `match` in it, and `break` in one arm."},
+		{[]string{"is_with_and_e2012"}, "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."},
+		{[]string{"is_other_e2012"}, "`is` stands only in an `if`: `if e is Some(x) {`."},
+		{[]string{"drop_result_one_e4039"}, "An error would be lost. If the function can pass it on (37.4), write `f(x)?` without `drop`. Otherwise write `match`."},
+		{[]string{"drop_resource_e4039"}, "Give it a name with `let`, and end it."},
+		{[]string{"drop_result_two_e4039"}, "An error would be lost. If the function can pass it on (37.4), write `?` after the call. Otherwise write `match`."},
+		{[]string{"drop_other_kept_e4039"}, "It would be lost. Write `match`, and end the resource or look at the result."},
+		{[]string{"is_none_kept_e4039"}, "In the other case the value would be lost. Write `match`, with an arm for each case."},
+		{[]string{"generic_origin_e4039", "generic_origin_two_levels_e4039"}, "With these type arguments, a `Result` is lost in `waste` at line 8."},
+		{[]string{"generic_origin_other_mod_e4039"}, "With these type arguments, a `Result` is lost in `util.waste` at line 6."},
+		{[]string{"is_on_result_e4040", "is_on_union_e4040"}, "Write `match`, with an arm for each case."},
+		{[]string{"is_on_other_e4040"}, "Only an `Option` can be asked with `is`."},
+		{[]string{"ok_missing_payload_e4007", "ok_pattern_missing_payload_e4007"}, "This `Result` has a value on success. Write `Ok(x)`."},
+		{[]string{"ok_unexpected_payload_e4007", "ok_pattern_unexpected_payload_e4007"}, "This `Result` has no value on success. Write `Ok`."},
+	}
+	byTrigger := make(map[string]helpContentCase)
+	for _, tc := range helpContentCases {
+		if tc.rule == "37.8" {
+			byTrigger[tc.trigger] = tc
+		}
+	}
+	seen := make(map[string]bool)
+	for i, r := range rows {
+		for _, trig := range r.triggers {
+			tc, ok := byTrigger[trig]
+			if !ok {
+				t.Fatalf("missing 37.8 helpContentCases entry %q", trig)
+			}
+			seen[trig] = true
+			if err := checkHelpContent(r.help, tc.contains, tc.absent, tc.ordered); err != nil {
+				t.Errorf("row %q fails its own spec text: %v", trig, err)
+			}
+			for j, other := range rows {
+				if i == j {
+					continue
+				}
+				// generic_origin_e4039 and generic_origin_other_mod_e4039 share one row of 37.8.
+				if strings.HasPrefix(trig, "generic_origin_") && strings.HasPrefix(other.triggers[0], "generic_origin_") {
+					continue
+				}
+				otherTC := byTrigger[other.triggers[0]]
+				if otherTC.code != tc.code {
+					continue
+				}
+				if err := checkHelpContent(other.help, tc.contains, tc.absent, tc.ordered); err == nil {
+					t.Errorf("row %q (%s) accepts spec text of %q: %q", trig, tc.code, other.triggers[0], other.help)
+				}
+			}
+		}
+	}
+	for trig := range byTrigger {
+		if !seen[trig] {
+			t.Errorf("37.8 helpContentCases entry %q not checked by TestHelp37_8PairwiseDistinct", trig)
 		}
 	}
 }

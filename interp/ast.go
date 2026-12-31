@@ -233,7 +233,7 @@ type CallStmt struct{ Call *CallExpr }
 // DropStmt is `drop call [?] ` (37.2).
 type DropStmt struct {
 	Pos  Pos
-	Expr Expr // *CallExpr or *QuestionExpr whose Operand is *CallExpr
+	Expr Expr // call or call? (where call is *CallExpr or built-in Some/Ok/Err with parentheses)
 }
 
 // QuestionStmt is `call?` as a statement when `?` leaves no value (37.4).
@@ -519,13 +519,14 @@ type ArrayLitExpr struct {
 // `Shape.Nothing`, or, with Union empty, `Some(x)`, `None`, `Ok(x)` and
 // `Err(x)` (5.14).
 type CaseValueExpr struct {
-	Module  string
-	Union   string
-	Case    string
-	Pos     Pos
-	Args    []Expr
-	Typ     *Type
-	CaseIdx int
+	Module    string
+	Union     string
+	Case      string
+	Pos       Pos
+	Args      []Expr
+	HasParens bool
+	Typ       *Type
+	CaseIdx   int
 }
 
 // QuestionExpr is `e?` (7.11).

@@ -26,6 +26,10 @@ var cloneCheckerFields = map[string]string{
 	"MatchArm.Slot":         "payload binding slot assigned by checker (clone resets to -1)",
 	"MatchArm.IsBytes":      "payload byte-storage flag set by checker",
 	"MatchArm.PayloadType":  "resolved payload type filled by checker",
+	"IfIsStmt.CaseIdx":      "resolved Option case index filled by checker",
+	"IfIsStmt.Slot":         "payload binding slot assigned by checker (clone resets to -1)",
+	"IfIsStmt.IsBytes":      "payload byte-storage flag set by checker",
+	"IfIsStmt.PayloadType":  "resolved payload type filled by checker",
 
 	// Expr
 	"IntLitExpr.Typ":        "resolved type filled by checker",
@@ -211,7 +215,7 @@ func assertClonedStruct(t *testing.T, path string, orig, cloned reflect.Value) {
 				if orig.Field(i).IsZero() {
 					t.Fatalf("%s: original checker field was not set to a non-zero value", fpath)
 				}
-				if key == "MatchArm.Slot" {
+				if key == "MatchArm.Slot" || key == "IfIsStmt.Slot" {
 					if cloned.Field(i).Int() != -1 {
 						t.Fatalf("%s: got %d, want -1", fpath, cloned.Field(i).Int())
 					}
@@ -269,6 +273,9 @@ func TestCloneASTReflection(t *testing.T) {
 		&LetDecl{},
 		&AssignStmt{},
 		&CallStmt{},
+		&DropStmt{},
+		&QuestionStmt{},
+		&IfIsStmt{},
 		&IfStmt{},
 		&ForRangeStmt{},
 		&ForCondStmt{},
