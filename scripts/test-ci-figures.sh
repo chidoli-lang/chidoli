@@ -13,18 +13,23 @@ cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || exit 1
-path="$3" file=""
+path="" file="" filter=""
+for arg; do
+  [ "$filter" != next ] || { filter="$arg"; continue; }
+  case "$arg" in repos/*) path="$arg" ;; --jq) filter=next ;; esac
+done
 [ "$2" != --allow-escape-sequences ] || [[ "$path" == */logs ]] || exit 1
 case "$path" in
   "repos/o/r/actions/workflows/ci.yml/runs?created=$WANT&per_page=100") file=ci ;;
   "repos/o/r/actions/workflows/nightly.yml/runs?created=$WANT&per_page=100") file=nightly ;;
   "repos/o/r/actions/workflows/nightly.yml/runs?created=${WANT#*..}..2026-01-03T00:00:00Z&per_page=100") file=nightly-later ;;
   repos/o/r/actions/runs/1*/jobs\?filter=latest\&per_page=100 | repos/o/r/actions/runs/2*/jobs\?filter=all\&per_page=100) file=${path#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
+  repos/o/r/actions/runs/*/attempts/1) file=${path#repos/o/r/actions/runs/}; file=first-${file%%/*} ;;
   repos/o/r/actions/jobs/*/logs) file=${path#repos/o/r/actions/jobs/}; file=log-${file%%/*} ;;
   "repos/o/r/commits?sha=main&since=${WANT%..*}&until=${WANT#*..}&per_page=100") file=commits ;;
 esac
 [ -n "$file" ] && [ -f "$STUB_DIR/$file" ] || { echo "HTTP 500: $*" >&2; exit 1; }
-if [ "${4:-}" = --jq ]; then jq -c "$5" < "$STUB_DIR/$file"; else cat "$STUB_DIR/$file"; fi
+if [ -n "$filter" ]; then jq -c "$filter" < "$STUB_DIR/$file"; else cat "$STUB_DIR/$file"; fi
 STUB
 chmod +x "$tmp/bin/gh"
 from=2026-01-01T00:00:00Z to=2026-01-02T00:00:00Z
@@ -69,9 +74,9 @@ ci 18 100 210; ci 19 200 330
 # f (passed; it started after the period). a and b merged 10 s before their
 # runs came. Run 22 comes twice, as on the border of two days, and its second
 # attempt ran one job again; GitHub lists job 205 for both. Run 26 is of a commit before the period.
-echo "[$(for m in a:90 b:190 c:3789 d:3790 e:9000 f:86390; do printf '{"sha":"%s","commit":{"committer":{"date":"%s"}}},' "${m%:*}" "$(at "${m#*:}")"; done | sed 's/,$//')]" > "$tmp/commits"
+echo "[$(for m in a:90 b:190 c:3789 d:3790 e:9000 f:86390 g:19990; do printf '{"sha":"%s","commit":{"committer":{"date":"%s"}}},' "${m%:*}" "$(at "${m#*:}")"; done | sed 's/,$//')]" > "$tmp/commits"
 list workflow_runs nightly "$(run 21 push completed success a 100)" "$(run 22 push completed failure b 200 2)" \
-  "$(run 26 push completed success before 5)" "$(run 23 push completed cancelled c 3799)" "$(run 24 push pending "" d 3800)" "$(run 25 schedule completed success e 9000)"
+  "$(run 26 push completed success before 5)" "$(run 28 push completed success g 20000 2)" "$(run 23 push completed cancelled c 3799)" "$(run 24 push pending "" d 3800)" "$(run 25 schedule completed success e 9000)"
 list workflow_runs nightly-later "$(run 22 push completed failure b 200 2)" "$(run 27 push completed success f 86410)"
 list jobs jobs-26 "$(job 260 "checks (x, plain random programs)" success 5 90000)"
 list jobs jobs-27 "$(job 270 "checks (x, other tests)" success 86410 86440)"
@@ -80,6 +85,10 @@ list jobs jobs-21 "$(job 201 "checks (x, plain random programs)" success 110 200
 list jobs jobs-22 "$(job 205 "checks (x, other random programs)" failure 700 800)" "$(job 206 "checks (y, other random programs)" failure 700 900)" \
   "$(job 209 "checks (y, other random programs)" cancelled 1000 1100)" "$(job 210 fuzz skipped 200 200)" \
   "$(job 205 "checks (x, other random programs)" failure 700 800)"
+# Run 22 failed at first; run 28, of merge g, was cancelled and then passed.
+echo '{"head_sha":"b","conclusion":"failure"}' > "$tmp/first-22"
+echo '{"head_sha":"g","conclusion":"cancelled"}' > "$tmp/first-28"
+list jobs jobs-28 "$(job 280 "checks (x, other tests)" success 20000 20400)"
 list jobs jobs-23 "$(job 207 "checks (x, plain random programs)" cancelled 3800 3801)"
 list jobs jobs-25 "$(job 208 "checks (x, plain random programs)" success 9000 9100)"
 echo "2026-01-01T00:01:00Z 200 of 200 programs passed (idx)" > "$tmp/log-201"
@@ -90,20 +99,21 @@ if "$src/ci-figures.sh" "$from" "$to" > "$tmp/out" 2> "$tmp/err"; then ok "runs"
 has "pull requests" "| Pull requests | 3 | 300 | 301 | 1 | 317 | 318 | 4 | 342 |"
 has "pushes, a median of two" "| Pushes | 2 | 110 | 120 | 0 | 127 | 137 | 4 | 152 |"
 has "a second attempt is counted apart" "Runs at a second or later attempt, left out: 1."
-has "merges" "| Merges | 6 |"
-has "merges for each day" "| Merges for each day | 6 |"
+has "merges" "| Merges | 7 |"
+has "merges for each day" "| Merges for each day | 7 |"
 has "an hour is under 3600 s" "| Most merges within one hour | 2 |"
-has "complete runs" "| Complete nightly runs | 3 |"
+has "complete runs" "| Complete nightly runs | 4 |"
 has "failed runs" "| Of these failed | 1 |"
-has "jobs of all attempts, without skipped ones" "| Jobs of a run, median | 3 |"
+has "jobs of all attempts, without skipped ones" "| Jobs of a run, median | 2 |"
 # shellcheck disable=SC2016 # the backquotes are text
-has "checks jobs, median" '| First to last of the `checks` jobs, median | 160 |'
+has "checks jobs, median" '| First to last of the `checks` jobs at the first attempt, median | 160 |'
 has "from the merge to the end, with the scripts job" "| Merge to the end of its run, median | 410 |"
 has "the longest" "| The same, longest | 910 |"
 has "random programs after a push" "| Random programs that passed | 499 |"
 has "jobs without a count, two without a log" "| Jobs with random programs without a count | 3 |"
 has "a run that waits" "| Merges whose run waits or goes on | 1 |"
 has "cancelled or missing runs" "| Merges without a run of their own | 2 |"
+has "a lost run counts, also if it was started again" "| Merges that lost their run at first (more than a third ends the trial) | 3 |"
 has "the cancelled one is named" "No complete run: c"
 has "the run at night does not count" "No complete run: e"
 has "the failed one is named" "Failed after a merge: run 22, b"
@@ -128,6 +138,8 @@ expect() {
 }
 rm "$tmp/log-205"
 expect "a log that cannot be read is an error" 1 "$from" "$to"
+echo x > "$tmp/log-205"
+expect "without that error it passes" 0 "$from" "$to"
 total=1000 list workflow_runs nightly
 expect "1,000 runs in a day are all given" 0 "$from" "$to"
 total=1001 list workflow_runs nightly

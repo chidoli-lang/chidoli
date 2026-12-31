@@ -7,7 +7,8 @@
 # limit: that one failed too, which only the note on the job tells (#1080).
 # A cancelled nightly run after a push counts too: every merge needs a complete
 # run of its own (#1328), so its run has to be started again
-# (gh run rerun <id>), which tests the same commit.
+# (gh run rerun <id>), which tests the same commit under the same id. So its
+# issue stays open until that run has finished and what it found is settled.
 # Any other cancelled run does not count.
 # Exits with 1, and may have printed only a part, if GitHub cannot be read.
 # scripts/test-failed-runs.sh tests this script.

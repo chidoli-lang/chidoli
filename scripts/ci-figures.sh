@@ -13,7 +13,8 @@
 #   fewer runs or merges it says so and draws no conclusion.
 # - The trial ends if the share of pull-request runs over 300 s does not fall
 #   below 4 of 30, if a fault on main was found late because of it, or if more
-#   than a third of the merges had no run of their own.
+#   than a third of the merges lost their run at first, also if it was started
+#   again later.
 # - Every merge needs a complete run of its own. One without is started again
 #   at once, and the queue is judged anew. scripts/failed-runs.sh, with which
 #   every session begins, names a run that was cancelled.
@@ -22,7 +23,8 @@
 # attempt, and ran the tests; a run that a newer push replaced does not.
 # "Required" means the checks "paths" and "go" of CI; "human-gate" waits for
 # people and is left out. A nightly run counts for the merge of its commit,
-# with the jobs of all its attempts; it is looked for until a day after <to>.
+# with the jobs of all its attempts, but the time of its "checks" jobs only at
+# the first attempt; it is looked for until a day after <to>.
 # Times are in seconds. Random programs are those that passed, by the logs,
 # which GitHub keeps for 90 days; a job whose log does not say is counted.
 # Exits with 1, and may have printed a part, if GitHub cannot be read.
@@ -64,6 +66,11 @@ fetch nightly.yml "$(jq -nr --arg to "$to" '$to | fromdateiso8601 + 86400 | toda
 # Only the runs after a push whose commit is one of the merges.
 jq -c --slurpfile m "$OUT/merges" 'select(.event == "push" and (.head_sha | IN($m[].sha)))' "$OUT/nightly.yml" > "$OUT/after"
 
+# How the first attempt ended of each run that was started again.
+jq -r 'select(.run_attempt > 1) | .id' "$OUT/after" | while read -r id; do
+  gh api "repos/$REPO/actions/runs/$id/attempts/1" --jq '{sha: .head_sha, conclusion}'
+done > "$OUT/first"
+
 # The programs that passed, from the logs of the jobs with random programs.
 jq -r 'select(.status == "completed") | .id' "$OUT/after" | while read -r id; do
   jq -r 'select(.job.name | test("random programs\\)$")) | select(.job.conclusion != "skipped") | "\(.job.id) \(.job.conclusion)"' "$OUT/jobs-$id"
@@ -82,7 +89,7 @@ done < "$OUT/random" > "$OUT/programs"
 cat "$OUT"/jobs-* > "$OUT/jobs" 2>/dev/null || : > "$OUT/jobs"
 jq -nr --arg from "$from" --arg to "$to" \
   --slurpfile ci "$OUT/ci.yml" --slurpfile after "$OUT/after" --slurpfile jobs "$OUT/jobs" \
-  --slurpfile merges "$OUT/merges" --slurpfile programs "$OUT/programs" '
+  --slurpfile merges "$OUT/merges" --slurpfile programs "$OUT/programs" --slurpfile first "$OUT/first" '
   def secs: fromdateiso8601;
   def median: sort | if length == 0 then "-" elif length % 2 == 1 then .[(length - 1) / 2]
     else ((.[length / 2 - 1] + .[length / 2]) / 2 | floor) end;
@@ -103,6 +110,7 @@ jq -nr --arg from "$from" --arg to "$to" \
   | ($done | map(.head_sha as $c | ($merges[] | select(.sha == $c) | .date | secs) as $s | (jobs | map(.completed_at | secs) | max) - $s)) as $wait
   | ($done | map(select(.run_attempt == 1) | jobs | map(select(.name | startswith("checks ("))) | select(length > 0) | span)) as $checks
   | ($merges | map(.sha as $c | . + {own: ($done | any(.head_sha == $c)),
+      again: ($first | any(.sha == $c and .conclusion == "cancelled")),
       open: ($after | any(.head_sha == $c and .status != "completed"))})) as $m
   | (($to | secs) - ($from | secs)) as $length
   | "Period: \($from) to \($to), \($length / 360 | round / 10) hours.",
@@ -122,13 +130,14 @@ jq -nr --arg from "$from" --arg to "$to" \
     "| Complete nightly runs | \($done | length) |",
     "| Of these failed | \($done | map(select(.conclusion != "success")) | length) |",
     "| Jobs of a run, median | \($done | map(jobs | length) | median) |",
-    "| First to last of the `checks` jobs, median | \($checks | median) |",
+    "| First to last of the `checks` jobs at the first attempt, median | \($checks | median) |",
     "| The same, longest | \($checks | longest) |",
     "| Merge to the end of its run, median | \($wait | median) |",
     "| The same, longest | \($wait | longest) |",
     "| Random programs that passed | \($programs | map(numbers) | add // 0) |",
     "| Jobs with random programs without a count | \($programs | map(select(. == null)) | length) |",
     "| Merges whose run waits or goes on | \($m | map(select(.own | not) | select(.open)) | length) |",
+    "| Merges that lost their run at first (more than a third ends the trial) | \($m | map(select(.again or ((.own or .open) | not))) | length) |",
     "| Merges without a run of their own | \($m | map(select((.own or .open) | not)) | length) |",
     "",
     ($m[] | select((.own or .open) | not) | "No complete run: \(.sha)"),
