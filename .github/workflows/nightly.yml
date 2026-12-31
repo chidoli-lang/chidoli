@@ -22,9 +22,10 @@ permissions:
   contents: read
 
 # After a merge one run at a time, so that CI waits less for machines: an
-# experiment (#1328). The others wait and none is dropped, so every merge keeps
-# its own complete run; without "queue: max" GitHub would keep only the newest
-# that waits. Every other run has a group of its own and waits for none.
+# experiment (#1328). Up to 100 others wait, so every merge keeps its own
+# complete run; without "queue: max" GitHub would keep only the newest that
+# waits. Should one be cancelled all the same, scripts/failed-runs.sh names it.
+# Every other run has a group of its own and waits for none.
 concurrency:
   group: nightly-${{ github.event_name == 'push' && 'push' || github.run_id }}
   queue: max

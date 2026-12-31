@@ -5,6 +5,9 @@
 # A finished run failed unless it ended as success, skipped, neutral or
 # cancelled. GitHub also calls a run cancelled when a job went over its time
 # limit: that one failed too, which only the note on the job tells (#1080).
+# A cancelled nightly run after a push counts too: every merge needs a complete
+# run of its own (#1328), so its run has to be started again
+# (gh run rerun <id>), which tests the same commit.
 # Any other cancelled run does not count.
 # Exits with 1, and may have printed only a part, if GitHub cannot be read.
 # scripts/test-failed-runs.sh tests this script.
@@ -25,8 +28,8 @@ over_time() {
   return 1
 }
 
-runs=$(gh run list --repo "$repo" --branch main --limit 1000 --json databaseId,status,conclusion \
-  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.conclusion)"') || exit 1
+runs=$(gh run list --repo "$repo" --branch main --limit 1000 --json databaseId,status,conclusion,workflowName,event \
+  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(if .conclusion == "cancelled" and .workflowName == "nightly" and .event == "push" then "lost" else .conclusion end)"') || exit 1
 while read -r id conclusion; do
   [ -n "$id" ] || continue   # no run at all
   case "$conclusion" in

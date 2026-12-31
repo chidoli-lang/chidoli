@@ -6,22 +6,25 @@
 #
 # The rules, fixed before the first figure after the change was known:
 # - The baseline is from the merge of #1296 (2026-12-30T14:57:00Z) to the
-#   merge of the queue; the trial starts there.
-# - The trial is judged by the first workflow review after it has at least 30
-#   runs of pull requests that ran the tests, 20 merges and 3 days; after 14
-#   days in any case. With fewer runs or merges the review says so and draws
-#   no conclusion.
+#   merge of the queue, and is printed again then; the trial starts there.
+# - The trial is judged, on #1328, by the first workflow review after it has at
+#   least 30 runs of pull requests that ran the tests, 20 merges and 3 days.
+#   After 14 days the next session judges it, also if no review is due. With
+#   fewer runs or merges it says so and draws no conclusion.
 # - The trial ends if the share of pull-request runs over 300 s does not fall
 #   below 4 of 30, if a fault on main was found late because of it, or if more
 #   than a third of the merges had no run of their own.
 # - Every merge needs a complete run of its own. One without is started again
-#   at once, and the queue is judged anew.
+#   at once, and the queue is judged anew. scripts/failed-runs.sh, with which
+#   every session begins, names a run that was cancelled.
 #
 # A CI run counts when it ended as success, failure or timed out, at the first
-# attempt, and ran the tests; a run that a newer push replaced does not. "Required"
-# means the checks "paths" and "go" of CI; "human-gate" waits for people and is
-# left out. Times are in seconds. Random programs are those that passed, by
-# the logs, which GitHub keeps for 90 days.
+# attempt, and ran the tests; a run that a newer push replaced does not.
+# "Required" means the checks "paths" and "go" of CI; "human-gate" waits for
+# people and is left out. A nightly run counts for the merge of its commit,
+# with the jobs of all its attempts; it is looked for until a day after <to>.
+# Times are in seconds. Random programs are those that passed, by the logs,
+# which GitHub keeps for 90 days; a job whose log does not say is counted.
 # Exits with 1, and may have printed a part, if GitHub cannot be read.
 # scripts/test-ci-figures.sh tests this script.
 set -euo pipefail
@@ -34,38 +37,51 @@ OUT=$(mktemp -d)
 export OUT
 trap 'rm -rf "$OUT"' EXIT
 
-# fetch <workflow>: its runs in the period, one JSON object for each line,
-# and the jobs of each finished one in jobs-<id>.
+# fetch <workflow> <end> <filter of the jobs>: its runs from <from> to <end>,
+# one JSON object for each line, and the jobs of each finished one in
+# jobs-<id>. GitHub gives at most 1,000 runs for one question, so each day is
+# asked for alone; a run on the border of two days comes twice.
 fetch() {
-  gh api --paginate "repos/$REPO/actions/workflows/$1/runs?created=$from..$to&per_page=100" \
-    --jq '.workflow_runs[] | {id, event, status, conclusion, head_sha, head_branch, run_attempt, created_at, run_started_at}' > "$OUT/$1"
+  local a b all
+  jq -nr --arg from "$from" --arg to "$2" \
+    '($to | fromdateiso8601) as $e | range($from | fromdateiso8601; $e; 86400) | "\(todate) \([. + 86400, $e] | min | todate)"' |
+    while read -r a b; do
+      gh api --paginate "repos/$REPO/actions/workflows/$1/runs?created=$a..$b&per_page=100" \
+        --jq '{total: .total_count, runs: [.workflow_runs[] | {id, event, status, conclusion, head_sha, run_attempt, run_started_at}]}' > "$OUT/day"
+      all=$(jq -s 'map(.total) | max // 0' "$OUT/day")
+      [ "$all" -le 1000 ] || { echo "More than 1,000 runs of $1 from $a to $b: GitHub leaves some out." >&2; exit 1; }
+      jq -c '.runs[]' "$OUT/day"
+    done > "$OUT/twice"
+  jq -sc 'unique_by(.id)[]' "$OUT/twice" > "$OUT/$1"
   # shellcheck disable=SC2016 # the inner shell expands these
-  jq -r 'select(.status == "completed") | .id' "$OUT/$1" | xargs -P 8 -I '{}' bash -c \
-    'gh api --paginate "repos/$REPO/actions/runs/{}/jobs?per_page=100" --jq "{run: {}, job: .jobs[]}" > "$OUT/jobs-{}"'
+  jq -r 'select(.status == "completed") | .id' "$OUT/$1" | FILTER="$3" xargs -P 8 -I '{}' bash -c \
+    'gh api --paginate "repos/$REPO/actions/runs/{}/jobs?filter=$FILTER&per_page=100" --jq "{run: {}, job: .jobs[]}" > "$OUT/jobs-{}"' || exit 1
 }
-fetch ci.yml
-fetch nightly.yml
 gh api --paginate "repos/$REPO/commits?sha=main&since=$from&until=$to&per_page=100" \
   --jq '.[] | {sha, date: .commit.committer.date}' > "$OUT/merges"
+fetch ci.yml "$to" latest
+fetch nightly.yml "$(jq -nr --arg to "$to" '$to | fromdateiso8601 + 86400 | todate')" all
+# Only the runs after a push whose commit is one of the merges.
+jq -c --slurpfile m "$OUT/merges" 'select(.event == "push" and (.head_sha | IN($m[].sha)))' "$OUT/nightly.yml" > "$OUT/after"
 
-# The programs that passed, from the logs of the jobs with random programs of
-# the runs after a push.
-jq -r 'select(.event == "push" and .status == "completed") | .id' "$OUT/nightly.yml" | while read -r id; do
-  jq -r 'select(.job.name | test("random programs\\)$")) | select(.job.conclusion | IN("success", "failure")) | .job.id' "$OUT/jobs-$id"
-done > "$OUT/random"
-: > "$OUT/programs"
+# The programs that passed, from the logs of the jobs with random programs.
+jq -r 'select(.status == "completed") | .id' "$OUT/after" | while read -r id; do
+  jq -r 'select(.job.name | test("random programs\\)$")) | select(.job.conclusion != "skipped") | "\(.job.id) \(.job.conclusion)"' "$OUT/jobs-$id"
+done | sort -u > "$OUT/random"
+# A job that was cancelled may have no log; for any other that is an error.
 # shellcheck disable=SC2016 # the inner shell expands these
 xargs -P 8 -I '{}' bash -c \
-  'gh api --allow-escape-sequences "repos/$REPO/actions/jobs/{}/logs" > "$OUT/log-{}"' < "$OUT/random"
-while read -r job; do
+  'read -r job end <<< "{}"
+   gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$job/logs" > "$OUT/log-$job" || [ "$end" = cancelled ]' < "$OUT/random" || exit 1
+while read -r job _; do
   n=$(sed -nE 's/^.* ([0-9]+) of [0-9]+ programs passed .*$/\1/p' "$OUT/log-$job")
   # A job that stopped before its last line passed an unknown number.
-  echo "${n:-null}" >> "$OUT/programs"
-done < "$OUT/random"
+  echo "${n:-null}"
+done < "$OUT/random" > "$OUT/programs"
 
 cat "$OUT"/jobs-* > "$OUT/jobs" 2>/dev/null || : > "$OUT/jobs"
 jq -nr --arg from "$from" --arg to "$to" \
-  --slurpfile ci "$OUT/ci.yml" --slurpfile nightly "$OUT/nightly.yml" --slurpfile jobs "$OUT/jobs" \
+  --slurpfile ci "$OUT/ci.yml" --slurpfile after "$OUT/after" --slurpfile jobs "$OUT/jobs" \
   --slurpfile merges "$OUT/merges" --slurpfile programs "$OUT/programs" '
   def secs: fromdateiso8601;
   def median: sort | if length == 0 then "-" elif length % 2 == 1 then .[(length - 1) / 2]
@@ -74,7 +90,7 @@ jq -nr --arg from "$from" --arg to "$to" \
   def span: (map(.completed_at | secs) | max) - (map(.started_at | secs) | min);
   def busy: map((.completed_at | secs) - (.started_at | secs)) | add // 0;
   def ended: .status == "completed" and (.conclusion | IN("success", "failure", "timed_out"));
-  ($jobs | group_by(.run) | map({key: (.[0].run | tostring), value: map(.job | select(.conclusion != "skipped"))}) | from_entries) as $of
+  ($jobs | unique_by([.run, .job.id]) | group_by(.run) | map({key: (.[0].run | tostring), value: map(.job | select(.conclusion != "skipped"))}) | from_entries) as $of
   | def jobs: $of[.id | tostring] // [];
     def tests: jobs | map(select(.name | startswith("test (")));
     def ran: tests | any(.[].steps[]?; .name == "Vet and test" and .conclusion != "skipped");
@@ -83,10 +99,9 @@ jq -nr --arg from "$from" --arg to "$to" \
           | (jobs | map(select(.name == "paths" or .name == "go") | .completed_at | secs) | max) - $s) as $r
       | "| \($name) | \(length) | \($t | median) | \($t | longest) | \($t | map(select(. > 300)) | length) | \($r | median) | \($r | longest) | \(map(jobs | length) | median) | \(map(jobs | busy) | median) |";
     ($ci | map(select(ended and .run_attempt == 1 and ran))) as $runs
-  | ($nightly | map(select(.event == "push"))) as $after
   | ($after | map(select(ended))) as $done
-  | ($done | map((.created_at | secs) as $s | (jobs | map(.completed_at | secs) | max) - $s)) as $wait
-  | ($done | map(jobs | map(select(.name | startswith("checks ("))) | select(length > 0) | span)) as $checks
+  | ($done | map(.head_sha as $c | ($merges[] | select(.sha == $c) | .date | secs) as $s | (jobs | map(.completed_at | secs) | max) - $s)) as $wait
+  | ($done | map(select(.run_attempt == 1) | jobs | map(select(.name | startswith("checks ("))) | select(length > 0) | span)) as $checks
   | ($merges | map(.sha as $c | . + {own: ($done | any(.head_sha == $c)),
       open: ($after | any(.head_sha == $c and .status != "completed"))})) as $m
   | (($to | secs) - ($from | secs)) as $length

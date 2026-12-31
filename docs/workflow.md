@@ -336,8 +336,7 @@ maintainer.
    the digest and on covered issues.
 
    On `main`, every finished run of the 1,000 newest counts; a cancelled one
-   only if a job went over its time limit
-   ([`failed-runs.sh`](../scripts/failed-runs.sh)); one still going is left for
+   only as [`failed-runs.sh`](../scripts/failed-runs.sh) says; one still going is left for
    the next pass. A failed run is dealt with once an issue opened by the App or the
    maintainer, open or closed, names its run id. Any other gets that now:
    in a comment on the open issue for the same fault, which loses any

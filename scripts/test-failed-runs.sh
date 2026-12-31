@@ -16,7 +16,7 @@ set -euo pipefail
 file=""
 case "$1 $2" in
   "run list")
-    [ $# -eq 12 ] && [ "${*:3:9}" = "--repo o/r --branch main --limit 1000 --json databaseId,status,conclusion --jq" ] && file=runs ;;
+    [ $# -eq 12 ] && [ "${*:3:9}" = "--repo o/r --branch main --limit 1000 --json databaseId,status,conclusion,workflowName,event --jq" ] && file=runs ;;
   "api --paginate")
     case "$3" in
       repos/o/r/actions/runs/*/jobs\?filter=all\&*) file=${3#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
@@ -74,6 +74,12 @@ echo '{"jobs":[{"id":22,"conclusion":"timed_out"}]}' > "$tmp/jobs-2"
 expect "a job that GitHub calls timed out counts" 0 "2;1;"
 echo '{"jobs":[{"id":20,"conclusion":"success"}]}' > "$tmp/jobs-2"
 expect "cancelled before a job began does not count" 0 "1;"
+
+# A nightly run after a push counts when it was cancelled, whatever its jobs say.
+of() { printf '{"databaseId":%s,"status":"completed","conclusion":"%s","workflowName":"%s","event":"%s"}' "$1" "$2" "$3" "$4"; }
+for id in 5 6; do echo '{"jobs":[]}' > "$tmp/jobs-$id"; done
+echo "[$(of 7 cancelled nightly push),$(of 6 cancelled nightly schedule),$(of 5 cancelled CI push),$(of 4 success nightly push)]" > "$tmp/runs"
+expect "a cancelled nightly run after a push counts" 0 "7;"
 
 [ "$failed" -eq 0 ] && echo "All tests of the failed runs pass."
 exit $failed
