@@ -1,4 +1,4 @@
-// rule: 37.5, 8.3
+// rule: 37.5, 8.4
 // expect: compile-error E5002 line 9 column 5
 fn main() {
     let o: Option[i64] = Some(1)

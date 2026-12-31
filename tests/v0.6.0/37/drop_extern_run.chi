@@ -1,0 +1,11 @@
+// rule: 37.2
+// expect: run
+// stdout:
+// ok
+// end
+extern "abs" fn absolute(n: i32) -> i32
+
+fn main() {
+    drop absolute(-3)
+    print("ok")
+}
