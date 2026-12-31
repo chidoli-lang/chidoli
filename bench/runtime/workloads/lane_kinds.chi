@@ -176,7 +176,7 @@ fn main() {
                 } else if kind == 1 {
                     zone[i] = -30 + i32((i + bias) % 20)
                 } else {
-                    zone[i] = select(i % 2 == 0, -20 + i32((i + bias) % 10), select(i % 8 == 1, 140, 30) + i32((i + bias) % 40))
+                    zone[i] = select(i % 2 == 0, -20 + i32((i + bias) % 10), select(i % 8 == 1, 100, 30) + i32((i + bias) % 40))
                 }
             }
         }

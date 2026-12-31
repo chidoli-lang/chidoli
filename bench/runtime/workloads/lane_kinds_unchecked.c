@@ -627,7 +627,7 @@ static void *bench_main(void *arg) {
             } else if (kind == 1) {
                 zone.p[i] = -30 + (int32_t)((i + bias) % 20);
             } else {
-                zone.p[i] = (i % 2 == 0) ? (-20 + (int32_t)((i + bias) % 10)) : ((i % 8 == 1 ? 140 : 30) + (int32_t)((i + bias) % 40));
+                zone.p[i] = (i % 2 == 0) ? (-20 + (int32_t)((i + bias) % 10)) : ((i % 8 == 1 ? 100 : 30) + (int32_t)((i + bias) % 40));
             }
         }
     }
