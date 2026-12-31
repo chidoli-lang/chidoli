@@ -125,6 +125,7 @@ func TestAttemptSavesSnapshotByteBound(t *testing.T) {
 		writeVal(ps.mem.buf, worldTyp.Fields[3].Offset, TypeI64, Value{u: 77})
 		pUnits.insert(Value{ref: make([]byte, unitTyp.Size)}, pos)
 		pUnits.insert(Value{ref: make([]byte, unitTyp.Size)}, pos)
+		pItems.insert(Value{u: 5}, pos)
 
 		sv := ev.allocSaves(ar, worldTyp, ps, 2, pos)
 		ev.saveWorld(sv, Value{u: 0}, true, ps, pos)
@@ -135,7 +136,7 @@ func TestAttemptSavesSnapshotByteBound(t *testing.T) {
 			t.Fatalf("savesArgRoom = (%d, overflow=%v), want %d (34.3)", room.total, room.overflow, wantRoom)
 		}
 		snap := snapshotSavesArg(slot).(*savesSnap)
-		wantHeld := worldTyp.Size + 2*unitTyp.Size + 2*int64(unsafe.Sizeof(poolSlot{})) + 2*4
+		wantHeld := worldTyp.Size + 2*unitTyp.Size + TypeI64.Size + 3*int64(unsafe.Sizeof(poolSlot{})) + 3*4
 		got, capGot := savesSnapHeldBytes(snap)
 		if got != wantHeld || capGot >= sv.layout.placeSize/1000 {
 			t.Fatalf("pool-struct snapshot held (%d len, %d cap) bytes, want (%d, <%d) (placeSize=%d)",
@@ -165,9 +166,9 @@ struct Unit {
 }
 
 struct World {
-    units: Pool[Unit]
-    meta: Meta
     items: Pool[i64]
+    meta: Meta
+    units: Pool[Unit]
     frame: i64
 }
 
@@ -188,6 +189,10 @@ fn inner_discard(w: mut World, s: mut Saves[World]) -> Result[i64, i64] {
 fn inner_keep(w: mut World, s: mut Saves[World]) -> i64 {
     w.frame = 555
     w.meta = Meta{tick: 5555, flags: 55}
+    for w.items.rows.len > 0 {
+        let h = handle_at(w.items, 0)
+        let old = remove(mut w.items, h)
+    }
     for i in 0..6 {
         let hu = insert(mut w.units, Unit{x: 5.0 + f64(i), y: 6.0 + f64(i), hp: i32(50 + i), tag: u8(50 + i)})
         let hi = insert(mut w.items, 500 + i)
@@ -264,9 +269,9 @@ fn main() {
         arena scratch(16384) {
             arena inner(8192) {
                 var w = World{
-                    units: alloc_pool(mut mem, 16),
-                    meta: Meta{tick: 100, flags: 7},
                     items: alloc_pool(mut mem, 16),
+                    meta: Meta{tick: 100, flags: 7},
+                    units: alloc_pool(mut mem, 16),
                     frame: 10,
                 }
                 var s: Saves[World] = alloc_saves(mut mem, w, 3)

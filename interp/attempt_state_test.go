@@ -539,16 +539,25 @@ func ignoreFor(root any) map[uintptr][][2]int64 {
 				m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{base, base + o.layout.placeSize})
 				continue
 			}
+			// The sizes come from the type, not from the code under test.
 			cur := base
+			elemSizes := []int64{}
 			if o.elemType.Kind == TyStruct {
 				cur = base + o.elemType.Size
+				for _, f := range o.elemType.Fields {
+					if f.Type.Kind == TyPool {
+						elemSizes = append(elemSizes, f.Type.Elem.Size)
+					}
+				}
+			} else {
+				elemSizes = append(elemSizes, o.elemType.Elem.Size)
 			}
 			for j := range sp.pools {
 				rowStart := base + o.layout.rowsOff[j]
 				if rowStart > cur {
 					m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{cur, rowStart})
 				}
-				cur = rowStart + sp.pools[j].length*o.poolElemSize(j)
+				cur = rowStart + sp.pools[j].length*elemSizes[j]
 			}
 			if end := base + o.layout.placeSize; end > cur {
 				m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{cur, end})
