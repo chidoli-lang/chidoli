@@ -89,6 +89,16 @@ struct Token *res_open(int64_t id) {
     return NULL;
 }
 
+struct Token *res_open_path(const uint8_t *path, int64_t path_len) {
+    if (path_len != 1 || path == NULL) {
+        return NULL;
+    }
+    if (path[0] < '1' || path[0] > '9') {
+        return NULL;
+    }
+    return res_open((int64_t)(path[0] - '0'));
+}
+
 int64_t res_read(const struct Token *h) {
     res_check_token(h, "res_read");
     return h->value;
