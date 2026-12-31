@@ -349,8 +349,9 @@ func (s *mapSnap) finishKept() {}
 // Saves[U] snapshots.
 
 type savedPlaceSnapshot struct {
-	pools []savedPoolMeta
-	bytes []byte
+	pools       []savedPoolMeta
+	structBytes []byte
+	poolRows    [][]byte
 }
 
 type savesSnap struct {
@@ -372,18 +373,33 @@ func snapshotSavesArg(slot localSlot) attemptSnapshot {
 	var places map[int64]savedPlaceSnapshot
 	if len(sv.places) > 0 {
 		places = make(map[int64]savedPlaceSnapshot, len(sv.places))
+		isStruct := sv.elemType.Kind == TyStruct
 		for idx, sp := range sv.places {
 			if sp == nil {
 				continue
 			}
+			base := sv.placeOff(idx)
+			var structBytes []byte
+			if isStruct {
+				structBytes = copyBytes(sv.mem.buf[base : base+sv.elemType.Size])
+			}
 			meta := make([]savedPoolMeta, len(sp.pools))
+			var poolRows [][]byte
 			for j := range sp.pools {
 				meta[j] = sp.pools[j].clone()
+				rowBytes := sp.pools[j].length * sv.poolElemSize(j)
+				if rowBytes > 0 {
+					if poolRows == nil {
+						poolRows = make([][]byte, len(sp.pools))
+					}
+					off := base + sv.layout.rowsOff[j]
+					poolRows[j] = copyBytes(sv.mem.buf[off : off+rowBytes])
+				}
 			}
-			base := sv.placeOff(idx)
 			places[idx] = savedPlaceSnapshot{
-				pools: meta,
-				bytes: copyBytes(sv.mem.buf[base : base+sv.layout.placeSize]),
+				pools:       meta,
+				structBytes: structBytes,
+				poolRows:    poolRows,
 			}
 		}
 	}
@@ -401,7 +417,15 @@ func (s *savesSnap) restore() {
 		sv.places = make(map[int64]*savedPlace, len(s.savedPlaces))
 		for idx, sp := range s.savedPlaces {
 			base := sv.placeOff(idx)
-			copy(sv.mem.buf[base:base+int64(len(sp.bytes))], sp.bytes)
+			if len(sp.structBytes) > 0 {
+				copy(sv.mem.buf[base:base+int64(len(sp.structBytes))], sp.structBytes)
+			}
+			for j, rowBytes := range sp.poolRows {
+				if len(rowBytes) > 0 {
+					off := base + sv.layout.rowsOff[j]
+					copy(sv.mem.buf[off:off+int64(len(rowBytes))], rowBytes)
+				}
+			}
 			sv.places[idx] = &savedPlace{pools: sp.pools}
 		}
 	}

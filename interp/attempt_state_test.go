@@ -533,9 +533,25 @@ func ignoreFor(root any) map[uintptr][][2]int64 {
 		}
 	case *savesObj:
 		for idx := range o.count {
-			if o.places[idx] == nil {
-				base := o.placeOff(idx)
+			base := o.placeOff(idx)
+			sp := o.places[idx]
+			if sp == nil {
 				m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{base, base + o.layout.placeSize})
+				continue
+			}
+			cur := base
+			if o.elemType.Kind == TyStruct {
+				cur = base + o.elemType.Size
+			}
+			for j := range sp.pools {
+				rowStart := base + o.layout.rowsOff[j]
+				if rowStart > cur {
+					m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{cur, rowStart})
+				}
+				cur = rowStart + sp.pools[j].length*o.poolElemSize(j)
+			}
+			if end := base + o.layout.placeSize; end > cur {
+				m[ptrAddr(o.mem)] = append(m[ptrAddr(o.mem)], [2]int64{cur, end})
 			}
 		}
 	case *arenaObj:
@@ -658,7 +674,7 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 	//   - poolObj.lowGen: 32.4, raised on restore, never lowered.
 	//   - mapObj.version: internal mutation counter incremented on restore; only grows.
 	//   - arenaObj.allocCount: internal allocation counter; not rolled back on discard, stays at pre-discard value.
-	//   - memObj.buf: bytes beyond current length of list/pool/map, empty Saves places, or arena.used.
+	//   - memObj.buf: bytes beyond current length of list/pool/map, unused bytes of Saves places, or arena.used.
 	//   - savedPlace pointer address: snapSaves.restore allocates new savedPlace structs.
 	switch parentType + "." + field {
 	case "poolObj.lowGen":

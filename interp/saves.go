@@ -110,6 +110,13 @@ func (s *savesObj) placeOff(idx int64) int64 {
 	return s.off + idx*s.layout.placeSize
 }
 
+func (s *savesObj) poolElemSize(i int) int64 {
+	if s.elemType.Kind == TyPool {
+		return s.elemType.Elem.Size
+	}
+	return s.elemType.Fields[s.elemType.poolFieldIdx[i]].Type.Elem.Size
+}
+
 func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos Pos) {
 	if n != len(s.poolIDs) {
 		stopf("R0510", pos, "world does not match saves")
