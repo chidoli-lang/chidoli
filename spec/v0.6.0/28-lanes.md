@@ -242,7 +242,8 @@ Rejected, with `v: f32x4`, `k: i32x4` and `m: boolx4` too: `wrapping_mul(a, 3)` 
   result. For `op=` the result is stored after all its lanes are computed, or a part of the lanes at a time if the operands are
   in temporaries, each part is computed from the same lanes of the target, and nothing can stop after the first store: then no program sees a difference. The C may compute four lanes at once, in a local type
   `float`, `int32_t` or `uint32_t` with `__attribute__((vector_size(16)))`, or two in one of `double` or `int64_t`, which Clang and GCC define on every platform of 1.3 and whose operators work lane by
-  lane. A value is then one, two or four of these, and the values go between this form and the stored one through `memcpy`. No address of a value of such a type is
+  lane. A value is then one, two or four of these, and the values go between this form and the stored one through `memcpy`. For lanes of `double`, two lanes of a mask may also be a local pair of `int32_t` with `vector_size(8)`, stored and read in the same way;
+  `__builtin_convertvector` makes the two `int64_t` from it, or it from them, so that each lane stays 0 or -1. No address of a value of such a type is
   made from another address. So only the local variables of such a type have a larger alignment than that of 28.1, which the C compiler gives them; what is stored, loaded or written needs no more than 28.1. No other form of vectors, no option for a certain processor and
   no function of a processor's own header is used.
 - `select` with a mask is not `c ? a : b` (14.5): each lane of the result is `m.e[k] != 0 ? a.e[k] : b.e[k]`, computed from the temporaries, or the same through `&`, `|` and `~` on the bits.
