@@ -1089,7 +1089,7 @@ func (c *checker) internComposite(t checkedType) *checkedType {
 }
 
 func (t *checkedType) hasIdentity() bool {
-	return t.interned || t.generic == nil && (t.record != nil || t.union != nil || t.size != 0 && t.elem == nil)
+	return t.interned || t.generic == nil && (t.record != nil || t.union != nil || t.size != 0 && t.elem == nil && t.errType == nil)
 }
 
 func (c *checker) internShape(t checkedType) *checkedType {

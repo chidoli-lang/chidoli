@@ -81,6 +81,9 @@ func (c *checker) firstLoss(uses []*checkedType, origin lexer.Position) *Diagnos
 }
 
 func (c *checker) discardHelp(fn *ast.Function, b builtin.Function) string {
+	if c.stmt.inDefer {
+		return "Write a function without a result that makes the call, and put `defer` before a call of that one."
+	}
 	const match = "Write `match f(x) {`, so that nothing is lost."
 	if fn != nil && fn.Result != nil {
 		types := c.types
@@ -105,8 +108,6 @@ func (c *checker) discardHelp(fn *ast.Function, b builtin.Function) string {
 	switch {
 	case b.Op == builtin.Attempt || b.Op == builtin.OptionOr:
 		return match
-	case c.stmt.inDefer:
-		return "Write a function without a result that makes the call, and put `defer` before a call of that one."
 	case b.NeedsResultType():
 		return "Give the value a name and a type: `let x: T = zeroed()`."
 	}

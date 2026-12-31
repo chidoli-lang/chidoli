@@ -185,6 +185,7 @@ func TestColumnLoopPlanAfterError(t *testing.T) {
 	for _, tc := range []struct{ body, code string }{
 		{"var file: File\n        let moved = move file", "E4022"},
 		{"ps.len = 1", "E5008"},
+		{"var o: Option[i64]\n        if o is None {}", "E5001"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			tree := parse(t, fmt.Sprintf(`resource File

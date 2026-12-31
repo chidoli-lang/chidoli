@@ -197,7 +197,9 @@ fn large() -> [16777216]u8 {
 
 // 34.2 and 34.10. Only a mismatched place gets the arena help.
 func TestAttemptArenaHelp(t *testing.T) {
-	const head = `fn step() -> i64 {
+	const head = `fn nothing() {}
+
+fn step() -> i64 {
     return 0
 }
 
@@ -210,6 +212,8 @@ fn main() {}
 `
 	for _, tc := range []struct{ stmt, code, message, help string }{
 		{"let result = attempt(mut @total, step())", "E4001", "expected Arena, found i32", wantAttemptArenaHelp},
+		// 13.3, 37.6: the bad arena leaves the attempt unknown, so no E4039.
+		{"drop attempt(mut @total, nothing())", "E4001", "expected Arena, found i32", wantAttemptArenaHelp},
 		{"let result = attempt(@total, step())", "E4021", "missing mut", "The function changes this argument. Write `mut x`."},
 		{"let result = attempt(mut @missing, step())", "E3001", "undefined name missing", ""},
 		{"let result = attempt(mut @None, step())", "E4009", "cannot determine constructor type", ""},

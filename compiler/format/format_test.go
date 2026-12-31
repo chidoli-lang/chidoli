@@ -17,6 +17,10 @@ func TestFormat(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, want string
 	}{
+		{"16.2 else if continuation", "fn f(){\nif a{\nprint(1)\n}else if b and\nc{\nprint(2)\n}else{\nprint(3)\n}\n}",
+			"fn f() {\n    if a {\n        print(1)\n    } else if b and\n        c {\n        print(2)\n    } else {\n        print(3)\n    }\n}\n"},
+		{"16.2 nested body closes", "fn f(){\narena a(8){\nfor ok{\nmatch o{\nNone{\nprint(1)\n}\n}\n}\n}\n}",
+			"fn f() {\n    arena a(8) {\n        for ok {\n            match o {\n                None {\n                    print(1)\n                }\n            }\n        }\n    }\n}\n"},
 		{"16.2 and 37", "fn f()->Result [bool]{\nif a and\nb{}else if move o is\nSome (x){\ndrop g (x) ?\n}\nh () ?\nreturn Ok\n}", "fn f() -> Result[bool] {\n    if a and\n        b {} else if move o is\n        Some(x) {\n        drop g(x)?\n    }\n    h()?\n    return Ok\n}\n"},
 		{"16.2 attempts", "fn f(a:mut Arena){\nlet x:Result[i64,Stop]=attempt(mut a,g())\n}", "fn f(a: mut Arena) {\n    let x: Result[i64, Stop] = attempt(mut a, g())\n}\n"},
 		{"16.2 saves", "fn f(s:ref Saves [ Pool [ u8 ] ]){}", "fn f(s: ref Saves[Pool[u8]]) {}\n"},
@@ -258,4 +262,12 @@ func allocatedBytes(t *testing.T, source []byte) uint64 {
 		t.Fatalf("Format returned %d bytes and %v", len(out), d)
 	}
 	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestSplitElseIf(t *testing.T) {
+	source := []byte("fn f() {\n    if a {\n        print(1)\n    } else\n        if b and\n        c {}\n}\n")
+	out, d := Format(source)
+	if out != nil || d == nil || d.Code != "E2003" || d.Line != 5 || d.Column != 9 {
+		t.Fatalf("Format = %q, %+v, want E2003 at the second if", out, d)
+	}
 }

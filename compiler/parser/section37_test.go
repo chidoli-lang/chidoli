@@ -26,6 +26,7 @@ func TestSection37Syntax(t *testing.T) {
 		{"for not (o @is None) {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
 		{"if not (o @is None) {}", "E2012", helpLogic},
 		{"if ok and o @is None {}", "E2012", helpLogic},
+		{"if ok and o\n        @is None {}", "E2012", helpLogic},
 		{"if not o @is None {}", "E2012", helpLogic},
 		{"if o == o @is None {}", "E2012", helpIs},
 		{"if o is Some(n) @and n > 0 {}", "E2012", helpLogic},

@@ -173,6 +173,9 @@ func (p *parser) ifStmt() *ast.If {
 		p.conditionStart = p.next
 		move := p.peek().Kind == "move"
 		branch := &ast.If{At: at, Cond: p.moveExpression(true)}
+		if p.peek().Kind == lexer.NL && p.afterNL().Kind == "is" {
+			p.misplacedIs(p.afterNL())
+		}
 		p.conditionStart = 0
 		if move || p.peek().Kind == "is" {
 			is := p.expect("is")

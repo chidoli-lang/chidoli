@@ -286,3 +286,59 @@ fn main() {
 `
 	runAttempts(t, source, "0\n9\n", 0)
 }
+
+func TestSection37GenericPropagation(t *testing.T) {
+	runAttempts(t, `fn f[T](x: ref Option[T]) -> Result[bool] {
+    if copy(x) is None {
+        return Err(false)
+    }
+    return Ok
+}
+
+fn pass[T](x: ref Option[T]) -> Result[bool] {
+    f(x)?
+    return Ok
+}
+
+fn show(r: Result[bool]) {
+    match r {
+        Ok {
+            print(true)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn g[T](v: ref T) {
+    print(7)
+}
+
+fn run[T](a: mut Arena, v: ref T) -> Result[Stop] {
+    attempt(mut a, g(v))?
+    return Ok
+}
+
+fn main() {
+    let n: Option[i64] = Some(1)
+    let b: Option[bool] = Some(false)
+    let no_n: Option[i64] = None
+    let no_b: Option[bool] = None
+    show(pass(n))
+    show(pass(no_n))
+    show(pass(no_b))
+    show(pass(b))
+    arena room(4096) {
+        match run(mut room, n) {
+            Ok {
+                print(8)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}
+`, "true\nfalse\nfalse\ntrue\n7\n8\n", 0)
+}
