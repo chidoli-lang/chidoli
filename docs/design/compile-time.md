@@ -163,9 +163,8 @@ Pass rules:
   Since #1339, the C for `select` on lanes of `f64` chooses two values at a
   time, with the two 32-bit lanes of the mask made wider first. Shape 1 takes
   0.27 s, 0.41 s, 0.90 s and about 2.3 s for 125, 250, 500 and 1,000
-  statements (median of three on a busy machine; the last varied from 1.5 to
-  2.4 s). With `f64x4`, 500 take 0.32 s and 1,000 take 0.64 s; with `f32x8`,
-  which did not change, 0.27 s and 0.49 s. In pairs, GCC compiled comparisons
+  statements (median of three, one day, busy machine; the last 1.5 to 2.4 s). With `f64x4`, 500 take 0.32 s and 1,000 take 0.64 s; with `f32x8`,
+  unchanged, 0.27 s and 0.49 s then. In pairs, GCC compiled comparisons
   of `f64` lanes faster but the program ran slower, so they still write lane
   by lane.
   Since #1357, the C declares the stack counter `chd_used` as an array of
@@ -173,7 +172,7 @@ Pass rules:
   skips arrays. For shape 2, the median user time of three builds fell from
   0.77 to 0.54 s for 1,000 functions, from 2.11 to 1.08 s for 2,000 and from
   7.83 to 2.06 s for 4,000. The machine code of 18 workloads (not `calls` and
-  `calls_rare`) and of the first two chains is the same with Clang and GCC.
+  `calls_rare`) and of the first two chains did not change, with Clang or GCC.
   With the 500 loops of shape 4 in four functions, 125 in each, which `main`
   calls in turn with the same array, the build takes 0.88 s.
 - **Many instances of generic functions.** The ceiling of 12.6 on time and
