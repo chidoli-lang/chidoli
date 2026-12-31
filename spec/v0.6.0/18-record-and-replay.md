@@ -19,7 +19,7 @@ with these values and calls no external function.
 **18.2** The record. It is a text file. Every line ends with LF, its parts are separated by exactly one space, and it has no other space or tab:
 
 ```text
-chidoli-record v0.5.0
+chidoli-record v0.6.0
 program <hash>
 clock <value>
 call <name> <argument> ... = <result> <written> ...
@@ -51,7 +51,7 @@ cannot be written, with exit code **103**.
 - Otherwise, or if there is no line left, the program stops with **R0601** at the call.
 - If `main` returns from its first call (12.1) and lines are left, the program stops with **R0602** (examples of both in 18.5).
 
-The check of the record before the build does not look at the program: a file that cannot be read, that does not begin with the two first lines of 18.2, complete and with a `<hash>` of that form, or that has a later complete line that
+The check of the record before the build does not look at the program: a file that cannot be read, that does not begin with the two first lines of 18.2, complete, with exactly the version `v0.6.0` and with a `<hash>` of that form, or that has a later complete line that
 is not in one of these forms, is a usage error:
 
 - `clock` and one value;
@@ -84,7 +84,7 @@ fn main() {
 ```
 
 ```text
-chidoli-record v0.5.0
+chidoli-record v0.6.0
 program <hash>
 call abs -3 = 3
 call sqrt 0x4002000000000000 = 0x3ff8000000000000

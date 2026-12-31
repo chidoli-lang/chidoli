@@ -194,7 +194,7 @@ Rejected, with `o: Option[i64]`, `ok: bool` and `r: Result[i64]`:
 
 **37.6** Attempts. In `attempt(mut a, f(...))`, `f` may be a function without a result, and the attempt then is a `Result[Stop]`. Point 8 of 34.2 has no E4017 for it. If the call of `f` itself has an error, such as a wrong number of arguments, the type of the attempt is unknown. If `f` ends without a stop, the result is `Ok` and the attempt is kept (34.4); after a stop it is discarded, with the `Err` of 34.4. All else in 34 holds as it is.
 
-The result of an attempt is always a `Result`, so an attempt as a statement stays E4017, and one after `drop` is E4039, both at `attempt`. `attempt(...)?` is a statement if `f` has no result.
+The result of an attempt is always a `Result`, so an attempt as a statement stays E4017, and one after `drop` and without a `?` is E4039, both at `attempt`. With a `?`, 37.2 and 37.4 hold as for every call: `attempt(...)?` is a statement if `f` has no result, and `drop attempt(...)?` drops the result of `f` if its type is not kept.
 
 Accepted, prints `3`, `101` and `3`:
 
@@ -229,9 +229,10 @@ fn main() {
 }
 ```
 
-Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at `attempt`), and `drop attempt(mut a, check(total))?` in `try_add`, with the `check` of 37.4 (E4039 at `attempt`, since a `Result[bool]` is left).
+Accepted there, in `try_add`, with `fn number() -> i64`: `drop attempt(mut a, number())?`.
+Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at `attempt`); in `try_add`, `drop attempt(mut a, add(mut total, 1))?` (E4017 at the `?`) and, with the `check` of 37.4, `drop attempt(mut a, check(total))?` (E4039 at `attempt`, since a `Result[bool]` is left).
 
-**37.7** Translation to C. `drop` is the call in a statement of its own, whose value is not used. `if e is …` evaluates `e` into a temporary and compares its `tag` in a C `if`; with `Some`, the C block first copies the member of the case into a `const` local, as an arm of 14.5 does. `Ok` without a value sets the `tag` alone. After `e?` of a `Result[E]`, nothing is read.
+**37.7** Translation to C. `drop f(x)` is the call in a statement of its own, whose value is not used. In `drop f(x)?`, the `?` comes first, as in 14.5: an error leaves the function, and only then is the value that is left not used. `if e is …` evaluates `e` into a temporary and compares its `tag` in a C `if`; with `Some`, the C block first copies the member of the case into a `const` local, as an arm of 14.5 does. `Ok` without a value sets the `tag` alone. For `e?` of a `Result[E]`, the member of `Err` is read as always; after `Ok` there is no member, and nothing is read.
 
 **37.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E2011 and E2012 belong to phase 3, E4039 and E4040 to phase 5, but for the E4039 of 37.1 in phase 7. The anchors are in the rules, which go before 13.3; for a pair they are those of 23.12. A row of the second table goes before those of 13.5, 26.8 and 34.10.
 
@@ -248,7 +249,7 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 | The same with `Result[T, E]` and a `T` that is no kept type and, in a generic function, none that 37.1 leaves to each use | E4017 | It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`. |
 | The same with any other `Result`, or with an `Option` of a kept type, or `attempt` or `ok_or` | E4017 | Write `match f(x) {`, so that nothing is lost. |
 | The same with a resource alone | E4017 | Give it a name with `let`, and end it. |
-| The same with a type that 37.1 leaves to each use | E4017 | Give it a name with `let`. If it is no `Result` here, `drop f(x)` drops it. |
+| The same with a type that 37.1 leaves to each use | E4017 | Give it a name with `let`. If no `Result` is lost by it, `drop f(x)` drops it. |
 | A call after `defer` whose value is not used | E4017 | Write a function without a result that makes the call, and put `defer` before a call of that one. |
 | Any other call as a statement whose value is not used | E4017 | Write `drop f(x)` if the value is not needed, or give it a name with `let`. |
 | `f(x)?` as a statement that leaves a value of a type that is not kept | E4017 | Write `drop f(x)?` if the value is not needed, or give it a name with `let`. |
@@ -272,7 +273,7 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 
 **37.9** Coverage that the conformance tests need, in addition to 15.4 and 15.5:
 
-- *Drop:* every built-in and every kind of function with a value, each once with a `?` too; an effect of the call that is seen afterwards; a stop in the call; each kept type and, beside it, the nearest type that is not kept; each `Result` and each `Option` of one through a type parameter, at an origin with one and with several uses, and next to an E4012 and an E4019 at the same origin; a resource type as such an argument (E4020).
+- *Drop:* every built-in and every kind of function with a value, each once with a `?` too, which for most built-ins is an error; an effect of the call that is seen afterwards; a stop in the call; each kept type and, beside it, the nearest type that is not kept; each `Result` and each `Option` of one through a type parameter, at an origin with one and with several uses, and next to an E4012 and an E4019 at the same origin; a resource type as such an argument (E4020).
 - *Results without a value:* `Ok` and `Err` in every position of a value type; `zeroed()`; the layout, the bytes and `copy`, with an `E` of each alignment; `?` for each pair of the two forms of the function and of `e`, with the same and with another `E`; each wrong form of `Ok` with each kind of expected type; both forms in patterns.
 - *One case:* `Some` and `None`, each with an operand that is a variable, a call, an element and a `copy`, evaluated once; the place changed in the block; a statement after an `else`; the ways out of the block, with and without `defer`; a payload that is a resource, on every path of 26.5; definite initialization after the block; every other place for `is`; a line break before and after it.
 - *Attempts* of a function without a result that ends, stops and has nothing passed as `mut`, inside others too.
