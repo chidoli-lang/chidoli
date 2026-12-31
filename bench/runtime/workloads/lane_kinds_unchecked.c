@@ -618,7 +618,7 @@ static void *bench_main(void *arg) {
         dx.p[i] = (double)((i * 19 + 5 + bias * 7) % 200 - 100) * 0.01 + 0.005;
         dy.p[i] = (double)((i * 23 + 11 + bias * 9) % 200 - 100) * 0.01 - 0.005;
         if (i >= full_blocks) {
-            zone.p[i] = (i % 2 == 0) ? (40 + (int32_t)((i + bias) % 30)) : (140 + (int32_t)((i + bias) % 30));
+            zone.p[i] = (i % 2 == 0) ? (40 + (int32_t)((i + bias) % 30)) : (100 + (int32_t)((i + bias) % 3));
         } else {
             int64_t blk = i / 8;
             int64_t kind = blk % 3;

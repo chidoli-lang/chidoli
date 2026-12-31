@@ -167,7 +167,7 @@ fn main() {
             dx[i] = f64((i * 19 + 5 + bias * 7) % 200 - 100) * 0.01 + 0.005
             dy[i] = f64((i * 23 + 11 + bias * 9) % 200 - 100) * 0.01 - 0.005
             if i >= full_blocks {
-                zone[i] = select(i % 2 == 0, 40 + i32((i + bias) % 30), 140 + i32((i + bias) % 30))
+                zone[i] = select(i % 2 == 0, 40 + i32((i + bias) % 30), 100 + i32((i + bias) % 3))
             } else {
                 let blk = i / 8
                 let kind = blk % 3
