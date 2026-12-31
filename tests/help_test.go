@@ -579,6 +579,8 @@ var helpDueEntries = map[string]bool{
 	"v0.6.0/37/result_ok_empty_parens_e4007.chi":       true,
 	"v0.6.0/37/result_ok_missing_arg_e4007.chi":        true,
 	"v0.6.0/37/result_ok_with_arg_e4007.chi":           true,
+	"v0.6.0/37/drop_read_bytes_e4009.chi":              true,
+	"v0.6.0/37/result_ok_two_args_one_type_e4007.chi":  true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1258,13 +1260,18 @@ var helpNotDueEntries = map[string]bool{
 	"35/several_errors_doubtful_param_e4020.chi:10:22":        true,
 
 	// Rule 37.8 (v0.6.0): no help row in 37.8, 13.5 or 26.8
-	"v0.6.0/37/drop_generic_resource_e4020.chi": true,
-	"v0.6.0/37/drop_in_let_e2001.chi":           true,
-	"v0.6.0/37/is_move_no_is_e2001.chi":         true,
-	"v0.6.0/37/is_pair_pattern_e4024/main.chi":  true,
-	"v0.6.0/37/is_wrong_case_e4024.chi":         true,
-	"v0.6.0/37/result_empty_brackets_e2001.chi": true,
-	"v0.6.0/37/result_ok_two_args_e4007.chi":    true,
+	"v0.6.0/37/drop_generic_resource_e4020.chi":                 true,
+	"v0.6.0/37/drop_in_let_e2001.chi":                           true,
+	"v0.6.0/37/is_move_no_is_e2001.chi":                         true,
+	"v0.6.0/37/is_pair_pattern_e4024/main.chi":                  true,
+	"v0.6.0/37/is_wrong_case_e4024.chi":                         true,
+	"v0.6.0/37/result_empty_brackets_e2001.chi":                 true,
+	"v0.6.0/37/result_ok_two_args_e4007.chi":                    true,
+	"v0.6.0/37/result_ok_empty_parens_no_expected_e4007.chi":    true,
+	"v0.6.0/37/result_ok_empty_parens_two_type_e4007.chi":       true,
+	"v0.6.0/37/result_ok_empty_parens_wrong_expected_e4007.chi": true,
+	"v0.6.0/37/result_ok_two_args_no_expected_e4007.chi":        true,
+	"v0.6.0/37/result_ok_two_args_wrong_expected_e4007.chi":     true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
