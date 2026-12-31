@@ -2570,9 +2570,9 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1702 of 1920 (88.65%), older 1411 of 1618 (87.21%).
+	// Measured: 1779 of 1974 (90.12%), older 1403 of 1587 (88.41%).
 	const programs, minPercent = 60, 80
-	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0, 0, 0
+	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen, dropWritesSeen := 0, 0, 0, 0, 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
 		src, _ := generateStructuredProgramWithStatsForVersion(newRNG(defaultRandomSeed, idx), true, idx*2)
@@ -2590,6 +2590,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		var callees []string
 		var insertTypes []*interp.Type
 		var isAssignInsert []bool
+		var isDrop []bool
+		var isQuestion []bool
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
@@ -2613,6 +2615,10 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					}
 				}
 				isAssignInsert = append(isAssignInsert, assignIns)
+				_, d := s.(*interp.DropStmt)
+				isDrop = append(isDrop, d)
+				_, q := s.(*interp.QuestionStmt)
+				isQuestion = append(isQuestion, q)
 			}
 			return false
 		})
@@ -2653,9 +2659,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					stripFnPrints(p, callees[i])
 				}
 			})
-			// Every write but column calls and inserts, which joined the sample later.
+			// Every write but column calls, inserts, drop, and ? statements, which joined the sample later.
 			// A threshold of their own keeps the larger sample from hiding a loss here.
-			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i]
+			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i] && !isDrop[i] && !isQuestion[i]
 			total++
 			if older {
 				olderTotal++
@@ -2679,6 +2685,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				if isAssignInsert[i] {
 					assignInsertsSeen++
 				}
+				if isDrop[i] {
+					dropWritesSeen++
+				}
 			}
 		}
 	}
@@ -2697,8 +2706,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if assignInsertsSeen == 0 {
 		t.Fatal("no assign insert(...) pool writes observed")
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, older=%d/%d %.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d); the others: %v",
-		seen, total, 100*float64(seen)/float64(total), olderSeen, olderTotal, 100*float64(olderSeen)/float64(olderTotal), colCallsSeen, letInsertsSeen, assignInsertsSeen, unseen)
+	if dropWritesSeen == 0 {
+		t.Fatal("no drop pool/column writes observed")
+	}
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, older=%d/%d %.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d, drop_write=%d); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), olderSeen, olderTotal, 100*float64(olderSeen)/float64(olderTotal), colCallsSeen, letInsertsSeen, assignInsertsSeen, dropWritesSeen, unseen)
 }
 
 // TestRandomLanesStoresObserved deletes each call statement of store4 and
@@ -3673,6 +3685,14 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"run_drop_opt_none":    0,
 		"run_drop_res_ok":      0,
 		"run_drop_res_err":     0,
+		"try_res2_user":        0,
+		"drop_res2_try":        0,
+		"try_res1_stmt":        0,
+		"rand_drop_call":       0,
+		"rand_drop_try":        0,
+		"rand_is_call":         0,
+		"rand_is_place":        0,
+		"rand_is_none":         0,
 	}
 	res1Sizes := map[int64]int{}
 
@@ -3783,7 +3803,15 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 	}
 
 	for i := 0; i < defaultRandomCount; i++ {
-		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
+		src, st := generateRandomProgramWithStats(defaultRandomSeed, i)
+		counts["try_res2_user"] += st.cov[covTryResultUser]
+		counts["drop_res2_try"] += st.cov[covDropResultTry]
+		counts["try_res1_stmt"] += st.cov[covTryResultStmt]
+		counts["rand_drop_call"] += st.cov[covDropCall]
+		counts["rand_drop_try"] += st.cov[covDropTry]
+		counts["rand_is_call"] += st.cov[covIsCall]
+		counts["rand_is_place"] += st.cov[covIsPlace]
+		counts["rand_is_none"] += st.cov[covIsNone]
 		toks, err := interp.Lex([]byte(src))
 		if err != nil {
 			t.Fatalf("index %d lex: %v", i, err)

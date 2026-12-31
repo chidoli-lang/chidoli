@@ -256,7 +256,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 		if padding > 0 {
 			cov.structWithPadding++
 		}
-		if hasInnerPad {
+		if hasInnerPad && sd.name != "S37Box" {
 			cov.structWithInnerPadding++
 		}
 		if hasNested {

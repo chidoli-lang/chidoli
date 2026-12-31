@@ -79,6 +79,14 @@ const (
 	covMatchArmIgnored
 	covTryOption
 	covTryResult
+	covTryResultStmt
+	covTryResultUser
+	covDropCall
+	covDropTry
+	covDropResultTry
+	covIsCall
+	covIsPlace
+	covIsNone
 	covDeferFn
 	covDeferBlock
 	covDeferLoop
@@ -134,6 +142,9 @@ var covNames = [covCount]string{
 	"match union", "match Option", "match Result",
 	"match arm payload used", "match arm payload ignored",
 	"? on Option", "? on Result",
+	"? statement on Result[E]", "let = f()? on user Result[T, E]",
+	"random drop f()", "random drop f()?", "random drop f()? on Result[T, E]",
+	"random is on call", "random is on place", "random is None",
 	"defer in function", "defer in nested block", "defer in loop",
 	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
 	"failing assert", "deep finite recursion", "deep overflowing recursion",
@@ -1077,7 +1088,7 @@ func (g *structGen) buildDecls() {
 	nFn := 1 + g.rng.intn(5)
 	var sharedErr genType
 	if g.hasTagged {
-		nFn = 5
+		nFn = 6
 		if g.rng.chance(2, 3) {
 			sharedErr = genType{kind: gkUnion, unionIdx: 0}
 		} else {
@@ -1100,7 +1111,7 @@ func (g *structGen) buildDecls() {
 		case g.hasTagged && i == 2:
 			errT := sharedErr
 			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, errTyp: &errT}
-		case g.hasTagged && i == 3:
+		case g.hasTagged && (i == 3 || i == 5):
 			okT, errT := g.randTaggedPayloadType(), sharedErr
 			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, elem: &okT, errTyp: &errT}
 		case g.hasTagged && i == 4:
@@ -1359,6 +1370,7 @@ func (g *structGen) emitTopLevel() {
 		g.emitMatchStmt(scope, g.funcs[1].retTyp, g.genCall(scope, 1, 1).code, "    ", 1, false, genType{})
 		g.emitMatchStmt(scope, g.funcs[2].retTyp, g.genCall(scope, 2, 1).code, "    ", 1, false, genType{})
 		g.emitMatchStmt(scope, g.funcs[3].retTyp, g.genCall(scope, 3, 1).code, "    ", 1, false, genType{})
+		g.emitMatchStmt(scope, g.funcs[5].retTyp, g.genCall(scope, 5, 1).code, "    ", 1, false, genType{})
 		uT := genType{kind: gkUnion, unionIdx: 0}
 		g.emitMatchStmt(scope, uT, g.genExpr(scope, uT, 1, false).code, "    ", 1, false, genType{})
 	}
@@ -2102,12 +2114,16 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 			switch {
 			case len(dropOptTry) > 0 && g.rng.chance(1, 3):
 				fi := dropOptTry[g.rng.intn(len(dropOptTry))]
+				g.cov[covDropTry]++
 				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
-			case len(dropResTry) > 0 && g.rng.chance(1, 3):
+			case len(dropResTry) > 0 && g.rng.chance(2, 3):
 				fi := dropResTry[g.rng.intn(len(dropResTry))]
+				g.cov[covDropTry]++
+				g.cov[covDropResultTry]++
 				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 			case len(dropFns) > 0:
 				fi := dropFns[g.rng.intn(len(dropFns))]
+				g.cov[covDropCall]++
 				g.wf("%sdrop %s\n", ind, g.genCall(scope, fi, 1).code)
 			default:
 				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
@@ -2134,10 +2150,12 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				g.inHdr = true
 				subjCode = g.genCall(scope, fi, 1).code
 				g.inHdr = false
+				g.cov[covIsCall]++
 			case len(optPlaces) > 0 && g.rng.chance(2, 3):
 				p := optPlaces[g.rng.intn(len(optPlaces))]
 				optT = p.typ
 				subjCode = p.typ.placeAsValue(p.code, g.structs, g.unions...)
+				g.cov[covIsPlace]++
 			default:
 				elemT := g.randPrimType()
 				optT = genType{kind: gkOption, elem: &elemT}
@@ -2147,6 +2165,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				g.cov[covOptionSome]++
 			}
 			if !optT.isKept() && g.rng.chance(1, 2) {
+				g.cov[covIsNone]++
 				g.wf("%sif %s is None {\n", ind, subjCode)
 				g.emitBlockStmts(scope, depth+1, 1+g.rng.intn(2), hasRet, retTyp)
 				g.wf("%s}\n", ind)
@@ -2338,15 +2357,17 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 		g.cov[covTryOption]++
 	case gkResult:
 		errT := *retTyp.errTyp
-		if len(res1Fns) > 0 && (len(resFns) == 0 || g.rng.chance(2, 3)) {
+		if len(res1Fns) > 0 && (len(resFns) == 0 || g.rng.chance(1, 3)) {
 			fi := res1Fns[g.rng.intn(len(res1Fns))]
 			g.cov[covTryResult]++
+			g.cov[covTryResultStmt]++
 			g.wf("%s%s?\n", ind, g.genCall(scope, fi, 1).code)
 			return scope
 		}
 		switch {
-		case len(resFns) > 0 && (len(optFns) == 0 || g.rng.chance(1, 2)):
+		case len(resFns) > 0 && (len(optFns) == 0 || g.rng.chance(2, 3)):
 			fi := resFns[g.rng.intn(len(resFns))]
+			g.cov[covTryResultUser]++
 			expr, okT = g.genCall(scope, fi, 1).code, *g.funcs[fi].retTyp.elem
 		case len(optFns) > 0:
 			fi := optFns[g.rng.intn(len(optFns))]
