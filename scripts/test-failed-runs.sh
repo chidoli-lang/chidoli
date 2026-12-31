@@ -19,6 +19,9 @@ case "$1 $2" in
     [ $# -eq 12 ] && [ "${*:3:9}" = "--repo o/r --branch main --limit 1000 --json databaseId,status,conclusion,workflowName,event --jq" ] && file=runs ;;
   "api --paginate")
     case "$3" in
+      "repos/o/r/commits?sha=main&since=2026-01-01T00:00:00Z&until=2026-01-14T23:45:00Z&per_page=100") file=merges ;;
+      "repos/o/r/actions/workflows/nightly.yml/runs?event=push&branch=main&created=>=2026-01-01T00:00:00Z&per_page=100") file=nightly ;;
+      repos/o/r/actions/workflows/nightly.yml/runs\?head_sha=*) file=${3#*head_sha=}; file=of-${file%%&*} ;;
       repos/o/r/actions/runs/*/jobs\?filter=all\&*) file=${3#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
       repos/o/r/check-runs/*/annotations\?*) file=${3#repos/o/r/check-runs/}; file=notes-${file%%/*} ;;
     esac ;;
@@ -29,7 +32,9 @@ jq -r "$2" < "$STUB_DIR/$file"
 [ ! -f "$STUB_DIR/$file.fails" ] || exit 4
 STUB
 chmod +x "$tmp/bin/gh"
-export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp" CHIDOLI_REPO=o/r
+export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp" CHIDOLI_REPO=o/r CHIDOLI_NOW=1768435200   # 2026-01-15
+echo '[]' > "$tmp/merges"
+echo '{"workflow_runs":[]}' > "$tmp/nightly"
 
 failed=0
 # expect <name> <status> <wanted ids, each with a ; after it>
@@ -80,6 +85,47 @@ of() { printf '{"databaseId":%s,"status":"completed","conclusion":"%s","workflow
 for id in 5 6; do echo '{"jobs":[]}' > "$tmp/jobs-$id"; done
 echo "[$(of 7 cancelled nightly push),$(of 6 cancelled nightly schedule),$(of 5 cancelled CI push),$(of 4 success nightly push)]" > "$tmp/runs"
 expect "a cancelled nightly run after a push counts" 0 "7;"
+
+# Merges without a nightly run. of-<commit> is what GitHub knows of a commit.
+night() { printf '{"id":1,"head_sha":"%s","event":"%s","status":"%s","conclusion":"%s","created_at":"%s"}' "$1" "$2" "$3" "$4" "${5:-2026-01-14T00:00:00Z}"; }
+known() { local name="$1" IFS=,; shift; echo "{\"workflow_runs\":[$*]}" > "$tmp/$name"; }
+echo '[]' > "$tmp/runs"
+echo '[{"sha":"aa"},{"sha":"bb"}]' > "$tmp/merges"
+known nightly "$(night aa push completed success)"
+expect "a commit that cannot be asked for is an error" 1 ""
+known of-bb
+expect "a merge without any run counts, by its commit" 0 "bb;"
+known of-bb "$(night bb push pending "")"
+expect "a run that the list left out does not count" 0 ""
+known of-bb "$(night bb workflow_dispatch in_progress "")"
+expect "started by hand but not finished, it still counts" 0 "bb;"
+known of-bb "$(night bb workflow_dispatch completed failure)"
+expect "nor does a failed one end it" 0 "bb;"
+known of-bb "$(night bb workflow_dispatch completed success)"
+expect "one that passed does" 0 ""
+known of-bb "$(night bb schedule completed success)"
+expect "the run at night is none of its own" 0 "bb;"
+known nightly "$(night aa push pending "")" "$(night bb push completed success)"
+expect "a run that waits is one" 0 ""
+echo "[$(run 9 completed failure)]" > "$tmp/runs"
+known nightly; known of-aa; known of-bb
+expect "both kinds together" 0 "9;aa;bb;"
+rm "$tmp/merges"
+expect "merges that cannot be read are an error" 1 ""
+echo '[]' > "$tmp/merges"; mv "$tmp/nightly" "$tmp/away"
+expect "nightly runs that cannot be read are an error" 1 ""
+
+# waiting <name> <wanted line on standard error>
+waiting() {
+  local got
+  got=$("$src/failed-runs.sh" 2>&1 >/dev/null) || got="exit $?"
+  if [ "$got" = "$2" ]; then echo "ok   failed runs: $1"; else echo "FAIL failed runs: $1 (got \"$got\")"; failed=1; fi
+}
+echo '[]' > "$tmp/runs"
+known nightly "$(night aa push in_progress "" 2026-01-14T20:00:00Z)" "$(night bb push completed success)"
+waiting "nothing waits" ""
+known nightly "$(night aa push queued "" 2026-01-14T23:30:00Z)" "$(night bb push pending "" 2026-01-14T22:30:00Z)" "$(night cc push in_progress "" 2026-01-14T20:00:00Z)"
+waiting "how many wait, and the oldest" "Nightly runs that wait after a merge: 2, the oldest for 90 minutes."
 
 [ "$failed" -eq 0 ] && echo "All tests of the failed runs pass."
 exit $failed
