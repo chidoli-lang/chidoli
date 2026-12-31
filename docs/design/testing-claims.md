@@ -26,7 +26,7 @@ For the compiler and its tools:
   changed or damaged stored results, external functions and records.
 - **A codebase review** of each version (`docs/codebase-review.md`): the deep
   ones were v0.1.0 in #961, v0.2.0 in #1082, v0.3.0 in #1139, v0.4.0 in
-  #1231 and v0.5.0 in #1291 (still open).
+  #1231 and v0.5.0 in #1291.
 
 The audit (#397) attacked the compiler and its tools. Every search so far found
 something to fix, so expect more.
