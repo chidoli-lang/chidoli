@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #define _POSIX_C_SOURCE 200809L
 
 #include <inttypes.h>
@@ -14,7 +17,7 @@
  * Parallel flock trial (issue 1352): fixed-size parts claimed from one atomic
  * counter; the calling thread works alongside the worker threads.
  */
-enum { GRID_SIZE = 128, SPIN_LIMIT = 20000 };
+enum { GRID_SIZE = 128, SPIN_LIMIT = 20000, CACHE_LINE = 128 };
 
 typedef void (*job_fn)(int64_t part);
 
@@ -23,6 +26,7 @@ typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
     _Atomic int asleep;
+    int64_t parts_done;
     char pad[64];
 } worker_t;
 
@@ -31,9 +35,11 @@ static struct {
     worker_t *workers;
     job_fn fn;
     int64_t parts;
-    _Atomic int64_t next_part;
-    _Atomic int busy, stop;
-    _Atomic uint32_t gen;
+    _Atomic int stop;
+    _Alignas(CACHE_LINE) _Atomic uint32_t gen;
+    _Alignas(CACHE_LINE) _Atomic int64_t next_part;
+    _Alignas(CACHE_LINE) _Atomic int busy;
+    char pad[CACHE_LINE];
 } pool;
 
 static int num_birds;
@@ -55,15 +61,22 @@ static inline void cpu_pause(void) {
 
 static double now_us(void) {
     struct timespec ts;
+#if defined(__APPLE__) && defined(CLOCK_MONOTONIC_RAW)
+    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+#else
     clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
     return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec * 1e-3;
 }
 
-static void pool_work(void) {
-    int64_t k, parts = pool.parts;
+static int64_t pool_work(void) {
+    int64_t k, done = 0, parts = pool.parts;
     job_fn fn = pool.fn;
-    while ((k = atomic_fetch_add_explicit(&pool.next_part, 1, memory_order_relaxed)) < parts)
+    while ((k = atomic_fetch_add_explicit(&pool.next_part, 1, memory_order_relaxed)) < parts) {
         fn(k);
+        done++;
+    }
+    return done;
 }
 
 static void *worker_main(void *arg) {
@@ -87,7 +100,7 @@ static void *worker_main(void *arg) {
                 cpu_pause();
             }
         }
-        pool_work();
+        w->parts_done += pool_work();
         atomic_fetch_sub_explicit(&pool.busy, 1, memory_order_release);
     }
 }
@@ -113,20 +126,23 @@ static int pool_init(int threads, int spin) {
     return 0;
 }
 
-static void pool_destroy(void) {
-    if (pool.threads <= 1 || !pool.workers) return;
+static int64_t pool_destroy(void) {
+    if (pool.threads <= 1 || !pool.workers) return 0;
     atomic_store_explicit(&pool.stop, 1, memory_order_seq_cst);
     for (int i = 1; i < pool.threads; i++) {
         pthread_mutex_lock(&pool.workers[i].mu);
         pthread_cond_signal(&pool.workers[i].cv);
         pthread_mutex_unlock(&pool.workers[i].mu);
     }
+    int64_t worker_parts = 0;
     for (int i = 1; i < pool.threads; i++) {
         pthread_join(pool.workers[i].thread, NULL);
+        worker_parts += pool.workers[i].parts_done;
         pthread_cond_destroy(&pool.workers[i].cv);
         pthread_mutex_destroy(&pool.workers[i].mu);
     }
     free(pool.workers);
+    return worker_parts;
 }
 
 static void pool_run(job_fn fn, int64_t parts) {
@@ -147,7 +163,7 @@ static void pool_run(job_fn fn, int64_t parts) {
             pthread_mutex_unlock(&w->mu);
         }
     }
-    pool_work();
+    (void)pool_work();
     while (atomic_load_explicit(&pool.busy, memory_order_acquire) != 0) cpu_pause();
 }
 
@@ -199,11 +215,6 @@ static void move_part(int64_t k) {
 }
 
 static void empty_part(int64_t k) { (void)k; }
-
-static int cmp_double(const void *a, const void *b) {
-    double x = *(const double *)a, y = *(const double *)b;
-    return (x < y) ? -1 : (x > y);
-}
 
 static uint64_t fnv_float(uint64_t h, float v) {
     uint32_t bits = 0;
@@ -286,14 +297,14 @@ int main(int argc, char **argv) {
         pool_run(empty_part, threads);
         idle_us[i] = now_us() - q0;
     }
-    qsort(idle_us, (size_t)idle_iters, sizeof(*idle_us), cmp_double);
-    pool_destroy();
+    int64_t worker_parts = pool_destroy();
 
-    printf("hash %016" PRIx64 "\nsum %016" PRIx64 "\nempty_us %.6f\n"
-           "idle_median_us %.6f\nidle_p99_us %.6f\nseq_mean_us %.6f\nframes_us",
-           h, sum_bits, empty_us, idle_us[idle_iters / 2],
-           idle_us[(idle_iters * 99) / 100], seq_total / (double)frames);
+    printf("hash %016" PRIx64 "\nsum %016" PRIx64 "\nworker_parts %" PRId64 "\n"
+           "empty_us %.6f\nseq_mean_us %.6f\nframes_us",
+           h, sum_bits, worker_parts, empty_us, seq_total / (double)frames);
     for (int f = 0; f < frames; f++) printf(" %.3f", frame_us[f]);
+    printf("\nidle_us");
+    for (int i = 0; i < idle_iters; i++) printf(" %.3f", idle_us[i]);
     printf("\n");
 
     free(idle_us); free(frame_us); free(part_sum); free(grid_item);

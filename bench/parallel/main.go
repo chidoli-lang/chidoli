@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,8 @@ var defaultPartSizes = []int{64, 1024, 4096, 50000}
 const (
 	defaultPartSize = 1024
 	partSizeThreads = 8
+	maxBirds        = 1000000
+	runTimeout      = 10 * time.Minute
 )
 
 type config struct {
@@ -53,6 +56,7 @@ type runResult struct {
 	IdleP99Us    float64   `json:"idle_p99_us"`
 	BirdHash     string    `json:"bird_hash"`
 	SumBits      string    `json:"sum_bits"`
+	WorkerParts  int64     `json:"worker_parts"`
 	FrameTimesUs []float64 `json:"frame_times_us"`
 }
 
@@ -70,6 +74,9 @@ type reportData struct {
 	HardwareThreads int         `json:"hardware_threads"`
 	Birds           int         `json:"birds"`
 	Frames          int         `json:"frames"`
+	Spin            int         `json:"spin"`
+	EmptyIters      int         `json:"empty"`
+	IdleIters       int         `json:"idle"`
 	Seed            uint64      `json:"seed"`
 	Runs            []runResult `json:"runs"`
 }
@@ -86,18 +93,19 @@ func main() {
 		os.Exit(2)
 	}
 	rep, err := execute(cfg, threadCounts(runtime.NumCPU()), defaultPartSizes)
-	if err != nil {
+	if err != nil && !errors.Is(err, errMismatch) {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
-		if errors.Is(err, errMismatch) {
-			os.Exit(1)
-		}
 		os.Exit(2)
 	}
 	if cfg.jsonOut != "" {
-		if err := writeJSON(cfg.jsonOut, rep); err != nil {
-			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", err)
+		if jerr := writeJSON(cfg.jsonOut, rep); jerr != nil {
+			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", jerr)
 			os.Exit(2)
 		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
+		os.Exit(1)
 	}
 	if err := printReport(os.Stdout, rep); err != nil {
 		fmt.Fprintf(os.Stderr, "parallel: write report: %v\n", err)
@@ -124,6 +132,9 @@ func parseArgs(args []string) (config, error) {
 	if cfg.birds < 1 || cfg.frames < 1 || cfg.emptyIters < 1 || cfg.idleIters < 1 {
 		return cfg, errors.New("birds, frames, empty, and idle must be positive")
 	}
+	if cfg.birds > maxBirds {
+		return cfg, fmt.Errorf("birds must be at most %d", maxBirds)
+	}
 	if cfg.spin != 0 && cfg.spin != 1 {
 		return cfg, errors.New("spin must be 0 or 1")
 	}
@@ -139,28 +150,73 @@ func threadCounts(hwThreads int) []int {
 	return counts
 }
 
-func buildFlock(cc, tmpDir string) (string, error) {
+func buildFlock(cc, tmpDir string, extraFlags ...string) (string, error) {
 	src, bin := filepath.Join(tmpDir, "flock.c"), filepath.Join(tmpDir, "flock")
 	if err := os.WriteFile(src, flockSource, 0o644); err != nil {
 		return "", err
 	}
-	args := append(slices.Clone(cCompileFlags), "-o", bin, src, "-lm")
+	args := append(slices.Clone(cCompileFlags), extraFlags...)
+	args = append(args, "-o", bin, src, "-lm")
 	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("%s %s: %v\n%s", cc, strings.Join(args, " "), err, out)
 	}
 	return bin, nil
 }
 
+// medianAndP99 returns the median and 99th-percentile of non-empty times.
+// For an even count the median is the mean of the two middle values; the 99%
+// value of n sorted times is element ceil(0.99 * n), counted from 1.
+func medianAndP99(times []float64) (median, p99 float64) {
+	sorted := slices.Clone(times)
+	sort.Float64s(sorted)
+	n := len(sorted)
+	if n%2 == 1 {
+		median = sorted[n/2]
+	} else {
+		median = (sorted[n/2-1] + sorted[n/2]) / 2
+	}
+	p99 = sorted[(99*n+99)/100-1]
+	return median, p99
+}
+
+func parseFloatList(fields []string) ([]float64, error) {
+	out := make([]float64, 0, len(fields))
+	for _, s := range fields {
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) {
-	cmd := exec.Command(bin,
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin,
 		strconv.Itoa(threads), strconv.Itoa(partSize), strconv.Itoa(cfg.birds),
 		strconv.Itoa(cfg.frames), strconv.Itoa(cfg.spin), strconv.Itoa(cfg.emptyIters),
 		strconv.Itoa(cfg.idleIters), strconv.FormatUint(cfg.seed, 10))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if msg != "" {
+				return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w: %s", threads, partSize, runTimeout, err, msg)
+			}
+			return runResult{}, fmt.Errorf("flock (W=%d size=%d) timed out after %s: %w", threads, partSize, runTimeout, err)
+		}
+		if msg != "" {
+			return runResult{}, fmt.Errorf("flock (W=%d size=%d): %w: %s", threads, partSize, err, msg)
+		}
 		return runResult{}, fmt.Errorf("flock (W=%d size=%d): %w", threads, partSize, err)
 	}
 	res := runResult{Threads: threads, PartSize: partSize}
+	var idleTimesUs []float64
+	haveWorkerParts := false
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
@@ -172,34 +228,29 @@ func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) 
 			res.BirdHash = f[1]
 		case "sum":
 			res.SumBits = f[1]
+		case "worker_parts":
+			res.WorkerParts, perr = strconv.ParseInt(f[1], 10, 64)
+			haveWorkerParts = true
 		case "empty_us":
 			res.EmptyUs, perr = strconv.ParseFloat(f[1], 64)
-		case "idle_median_us":
-			res.IdleMedianUs, perr = strconv.ParseFloat(f[1], 64)
-		case "idle_p99_us":
-			res.IdleP99Us, perr = strconv.ParseFloat(f[1], 64)
 		case "seq_mean_us":
 			res.SeqMeanUs, perr = strconv.ParseFloat(f[1], 64)
 		case "frames_us":
-			res.FrameTimesUs = make([]float64, 0, len(f)-1)
-			for _, s := range f[1:] {
-				v, ferr := strconv.ParseFloat(s, 64)
-				if ferr != nil {
-					return res, ferr
-				}
-				res.FrameTimesUs = append(res.FrameTimesUs, v)
-			}
+			res.FrameTimesUs, perr = parseFloatList(f[1:])
+		case "idle_us":
+			idleTimesUs, perr = parseFloatList(f[1:])
 		}
 		if perr != nil {
 			return res, perr
 		}
 	}
-	if res.BirdHash == "" || res.SumBits == "" || len(res.FrameTimesUs) != cfg.frames {
+	if res.BirdHash == "" || res.SumBits == "" || !haveWorkerParts ||
+		len(res.FrameTimesUs) != cfg.frames || len(idleTimesUs) != cfg.idleIters {
 		return res, fmt.Errorf("incomplete output for W=%d size=%d", threads, partSize)
 	}
-	sorted := slices.Clone(res.FrameTimesUs)
-	sort.Float64s(sorted)
-	res.MedianUs, res.P99Us, res.MaxUs = sorted[cfg.frames/2], sorted[(cfg.frames*99)/100], sorted[cfg.frames-1]
+	res.MedianUs, res.P99Us = medianAndP99(res.FrameTimesUs)
+	res.MaxUs = slices.Max(res.FrameTimesUs)
+	res.IdleMedianUs, res.IdleP99Us = medianAndP99(idleTimesUs)
 	return res, nil
 }
 
@@ -240,23 +291,22 @@ func execute(cfg config, threadsList, partSizes []int) (reportData, error) {
 			return reportData{}, err
 		}
 	}
-	if err := checkResults(runs); err != nil {
-		return reportData{}, err
-	}
-
 	commit := "unknown"
 	if root, err := benchutil.FindRepoRoot(); err == nil {
 		commit = benchutil.CmdFirstLine("git", "-C", root, "rev-parse", "HEAD")
 	}
-	return reportData{
+	rep := reportData{
 		Date: time.Now().Format(time.RFC3339), Commit: commit, Compiler: cc,
 		CompilerVersion: benchutil.CmdFirstLine(cc, "--version"),
 		Flags:           append(slices.Clone(cCompileFlags), "-lm"),
 		OS:              runtime.GOOS, Arch: runtime.GOARCH,
 		System: benchutil.CmdFirstLine("uname", "-sr"), CPU: benchutil.CPUModel(),
 		Cores: physicalCores(), HardwareThreads: runtime.NumCPU(),
-		Birds: cfg.birds, Frames: cfg.frames, Seed: cfg.seed, Runs: runs,
-	}, nil
+		Birds: cfg.birds, Frames: cfg.frames, Spin: cfg.spin,
+		EmptyIters: cfg.emptyIters, IdleIters: cfg.idleIters, Seed: cfg.seed,
+		Runs: runs,
+	}
+	return rep, checkResults(runs)
 }
 
 func checkResults(runs []runResult) error {
@@ -326,8 +376,8 @@ func printReport(w io.Writer, rep reportData) error {
 	if rep.Cores > 0 {
 		coresStr = strconv.Itoa(rep.Cores)
 	}
-	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n- Workload: %d birds, %d frames, seed %d\n",
-		coresStr, rep.HardwareThreads, rep.Birds, rep.Frames, rep.Seed)
+	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n- Workload: %d birds, %d frames, spin %d, empty %d, idle %d, seed %d\n",
+		coresStr, rep.HardwareThreads, rep.Birds, rep.Frames, rep.Spin, rep.EmptyIters, rep.IdleIters, rep.Seed)
 
 	baseMedian := 0.0
 	for _, r := range rep.Runs {
@@ -360,6 +410,7 @@ func printReport(w io.Writer, rep reportData) error {
 			fmtFrameUs(r.P99Us), fmtShortUs(r.EmptyUs), fmtShortUs(r.IdleMedianUs))
 	}
 	fmt.Fprintf(&buf, "\nBird hash (all runs): `%s`\n", rep.Runs[0].BirdHash)
+	fmt.Fprintf(&buf, "\nNotes:\n- Speed-up is relative to 1 thread with part size %d.\n- Empty statement is a mean; after-2-ms-idle is a median.\n- Force sum is compared across thread counts at part size %d only.\n", defaultPartSize, defaultPartSize)
 	_, err := buf.WriteTo(w)
 	return err
 }

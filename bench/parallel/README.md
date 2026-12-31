@@ -15,8 +15,12 @@ empty parallel-dispatch latency (`20,000` iterations) and empty dispatch after
 `go run ./bench/parallel` builds `src/flock.c` with `CC` (default `clang`),
 runs `1, 2, 4, 8` and all hardware threads at part size `1,024` and part sizes
 `64, 1,024, 4,096, 50,000` at `8` threads, verifies bit-for-bit equality of the
-birds across all runs and of the force sum across thread counts for each part
-size, and prints a Markdown report.
+birds across all runs and of the force sum across thread counts at part size
+`1,024` only, and prints a Markdown report.
+
+- Speed-up in both tables is relative to 1 thread with part size `1,024`.
+- The empty-statement column is a mean; the after-2-ms-idle column is a median.
+- The spinning limit (`SPIN_LIMIT = 20000`) counts CPU pause iterations, not elapsed time.
 
 ## Running
 
@@ -26,5 +30,5 @@ go run ./bench/parallel -json parallel.json   # also write every frame time as J
 go test ./bench/parallel                      # small reproducibility test
 ```
 
-Flags: `-birds`, `-frames`, `-spin`, `-empty`, `-idle`, `-seed`, `-json`.
-Exit codes: `0` success, `1` result mismatch, `2` usage or build/run/write error.
+Flags: `-birds` bird count (1 to 1,000,000), `-frames` frame count, `-spin` spin before sleeping (`1` or `0`), `-empty` empty-dispatch iterations, `-idle` after-2-ms-idle iterations, `-seed` PRNG seed, `-json` JSON output path.
+Exit statuses (of the built program; `go run` turns every non-zero status into `1`): `0` success, `1` result mismatch (still writes `-json` if set), `2` usage or build/run/write error.
