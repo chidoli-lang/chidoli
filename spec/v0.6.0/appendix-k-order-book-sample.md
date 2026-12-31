@@ -46,15 +46,12 @@ struct Counts {
 
 fn add(book: mut Book, handles: mut Map[i64, Handle[Order]], order: Order) {
     let h = insert(mut book.orders, order)
-    match put(mut handles, order.number, h) {
-        Some(old) {
-            assert(false)
-        }
-        None {}
+    if put(mut handles, order.number, h) is Some(old) {
+        assert(false)
     }
 }
 
-fn fill(book: mut Book, handles: mut Map[i64, Handle[Order]], trades: mut List[Trade], trade: Trade) -> Result[i64, Wrong] {
+fn fill(book: mut Book, handles: mut Map[i64, Handle[Order]], trades: mut List[Trade], trade: Trade) -> Result[Wrong] {
     append(mut trades, trade)
     let h = ok_or(get(handles, trade.number), Wrong.Unknown(trade.number))?
     var order = ok_or(get(book.orders, h), Wrong.Unknown(trade.number))?
@@ -64,34 +61,34 @@ fn fill(book: mut Book, handles: mut Map[i64, Handle[Order]], trades: mut List[T
         return Err(Wrong.TooMuch(-order.amount))
     }
     if order.amount == 0 {
-        let row = remove(mut book.orders, h)
-        let key = remove(mut handles, trade.number)
+        drop remove(mut book.orders, h)
+        drop remove(mut handles, trade.number)
     } else {
-        let row = set(mut book.orders, h, order)
+        drop set(mut book.orders, h, order)
     }
-    return Ok(trade.amount)
+    return Ok
 }
 
-fn step(book: mut Book, handles: mut Map[i64, Handle[Order]], trades: mut List[Trade], message: Message) -> Result[i64, Wrong] {
+fn step(book: mut Book, handles: mut Map[i64, Handle[Order]], trades: mut List[Trade], message: Message) -> Result[Wrong] {
     book.steps += 1
     match message {
         Message.Add(order) {
             add(mut book, mut handles, order)
-            return Ok(order.amount)
+            return Ok
         }
         Message.AddMany(n) {
             for i in 0..n {
                 add(mut book, mut handles, Order{number: 1000 + i, price: 1, amount: 1})
             }
-            return Ok(n)
+            return Ok
         }
         Message.Fill(trade) {
-            return Ok(fill(mut book, mut handles, mut trades, trade)?)
+            return fill(mut book, mut handles, mut trades, trade)
         }
         Message.Cancel(number) {
             let h = ok_or(remove(mut handles, number), Wrong.Unknown(number))?
-            let row = remove(mut book.orders, h)
-            return Ok(0)
+            drop remove(mut book.orders, h)
+            return Ok
         }
     }
 }
@@ -131,7 +128,7 @@ fn send(room: mut Arena, counts: mut Counts, book: mut Book, handles: mut Map[i6
     match attempt(mut room, step(mut book, mut handles, mut trades, message)) {
         Ok(result) {
             match result {
-                Ok(amount) {
+                Ok {
                     counts.done += 1
                 }
                 Err(why) {

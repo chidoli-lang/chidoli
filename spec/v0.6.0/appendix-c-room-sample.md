@@ -146,13 +146,10 @@ fn fly(bullets: mut [bullet_count]Bullet, enemies: mut [enemy_count]Enemy) -> u3
             continue
         }
         bullets[b].at += 1
-        match find_enemy(enemies, bullets[b].at) {
-            Some(e) {
-                enemies[e].health = saturating_sub(enemies[e].health, 30)
-                bullets[b].flying = false
-                hits += 1
-            }
-            None {}
+        if find_enemy(enemies, bullets[b].at) is Some(e) {
+            enemies[e].health = saturating_sub(enemies[e].health, 30)
+            bullets[b].flying = false
+            hits += 1
         }
     }
     return hits

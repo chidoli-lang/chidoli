@@ -261,16 +261,10 @@ fn move_enemies(world: mut World, room: ref level.Room) {
 
 fn move_shots(world: mut World, room: ref level.Room, commands: mut List[Command]) {
     for i in 0..world.shots.rows.len {
-        match world.shots.rows[i].target {
-            Some(h) {
-                match get(world.enemies, h) {
-                    Some(enemy) {
-                        world.shots.rows[i].speed = unit(enemy.at - world.shots.rows[i].at) * 3.0
-                    }
-                    None {}
-                }
+        if world.shots.rows[i].target is Some(h) {
+            if get(world.enemies, h) is Some(enemy) {
+                world.shots.rows[i].speed = unit(enemy.at - world.shots.rows[i].at) * 3.0
             }
-            None {}
         }
         world.shots.rows[i].at += world.shots.rows[i].speed
         world.shots.rows[i].life -= 1
@@ -307,19 +301,16 @@ fn spawn(world: mut World, room: ref level.Room, commands: mut List[Command]) {
 }
 
 fn hit(world: mut World, h: Handle[Enemy]) {
-    match get(world.enemies, h) {
-        Some(found) {
-            var enemy = found
-            enemy.health -= 1
-            enemy.mood = Mood.Stunned(8)
-            if enemy.health <= 0 {
-                let gone = remove(mut world.enemies, h)
-                world.score += 10
-            } else {
-                let old = set(mut world.enemies, h, enemy)
-            }
+    if get(world.enemies, h) is Some(found) {
+        var enemy = found
+        enemy.health -= 1
+        enemy.mood = Mood.Stunned(8)
+        if enemy.health <= 0 {
+            drop remove(mut world.enemies, h)
+            world.score += 10
+        } else {
+            drop set(mut world.enemies, h, enemy)
         }
-        None {}
     }
 }
 
@@ -327,16 +318,16 @@ fn apply(world: mut World, commands: ref List[Command]) {
     for i in 0..commands.len {
         match commands[i] {
             Command.SpawnEnemy(enemy) {
-                let h = insert(mut world.enemies, enemy)
+                drop insert(mut world.enemies, enemy)
             }
             Command.SpawnShot(shot) {
-                let h = insert(mut world.shots, shot)
+                drop insert(mut world.shots, shot)
             }
             Command.RemoveEnemy(h) {
-                let gone = remove(mut world.enemies, h)
+                drop remove(mut world.enemies, h)
             }
             Command.RemoveShot(h) {
-                let gone = remove(mut world.shots, h)
+                drop remove(mut world.shots, h)
             }
             Command.Hit(h) {
                 hit(mut world, h)
