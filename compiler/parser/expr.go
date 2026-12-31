@@ -231,7 +231,7 @@ func (p *parser) patternBindingAt(i int) bool {
 	for start >= 2 && p.tokens[start-1].Kind == "." {
 		start -= 2
 	}
-	return start != 0 && hasKind(p.tokens[start-1].Kind, lexer.NL, "{")
+	return start != 0 && hasKind(p.tokens[start-1].Kind, lexer.NL, "{", "is")
 }
 
 func (p *parser) call(name ast.Reference, at ast.ExprAt) *ast.Call {
@@ -261,7 +261,7 @@ func (p *parser) moveExpression(header bool) ast.Expr {
 	start := p.peek()
 	e := p.expression(header)
 	name, ok := e.(*ast.Name)
-	if !ok || name.Ref.Text == builtin.NoneCase || name.Ref.Qualifier != "" {
+	if !ok || name.Ref.Text == builtin.NoneCase || name.Ref.Text == builtin.OkCase || name.Ref.Qualifier != "" {
 		fail(start, "E5008", "move needs a variable name", "")
 	}
 	name.Move = at

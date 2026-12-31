@@ -53,7 +53,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{"fn f(near: mut List@) {}", "E2001", typeHelp},
 		{"fn f(near: mut List@<i64>) {}", "E2001", typeHelp},
 		{"fn f(p: Player[i32,@]) {}", "E2001", ""},
-		{"fn f() -> Result[i32@] {}", "E2001", ""},
+		{"fn f() -> Map[i32@] {}", "E2001", ""},
 		{"let x: Option @= 0", "E2001", typeHelp},
 		{"fn f(p: Result@) {}", "E2001", typeHelp},
 		{"fn f() -> Result[i32, bool@,] {}", "E2001", ""},
@@ -99,7 +99,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		// 3.14: modes outside a parameter type or call argument.
 		{body("defer @mut a.f()"), "E2010", "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."},
 		{body("defer @ref a"), "E2010", "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."},
-		{body("defer @move a"), "E2010", "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`."},
+		{body("defer @move a"), "E2010", "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`."},
 		{body("defer @soa.f()"), "E2001", "`soa` stands before an array or slice type: `soa [N]T` or `soa []T`."},
 		// 3.1 and 13.3: skip inserted line breaks and report the earlier error.
 		{body("defer a\n\n// comment\n@print(1)"), "E2001", ""},
@@ -192,7 +192,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("@a? = x"), "E5008", ""},
 		{body("f(mut @Shape.Nothing)"), "E5008", ""},
 		{body("@Shape.Circle(1)"), "E2008", "A value cannot stand alone. To return it, write `return x`."},
-		{body("@f(x)?"), "E2008", "A value cannot stand alone. To return it, write `return x`."},
+		{body("@(f(x))?"), "E2008", "A value cannot stand alone. To return it, write `return x`."},
 	} {
 		t.Run(tc.source, func(t *testing.T) { rejected(t, tc.source, tc.code, tc.help) })
 	}

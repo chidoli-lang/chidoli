@@ -318,7 +318,6 @@ v0.5.0/03/type_brackets_option_two_types.chi
 v0.5.0/03/type_brackets_result_angle.chi
 v0.5.0/03/type_brackets_result_empty.chi
 v0.5.0/03/type_brackets_result_missing_second.chi
-v0.5.0/03/type_brackets_result_one_type.chi
 v0.5.0/03/type_brackets_result_return_missing.chi
 v0.5.0/03/type_brackets_result_three_types.chi
 v0.5.0/03/type_brackets_result_trailing_comma.chi
@@ -3369,7 +3368,6 @@ v0.5.0/26/move_in_assign_e2010.chi
 v0.5.0/26/move_in_binary_expr_e2010.chi
 v0.5.0/26/move_in_case_value_e2010.chi
 v0.5.0/26/move_in_global_let_e2010.chi
-v0.5.0/26/move_in_if_cond_e2010.chi
 v0.5.0/26/move_in_parens_e2010.chi
 v0.5.0/26/move_in_result_type_e2010.chi
 v0.5.0/26/move_in_struct_lit_e2010.chi
@@ -3537,7 +3535,6 @@ v0.5.0/26/use_after_move_twice_e5013.chi
 v0.5.0/26/var_own_for_mut_run.chi
 v0.5.0/27/call_frexp_mut_i32_run.chi
 v0.5.0/27/call_modf_mut_f64_run.chi
-v0.5.0/27/extern_in_imported_module_e4035/main.chi
 v0.5.0/27/extern_move_after_params_other_module_e4035/main.chi
 v0.5.0/27/extern_move_i64_e4020.chi
 v0.5.0/27/extern_move_in_imported_module_e4035/main.chi
@@ -4945,7 +4942,6 @@ v0.5.0/34/call_stmt_e4017.chi
 v0.5.0/34/call_too_few_args_e4007.chi
 v0.5.0/34/call_too_many_args_e4007.chi
 v0.5.0/34/call_uninit_arg_e5001.chi
-v0.5.0/34/call_void_fn_e4017.chi
 v0.5.0/34/clock_and_pool_always_stop_run.chi
 v0.5.0/34/columns_loop_stop_run.chi
 v0.5.0/34/defer_not_run_on_stop_run.chi

@@ -7,13 +7,14 @@ import (
 	"regexp"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 var SnakeName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
 // Importable checks whether an import can bind a spelling in an empty scope.
 func Importable(name string) bool {
-	return !Predeclared(name) && SnakeName.MatchString(name)
+	return !Predeclared(name) && !lexer.IsWord(name) && SnakeName.MatchString(name)
 }
 
 type Operation uint8
@@ -212,14 +213,17 @@ func (f Function) Param(i int) Param {
 }
 
 type Type struct {
-	Primitive   bool
-	VectorWidth int
-	Lanes       int64
-	LaneElement string
-	Mask        bool
-	Arity       int  // Required type arguments.
-	StoresArgs  bool // Type arguments contribute to the enclosing layout.
+	Primitive     bool
+	VectorWidth   int
+	Lanes         int64
+	LaneElement   string
+	Mask          bool
+	Arity         int  // Maximum number of type arguments.
+	OptionalFirst bool // The first argument may be omitted (Result[E]).
+	StoresArgs    bool // Type arguments contribute to the enclosing layout.
 }
+
+func (t Type) AcceptsArity(n int) bool { return n == t.Arity || t.OptionalFirst && n == t.Arity-1 }
 
 var Types = map[string]Type{
 	"bool":         {Primitive: true},
@@ -251,7 +255,7 @@ var Types = map[string]Type{
 	ast.ArenaName:  {},
 	ast.ListName:   {Arity: 1},
 	ast.OptionName: {Arity: 1, StoresArgs: true},
-	ast.ResultName: {Arity: 2, StoresArgs: true},
+	ast.ResultName: {Arity: 2, OptionalFirst: true, StoresArgs: true},
 	ast.PoolName:   {Arity: 1},
 	ast.SavesName:  {Arity: 1},
 	ast.HandleName: {Arity: 1},

@@ -12,6 +12,7 @@ const stackBudget = 64 * 1024 * 1024
 
 // Body holds the facts for one check of a function body.
 type Body struct {
+	losses       []pendingLoss
 	fn           *ast.Function
 	blockParam   *lexer.Token
 	expressions  []bodyExpression
@@ -333,8 +334,13 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	case *ast.Assign:
 		path = f.assign(n, path, loop)
 	case *ast.CallStmt:
-		// A statement call has no result and adds only its arguments.
-		f.arguments(n.Call, &path)
+		if n.Try != nil {
+			f.expr(n.Try, &path, true, true)
+		} else if n.Drop {
+			f.expr(n.Call, &path, true, true)
+		} else {
+			f.arguments(n.Call, &path)
+		}
 	case *ast.If:
 		type branchEnd struct {
 			at    lexer.Position
@@ -344,6 +350,9 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		var ends []branchEnd
 		for branch := n; branch != nil; branch = branch.ElseIf {
 			f.expr(branch.Cond, &path, true, true)
+			if branch.Is != nil {
+				f.addStorage(f.arms[branch.Then].payload)
+			}
 			ends = append(ends, branchEnd{branch.Position(), f.block(branch.Then, path, loop), path.owners})
 			if branch.Else != nil {
 				path = f.block(branch.Else, path, loop)

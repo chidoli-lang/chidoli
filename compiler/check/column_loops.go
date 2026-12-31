@@ -307,7 +307,7 @@ func (c *checker) independentBlock(block *ast.Block, in *loopInputs) bool {
 		case *ast.If:
 			// Every branch must satisfy the loop function's access restrictions.
 			for branch := n; branch != nil; branch = branch.ElseIf {
-				if !read(branch.Cond) || !c.independentBlock(branch.Then, in) ||
+				if branch.Is != nil || !read(branch.Cond) || !c.independentBlock(branch.Then, in) ||
 					branch.Else != nil && !c.independentBlock(branch.Else, in) {
 					return false
 				}

@@ -8,6 +8,7 @@ import (
 
 type expression struct {
 	typ           *checkedType
+	noValue       bool // A successful call or propagation with no value has zero frame cost.
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
 	placeForm     PlaceKind
@@ -122,12 +123,29 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 				"Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`.")
 			return invalid()
 		}
+		if t.elem == nil {
+			help := "On success there is no value here. Write `match`, with an arm for each case."
+			if _, ok := n.Value.(*ast.Call); ok {
+				help = "On success there is no value here. Write `f(x)?` as a statement of its own."
+			}
+			if s := c.stmt.callStmt; s != nil && s.Try == n {
+				if !s.Drop {
+					return expression{typ: unknown, noValue: true}
+				}
+				help = nothingToDrop
+			}
+			c.error(n.Question, "E4017", "propagation leaves no value", help)
+			return invalid()
+		}
 		return expression{typ: t.elem}
 	case *ast.CaseValue:
 		return c.caseValue(n, want)
 	case *ast.Name:
 		if !c.available(n.Ref, valueName) {
 			return invalid()
+		}
+		if n.Ref.Unqualified() == builtin.OkCase {
+			return c.constructor(n.Ref, nil, builtin.Function{Op: builtin.Tagged}, want)
 		}
 		if n.Ref.Unqualified() == builtin.NoneCase {
 			return c.constructor(n.Ref, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
@@ -333,6 +351,12 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 				return mismatch
 			}
 		case resultKind:
+			if (a.elem == nil) != (b.elem == nil) {
+				return mismatch
+			}
+			if a.elem == nil {
+				return c.matchTypes(a.errType, b.errType)
+			}
 			switch c.matchTypes(a.errType, b.errType) {
 			case mismatch:
 				return mismatch

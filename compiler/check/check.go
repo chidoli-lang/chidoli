@@ -18,7 +18,7 @@ type checkedType struct {
 	bits          int
 	unsigned      bool
 	elem          *checkedType
-	errType       *checkedType // Second argument of Result.
+	errType       *checkedType // Error argument of Result. A nil elem means payloadless Ok.
 	keyType       *checkedType // First argument of Map. Its value type is elem.
 	base          *checkedType // Primitive underlying a distinct type.
 	union         *ast.Union
@@ -106,7 +106,7 @@ func (t *checkedType) view() bool {
 }
 
 func (t *checkedType) owns() bool {
-	return t != nil && (t.kind == resourceKind || (t.kind == optionKind || t.kind == resultKind) && t.elem.kind == resourceKind)
+	return t != nil && (t.kind == resourceKind || (t.kind == optionKind || t.kind == resultKind) && t.elem != nil && t.elem.kind == resourceKind)
 }
 
 func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct }
@@ -238,6 +238,7 @@ type functionContext struct {
 // statementState holds transfers for one statement and context for its
 // subexpressions. Each flag follows the lifetime of the expression it guards.
 type statementState struct {
+	callStmt     *ast.CallStmt
 	transfers    transfers
 	shortCircuit bool
 	inDefer      bool
@@ -930,6 +931,10 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		case ast.OptionName:
 			t = c.tagged(n.Position(), c.resolvePayload(elem), nil)
 		case ast.ResultName:
+			if len(n.Args) == 1 {
+				t = c.tagged(n.Position(), nil, c.resolve(elem))
+				break
+			}
 			t = c.tagged(n.Position(), c.resolvePayload(elem), c.resolve(n.Args[1]))
 		case ast.HandleName:
 			t = c.handle(c.resolve(elem))
@@ -1074,7 +1079,7 @@ func (c *checker) wrongName(name ast.Reference, role nameRole, arity ...int) {
 }
 
 func (c *checker) internComposite(t checkedType) *checkedType {
-	t.open = t.elem.open || t.errType != nil && t.errType.open || t.keyType != nil && t.keyType.open
+	t.open = t.elem != nil && t.elem.open || t.errType != nil && t.errType.open || t.keyType != nil && t.keyType.open
 	// A named record has an identity even before layout. In particular,
 	// Handle[Body] may occur in Body itself (5.17).
 	if t.layoutFailed() {
@@ -1084,16 +1089,16 @@ func (c *checker) internComposite(t checkedType) *checkedType {
 }
 
 func (t *checkedType) hasIdentity() bool {
-	return t.interned || t.generic == nil && (t.record != nil || t.union != nil || t.size != 0 && t.elem == nil)
+	return t.interned || t.generic == nil && (t.record != nil || t.union != nil || t.size != 0 && t.elem == nil && t.errType == nil)
 }
 
 func (c *checker) internShape(t checkedType) *checkedType {
 	if t.open && (t.array() || t.kind == optionKind || t.kind == resultKind) {
-		t.storesParam = c.storesParameter(t.elem) || t.errType != nil && c.storesParameter(t.errType)
+		t.storesParam = t.elem != nil && c.storesParameter(t.elem) || t.errType != nil && c.storesParameter(t.errType)
 	} else {
 		t.storesParam = false
 	}
-	if !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() ||
+	if t.elem != nil && !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() ||
 		t.keyType != nil && !t.keyType.hasIdentity() || t.array() && t.length < 0 {
 		t.interned = false
 		return &t

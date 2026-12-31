@@ -73,7 +73,9 @@ func (c *checker) byteShape(t *checkedType) byteShape {
 		case arrayKind, optionKind:
 			s = c.byteShape(t.elem)
 		case resultKind:
-			s = c.byteShape(t.elem)
+			if t.elem != nil {
+				s = c.byteShape(t.elem)
+			}
 			s.add(c.byteShape(t.errType))
 		case structKind:
 			for i := range c.fields[t.record] {

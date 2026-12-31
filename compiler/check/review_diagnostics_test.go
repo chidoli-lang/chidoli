@@ -72,7 +72,7 @@ func TestDiagnosticHelpScaling(t *testing.T) {
 	}{
 		{"names", "E3001", "Did you mean `target`?", wrongCallSource, maxDiagnostics * (n + 256)},
 		{"fields", "E4005", "Did you mean `suggestion_target`?", wrongFieldSource, n + 1},
-		{"discarded", "E4017", "Prefix the call with `let result_513 =` to bind its result.", discardedCallSource, n},
+		{"discarded", "E4017", "Write `drop f(x)` if the value is not needed, or give it a name with `let`.", discardedCallSource, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds, steps := diagnosticHelpSteps(t, tc.source(n))
@@ -84,8 +84,8 @@ func TestDiagnosticHelpScaling(t *testing.T) {
 					t.Fatalf("got %+v, want %s with help %q", d, tc.code, tc.help)
 				}
 			}
-			if steps == 0 || steps > tc.maxSteps {
-				t.Fatalf("help took %d steps, want 1 to %d", steps, tc.maxSteps)
+			if steps == 0 && tc.maxSteps != 0 || steps > tc.maxSteps {
+				t.Fatalf("help took %d steps, want at most %d", steps, tc.maxSteps)
 			}
 		})
 	}
@@ -130,7 +130,7 @@ func TestDiagnosticHelpReportOrder(t *testing.T) {
 	help := [3]string{
 		"Did you mean `target`?",
 		"Write an arm for each missing case: `Second`.",
-		"Prefix the call with `let result_2 =` to bind its result.",
+		"Write `drop f(x)` if the value is not needed, or give it a name with `let`.",
 	}
 	if ds.Help != help[0] {
 		t.Errorf("first help = %q, want %q", ds.Help, help[0])

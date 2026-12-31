@@ -7,11 +7,17 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
-func (c *checker) match(n *ast.Match) {
+func (c *checker) match(n *ast.Match, one bool) {
 	e := c.expr(n.Value, nil)
 	t := unknown
 	if e.known() {
-		if e.typ.kind == unionKind || e.typ.kind == optionKind || e.typ.kind == resultKind {
+		if one && e.typ.kind != optionKind {
+			help := "Only an `Option` can be asked with `is`."
+			if e.typ.kind == resultKind || e.typ.kind == unionKind {
+				help = "Write `match`, with an arm for each case."
+			}
+			c.error(anchor(n.Value), "E4040", "is requires an Option", help)
+		} else if e.typ.kind == unionKind || e.typ.kind == optionKind || e.typ.kind == resultKind {
 			t = e.typ
 			c.checkCopy(n.Value, e, nil)
 		} else {
@@ -32,7 +38,7 @@ func (c *checker) match(n *ast.Match) {
 		tag := 0
 		var qualified *ast.Union
 		validName := true
-		if name := arm.Union; name.Qualifier != "" {
+		if name := arm.Union; name.Qualifier != "" && (!one || t != unknown) {
 			validName = c.available(name, unionName)
 			if validName {
 				qualified, validName = c.lookup(name).(*ast.Union)
@@ -53,8 +59,15 @@ func (c *checker) match(n *ast.Match) {
 					c.error(arm.Position(), "E4025", "duplicate arm for "+arm.Case.Text, "")
 				}
 				seen[arm.Case.Text] = true
+				if one && tag == 0 {
+					c.loss(t, arm.Case.Position, true, false)
+				}
 				if (payload != nil) != (arm.Binding.Text != "") {
-					c.argumentCountError(arm.Case.Position, boolNumber(payload != nil), boolNumber(arm.Binding.Text != ""), "")
+					if t.kind == resultKind && tag == 0 {
+						c.okShape(arm.Case.Position, t)
+					} else {
+						c.argumentCountError(arm.Case.Position, boolNumber(payload != nil), boolNumber(arm.Binding.Text != ""), "")
+					}
 					payload = unknown
 				}
 			}
@@ -71,7 +84,7 @@ func (c *checker) match(n *ast.Match) {
 	if t.kind == unionKind {
 		count = len(t.cases)
 	}
-	if coverage && len(seen) < count {
+	if !one && coverage && len(seen) < count {
 		c.errorWithLazyHelp(n.Position(), "E4026", "missing match arms", func() string {
 			return c.missingCases(t, seen)
 		})

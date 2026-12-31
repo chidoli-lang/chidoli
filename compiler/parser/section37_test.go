@@ -1,0 +1,44 @@
+package parser_test
+
+import "testing"
+
+func TestSection37Syntax(t *testing.T) {
+	const helpValue = "A value cannot stand alone. To return it, write `return x`."
+	const helpElse = "Write `} else {` or `} else if c {` on one line."
+	const helpIs = "`is` stands only in an `if`: `if e is Some(x) {`."
+	const helpLogic = "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."
+	const drop = "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`."
+	for _, tc := range []struct{ stmt, code, help string }{
+		{"drop @h", "E2011", drop},
+		{"drop @h is None", "E2011", drop},
+		{"drop @(remove(mut p, h))", "E2011", drop},
+		{"drop @next(mut at)? + 1", "E2011", drop},
+		{"drop remove(mut p, h) @is None", "E2012", helpIs},
+		{"drop f(@]", "E2001", ""},
+		{"let n = @drop next(mut at)", "E2001", ""},
+		{"defer @drop f()", "E2001", "Write a function without a result that makes the call, and put `defer` before a call of that one."},
+		{"let r: Result[@]", "E2001", ""},
+		{"@Ok", "E2008", helpValue},
+		{"@r?", "E2008", helpValue},
+		{"@(f(x))?", "E2008", helpValue},
+		{"let gone = o @is None", "E2012", helpIs},
+		{"for o @is Some(n) {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
+		{"for not (o @is None) {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
+		{"if not (o @is None) {}", "E2012", helpLogic},
+		{"if ok and o @is None {}", "E2012", helpLogic},
+		{"if ok and o\n        @is None {}", "E2012", helpLogic},
+		{"if not o @is None {}", "E2012", helpLogic},
+		{"if o == o @is None {}", "E2012", helpIs},
+		{"if o is Some(n) @and n > 0 {}", "E2012", helpLogic},
+		{"if o is None {} @else {}", "E2012", "Write `match`, with one arm for each case."},
+		{"if o is None {}\n    @else {}", "E2003", helpElse},
+		{"if move @a and b is None {}", "E5008", ""},
+		{"if move @a + b {}", "E5008", ""},
+		{"if move a @{}", "E2001", ""},
+		{"let x = move @Ok", "E5008", ""},
+		{"if o\n    @is None {}", "E2012", helpIs},
+	} {
+		t.Run(tc.stmt, func(t *testing.T) { rejected(t, "fn main() {\n    "+tc.stmt+"\n}\n", tc.code, tc.help) })
+	}
+	accepted(t, "fn f() -> Result[i32] {\n    if true {} else if move o is\n        Some(x) {}\n    return Ok\n}\n")
+}

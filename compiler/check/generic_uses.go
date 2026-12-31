@@ -99,6 +99,9 @@ func (c *checker) collectUses() *Diagnostics {
 				Position: root.at, Code: "E4012", Message: layoutError,
 			}}
 		}
+		if d := c.firstLoss(uses, root.at); d != nil {
+			return d
+		}
 		if frameError {
 			return &Diagnostics{Diagnostic: lexer.Diagnostic{
 				Position: root.at, Code: "E4019", Message: "function frame cost exceeds the stack budget",

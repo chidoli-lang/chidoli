@@ -57,7 +57,7 @@ fn main() {
 
 func TestImportModeDiagnostics(t *testing.T) {
 	const mode = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
-	const move = "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`."
+	const move = "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`."
 	const single = "Write one import on each line, with the name of the file without `.chi`: `import level`."
 	for _, prefix := range []string{"import ", "import level "} {
 		rejected(t, prefix+"@mut", "E2010", mode)
@@ -90,6 +90,7 @@ func TestMethodImportHelp(t *testing.T) {
 		{"resource", method + "resource p", basic},
 		{"for variable", "fn f() {\n    for p in 0..1 {\n        p@.update()\n    }\n}", basic},
 		{"parameter", "fn f(p: i32) {\n    p@.update()\n}", basic},
+		{"is binding", method + "fn f() {\n    if o is Some(p) {}\n}", basic},
 		{"pattern after open brace", "fn f() {\n    match x {\n        Some(p) {\n            p@.update()\n        }\n    }\n}", basic},
 		{"qualified pattern after NL", "import m\n" + method + "fn f() {\n    match x {\n        None {}\n        m.U.C(p) {}\n    }\n}", basic},
 		// An earlier import would make p.update() a qualified call.

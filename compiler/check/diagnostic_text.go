@@ -256,7 +256,7 @@ func (c *checker) unqualifiedCandidates(role nameRole, arity []int, current ast.
 			}
 		case appliedName:
 			for candidate, t := range builtin.Types {
-				if t.Arity > 0 && int(t.Arity) == arity[0] && !yield(candidate) {
+				if t.Arity > 0 && t.AcceptsArity(arity[0]) && !yield(candidate) {
 					return
 				}
 			}
@@ -313,17 +313,6 @@ func (c *checker) unknownField(name lexer.Token, t *checkedType, help string) {
 		return
 	}
 	c.error(name.Position, "E4005", "unknown field "+name.Text, help)
-}
-
-func (c *checker) bindResultHelp(file lexer.FileIndex, locals map[string]*local) string {
-	name := "result"
-	for i := 2; locals[name] != nil || c.names[declarationKey{file: file, name: name}] != nil; i++ {
-		if c.testCounts.helpSteps != nil {
-			(*c.testCounts.helpSteps)++
-		}
-		name = "result_" + strconv.Itoa(i)
-	}
-	return "Prefix the call with `let " + name + " =` to bind its result."
 }
 
 func (c *checker) allocationHelp(n *ast.Call, kind typeKind, elem *checkedType) string {

@@ -300,12 +300,15 @@ func (a *Assign) BinaryOp() lexer.Token {
 
 type CallStmt struct {
 	At
+	Drop bool
+	Try  *Propagate
 	Call *Call
 }
 
 type If struct {
 	At
 	Cond   Expr
+	Is     *Pattern
 	Then   *Block
 	ElseIf *If
 	Else   *Block

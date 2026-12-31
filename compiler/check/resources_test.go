@@ -47,7 +47,7 @@ fn main() {}
 // 26.1–26.4, 26.8. Assert both the token and the help, including
 // errors that must suppress the type or copy error on the same argument.
 func TestResourceDiagnostics(t *testing.T) {
-	const misplaced = "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`."
+	const misplaced = "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`."
 	const take = "The function takes this over. Write `move x`."
 	const lend = "The function does not take this over. Write `x`, or `mut x` for a `mut` parameter."
 	const give = "Write `move x` to give it away."

@@ -135,8 +135,8 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 }
 
 func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sliceArgument) expression {
-	// None has the syntax of a place, but its type comes from the parameter.
-	if name, ok := ungroup(node).(*ast.Name); ok && name.Ref.Text == builtin.NoneCase {
+	// None and Ok look like places, but their types come from the parameter.
+	if name, ok := ungroup(node).(*ast.Name); ok && (name.Ref.Text == builtin.NoneCase || name.Ref.Text == builtin.OkCase) {
 		// Leave comparison to borrowType. An unknown length can make
 		// even a comparison with the same type undetermined.
 		return c.recordBodyExpr(name, c.exprType(node, want))

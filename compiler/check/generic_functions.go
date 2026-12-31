@@ -186,7 +186,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	c.function.body.calls[target].use = use
 	result := shape.layouts[0]
 	if result == nil {
-		return expression{typ: unknown}
+		return expression{typ: unknown, noValue: true}
 	}
 	return expression{typ: result}
 }

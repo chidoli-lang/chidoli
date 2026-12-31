@@ -74,7 +74,7 @@ func (r *renderer) token(t lexer.Token, role parser.Layout) {
 	if role&parser.BodyClose != 0 {
 		r.depth--
 	}
-	if role&(parser.Declaration|parser.Item) != 0 {
+	if role&(parser.Declaration|parser.Item|parser.BodyClose) != 0 {
 		r.anchor = r.depth
 	}
 
