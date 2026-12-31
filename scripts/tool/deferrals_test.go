@@ -128,6 +128,7 @@ func TestDeferralsOffered(t *testing.T) {
 		{"such a row beside None.", "None.\n\n| 9 | v1.11.0 |", 1, "names no issue at its start"},
 		{"such a row before the rule", "| Issue | To |\n| 9 | v1.11.0 |\n|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
 		{"a second rule", "| Issue | To |\n|---|---|\n|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
+		{"a rule without a head", "|---|---|\n| #5 | v1.11.0 |", 1, "names no issue at its start"},
 		{"indented row", "| #5 | v1.11.0 |\n  | 9 | v1.11.0 |", 1, "names no issue at its start"},
 		{"item without a number sign", "- #5 v1.11.0\n- 9 v1.11.0", 1, "names no issue at its start: - 9 v1.11.0"},
 		{"None. and a row", "None.\n- #5 v1.11.0", 1, "says None. and lists deferrals"},
@@ -145,6 +146,14 @@ func TestDeferralsOffered(t *testing.T) {
 	const good = "- #5 v1.11.0"
 	check("no section", change(good, "pulls/6", "## Deferred", "### Deferred"), 6, 1, "no Deferred improvements section")
 	check("two sections", change(good, "pulls/6", "## Other", "## Deferred improvements"), 6, 1, "duplicate")
+	check("milestone of no version", change(good, "pulls/6", `{"title":"v1.10.0"}`, `{"title":"later"}`), 6, 1, "no milestone of one")
+	check("invalid state", change(good, "issues/6", `"state":"open"`, `"state":"other"`), 6, 1, "invalid data")
+	check("no labels", change(good, "issues/6", `"labels":[{"name":"acceptance"}]`, `"labels":null`), 6, 1, "invalid data")
+	check("a closed issue", change(good, "issues/5", `"state":"open"`, `"state":"closed"`), 6, 0, "#6 defers #5")
+	last := offerFixture("")
+	last["pulls/6"] = `{"number":6,"state":"open","merged":false,"milestone":{"title":"v1.10.0"},"body":"## Deferred improvements\n- #5 v1.11.0"}`
+	check("nothing around the list", last, 6, 0, "#6 defers #5")
+	check("nothing deferred and no next milestone", change("None.", milestones, `[{"title":"v1.9.0"},{"title":"v1.11.0"}][{"title":"v1.10.0"},{"title":"v2.0.0"}]`, `[{"title":"v1.9.0"},{"title":"v1.10.0"}]`), 6, 0, "")
 	check("no milestone", change(good, "pulls/6", `{"title":"v1.10.0"}`, "null"), 6, 1, "no milestone of one")
 	check("no next milestone", change(good, milestones, `[{"title":"v1.9.0"},{"title":"v1.11.0"}][{"title":"v1.10.0"},{"title":"v2.0.0"}]`, `[{"title":"v1.9.0"},{"title":"v1.10.0"}]`), 6, 1, "no milestone after v1.10.0")
 	check("ambiguous next milestone", change(good, milestones, "v2.0.0", "v1.011.0"), 6, 1, "ambiguous milestone after v1.10.0")
@@ -202,6 +211,7 @@ func TestOffered(t *testing.T) {
 		{"api|-X|PATCH|repos/a/b/issues/7|--input|x", "labels cannot be checked"},
 		{"api|-X|PATCH|repos/a/b/%69ssues/7?x=y|--input|x", "labels cannot be checked"},
 		{"api|-X|PATCH|repos/a/b/pulls/7|--input|x", " []"}, {"api|-X|GET|repos/a/b/issues/7|--input|x", " []"},
+		{"api|repos/a/b/issues/7/labels?x=y|--input|x", "labels cannot be checked"}, {"api|user|--new", "not a listed flag"},
 		{"api|repos/a/b/issues/7/labels|-F|labels[]=@x", "from a file"}, {"api|repos/a/b/issues/7/labels|-f|labels[]=@x", " []"},
 		{"api|repos/a/b/issues/7/labels|-f|labels[]=needs-human", " []"},
 		{"api|graphql|-F|query=@deferrals.go", "none can be added"}, {"api|graphql|-F|query=@gone", "no such file"},
@@ -256,7 +266,7 @@ esac
 		{"check-deferrals 5", "", 0, "repos/chidoli-lang/chidoli/issues/5 none"},
 		{"check-deferrals 5", "1", 0, "repos/chidoli-lang/chidoli/issues/5 secret"},
 		{"check-deferrals 6", "", 1, "repos/chidoli-lang/chidoli/issues/6 none"},
-		{"check-deferrals", "", 2, ""}, {"check-deferrals x", "", 2, ""}, {"check-deferrals 5 6", "", 2, ""},
+		{"check-deferrals", "", 2, ""}, {"check-deferrals x", "", 2, ""}, {"check-deferrals 05", "", 2, ""}, {"check-deferrals 5 6", "", 2, ""},
 		{"may-offer issue edit 5 --add-label ready-for-human", "", 0, "repos/chidoli-lang/chidoli/issues/5 none"},
 		{"may-offer pr ready 6", "", 2, "repos/chidoli-lang/chidoli/issues/6 none"},
 		{"may-offer pr edit 5 6 --add-label ready-for-human", "", 2, "repos/chidoli-lang/chidoli/issues/5 none"},

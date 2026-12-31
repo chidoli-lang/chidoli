@@ -283,9 +283,8 @@ var tableRule = regexp.MustCompile(`^\s*\|[\s:|-]*-[\s:|-]*$`)
 func (g *gate) strayRows(p gatePull) {
 	inside, rows, none := false, 0, false
 	lines := strings.Split(strings.ReplaceAll(p.Body, "\r\n", "\n"), "\n")
-	table := func(i int) bool {
-		return i >= 0 && i < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i]), "|")
-	}
+	// Asked only for lines inside the section, or for its heading.
+	table := func(i int) bool { return strings.HasPrefix(strings.TrimSpace(lines[i]), "|") }
 	for i, line := range lines {
 		if strings.HasPrefix(line, "## ") {
 			inside = strings.HasPrefix(line, "## Deferred improvements")
@@ -295,12 +294,12 @@ func (g *gate) strayRows(p gatePull) {
 			continue
 		}
 		none = none || line == "None."
-		head := table(i) && !table(i-1) && i+1 < len(lines) && tableRule.MatchString(lines[i+1])
+		head := i+1 < len(lines) && tableRule.MatchString(lines[i+1])
 		rule := tableRule.MatchString(line) && table(i-1) && !table(i-2)
 		switch {
 		case listedIssue.MatchString(line):
 			rows++
-		case (table(i) || itemStart.MatchString(line)) && !head && !rule:
+		case itemStart.MatchString(line) && !head && !rule:
 			g.fail("#%d: this row of the deferrals names no issue at its start: %s", p.Number, line)
 		}
 	}
