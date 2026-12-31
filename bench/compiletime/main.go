@@ -24,8 +24,8 @@ import (
 // (item 2b or 3) under it and must exit with wantExit and, if set, a standard
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
-// item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (sampleVersion; now Appendix N) and
+// item 3 binds 300 ms to the newest sample of the version measured only, so the
+// target moves when a version adds one (sampleVersion; now Appendix N) and
 // earlier samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
@@ -572,7 +572,7 @@ func printReport(w io.Writer, rd reportData) error {
 		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, benchutil.CPUModel(), runtime.NumCPU(),
 		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), rd.runs, calLine)
 	if rd.newer != "" {
-		fmt.Fprintf(&buf, "**The target of item 3 is on the sample of %s, but the compiler has programs of %s.**\n\n", sampleVersion, rd.newer)
+		fmt.Fprintf(&buf, "**The target of item 3 is on the newest sample of %s, but the compiler has programs of %s.**\n\n", sampleVersion, rd.newer)
 	}
 	fmt.Fprintln(&buf, "## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
 	for _, wl := range rd.workloads {

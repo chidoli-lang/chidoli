@@ -1,0 +1,11 @@
+fn f(a: bool, b: bool, c: bool, d: bool) {
+    if a and
+        b {} else if c and
+        d {}
+}
+
+fn g(a: bool, b: bool, c: bool, d: bool) {
+    if a and
+        b {} else if c and
+            d {}
+}

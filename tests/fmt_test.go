@@ -2167,6 +2167,41 @@ func TestFmtCLI(t *testing.T) {
 	})
 }
 
+// TestFmtCheckManyImports checks that `chidoli fmt --check` accepts files in
+// canonical layout with 1,023, 1,024, and 1,025 distinct imports even though
+// none of the imported modules exist (rules 16.3, 23.14).
+func TestFmtCheckManyImports(t *testing.T) {
+	runner, _, listed, _ := setupFmtVersions(t)
+
+	dir := t.TempDir()
+	counts := []int{1023, 1024, 1025}
+	files := make([]string, len(counts))
+	sources := make([][]byte, len(counts))
+
+	for i, n := range counts {
+		name := fmt.Sprintf("imports_%d.chi", n)
+		files[i] = name
+		var buf bytes.Buffer
+		for j := 0; j < n; j++ {
+			fmt.Fprintf(&buf, "import m%d\n", j)
+		}
+		buf.WriteString("\nfn main() {}\n")
+		sources[i] = buf.Bytes()
+		if err := os.WriteFile(filepath.Join(dir, name), sources[i], 0o644); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+
+	for i, n := range counts {
+		name := files[i]
+		src := sources[i]
+		t.Run(fmt.Sprintf("imports_%d", n), func(t *testing.T) {
+			failListed(t, listed, checkFmtCheckClean(runner, dir, name, src))
+		})
+	}
+	failListed(t, listed, checkDirFiles(dir, files...))
+}
+
 func checkFmtCompileError(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader) error {
 	return checkFmtCompileErrorWithHelp(r, res, command, baseName, relPath, hdr, false, helpDueEntries, helpNotDueEntries)
 }
