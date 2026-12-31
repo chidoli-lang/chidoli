@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -859,7 +860,9 @@ func TestNewerVersion(t *testing.T) {
 }
 
 // TestSampleTargetMatchesSpec checks that the 300 ms sample target
-// (D26, 3) is on the sample of sampleVersion, as the specification has it.
+// (D26, 3) is on the newest sample in the specification of sampleVersion. Each
+// appendix-*-sample.md names the version that added it, as "The vX.Y.Z sample";
+// its further files are found by their links.
 func TestSampleTargetMatchesSpec(t *testing.T) {
 	version := sampleVersion
 
@@ -885,27 +888,50 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(allApps)
-	marker := []byte("The " + version + " sample")
+	reSampleMarker := regexp.MustCompile(`The (v\d+\.\d+\.\d+) sample`)
 	reLink := regexp.MustCompile(`\((appendix-[a-z]-[^)]+\.md)\)`)
-	var matches []string
-	seen := map[string]bool{}
-	wantLibrary := false
+	type appDoc struct {
+		path string
+		data []byte
+	}
+	var docs []appDoc
+	bestVersion := ""
 	for _, path := range allApps {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(data, marker) {
+		docs = append(docs, appDoc{path: path, data: data})
+		markers := reSampleMarker.FindAllSubmatch(data, -1)
+		if len(markers) == 0 && strings.HasSuffix(path, "-sample.md") {
+			t.Fatalf("%s does not name the version of its sample", path)
+		}
+		for _, sm := range markers {
+			v := string(sm[1])
+			if bestVersion == "" || slices.Compare(versionNumbers(v), versionNumbers(bestVersion)) > 0 {
+				bestVersion = v
+			}
+		}
+	}
+	if bestVersion == "" {
+		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
+	}
+	marker := []byte("The " + bestVersion + " sample")
+	var matches []string
+	seen := map[string]bool{}
+	wantLibrary := false
+	for _, doc := range docs {
+		if !bytes.Contains(doc.data, marker) {
 			continue
 		}
-		if bytes.Contains(data, []byte("chidoli build --library")) {
+		if bytes.Contains(doc.data, []byte("chidoli build --library")) {
 			wantLibrary = true
 		}
-		if !seen[path] {
-			seen[path] = true
-			matches = append(matches, path)
+		if !seen[doc.path] {
+			seen[doc.path] = true
+			matches = append(matches, doc.path)
 		}
-		for _, lm := range reLink.FindAllSubmatch(data, -1) {
+		for _, lm := range reLink.FindAllSubmatch(doc.data, -1) {
 			linked := filepath.Join(specDir, string(lm[1]))
 			if !seen[linked] {
 				seen[linked] = true
@@ -913,15 +939,12 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 			}
 		}
 	}
-	if len(matches) == 0 {
-		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
-	}
 	if sample.library != wantLibrary {
 		t.Fatalf("target3Sample workload %q library=%v, want %v for spec/%s", sample.name, sample.library, wantLibrary, version)
 	}
 
-	// Extract every named code block (`name.chi` or `name.c`) from the version's
-	// sample appendix (or appendices).
+	// Extract every named code block (`name.chi` or `name.c`) from the
+	// appendix (or appendices) of that sample.
 	wantChi := map[string][]byte{}
 	wantC := map[string][]byte{}
 	reFile := regexp.MustCompile("`([a-z0-9_]+\\.(?:chi|c))`")

@@ -255,8 +255,7 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specification from Appendices H, I and J of v0.5.0, the version
-// that the compiler implements.
+// Game sample specification from Appendices H, I and J of v0.5.0.
 var gameSamples = []gameSampleSpec{
 	{
 		version: "v0.5.0",
