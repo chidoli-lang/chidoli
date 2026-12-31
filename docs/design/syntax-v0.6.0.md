@@ -127,7 +127,7 @@ Conformance programs for each rule: the rejected ones with the compiler, the acc
 | `Ok` | `Ok()` | `None` has no brackets either |
 | `e is Some(x)` | `if Some(x) = e {` | No new keyword, but it reads against the order of evaluation, and `=` would be a question |
 | `e is Some(x)` | `if let x = e {` | Shortest, but it does not name the case, there is none for `None`, and `let` would have two meanings |
-| `e is Some(x)` | A `match` on an `Option` may leave out one arm | No new form and no keyword, but a forgotten case looks the same as one left out on purpose, and it saves only the line `None {}` |
+| `e is Some(x)` | A `match` on an `Option` may leave out one arm | No new form and no keyword, but a forgotten case looks the same as one left out on purpose, and it saves only one empty arm. `Some` could not be left out for a kept type |
 | No `else` | `else` for the other case | Two forms for the same thing (D14); it can be added later without changing a program |
 
 ## Not in v0.6.0
