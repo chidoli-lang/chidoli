@@ -147,7 +147,11 @@ func runReport(path string, from, to time.Time, out io.Writer) error {
 	fmt.Fprint(out, "\n| Agent | Model | Mode | Runs | Failed | For nothing named | Seconds | Tokens | Runs without tokens |\n| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, k := range slices.Sorted(maps.Keys(rows)) {
 		r := rows[k]
-		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %d | %d |\n", k, r.runs, r.failed, r.unnamed, r.seconds.sum, r.tokens.sum, r.tokens.missing)
+		tokens := strconv.Itoa(r.tokens.sum)
+		if r.tokens.missing == r.runs {
+			tokens = "missing"
+		}
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s | %d |\n", k, r.runs, r.failed, r.unnamed, r.seconds.sum, tokens, r.tokens.missing)
 	}
 	return nil
 }
@@ -177,11 +181,7 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 			Timestamp time.Time
 			Message   struct {
 				ID    string
-				Usage struct {
-					Input  *int `json:"input_tokens"`
-					Write  *int `json:"cache_creation_input_tokens"`
-					Output *int `json:"output_tokens"`
-				}
+				Usage json.RawMessage
 			}
 		}
 		// A line without these fields, or half written, says nothing here.
@@ -197,7 +197,12 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 				if id == "" {
 					id = "line " + strconv.Itoa(number)
 				}
-				if u := l.Message.Usage; u.Input != nil && u.Write != nil && u.Output != nil {
+				var u struct {
+					Input  *int `json:"input_tokens"`
+					Write  *int `json:"cache_creation_input_tokens"`
+					Output *int `json:"output_tokens"`
+				}
+				if json.Unmarshal(l.Message.Usage, &u) == nil && u.Input != nil && u.Write != nil && u.Output != nil {
 					tokens[id] = strconv.Itoa(*u.Input + *u.Write + *u.Output)
 				} else if tokens[id] == "" {
 					tokens[id] = "missing"
@@ -225,7 +230,8 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 var (
 	// Without the cost, as before #1388, or with it.
 	reportTally  = regexp.MustCompile(`^Tally: (?:tier ([DMH])|(decision review)), (round [1-9][0-9]*|extra review), (` + reviewer + `): ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit;.*?(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) tokens)?$`)
-	reportFaults = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed\b(?:, ` + count + ` not)?.*?(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) s of computing)?(?:; later: .*)?$`)
+	reportFaults = regexp.MustCompile(`^Faults:\s+` + count + `\s+tried,\s+` + count + `\s+noticed\b(?:,\s+` + count + `\s+not\b)?(.*?)(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) s of computing)?(?:; later: .*)?$`)
+	oddResult    = regexp.MustCompile(`[0-9]\s+not\b`)
 )
 
 // costRow adds up the reviews of one kind. The findings are counted again
@@ -309,7 +315,7 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 					r.tokens.add(m[9], n[0], n[0]+n[1]+n[2])
 				} else if m := reportFaults.FindStringSubmatch(line); m != nil {
 					n := atoiAll(m[1:4])
-					if n[1] > n[0] || m[3] != "" && n[1]+n[2] != n[0] {
+					if n[1] > n[0] || m[3] != "" && n[1]+n[2] != n[0] || oddResult.MatchString(m[4]) {
 						unread++
 						continue
 					}
@@ -317,8 +323,8 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 					faults[0] += n[0]
 					faults[1] += n[1]
 					faults[2] += n[0] - n[1]
-					seconds.add(m[4], n[0]-n[1], n[0])
-					computing.add(m[5], n[0]-n[1], n[0])
+					seconds.add(m[5], n[0]-n[1], n[0])
+					computing.add(m[6], n[0]-n[1], n[0])
 				} else if strings.HasPrefix(line, "Tally: ") && !copilotTally.MatchString(line) || trialsLike.MatchString(line) {
 					unread++
 				}

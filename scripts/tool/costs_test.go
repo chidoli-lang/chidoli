@@ -70,6 +70,8 @@ func TestCostOfTranscript(t *testing.T) {
 		part := strings.Replace(answer("00:30", "a", "1"), `"`+left+`"`, `"x"`, 1)
 		checkCosts(t, []string{"transcript", costFile(t, answer("00:10", "b", "1")+part)}, "; cost 20 s, missing tokens\n", "")
 	}
+	unreadable := answer("00:30", "a", `"unknown"`)
+	checkCosts(t, []string{"transcript", costFile(t, answer("00:10", "b", "1")+unreadable)}, "; cost 20 s, missing tokens\n", "")
 	undated := strings.Replace(answer("00:30", "c", "1"), `"timestamp"`, `"x"`, 1)
 	checkCosts(t, []string{"transcript", costFile(t, answer("00:40", "a", "1")+undated+answer("00:10", "b", "1"))}, "; cost 30 s, 24 tokens\n", "")
 	checkCosts(t, []string{"transcript", t.TempDir()}, "", "is a directory")
@@ -120,7 +122,8 @@ func TestCostReport(t *testing.T) {
 		app(in, first+"0 blocking, 1 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0; cost 50 s, missing tokens"),
 		app(in, second+"0 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0; cost 7 s, 8 tokens",
 			"Tally: tier M, copilot: 0 comments; fixed 0, issue 0, won't fix 0", "Tally: nothing", "Faults: none", "Faults: 2 of 3 noticed", "Faults: 4 tried, 2 noticed (findings 1, 2)",
-			"Faults: 12 tried, 11 noticed, 0 not", "Faults: 3 tried, 5 noticed", " Faults:  4 tried, 4 noticed, 0 not"),
+			"Faults: 12 tried, 11 noticed, 0 not", "Faults: 3 tried, 5 noticed",
+			"Faults: 12 tried, 11 noticed,  0 not", "Faults: 12 tried, 11 noticed at once, 0 not", "Faults:  1 tried,  1 noticed,  0 not", " Faults:  4 tried, 4 noticed, 0 not"),
 		app("2026-12-31T11:00:00Z", first+"9 blocking, 0 non-blocking, 0 nit; fixed 9, issue 0, won't fix 0; cost 1 s, 1 tokens"),
 		comment{first + "9 blocking, 0 non-blocking, 0 nit; fixed 9, issue 0, won't fix 0; cost 1 s, 1 tokens", in, user{"other"}},
 	)}
@@ -134,9 +137,9 @@ func TestCostReport(t *testing.T) {
 		"| Cost of the trials | In all | for each not noticed | for each tried |\n",
 		"| decision review, round 1 | codex m | 1 | 0 | 0 | 7 | none | none | 8 | none | none |\n",
 		"| tier H, round 1 | codex m | 3 | 3 | 3 | 150 (2 of 3) | 75 | 30 | 1000 (1 of 3) | 500 | 250 |\n",
-		"| Series | 3 |\n| Tried | 12 |\n| Noticed | 9 |\n| Not noticed | 3 |\n",
-		"| Seconds | 60 (1 of 3) | 60 | 12 |\n| Seconds of computing | 90 (1 of 3) | 90 | 18 |\n",
-		"could not be read: 5.\n",
+		"| Series | 4 |\n| Tried | 13 |\n| Noticed | 10 |\n| Not noticed | 3 |\n",
+		"| Seconds | 60 (1 of 4) | 60 | 12 |\n| Seconds of computing | 90 (1 of 4) | 90 | 18 |\n",
+		"could not be read: 7.\n",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("want %q in\n%s", want, out.String())
@@ -154,7 +157,7 @@ func TestCostReport(t *testing.T) {
 func TestReportOfRuns(t *testing.T) {
 	const at = "2026-12-31T10:00:00Z\t"
 	path := costFile(t, at+"codex\tm\treview\t20\t0\t200\t7 round 1\n"+at+"codex\tm\treview\t30\t124\tmissing\tmissing\n"+
-		at+"codex\tm\treview\t5\t0\t50\n"+at+"agy\tg\twrite\t7\t1\t8\t7 write\n"+"\nx\ty\n"+
+		at+"codex\tm\treview\t5\t0\t50\n"+at+"agy\tg\twrite\t7\t1\t8\t7 write\n"+at+"agy\th\treview\t9\t1\tmissing\t7 round 1\n"+"\nx\ty\n"+
 		"2026-12-31T09:59:59Z\tcodex\tm\treview\t900\t0\t900\t7 round 1\n"+"2026-12-31T11:00:00Z\tcodex\tm\treview\t900\t0\t900\t7 round 1\n")
 	from, _ := time.Parse(time.RFC3339, "2026-12-31T10:00:00Z")
 	var out strings.Builder
@@ -162,7 +165,7 @@ func TestReportOfRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = "| Runs without tokens |\n| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n" +
-		"| agy | g | write | 1 | 1 | 0 | 7 | 8 | 0 |\n| codex | m | review | 3 | 1 | 2 | 55 | 250 | 1 |\n"
+		"| agy | g | write | 1 | 1 | 0 | 7 | 8 | 0 |\n| agy | h | review | 1 | 1 | 0 | 9 | missing | 1 |\n| codex | m | review | 3 | 1 | 2 | 55 | 250 | 1 |\n"
 	if !strings.HasSuffix(out.String(), want) {
 		t.Errorf("want %q in\n%s", want, out.String())
 	}

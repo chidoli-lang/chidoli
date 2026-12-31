@@ -35,6 +35,7 @@ const (
   Faults: <n> tried, <n> noticed, <n> not[ (<why>)]; cost <n> s, <n> s of computing[; later: <rules>]
 where <reviewer> is codex, claude-code session, claude-code subagent or antigravity.
 A cost that was not measured is "missing" (docs/costs.md)`
+	mark    = "[\\s\\p{Z}\\p{C}*_`]" // a space or a mark of Markdown
 	maxBody = 1 << 20
 )
 
@@ -46,7 +47,7 @@ var (
 	// A series of trials of faults. Another line that begins with "Faults:" is
 	// left alone: a record of the codebase review has one of its own.
 	trialsLine = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed, ` + count + ` not(?: \([^()]*\))?; cost (?:` + count + `|missing) s, (?:` + count + `|missing) s of computing(?:; later: .+)?$`)
-	trialsLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*faults[\\s\\p{Z}\\p{C}*_`]*[:\uff1a][\\s\\p{Z}\\p{C}*_`]*[0-9]+[\\s\\p{Z}\\p{C}*_`]+(?:tried|of)\\b")
+	trialsLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*faults" + mark + "*[:\uff1a]" + mark + "*[0-9]+" + mark + "+(?:tried|of" + mark + "+[0-9]+" + mark + "+(?:tried|noticed|found))(?:[^\\p{L}\\p{N}]|$)")
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
 	// characters.
 	tallyLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*tally[\\s\\p{Z}\\p{C}*_`]*[:\uff1a]")
