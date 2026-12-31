@@ -860,7 +860,9 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 func TestSpecificationCFiles(t *testing.T) {
 	r, listed, recVer := setupCHeaderTest(t)
 
-	ver := currentVersion()
+	// The samples of the version that the compiler implements: those of a newer
+	// one may use forms that it does not know yet.
+	ver := recVer
 	appCBlocks := extractFencedBlocks(t, filepath.Join("..", "spec", ver, "appendix-c-room-sample.md"))
 	if len(appCBlocks) < 2 {
 		t.Fatalf("appendix-c-room-sample.md: expected at least 2 fenced code blocks, got %d", len(appCBlocks))

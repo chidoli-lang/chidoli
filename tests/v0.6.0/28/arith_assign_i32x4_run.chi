@@ -1,0 +1,57 @@
+// rule: 28.2, 7.3
+// expect: run
+// stdout:
+// 13
+// -11
+// 60
+// 2
+// 10
+// -25
+// 100
+// -7
+// 2
+// 6
+// 64
+// 9
+// 11
+// -17
+// -4
+// -7
+// 9
+// -23
+// -68
+// -16
+// 5
+// -13
+// 50
+// -4
+// end
+fn show(v: i32x4) {
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+
+fn main() {
+    let a_arr: [4]i32 = [10, -25, 100, -7]
+    let b_arr: [4]i32 = [3, 14, -40, 9]
+    let a = load4(a_arr, 0)
+    var v = a
+    let b = load4(b_arr, 0)
+    v += b
+    show(v)
+    v -= b
+    show(v)
+    v = a
+    v &= b
+    show(v)
+    v = a
+    v |= b
+    show(v)
+    v = a
+    v ^= b
+    show(v)
+    v = a
+    v >>= 1
+    show(v)
+}

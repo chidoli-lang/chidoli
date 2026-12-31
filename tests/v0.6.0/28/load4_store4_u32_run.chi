@@ -1,0 +1,71 @@
+// rule: 28.4, 21.10
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 25
+// 35
+// 45
+// 55
+// 80
+// 10
+// 25
+// 55
+// 80
+// 10
+// 25
+// 55
+// 80
+// 10
+// 25
+// 55
+// 80
+// end
+struct Row {
+    tag: i32
+    val: u32
+}
+
+fn main() {
+    let delta: u32x4 = filled(5)
+    var arr: [8]u32 = [10, 20, 30, 40, 50, 60, 70, 80]
+    let v_arr = load4(arr, 1) + delta
+    store4(mut arr, 3, v_arr)
+    for i in 0..8 {
+        print(arr[i])
+    }
+
+    arena mem(4096) {
+        var sl: []u32 = alloc_zeroed(mut mem, 8)
+        var ls: List[u32] = alloc_list(mut mem, 8)
+        var cols: soa [8]Row = zeroed()
+        let init: [8]u32 = [10, 20, 30, 40, 50, 60, 70, 80]
+        for i in 0..8 {
+            sl[i] = init[i]
+            append(mut ls, init[i])
+            cols[i] = Row{tag: i32(i), val: init[i]}
+        }
+
+        let v_sl = load4(sl, 1) + delta
+        store4(mut sl, 3, v_sl)
+        print(sl[0])
+        print(sl[3])
+        print(sl[6])
+        print(sl[7])
+
+        let v_ls = load4(ls, 1) + delta
+        store4(mut ls, 3, v_ls)
+        print(ls[0])
+        print(ls[3])
+        print(ls[6])
+        print(ls[7])
+
+        let v_col = load4(cols.val, 1) + delta
+        store4(mut cols.val, 3, v_col)
+        print(cols[0].val)
+        print(cols[3].val)
+        print(cols[6].val)
+        print(cols[7].val)
+    }
+}

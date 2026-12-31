@@ -1,0 +1,6 @@
+// rule: 28.4, 6.20, 13.3
+// expect: compile-error E4021 line 5 column 26
+fn main() {
+    var xs: [4]i64 = zeroed()
+    let v: i32x4 = load4(mut xs, 0)
+}

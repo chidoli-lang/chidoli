@@ -1,0 +1,6 @@
+// rule: 28.4, 28.1, 6.1
+// expect: compile-error E4001 line 5 column 30
+fn main() {
+    var ps: [4]u32 = zeroed()
+    store4(mut ps, 0, filled(0.5))
+}

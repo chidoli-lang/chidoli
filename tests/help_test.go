@@ -21,12 +21,12 @@ const (
 )
 
 // helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 or 31.4.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4 or 37.8.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
-	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
+	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true, "E2011": true, "E2012": true,
 	"E3003": true, "E3004": true, "E3008": true, "E3010": true, "E3011": true,
-	"E4021": true, "E4026": true, "E4028": true, "E4036": true, "E4038": true,
+	"E4021": true, "E4026": true, "E4028": true, "E4036": true, "E4038": true, "E4039": true, "E4040": true,
 	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true, "E5018": true, "E5019": true,
 	"E6001": true, "E6003": true, "E6004": true, "E6005": true, "E6006": true,
 }
@@ -37,7 +37,7 @@ var helpPartialCodes = map[string]bool{
 	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true, "E3013": true,
-	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4015": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
+	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4007": true, "E4009": true, "E4015": true, "E4017": true, "E4020": true, "E4022": true, "E4024": true,
 	"E5008": true, "E5011": true,
 }
 
@@ -495,8 +495,40 @@ var helpDueEntries = map[string]bool{
 	"33/append_ok_handle_e4020.chi":             true,
 	"33/read_soa_handle_e4020.chi":              true,
 	"33/read_match_no_expected_e4009.chi":       true,
-	// Rule 34.10: f in attempt has no result (E4017)
-	"34/call_void_fn_e4017.chi": true,
+	// Rule 34.10: f in attempt has no result (E4017 in v0.5.0; allowed in v0.6.0, 37.6)
+	"v0.5.0/34/call_void_fn_e4017.chi": true,
+
+	// Rule 37.8 (v0.6.0): unused call / defer call results (E4017) and Ok without payload for Result[T, E] (E4007)
+	"v0.6.0/07/call_stmt_discard_bool_conversion.chi":           true,
+	"v0.6.0/07/call_stmt_discard_bool_unchecked_args.chi":       true,
+	"v0.6.0/07/call_stmt_discard_builtin_clock.chi":             true,
+	"v0.6.0/07/call_stmt_discard_builtin_zeroed.chi":            true,
+	"v0.6.0/07/call_stmt_discard_builtin_zeroed_args.chi":       true,
+	"v0.6.0/07/call_stmt_discard_conversion.chi":                true,
+	"v0.6.0/07/call_stmt_discard_user_fn.chi":                   true,
+	"v0.6.0/07/call_stmt_discard_user_fn_unchecked_args.chi":    true,
+	"v0.6.0/07/call_stmt_e4017_alloc_zeroed.chi":                true,
+	"v0.6.0/07/call_stmt_e4017_copy_string.chi":                 true,
+	"v0.6.0/07/defer_conversion_e4017.chi":                      true,
+	"v0.6.0/07/defer_value_call_question_not_checked_e4017.chi": true,
+	"v0.6.0/07/defer_value_function_e4017.chi":                  true,
+	"v0.6.0/07/defer_zeroed_e4017.chi":                          true,
+	"v0.6.0/07/match_result_ok_payload_missing_e4007.chi":       true,
+	"v0.6.0/22/cross_unused_e4017.chi":                          true,
+	"v0.6.0/22/dot_unused_e4017.chi":                            true,
+	"v0.6.0/22/sqrt_unused_e4017.chi":                           true,
+	"v0.6.0/25/put_discarded_e4017.chi":                         true,
+	"v0.6.0/26/resource_unused_result_e4017.chi":                true,
+	"v0.6.0/28/all_of_unused_e4017.chi":                         true,
+	"v0.6.0/28/any_of_unused_e4017.chi":                         true,
+	"v0.6.0/28/count_of_unused_e4017.chi":                       true,
+	"v0.6.0/28/load4_unused_e4017.chi":                          true,
+	"v0.6.0/28/select_lanes_unused_e4017.chi":                   true,
+	"v0.6.0/28/sqrt_lanes_unused_e4017.chi":                     true,
+	"v0.6.0/32/alloc_saves_as_stmt_e4017.chi":                   true,
+	"v0.6.0/33/read_as_stmt_e4017.chi":                          true,
+	"v0.6.0/34/call_defer_e4017.chi":                            true,
+	"v0.6.0/34/call_stmt_e4017.chi":                             true,
 
 	// Rule 35.11, 27.7, 13.5: Calls from C
 	"35/missing_start_line_e3013.chi":                       true,
@@ -618,57 +650,57 @@ var helpNotDueEntries = map[string]bool{
 	"22/vec2_shl_e4002.chi":               true,
 	"21/soa_slice_escape_field_e4020.chi": true,
 	// E2001: syntax errors without a 13.5 trigger
-	"02/keyword_defer_as_field_access.chi":       true,
-	"02/keyword_defer_as_global.chi":             true,
-	"02/keyword_distinct_as_param.chi":           true,
-	"02/keyword_extern_as_field.chi":             true,
-	"02/keyword_match_as_case.chi":               true,
-	"02/keyword_match_as_local.chi":              true,
-	"02/keyword_type_as_fn_name.chi":             true,
-	"02/keyword_type_as_loop_var.chi":            true,
-	"02/keyword_union_as_payload.chi":            true,
-	"02/keyword_union_as_struct_name.chi":        true,
-	"03/arena_in_expr.chi":                       true,
-	"03/arena_top_level.chi":                     true,
-	"03/block_open_same_line_unary_minus.chi":    true,
-	"03/defer_assignment.chi":                    true,
-	"03/defer_block.chi":                         true,
-	"03/defer_question.chi":                      true,
-	"03/distinct_inside_function.chi":            true,
-	"03/distinct_without_equals.chi":             true,
-	"03/eof_unclosed_paren.chi":                  true,
-	"03/extern_inside_function.chi":              true,
-	"03/extern_with_body.chi":                    true,
-	"03/for_range_nl_before_dots.chi":            true,
-	"03/if_cond_nl_before_and.chi":               true,
-	"03/incomplete_expr_before_brace.chi":        true,
-	"03/match_arm_empty_payload.chi":             true,
-	"03/match_arm_literal_pattern.chi":           true,
-	"03/match_arm_literal_payload.chi":           true,
-	"03/match_arm_nested_pattern.chi":            true,
-	"03/match_arm_two_payloads.chi":              true,
-	"03/missing_block_non_stmt_start.chi":        true,
-	"03/mut_arg_missing_expr.chi":                true,
-	"03/precedence_comparison_rhs_not.chi":       true,
-	"03/question_alone.chi":                      true,
-	"03/question_index_after.chi":                true,
-	"03/question_twice.chi":                      true,
-	"03/type_brackets_option_empty.chi":          true,
-	"03/type_brackets_option_trailing_comma.chi": true,
-	"03/type_brackets_option_two_types.chi":      true,
-	"03/type_brackets_result_empty.chi":          true,
-	"03/type_brackets_result_missing_second.chi": true,
-	"03/type_brackets_result_one_type.chi":       true,
-	"03/type_brackets_result_three_types.chi":    true,
-	"03/type_brackets_result_trailing_comma.chi": true,
-	"03/union_case_empty_parens.chi":             true,
-	"03/union_case_two_payload_types.chi":        true,
-	"03/union_inside_function.chi":               true,
-	"24/distinct_type_params_e2001.chi":          true,
-	"24/extern_fn_type_params_e2001.chi":         true,
-	"24/type_args_empty_e2001.chi":               true,
-	"24/type_args_trailing_comma_e2001.chi":      true,
-	"24/type_params_trailing_comma_e2001.chi":    true,
+	"02/keyword_defer_as_field_access.chi":        true,
+	"02/keyword_defer_as_global.chi":              true,
+	"02/keyword_distinct_as_param.chi":            true,
+	"02/keyword_extern_as_field.chi":              true,
+	"02/keyword_match_as_case.chi":                true,
+	"02/keyword_match_as_local.chi":               true,
+	"02/keyword_type_as_fn_name.chi":              true,
+	"02/keyword_type_as_loop_var.chi":             true,
+	"02/keyword_union_as_payload.chi":             true,
+	"02/keyword_union_as_struct_name.chi":         true,
+	"03/arena_in_expr.chi":                        true,
+	"03/arena_top_level.chi":                      true,
+	"03/block_open_same_line_unary_minus.chi":     true,
+	"03/defer_assignment.chi":                     true,
+	"03/defer_block.chi":                          true,
+	"03/defer_question.chi":                       true,
+	"03/distinct_inside_function.chi":             true,
+	"03/distinct_without_equals.chi":              true,
+	"03/eof_unclosed_paren.chi":                   true,
+	"03/extern_inside_function.chi":               true,
+	"03/extern_with_body.chi":                     true,
+	"03/for_range_nl_before_dots.chi":             true,
+	"03/if_cond_nl_before_and.chi":                true,
+	"03/incomplete_expr_before_brace.chi":         true,
+	"03/match_arm_empty_payload.chi":              true,
+	"03/match_arm_literal_pattern.chi":            true,
+	"03/match_arm_literal_payload.chi":            true,
+	"03/match_arm_nested_pattern.chi":             true,
+	"03/match_arm_two_payloads.chi":               true,
+	"03/missing_block_non_stmt_start.chi":         true,
+	"03/mut_arg_missing_expr.chi":                 true,
+	"03/precedence_comparison_rhs_not.chi":        true,
+	"03/question_alone.chi":                       true,
+	"03/question_index_after.chi":                 true,
+	"03/question_twice.chi":                       true,
+	"03/type_brackets_option_empty.chi":           true,
+	"03/type_brackets_option_trailing_comma.chi":  true,
+	"03/type_brackets_option_two_types.chi":       true,
+	"03/type_brackets_result_empty.chi":           true,
+	"03/type_brackets_result_missing_second.chi":  true,
+	"v0.5.0/03/type_brackets_result_one_type.chi": true,
+	"03/type_brackets_result_three_types.chi":     true,
+	"03/type_brackets_result_trailing_comma.chi":  true,
+	"03/union_case_empty_parens.chi":              true,
+	"03/union_case_two_payload_types.chi":         true,
+	"03/union_inside_function.chi":                true,
+	"24/distinct_type_params_e2001.chi":           true,
+	"24/extern_fn_type_params_e2001.chi":          true,
+	"24/type_args_empty_e2001.chi":                true,
+	"24/type_args_trailing_comma_e2001.chi":       true,
+	"24/type_params_trailing_comma_e2001.chi":     true,
 
 	// E2006: layout errors without a 13.5 trigger
 	"03/block_close_same_line_as_stmt.chi":         true,
@@ -947,12 +979,9 @@ var helpNotDueEntries = map[string]bool{
 	"28/load4_bool_index_e4001.chi":               true,
 	"28/load4_distinct_f32_array_e4001.chi":       true,
 	"28/load4_f32_index_e4001.chi":                true,
-	"28/load4_f64_array_e4001.chi":                true,
-	"28/load4_f64_column_e4001.chi":               true,
 	"28/load4_float_index_e4001.chi":              true,
 	"28/load4_for_x8_e4001.chi":                   true,
 	"28/load4_from_lanes_e4001.chi":               true,
-	"28/load4_i32_array_e4001.chi":                true,
 	"28/load4_i64_array_e4001.chi":                true,
 	"28/load4_i64_column_e4001.chi":               true,
 	"28/load4_non_slice_e4001.chi":                true,
@@ -1034,7 +1063,6 @@ var helpNotDueEntries = map[string]bool{
 	"28/sqrt_wrong_width_e4001.chi":               true,
 	"28/store4_array_literal_e5008.chi":           true,
 	"28/store4_bool_index_e4001.chi":              true,
-	"28/store4_f64_array_e4001.chi":               true,
 	"28/store4_i64_array_e4001.chi":               true,
 	"28/store4_into_lanes_e4001.chi":              true,
 	"28/store4_scalar_value_e4001.chi":            true,
@@ -1147,10 +1175,30 @@ var helpNotDueEntries = map[string]bool{
 	"33/read_option_resource_e4020.chi":           true,
 	"33/read_call_result_e4001.chi":               true,
 
+	// Rule 23: E4007 in multi-module tests (not bare Ok / Result[E] mismatch)
+	"23/anchor_pair_wrong_arg_count_e4007/main.chi":                 true,
+	"23/doubtful_predeclared_other_module_e4007_e3002/main.chi:7:5": true,
+
 	// Rule 34: no row in 13.5, 27.7 or 34.10
-	"34/call_defer_e4017.chi":  true,
-	"34/call_stmt_e4017.chi":   true,
-	"34/stop_extern_e4020.chi": true,
+	"v0.5.0/34/call_defer_e4017.chi": true,
+	"v0.5.0/34/call_stmt_e4017.chi":  true,
+	// v0.6.0: E4007 with Ok that is not a bare Ok / Result[E] mismatch, and E4017 void-as-value (no 37.8 row)
+	"v0.6.0/05/ok_no_argument_e4007.chi":                    true,
+	"v0.6.0/06/call_void_as_value.chi":                      true,
+	"v0.6.0/07/call_stmt_assert_as_value.chi":               true,
+	"v0.6.0/07/call_stmt_print_as_value.chi":                true,
+	"v0.6.0/07/call_stmt_void_fn_as_value_if.chi":           true,
+	"v0.6.0/07/call_stmt_void_fn_as_value_let.chi":          true,
+	"v0.6.0/07/call_value_e4017_append.chi":                 true,
+	"v0.6.0/07/call_value_e4017_clear.chi":                  true,
+	"v0.6.0/07/match_result_err_payload_missing_e4007.chi":  true,
+	"v0.6.0/17/unknown_types_in_each_declaration.chi:16:18": true,
+	"v0.6.0/17/unknown_types_in_each_declaration.chi:20:8":  true,
+	"v0.6.0/28/store4_used_as_value_e4017.chi":              true,
+	"v0.6.0/32/restore_as_value_e4017.chi":                  true,
+	"v0.6.0/32/save_as_value_e4017.chi":                     true,
+	"v0.6.0/33/append_as_value_e4017.chi":                   true,
+	"34/stop_extern_e4020.chi":                              true,
 
 	// Rule 35: no row in 13.5, 27.7 or 35.11
 	"35/export_no_string_e2001.chi":                           true,
@@ -1450,6 +1498,10 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	case "E4003":
 		return helpNotDue // only 28.7 has rows
+	case "E4007":
+		if versionOf(relPath) == "v0.5.0" || !containsWord(src, "Ok") {
+			return helpNotDue
+		}
 	case "E4009":
 		if !containsWord(src, "read_bytes") {
 			return helpNotDue
@@ -1457,7 +1509,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	case "E4015":
 		return helpNotDue // only 28.7 has a row (integer lanes on left)
 	case "E4017":
-		if !containsWord(src, "attempt") {
+		if versionOf(relPath) == "v0.5.0" && !containsWord(src, "attempt") {
 			return helpNotDue
 		}
 	case "E4005":
@@ -1627,6 +1679,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"33-bytes.md", "**33.7**"},
 		{"34-attempts.md", "**34.10**"},
 		{"35-calls-from-c.md", "**35.11**"},
+		{"37-dropped-values-and-one-case.md", "**37.8**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1839,16 +1892,16 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		src  string
 		want expectedError
 	}{
-		{"new_saves_elem_e4020", "v0.4.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
-		{"new_loop_restore_e5011", "v0.4.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
-		{"new_append_str_e4001", "v0.4.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_append_slice_e4001", "v0.4.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_append_list_e4001", "v0.4.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
-		{"new_read_no_expected_e4009", "v0.4.0/33/new_read_no_expected_e4009.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x = read_bytes(data, mut at)\n}\n", expectedError{code: "E4009", line: 2, column: 13}},
-		{"new_read_handle_e4020", "v0.4.0/33/new_read_handle_e4020.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x: Option[Handle[Enemy]] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 36}},
-		{"new_read_type_param_e4020", "v0.4.0/33/new_read_type_param_e4020.chi", "fn f[T](data: ref []u8, at: mut i64) {\n    let x: Option[T] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 24}},
-		{"new_append_handle_e4020", "v0.4.0/33/new_append_handle_e4020.chi", "fn f(out: mut List[u8], h: Handle[Enemy]) {\n    append_bytes(mut out, h)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
-		{"new_append_type_param_e4020", "v0.4.0/33/new_append_type_param_e4020.chi", "fn f[T](out: mut List[u8], v: ref T) {\n    append_bytes(mut out, v)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+		{"new_saves_elem_e4020", "v0.5.0/32/new_saves_elem_e4020.chi", "fn f(a: mut Arena) {\n    var s: Saves[i64] = alloc_saves(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 18}},
+		{"new_loop_restore_e5011", "v0.5.0/32/new_loop_restore_e5011.chi", "fn f(p: mut Pool[i64], s: ref Saves[Pool[i64]]) {\n    for i in 0..p.rows.len {\n        restore(mut p, s, 0)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 17}},
+		{"new_append_str_e4001", "v0.5.0/33/new_append_str_e4001.chi", "fn f(out: mut List[u8]) {\n    append_bytes(mut out, \"hi\")\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_slice_e4001", "v0.5.0/33/new_append_slice_e4001.chi", "fn f(out: mut List[u8], xs: ref []u8) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_append_list_e4001", "v0.5.0/33/new_append_list_e4001.chi", "fn f(out: mut List[u8], xs: ref List[u8]) {\n    append_bytes(mut out, xs)\n}\n", expectedError{code: "E4001", line: 2, column: 27}},
+		{"new_read_no_expected_e4009", "v0.5.0/33/new_read_no_expected_e4009.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x = read_bytes(data, mut at)\n}\n", expectedError{code: "E4009", line: 2, column: 13}},
+		{"new_read_handle_e4020", "v0.5.0/33/new_read_handle_e4020.chi", "fn f(data: ref []u8, at: mut i64) {\n    let x: Option[Handle[Enemy]] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 36}},
+		{"new_read_type_param_e4020", "v0.5.0/33/new_read_type_param_e4020.chi", "fn f[T](data: ref []u8, at: mut i64) {\n    let x: Option[T] = read_bytes(data, mut at)\n}\n", expectedError{code: "E4020", line: 2, column: 24}},
+		{"new_append_handle_e4020", "v0.5.0/33/new_append_handle_e4020.chi", "fn f(out: mut List[u8], h: Handle[Enemy]) {\n    append_bytes(mut out, h)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
+		{"new_append_type_param_e4020", "v0.5.0/33/new_append_type_param_e4020.chi", "fn f[T](out: mut List[u8], v: ref T) {\n    append_bytes(mut out, v)\n}\n", expectedError{code: "E4020", line: 2, column: 5}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1862,43 +1915,43 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		t.Parallel()
 		const (
 			rel  = "27/fake_soa_e4020.chi"
-			v040 = "v0.4.0/" + rel
 			v050 = "v0.5.0/" + rel
+			v060 = "v0.6.0/" + rel
 		)
 		src := []byte("extern \"c_f\" fn f(a: ref soa []P)\n")
 		e := expectedError{code: "E4020", line: 1, column: 26}
 
-		due := map[string]bool{v050: true}
+		due := map[string]bool{v060: true}
 		notDue := map[string]bool{rel: true}
-		if got := classifyHelpWithMaps(v050, src, e, false, due, notDue); got != helpDue {
+		if got := classifyHelpWithMaps(v060, src, e, false, due, notDue); got != helpDue {
 			t.Fatalf("versioned due over unversioned notDue = %v, want helpDue", got)
 		}
-		if got := classifyHelpWithMaps(v040, src, e, false, due, notDue); got != helpNotDue {
+		if got := classifyHelpWithMaps(v050, src, e, false, due, notDue); got != helpNotDue {
 			t.Fatalf("unversioned notDue fallback = %v, want helpNotDue", got)
 		}
 
 		dueRev := map[string]bool{rel: true}
-		notDueRev := map[string]bool{v050: true}
-		if got := classifyHelpWithMaps(v050, src, e, false, dueRev, notDueRev); got != helpNotDue {
+		notDueRev := map[string]bool{v060: true}
+		if got := classifyHelpWithMaps(v060, src, e, false, dueRev, notDueRev); got != helpNotDue {
 			t.Fatalf("versioned notDue over unversioned due = %v, want helpNotDue", got)
 		}
-		if got := classifyHelpWithMaps(v040, src, e, false, dueRev, notDueRev); got != helpDue {
+		if got := classifyHelpWithMaps(v050, src, e, false, dueRev, notDueRev); got != helpDue {
 			t.Fatalf("unversioned due fallback = %v, want helpDue", got)
 		}
 
-		duePlaced := map[string]bool{helpDiagKey(v050, e): true}
+		duePlaced := map[string]bool{helpDiagKey(v060, e): true}
 		notDuePlaced := map[string]bool{helpDiagKey(rel, e): true}
-		if got := classifyHelpWithMaps(v050, src, e, true, duePlaced, notDuePlaced); got != helpDue {
+		if got := classifyHelpWithMaps(v060, src, e, true, duePlaced, notDuePlaced); got != helpDue {
 			t.Fatalf("versioned placed due over unversioned placed notDue = %v, want helpDue", got)
 		}
-		if got := classifyHelpWithMaps(v040, src, e, true, duePlaced, notDuePlaced); got != helpNotDue {
+		if got := classifyHelpWithMaps(v050, src, e, true, duePlaced, notDuePlaced); got != helpNotDue {
 			t.Fatalf("unversioned placed notDue fallback = %v, want helpNotDue", got)
 		}
 	})
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.4.0/17/fake_multi.chi"
+		const p = "v0.5.0/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1920,7 +1973,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.4.0/23/fake_mod/main.chi"
+		const p = "v0.5.0/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}
@@ -2202,7 +2255,7 @@ type helpContentCase struct {
 	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
-	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.5.0/...") when the help is new in that version; mutually exclusive with src
+	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.6.0/...") when the help is new in that version; mutually exclusive with src
 	src      string             // inline program when no corpus file exists for the row
 	contains []string           // definite tokens required in the help: text
 	absent   []string           // tokens that must not appear in the help: text
@@ -2396,7 +2449,7 @@ var helpContentCases = []helpContentCase{
 	{"34.10", "attempt_paren_lit_e4036", "E4036", "34/arg_paren_lit_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
 	{"34.10", "attempt_paren_add_e4036", "E4036", "34/arg_paren_add_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
 	{"34.10", "attempt_paren_call_add_e4036", "E4036", "34/arg_paren_call_add_e4036.chi", "", []string{"attempt("}, []string{"parentheses"}, nil, nil},
-	{"34.10", "attempt_void_fn_e4017", "E4017", "34/call_void_fn_e4017.chi", "", []string{"result"}, nil, nil, nil},
+	{"34.10", "attempt_void_fn_e4017", "E4017", "v0.5.0/34/call_void_fn_e4017.chi", "", []string{"result"}, nil, nil, nil},
 	{"34.10", "attempt_resource_direct_e5019", "E5019", "34/resource_body_e5019.chi", "", []string{"defer", "ref"}, nil, nil, nil},
 	{"34.10", "attempt_resource_indirect_e5019", "E5019", "34/resource_indirect_e5019.chi", "", []string{"defer", "ref"}, nil, nil, func(help string) error {
 		return checkHelpPathNamesInOrder(help, []string{"outer", "load"})

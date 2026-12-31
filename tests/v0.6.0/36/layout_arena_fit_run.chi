@@ -1,0 +1,110 @@
+// rule: 36.2, 28.1, 5.5, 10.5
+// expect: run
+// stdout:
+// 7
+// 7
+// 9
+// 9
+// 2.5
+// 2.5
+// 1
+// true
+// 2
+// 3.5
+// true
+// 4.5
+// end
+struct Cell {
+    hit: boolx4
+    at: f64x4
+    n: i32x4
+}
+
+struct Mark {
+    on: bool
+    at: f64x4
+}
+
+struct Both {
+    n: i32
+    at: f64x8
+    hit: boolx8
+}
+
+fn main() {
+    arena a1(20) {
+        let pad: []u8 = alloc_zeroed(mut a1, 1)
+        let xs: []i32x4 = alloc_filled(mut a1, 1, filled(7))
+        print(xs[0][3])
+    }
+    arena a2(36) {
+        let pad: []u8 = alloc_zeroed(mut a2, 1)
+        let xs: []i32x8 = alloc_filled(mut a2, 1, filled(7))
+        print(xs[0][7])
+    }
+    arena a3(20) {
+        let pad: []u8 = alloc_zeroed(mut a3, 1)
+        let xs: []u32x4 = alloc_filled(mut a3, 1, filled(9))
+        print(xs[0][3])
+    }
+    arena a4(36) {
+        let pad: []u8 = alloc_zeroed(mut a4, 1)
+        let xs: []u32x8 = alloc_filled(mut a4, 1, filled(9))
+        print(xs[0][7])
+    }
+    arena a5(40) {
+        let pad: []u8 = alloc_zeroed(mut a5, 1)
+        let xs: []f64x4 = alloc_filled(mut a5, 1, filled(2.5))
+        print(xs[0][3])
+    }
+    arena a6(72) {
+        let pad: []u8 = alloc_zeroed(mut a6, 1)
+        let xs: []f64x8 = alloc_filled(mut a6, 1, filled(2.5))
+        print(xs[0][7])
+    }
+    arena a7(72) {
+        let pad: []u8 = alloc_zeroed(mut a7, 1)
+        let xs: []Cell = alloc_filled(mut a7, 1, Cell{hit: filled(true), at: filled(1.0), n: filled(1)})
+        print(xs[0].n[0])
+    }
+    arena a8(48) {
+        let pad: []u8 = alloc_zeroed(mut a8, 1)
+        let xs: []Mark = alloc_filled(mut a8, 1, Mark{on: true, at: filled(1.5)})
+        print(xs[0].on)
+    }
+    arena a9(112) {
+        let pad: []u8 = alloc_zeroed(mut a9, 1)
+        let xs: []Both = alloc_filled(mut a9, 1, Both{n: 2, at: filled(1.5), hit: filled(false)})
+        print(xs[0].n)
+    }
+    arena a10(48) {
+        let pad: []u8 = alloc_zeroed(mut a10, 1)
+        let xs: []Option[f64x4] = alloc_filled(mut a10, 1, Some(filled(3.5)))
+        match xs[0] {
+            Some(v) {
+                print(v[0])
+            }
+            None {
+                print("none")
+            }
+        }
+    }
+    arena a11(24) {
+        let pad: []u8 = alloc_zeroed(mut a11, 1)
+        let xs: []Option[boolx4] = alloc_filled(mut a11, 1, Some(filled(true)))
+        match xs[0] {
+            Some(m) {
+                print(m[0])
+            }
+            None {
+                print("none")
+            }
+        }
+    }
+    arena a12(200) {
+        let pad: []u8 = alloc_zeroed(mut a12, 1)
+        let elem: [3]f64x8 = filled(filled(4.5))
+        let xs: [][3]f64x8 = alloc_filled(mut a12, 1, copy(elem))
+        print(xs[0][2][7])
+    }
+}

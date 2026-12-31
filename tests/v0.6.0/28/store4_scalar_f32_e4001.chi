@@ -1,0 +1,6 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4001 line 5 column 16
+fn main() {
+    var x: f32 = 1.0
+    store4(mut x, 0, filled(1.0))
+}

@@ -1,0 +1,6 @@
+// rule: 28.5, 22.5
+// expect: compile-error E4001 line 5 column 18
+fn main() {
+    let a: u32x8 = zeroed()
+    let r = sqrt(a)
+}

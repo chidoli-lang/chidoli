@@ -1,0 +1,114 @@
+// rule: 28.2, 22.1, 15.5
+// expect: run
+// stdout:
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// inf
+// inf
+// -inf
+// -inf
+// nan
+// nan
+// -inf
+// -inf
+// -0
+// -0
+// 0
+// 0
+// 0
+// 0
+// nan
+// nan
+// 0
+// 0
+// 9.8813129168249309e-324
+// 9.8813129168249309e-324
+// 0
+// 0
+// 0
+// 0
+// 1
+// 1
+// -4.9406564584124654e-324
+// -4.9406564584124654e-324
+// -inf
+// -inf
+// -inf
+// -inf
+// -inf
+// -inf
+// -inf
+// -inf
+// inf
+// inf
+// 0
+// 0
+// 0
+// 0
+// -0
+// -0
+// nan
+// nan
+// -0
+// -0
+// 4.4501477170144018e-308
+// 4.4501477170144018e-308
+// 0
+// 0
+// 0
+// 0
+// 1
+// 1
+// -2.2250738585072009e-308
+// -2.2250738585072009e-308
+// -1
+// -1
+// -1
+// -1
+// -0
+// -0
+// -inf
+// -inf
+// 1
+// 1
+// end
+fn main() {
+    let z = 0.0
+    let nan = z / z
+    let inf = 1.0 / z
+    let neg_inf = -1.0 / z
+    let neg_zero = -0.0
+    let sub_min = 5.0e-324
+    let sub_big = 2.2250738585072009e-308
+    let a_arr: [8]f64 = [nan, inf, neg_zero, sub_min, neg_inf, 0.0, sub_big, -1.0]
+    let b_arr: [8]f64 = [1.0, neg_inf, neg_zero, sub_min, 2.0, neg_zero, sub_big, 0.0]
+    let a = load8(a_arr, 0)
+    let b = load8(b_arr, 0)
+    let add = a + b
+    let sub = a - b
+    let mul = a * b
+    let div = a / b
+    let neg = -a
+    for k in 0..8 {
+        print(add[k])
+        print(a_arr[k] + b_arr[k])
+        print(sub[k])
+        print(a_arr[k] - b_arr[k])
+        print(mul[k])
+        print(a_arr[k] * b_arr[k])
+        print(div[k])
+        print(a_arr[k] / b_arr[k])
+        print(neg[k])
+        print(-a_arr[k])
+    }
+}

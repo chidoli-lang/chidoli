@@ -1,0 +1,6 @@
+// rule: 28.2, 6.9
+// expect: compile-error E7001 line 4 column 19
+let low: i32x8 = filled(-2147483648)
+let over: i32x8 = -low
+
+fn main() {}

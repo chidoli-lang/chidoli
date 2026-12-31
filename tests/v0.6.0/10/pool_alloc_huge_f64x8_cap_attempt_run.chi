@@ -1,0 +1,57 @@
+// rule: 10.10, 28.1, 34.4, 34.5, 34.6
+// expect: run
+// caught: stop R0503 line 15 column 26
+// caught: stop R0503 line 15 column 26
+// caught: stop R0503 line 15 column 26
+// caught: stop R0503 line 15 column 26
+// stdout:
+// 503
+// 503
+// 503
+// 503
+// end
+fn try_pool(mem: mut Arena, i: i64) -> i64 {
+    let n = 1152921504606846976 * i
+    var p: Pool[f64x8] = alloc_pool(mut mem, n)
+    print(p.rows.len)
+    let h = insert(mut p, filled(1.0))
+    match get(p, h) {
+        Some(v) {
+            for k in 0..8 {
+                assert(v[k] == 1.0)
+            }
+        }
+        None {}
+    }
+    return p.rows.len
+}
+
+fn main() {
+    let src: [8]f64 = [1.25, 2.5, 3.75, 5.0, 6.25, 7.5, 8.75, 10.0]
+    arena room(64) {
+        arena mem(4096) {
+            for i in 1..5 {
+                match attempt(mut room, try_pool(mut mem, i)) {
+                    Ok(len) {
+                        print(len)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+            }
+            var ok: Pool[f64x8] = alloc_pool(mut mem, 1)
+            let h = insert(mut ok, load8(src, 0))
+            match get(ok, h) {
+                Some(v) {
+                    for k in 0..8 {
+                        assert(v[k] == src[k])
+                    }
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+    }
+}

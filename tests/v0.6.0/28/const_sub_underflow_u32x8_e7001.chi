@@ -1,0 +1,6 @@
+// rule: 28.2, 6.9
+// expect: compile-error E7001 line 4 column 22
+let z: u32x8 = zeroed()
+let under: u32x8 = z - filled(1)
+
+fn main() {}
