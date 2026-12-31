@@ -836,7 +836,7 @@ func TestScreenSampleCompiler(t *testing.T) {
 	})
 
 	wantTestCStdout := screenSample.wantStdout + "301\n1\n-7\n0\n0\n1\n"
-	wantTestCStops := []expectedError{{code: "R0301", line: 107, column: callColumn(t, files["play.chi"], 107, "assert(")}}
+	wantTestCStops := []expectedError{{code: "R0301", line: 107, column: 5}}
 
 	for _, cc := range ccs {
 		cc := cc
