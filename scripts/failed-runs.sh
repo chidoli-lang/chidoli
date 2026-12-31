@@ -60,7 +60,7 @@ gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?event=push&bra
   --jq "$row" > "$lists/nightly" &
 pids+=($!)
 gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?event=workflow_dispatch&created=>=$since&per_page=100" \
-  --jq '.workflow_runs[] | select(.head_branch | startswith("nightly-")) | select(.conclusion == "failure" or .conclusion == "timed_out") | .id' > "$lists/by-hand" &
+  --jq '.workflow_runs[] | select(.head_branch | startswith("nightly-")) | select(.status == "completed" and .conclusion != "success") | "\(.id) \(.conclusion)"' > "$lists/by-hand" &
 pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || exit 1; done
 
@@ -115,7 +115,9 @@ done < "$lists/merges"
 
 # A run by hand on such a tag that failed counts, also if a later one passed:
 # it may have found what the other did not.
-while read -r id; do name "$id"; done < "$lists/by-hand"
+while read -r id conclusion; do
+  if [ "$conclusion" != cancelled ] || over_time "$id"; then name "$id"; fi
+done < "$lists/by-hand"
 
 awk -v now="$now" '
   $3 != "completed" && $3 != "in_progress" { n++; if (oldest == "" || $4 < oldest) oldest = $4 }

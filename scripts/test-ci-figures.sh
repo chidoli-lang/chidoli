@@ -102,6 +102,9 @@ list jobs jobs-22 "$(job 205 "checks (x, other random programs)" failure 700 800
 for m in c e h i n; do list workflow_runs "of-$m"; done
 list workflow_runs of-e "$(run 25 schedule completed success e 9000)"
 list workflow_runs of-c "$(run 23 push completed cancelled c 3799)" "$(run 40 workflow_dispatch completed failure c 5000)"
+# Run 28, of merge g, passed at its second attempt; one by hand had failed before,
+# and one passed that is not needed.
+list workflow_runs of-b; list workflow_runs of-g "$(run 47 workflow_dispatch completed failure g 21000)" "$(run 48 workflow_dispatch completed success g 22000)"
 list workflow_runs of-j "$(run 41 workflow_dispatch completed failure j 50500)" "$(run 42 workflow_dispatch completed cancelled j 50700)" \
   "$(done=51100 run 31 workflow_dispatch completed success j 51000)" "$(done=90000 run 3 workflow_dispatch completed success j 50100 2)" "$(run 43 workflow_dispatch completed success j 52000)"
 list workflow_runs of-k "$(run 33 workflow_dispatch completed success k 233000)"
@@ -147,13 +150,14 @@ has "three waited at one time" "| Most runs that waited 10 s or longer at one ti
 has "runs that wait now, also started again" "| Runs that wait now | 2 |"
 has "since when the oldest waits" "| Of these the oldest waits for | 83200 |"
 has "runs by hand count only in place of a lost one" "| Runs started by hand in place of a lost one | 3 |"
-has "runs by hand that did not pass" "| Runs started by hand for a lost one that did not pass | 4 |"
+has "runs by hand that did not pass" "| Runs started by hand that did not pass | 5 |"
+has "one before the lost run passed itself" "Did not pass, started by hand: run 47, g"
 has "a run that waits" "| Merges whose run waits or goes on | 4 |"
 has "cancelled or missing runs" "| Merges without a run of their own | 4 |"
 has "a lost run counts, also if it was started again" "| Merges that lost their run at first (more than a third ends the trial) | 7 |"
 has "the cancelled one is named" "No complete run: c"
 has "a failed run by hand is named, also if a later one passed" "Did not pass, started by hand: run 41, j"
-if [ "$(grep -c "Did not pass, started by hand" "$tmp/out")" -eq 4 ]; then ok "no other run by hand is"; else bad "no other run by hand is"; fi
+if [ "$(grep -c "Did not pass, started by hand" "$tmp/out")" -eq 5 ]; then ok "no other run by hand is"; else bad "no other run by hand is"; fi
 has "the run at night does not count" "No complete run: e"
 has "the failed one is named" "Failed after a merge: run 22, b"
 

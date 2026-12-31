@@ -145,7 +145,12 @@ expect "a failed one stays, also if one by hand passed" 0 "33;"
 known by-hand "$(night bb workflow_dispatch completed failure "" 36)" "$(night bb workflow_dispatch completed timed_out "" 37)" "$(night bb workflow_dispatch completed cancelled "" 38)" \
   "$(night bb workflow_dispatch completed success "" 39)" "$(night bb workflow_dispatch in_progress "" "" 40)" "$(night bb workflow_dispatch completed failure "" 41 | sed s/nightly-x/main/)"
 known of-bb "$(night bb workflow_dispatch completed failure "" 36)" "$(night bb workflow_dispatch completed success "" 39)"
+echo '{"jobs":[]}' > "$tmp/jobs-38"
 expect "a failed run by hand counts, also if a later one passed" 0 "36;37;"
+echo '{"jobs":[{"id":380,"conclusion":"cancelled"}]}' > "$tmp/jobs-38"; echo "[{\"message\":\"$over\"}]" > "$tmp/notes-380"
+expect "so does one with a job over its time limit" 0 "36;37;38;"
+rm "$tmp/jobs-38"
+expect "one whose jobs cannot be read is an error" 1 ""
 mv "$tmp/by-hand" "$tmp/away-by-hand"
 expect "runs by hand that cannot be read are an error" 1 ""
 known by-hand

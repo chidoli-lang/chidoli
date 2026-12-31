@@ -84,12 +84,15 @@ jq -c --slurpfile m "$OUT/merges" 'select(.event == "push" and (.head_sha | IN($
 # passed stands for it, else one that waits or goes on; one that ended otherwise
 # is only counted and named.
 jq -r --slurpfile after "$OUT/after" '.sha | select(IN($after[]
-  | select(if .status == "completed" then .conclusion | IN("success", "failure", "timed_out") else .run_attempt == 1 end) | .head_sha) | not)' "$OUT/merges" |
+  | select(.run_attempt == 1 and (.status != "completed" or (.conclusion | IN("success", "failure", "timed_out")))) | .head_sha) | not)' "$OUT/merges" |
   while read -r commit; do
     gh api --paginate "repos/$REPO/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
       --jq ".workflow_runs[] | select(.event == \"workflow_dispatch\") | $FIELDS" || exit 1
   done > "$OUT/by-hand"
-jq -sc 'group_by(.head_sha)[] | (map(select(.conclusion == "success")) | min_by([.updated_at, .id])) // (map(select(.status != "completed")) | min_by(.id)) // empty' \
+# A run after the push that ended whole at a later attempt needs none instead.
+jq -sc --slurpfile after "$OUT/after" 'group_by(.head_sha)[]
+  | select(.[0].head_sha | IN($after[] | select(.status == "completed" and (.conclusion | IN("success", "failure", "timed_out"))) | .head_sha) | not)
+  | (map(select(.conclusion == "success")) | min_by([.updated_at, .id])) // (map(select(.status != "completed")) | min_by(.id)) // empty' \
   "$OUT/by-hand" > "$OUT/instead"
 jobs_of "$OUT/instead" all
 cat "$OUT/instead" >> "$OUT/after"
@@ -181,7 +184,7 @@ jq -nr --arg from "$from" --arg to "$to" --argjson now "$now" \
     "| Merges whose run waits or goes on | \($m | map(select(.own | not) | select(.open)) | length) |",
     "| Merges that lost their run at first (more than a third ends the trial) | \($m | map(select(.lost)) | length) |",
     "| Runs started by hand in place of a lost one | \($after | map(select(.event == "workflow_dispatch")) | length) |",
-    "| Runs started by hand for a lost one that did not pass | \($hand | map(select(.status == "completed" and .conclusion != "success")) | length) |",
+    "| Runs started by hand that did not pass | \($hand | map(select(.status == "completed" and .conclusion != "success")) | length) |",
     "| Merges without a run of their own | \($m | map(select((.own or .open) | not)) | length) |",
     "",
     ($m[] | select((.own or .open) | not) | "No complete run: \(.sha)"),
