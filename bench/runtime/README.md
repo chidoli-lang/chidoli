@@ -42,10 +42,8 @@ pointers (`-3`) and overlapping slices (`-6`, 256 pairs/step), (4) a call that
 stops with `R0201` (writing its stop line to standard error and closing its `mut`
 world) followed by a refused call (`-7`) on the closed world (1 pair/step), and
 (5) closing and reopening the world in the same block (256 calls/step plus a
-verification peek). With counts (64, 256, 256, 1, 256), the five shares of Chidoli's step time on
-Apple M5 (Darwin arm64, Apple Clang 21.0.0) are about 23%, 26%, 26%, 9%, and
-16% (measured by `-paths`: mean of 4 places, each the median across runs of the
-per-step mean over measured frames). In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
+verification peek). The per-step repetition counts (64, 256, 256, 1, 256)
+balance the five paths (`-paths`: about 23%, 26%, 26%, 9% and 16% of Chidoli's step time). In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
 null/alignment (`-3`) and slice-overlap (`-6`) guards needed to avoid undefined
 behavior and return the same refusal codes, and kind 4 keeps only the index check
 (`201` closing `head->open`) and open-flag check (`-7`) without writing to
@@ -125,17 +123,18 @@ so `calls` cannot be measured with GCC on ELF: in the C of `calls.chi` GCC leave
 Chidoli may align the two functions of an attempt to 64 bytes itself, which keeps its code at one
 place in all four builds. If the places are not different there, each build must have the pad of its
 own size and both functions must be aligned (exit `2` otherwise); the C versions always need four
-places. The calling loop is not aligned: its place depends on the attempt's code size,
-so the four-place mean does not even it out. `-runs N` sets repetitions per
-place (default `1`, 1–1000; `-accept` uses `3` so one disturbed run does not
-move a median), visiting all four places and rotating which version starts. A
-version's figure is the arithmetic mean of its four per-place frame medians,
-and ratios divide those figures. This covers code placement only, not data or
-stack placement.
+places. The loop that calls the attempt is not aligned: its place depends on the size of the code of
+the attempt, and then the mean of the four builds does not even that out. `-runs N` sets
+repetitions per place (default `1`, 1 to 1000; `-accept` uses `3`, so that one disturbed
+run does not move a median); each visits all four places and rotates which
+version starts. A version's figure is the arithmetic mean of
+its four per-place frame medians, and ratios divide those figures. This covers
+code placement only, not data or stack placement.
 
-On macOS, `CLOCK_MONOTONIC` steps by 1 µs in all three versions: a ~200 µs
-frame (`integers`, `slices`, `particles_soa`, `saves`) is exact to ~0.6%,
-~320 µs (`bytes` in C) to ~0.3%, and ~800 µs (`collision`) to ~0.12%.
+On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
+frame time near 200 µs (`integers`, `slices`, `particles_soa`, `saves`) is therefore
+exact only to about 0.6%, one near 320 µs (`bytes` in C) to about 0.3%, and
+one of `collision` (~800 µs) to about 0.12%.
 
 [BASELINES.md](BASELINES.md) lists the checks of the checked C and the differences
 between Chidoli and the C baselines.

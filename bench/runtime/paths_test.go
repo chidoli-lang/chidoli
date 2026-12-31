@@ -117,6 +117,10 @@ func TestParsePathOutput(t *testing.T) {
 			"1000\n1050\n42\npath 1 10\npath 2 nope\npath 3 30\npath 4 40\npath 5 50\n",
 		},
 		{
+			"paths longer than the frames",
+			"1000\n1050\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 1951\n",
+		},
+		{
 			"negative frame time",
 			"-1\n1050\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n",
 		},
@@ -141,7 +145,7 @@ func TestComputePathRowsAndReport(t *testing.T) {
 		for p := 0; p < numPlaces; p++ {
 			var r0, r1, r2 [numCallsRarePaths]int64
 			for k := 0; k < numCallsRarePaths; k++ {
-				medNsPerStep := int64(1000*(k+1) + 100*(3-v) + 17*(p+1) + v*3 + k*7)
+				medNsPerStep := int64(1000*(k+1) + 100*(3-v) + 17*(p+1)*(p+1) + v*3 + k*7)
 				// Unsorted 3 runs: median is medNsPerStep, mean differs.
 				r0[k] = (medNsPerStep + 90) * stepsPerRun
 				r1[k] = (medNsPerStep - 10) * stepsPerRun
@@ -236,12 +240,14 @@ func TestCallsRarePathsSmallRun(t *testing.T) {
 	}
 	cc := benchutil.CCompiler()
 
-	// Enough steps (32 * 50 = 1600) that even the shortest path (path 4 in
-	// unchecked C) exceeds a 1 us clock step and produces a positive sum.
+	// With 20 warm-up frames for 50 measured ones, sums that included the warm-up
+	// would be longer than the measured frames, which parsePathOutput refuses.
+	// A path 4 in unchecked C is far shorter than a clock step of 1 us; over
+	// 1,600 steps some of them still cross one, so its sum is positive.
 	small := workloadSpec{
 		name:      "calls_rare",
 		count:     32,
-		warmup:    2,
+		warmup:    20,
 		measured:  50,
 		hostFile:  "calls_rare_host.c",
 		libSymbol: "calls_rare_wide",

@@ -117,11 +117,13 @@ func parsePathOutput(out string, wantFrames int) (string, [numCallsRarePaths]int
 	if len(lines) != wantLines {
 		return "", sums, fmt.Errorf("got %d lines, want %d", len(lines), wantLines)
 	}
+	var frameSum, pathSum int64
 	for i := 0; i < wantFrames; i++ {
 		v, err := strconv.ParseInt(strings.TrimSpace(lines[i]), 10, 64)
 		if err != nil || v < 0 {
 			return "", sums, fmt.Errorf("invalid frame time line %d: %q", i+1, lines[i])
 		}
+		frameSum += v
 	}
 	checksum := strings.TrimSpace(lines[wantFrames])
 	if checksum == "" {
@@ -138,6 +140,12 @@ func parsePathOutput(out string, wantFrames int) (string, [numCallsRarePaths]int
 			return "", sums, fmt.Errorf("invalid path time on line %d: %q", lineIdx+1, lines[lineIdx])
 		}
 		sums[k] = v
+		pathSum += v
+	}
+	// The five paths of a measured frame lie between its two clock reads, so
+	// this holds on any clock that never goes back.
+	if pathSum > frameSum {
+		return "", sums, fmt.Errorf("the paths take %d ns, more than the %d ns of the measured frames", pathSum, frameSum)
 	}
 	return checksum, sums, nil
 }
@@ -246,7 +254,7 @@ func writePathsReport(w io.Writer, cc string, runs int, spec workloadSpec, check
 	writeMachineInfo(&buf, cc, runs)
 	fmt.Fprintf(&buf, "- Workload: `%s` (%d steps/frame, %d warm-up frames, %d measured frames, checksum `%s`)\n",
 		spec.name, spec.count, spec.warmup, spec.measured, checksum)
-	fmt.Fprintln(&buf, "- Statistic: arithmetic mean of 4 code places; each place is the median across runs of the per-step mean over measured frames (recorded only, never judged).")
+	fmt.Fprintln(&buf, "- Statistic: arithmetic mean of 4 code places; each place is the median across runs of the per-step mean over measured frames (recorded only, never judged). Each path includes about one clock read per step; path 4 in unchecked C is little else, so its ratio says nothing.")
 	fmt.Fprintln(&buf)
 
 	fmt.Fprintln(&buf, "| Path | Chidoli | Share | checked C | unchecked C | vs checked C | vs unchecked C |")
