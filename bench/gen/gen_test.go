@@ -174,7 +174,8 @@ func TestLineCountsAndLimits(t *testing.T) {
 }
 
 // TestLaneKindsCoverage checks for each kind of lanes that the worker functions
-// contain its loads, stores and operations. A part of a worker belongs to the
+// contain its loads, its stores, `select` and the operations listed for its
+// type. A part of a worker belongs to the
 // lanes of its first line, up to the end of its loop. The patterns name the
 // lanes' variables, so that the loops and other scalar code do not count.
 func TestLaneKindsCoverage(t *testing.T) {
@@ -222,7 +223,7 @@ func TestLaneKindsCoverage(t *testing.T) {
 	}
 	for elem, patterns := range operations {
 		for _, n := range []string{"4", "8"} {
-			check(elem+"x"+n, parts[elem+"x"+n], []string{`load` + n + `\(`, `store` + n + `\(`})
+			check(elem+"x"+n, parts[elem+"x"+n], []string{`load` + n + `\(`, `store` + n + `\(`, `select\(m\d+, `})
 		}
 		check(elem, parts[elem+"x4"]+parts[elem+"x8"], patterns)
 	}
