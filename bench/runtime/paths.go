@@ -254,7 +254,7 @@ func writePathsReport(w io.Writer, cc string, runs int, spec workloadSpec, check
 	writeMachineInfo(&buf, cc, runs)
 	fmt.Fprintf(&buf, "- Workload: `%s` (%d steps/frame, %d warm-up frames, %d measured frames, checksum `%s`)\n",
 		spec.name, spec.count, spec.warmup, spec.measured, checksum)
-	fmt.Fprintln(&buf, "- Statistic: arithmetic mean of 4 code places; each place is the median across runs of the per-step mean over measured frames (recorded only, never judged). Each path includes about one clock read per step; path 4 in unchecked C is little else, so its ratio says nothing.")
+	fmt.Fprintln(&buf, "- Statistic: arithmetic mean of 4 code places; each place is the median across runs of the per-step mean over measured frames (recorded only, never judged). Each path includes about one clock read per step; path 4 in unchecked C is little else, so its ratio against unchecked C says nothing.")
 	fmt.Fprintln(&buf)
 
 	fmt.Fprintln(&buf, "| Path | Chidoli | Share | checked C | unchecked C | vs checked C | vs unchecked C |")

@@ -122,7 +122,7 @@ Exit codes (the built binary; `go run` itself exits `1`):
   includes about one clock read per step; path 4 in unchecked C is little else,
   so its ratio against unchecked C says nothing. The shares in
   [`bench/runtime/README.md`](runtime/README.md) are from an Apple M5 with
-  Apple Clang 21.0.0; `0` on success,
+  Apple Clang 21.0.0. Exits `0` on success,
   `2` on measurement failure, checksum mismatch, write error, or invalid usage.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
   `-runs`, `-only` or `-paths`): compares unrounded 5-run medians against each figure and records
