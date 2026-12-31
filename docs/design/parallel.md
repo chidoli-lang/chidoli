@@ -1,6 +1,6 @@
 # Parallel execution: the design
 
-A proposal for #1341. The maintainer decides on it; nothing here is in a specification yet. It is settled before v0.6.0 is frozen and implemented in the next larger version. Exact rules, codes and help texts belong to that specification.
+The design for #1341, decided in #1349: `A` for all seven questions at the end. Nothing here is in a specification yet. It is implemented in the version after v0.6.0. Exact rules, codes and help texts belong to that specification.
 Where goals conflict, this order holds: memory safety, determinism, agreement with the rules that exist, then speed.
 Points 7 to 10 and 13, on checking, the first program, time, memory and speed, are in [parallel-performance.md](parallel-performance.md).
 
@@ -48,13 +48,15 @@ There is **no way to give this up**, not even with a mark. A form that does coul
 
 ### 3. Stops
 
-**Every part runs until it ends or stops, also when another has stopped.** A stop in a part writes nothing and ends only this part, on its own thread. When all parts have ended, the calling thread stops with the stop of the part with the lowest number, once, at the place where it happened, by the rules that exist (11, 34 or 35). An `attempt` around it catches this one stop and puts everything back, as today (34.4).
+**Every part runs until it ends or stops, also when another has stopped.** A stop in a part writes nothing and ends only this part, on its own thread. When all parts have ended, the calling thread stops with the stop of the part with the lowest number, once, at the place where it happened, by the rules that exist (11, 34 or 35).
 
-So neither the message nor the memory depends on which part was first in time. The memory matters: after a stop in a library, C still sees what was passed as `mut` (35.8).
+**What is written stays.** What a part wrote before its stop is not taken back, nor is what the other parts wrote, before or after it in number. Only an `attempt` takes writes back: one around a call that reaches the statement catches this one stop and puts back all that was passed to that call as `mut` (34.4). Everything that parts can write came in that way or is a variable of a function that has ended. So after a stop that is caught, no write of any part is left. Without an `attempt` the program ends, and nothing can see the writes. In a library, C sees them in what it passed as `mut`; a world that was passed so is closed (35.8).
+
+So neither the message nor what C sees depends on which part was first in time.
 
 **This differs from calls one after the other** in two ways, both of them the price of running at the same time:
 
-- Later parts have written their own pieces, which is seen only from C as above.
+- Later parts have written, which only C can see.
 - If part 0 stops and part 1 never ends, the stop is never reported.
 
 Parts that have not begun could be skipped after a stop, with the same message. But then it would depend on time whether an endless later part begins, and so whether the program ends. The first difference could be avoided as long as a library runs its parts in order: it could stop at once (question 3). The second could be avoided only by ending a running part from outside.
@@ -91,7 +93,7 @@ They cannot be written: there are no locks, channels or other ways for one part 
 
 ### 14. Compatibility with sequential execution
 
-- A program without `parallel` gives the same C as before, byte for byte in the same version of the compiler's formats, makes no further threads and is as fast (D19).
+- A program without `parallel` gives the same C as before, byte for byte in the same version of the compiler's formats, makes no further threads and so costs nothing more. All that this page adds to the C, one stack counter for each thread among it, is only in programs with `parallel`. A test compares the C of all samples and workloads.
 - `parallel` is a keyword only where a name follows it on the same line at the start of a statement, which is an error today. `parts` is special only after its `in`. So every valid program stays valid.
 - Functions called in a part are ordinary ones; the same function can be called without `parallel`.
 - **Section 37 of v0.6.0 needs no change:** the call has no result, so no `Result` can be lost in it; errors go into `mut results[part.index]`, which is data (37.1). An `attempt` around a function with `parallel` gives and puts back what 37.6 and 34.4 say.
@@ -109,7 +111,7 @@ They cannot be written: there are no locks, channels or other ways for one part 
 
 ## Questions
 
-Each has the recommendation `A`.
+The maintainer chose the first answer, `A`, for each.
 
 1. **The form** `parallel part in parts(n, size) {` with one call, and no new reserved word. `B`: another form; say which.
 2. **Determinism without a way out.** `B`: a mark gives it up in some functions; a replay of such a program could then differ, against D23.

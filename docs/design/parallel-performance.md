@@ -9,9 +9,11 @@ The second part of [parallel.md](parallel.md), with the same numbers of points.
 - ThreadSanitizer runs on all these programs, with Clang and GCC. The random programs of today get `parallel` statements.
 - Faults put in on purpose, such as parts that overlap by one element or a missing release, must be found.
 
+- **Tests at the limits of the stack.** For a library, on a thread of C with a real stack of exactly the size that it names and a guard page below: the size of the formula in point 10 runs, and one byte less gives R0401 at the statement; the same with `U` of 63 MiB and one step more; with no parts; and with `read_bytes` for the deepest type in the part. For a part, in a program and in a library: calls that cost exactly 1 MiB run, and the next larger cost gives R0401. All with Clang and GCC, and in a program on the first and on another thread.
+
 ### 8. The first program
 
-A flock of 100,000 birds on a grid, with two statements in each frame. In the first, each part reads all birds and the grid and writes its own forces. In the second, each part reads its own forces and moves its own birds. The grid is built between frames in the ordinary way. Neighbors are used while they are found, so no list is shared. A second workload divides the rows of a picture. Neither needs anything that a part may not do.
+A flock of 100,000 birds on a grid, with two statements in each frame. In the first, each part reads all birds and the grid and writes its own forces. In the second, each part reads its own forces and moves its own birds. The grid is built between frames in the ordinary way. Neighbors are used while they are found, so no list is shared. A second workload divides the rows of a picture. Neither needs anything that a part may not do. A third is there for its load on memory: `a[i] = b[i] + k * c[i]` on arrays at least four times as large as the last cache.
 
 ### 9. Predictable time
 
@@ -29,6 +31,11 @@ Memory that the threads share can make the parts themselves slower. The program 
 
 - **Threads:** 1 to 64 run parts, the calling thread included. The default is the number of cores, not of hardware threads, at most 64, and 1 if it is not known. The environment variable `CHIDOLI_THREADS` sets another number from 1 to 64; any other value is ignored, since this setting may change nothing but speed. If the system refuses a thread or its memory, the program runs with fewer. That is settled before `main` runs.
 - **Stack:** each part has a budget of 1 MiB, counted from 0 as in 11.3, on every thread. Its arguments are not counted in the function around the statement (11.3) but in a frame of the part, which is checked before it is made. Then the arguments are evaluated, and then the cost of the called function is checked as for each call (6.17). Beyond the budget the part stops with R0401. The statement needs 1 MiB of the budget of its caller, or stops with R0401 before any part, so the calling thread can run parts within its own budget. The C function for a part is checked as in 11.8.
+- **Stack of a library:** its parts run on the thread of C, with the stack that C names at the start (35.6). With `R` and the budget as there, and `U` the costs (11.3) of all calls open at the statement, the exported function included, a statement runs only if `U` + 1 MiB is within the budget. So C must give at least
+
+      stack = R + 4 × (U + 1,048,576), with U at most 63 MiB
+
+  and otherwise gets R0401 at the statement, before any part. The check at the start (-8) does not change, since not every call reaches a `parallel`. `R` covers the frames of the runtime that run the parts. For the functions for bytes it counts those that parts reach too. The build writes the largest `U` as a comment into the header, or that there is none, if functions that lead to the statement call themselves.
 - **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime, which also hold the functions for bytes (33.6). With its guard region and stack for signals, less than 13 MiB is reserved. The guard region of these stacks is small on both systems, so their C is compiled with checks that touch each page of a large frame (14.9, today only on Linux); if macOS cannot do this, its guard region is larger and the bound is stated anew. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
 
 ### 13. When it is fast enough
@@ -45,11 +52,21 @@ A trial in C (100,000 birds, parts of 1,024, GCC 15.2, a laptop with 8 cores and
 
 All birds were bit for bit the same for every number of threads and every size of the parts; the sum was the same for every number of threads and differed between sizes. With 8 threads, sizes from 64 to 4,096 took 7.8 to 9.0 ms; two parts of 50,000 took 25 ms. The row of 16 is why the default is the number of cores.
 
-Proposed for acceptance, for both workloads unless one is named. The first holds on every machine. The others are measured on the reference machine (D26), as far as it has the cores, as the median of five runs (D19), and all must be met:
+Proposed for acceptance, for the flock and the picture unless one is named. The first holds on every machine. The others are measured on the reference machine (D26), as far as it has the cores, as the median of five runs (D19), and all must be met:
 
 1. Results are equal for 1, 2, 3, 4 and 8 threads.
 2. With one thread, a program takes at most 1.05 times that with ordinary loops in place of `parallel`.
-3. With 4 threads and with all cores, it is within 1.05 times C with the same parts, checks and way of sharing work.
+3. With 4 threads and with all cores, it is within 1.05 times C with the same parts, checks and way of sharing work; so is the third workload.
 4. The flock is at least 3.0 times as fast with 4 threads as with one, and 5.0 times with 8.
 5. A statement with one part for each thread, whose function only returns, takes at most 5 µs, and 50 µs after 2 ms without work, up to the number of cores.
 6. With 4 threads, the 990th of 1,000 frame times in order is at most 1.25 times the 500th.
+
+**Also measured and reported,** for the flock with 1 and 4 threads and all cores, in the program and in C:
+
+- **Rare delays:** the 99.9th percentile (the 9,990th of 10,000 frame times in order) and the maximum, with the number of the frame.
+- **Memory bandwidth:** the third workload, in bytes for each second and as speed-up, up to all cores. Then the flock while another process writes and reads large arrays all the time.
+- **A long run:** 30 minutes without a pause. Median, 99.9th percentile and maximum of each minute, the memory of the process, and the clock of the processor where the system tells it. The memory must not grow after the first minute, and the state after a fixed number of frames must be the same for every number of threads.
+
+The first measurements of these say which limits make sense; the maintainer decides on them before the version is accepted. The maximum depends on the operating system most of all, so the same program in C is measured in turn with it.
+
+**The programs in C are in the repository**, in `bench/`, beside the workloads: for each one the same parts, checks and way of sharing work. One command builds both sides, runs them in turn and compares the results bit for bit. It writes down the commit, the compilers and their flags, the system, the numbers of cores and threads, and every frame time. Input comes from a fixed seed. CI builds both and compares the results of a small size, without judging times. The program of the trial above goes there first, so that its table can be repeated.
