@@ -54,7 +54,7 @@ Rejected: `let p: Pair = q`, `let p: Pair[i32] = q` and, with a struct `Point`, 
 
 **24.3** The body. A generic declaration is checked once, where it stands, for all types alike. A type parameter is a type different
 from every other, of which nothing is known. So a value of it can be stored, passed, returned, put into a list, a pool or, as a value, a map and copied with
-`copy`, and that is all: every other use is the error that a value of a wrong type has there, such as E4002 for an operator, `==` too,
+`copy`, and a call that gives one can stand after `drop` (37.2), and that is all: every other use is the error that a value of a wrong type has there, such as E4002 for an operator, `==` too,
 E4001 for `print`, E4005 for a field, E4014 for a conversion.
 
 `zeroed()` whose expected type is a value type that contains a type parameter, and `alloc_zeroed` whose element type does, are error **E4020**, at their name.
