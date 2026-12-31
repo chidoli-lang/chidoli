@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -240,6 +241,12 @@ func TestFaults(t *testing.T) {
 	status, out, err := runFaults(t, "-seconds", "3", "-jobs", "3", "p", "p/p.go")
 	if status != 0 || err != nil {
 		t.Fatalf("%d, %v\n%s", status, err, out)
+	}
+	// The line for the answer to a review: only faults with a result count, and
+	// the tests that ran for 3 seconds without computing show in the time alone.
+	m := regexp.MustCompile(`(?m)^Faults: 4 tried, 2 noticed, 2 not; cost ([0-9]+) s, ([0-9]+) s of computing$`).FindStringSubmatch(out)
+	if m == nil || checkTrials(m[0]) != nil || len(m[1]) == 1 && m[1] < "3" || m[2] == "0" {
+		t.Errorf("no line with the cost in\n%s", out)
 	}
 	for _, want := range []string{
 		"noticed   p/p.go:6: condition turned round: n > 3 -> !(n > 3)\n          TestCheck: p_test.go:22: check(4) = \"small\"\n",

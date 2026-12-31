@@ -16,6 +16,8 @@
 //	                                    check a comment; see comment.go
 //	tool faults ...                     try which small faults in Go files the
 //	                                    tests notice; see faults.go
+//	tool costs ...                      what reviews and trials of faults cost;
+//	                                    see costs.go
 //	tool sandbox-hook <main checkout>   refuse a shell command that must be in
 //	                                    the sandbox; see sandboxhook.go
 //	tool ready                          print "ready"
@@ -76,6 +78,8 @@ func run(args []string) (int, error) {
 		return printGhArgs(args[1:])
 	case len(args) >= 1 && args[0] == "faults":
 		return faults(args[1:], os.Stdout)
+	case len(args) >= 1 && args[0] == "costs":
+		return costs(args[1:], os.Stdout)
 	case len(args) == 2 && args[0] == "sandbox-hook":
 		return sandboxHook(args[1], os.Stdin)
 	case len(args) == 2 && args[0] == "anchor":

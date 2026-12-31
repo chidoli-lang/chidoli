@@ -579,6 +579,17 @@ fresh
 expect 0 "a dummy agent runs through hold and run-agent.sh" $L hold "$t3" 60 -- "${RA[@]}"
 printf 'dummy report caf\303\251 \342\200\224\n' | cmp -s - "$aux/out/report.md" && ok "its report is written, in UTF-8" || bad "its report is written, in UTF-8"
 [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = 42 ] && ok "and its tokens are in the cost record" || bad "and its tokens are in the cost record"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f8)" = missing ] && ok "and that it was for no review" || bad "and that it was for no review"
+
+fresh
+expect 0 "a run for a review" env CHIDOLI_RUN_FOR="7 round 1" "${RA[@]}"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7,8)" = $'42\t7 round 1' ] && ok "is recorded as that" || bad "is recorded as that"
+fresh; rows=$(wc -l < "$aux/runs.tsv")
+expect 2 "a run for something else than an item" env CHIDOLI_RUN_FOR=$'7 round 1\tx' "${RA[@]}"
+[ ! -e "$aux/agent" ] && [ "$(wc -l < "$aux/runs.tsv")" -eq "$rows" ] && ok "does not run" || bad "does not run"
+cp "$src/costs.sh" scripts/
+[[ "$(scripts/costs.sh runs "7 round 1")" =~ ^"; cost "[0-9]+" s, 42 tokens"$ ]] && ok "costs.sh gives its cost" || bad "costs.sh gives its cost"
+expect 2 "costs.sh finds no other run" scripts/costs.sh runs "8 round 1"
 
 fresh
 expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"

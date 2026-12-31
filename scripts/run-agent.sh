@@ -19,7 +19,10 @@
 # by SIGKILL; so nothing an agent started outlives this script.
 # Appends one line per run to $CHIDOLI_RUN_LOG
 # (default ~/.local/state/chidoli/runs.tsv): time, agent, model, mode,
-# seconds, exit status, tokens (or "missing" when the agent reports none).
+# seconds, exit status, tokens (or "missing" when the agent reports none),
+# and what the run is for: $CHIDOLI_RUN_FOR, as "<number> round 1", "<number>
+# decision review, round 1" or "<number> write" (or "missing", with a warning).
+# scripts/costs.sh adds them up for the line that answers a review.
 # Antigravity runs with JSON output: its "response" becomes report.md and
 # its usage.total_tokens the tokens; output that is not such JSON is kept
 # as report.md unchanged.
@@ -42,7 +45,7 @@ unset CHIDOLI_SIGNALS_RESET
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,33p' "$0" >&2
+  sed -n '2,37p' "$0" >&2
   exit 2
 fi
 
@@ -57,6 +60,14 @@ case "$mode" in
   review|write) ;;
   *) echo "Mode must be review or write, not '$mode'." >&2; exit 2 ;;
 esac
+
+run_for="${CHIDOLI_RUN_FOR:-}"
+if [ -z "$run_for" ]; then
+  echo "CHIDOLI_RUN_FOR is not set: the cost of this run belongs to no review." >&2
+elif ! [[ "$run_for" =~ ^[1-9][0-9]*\ [a-z][a-z0-9,\ -]*$ ]]; then
+  echo "CHIDOLI_RUN_FOR must be like '7 round 1', not '$run_for'." >&2
+  exit 2
+fi
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -108,8 +119,8 @@ record() {
     tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9' || true)
   fi
   mkdir -p "$(dirname "$run_log")" &&
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:-missing}" >> "$run_log"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:-missing}" "${run_for:-missing}" >> "$run_log"
 }
 # split_agy: Antigravity's JSON output into report.md and agy_tokens.
 # Output that is not JSON with a text response is copied as it is.

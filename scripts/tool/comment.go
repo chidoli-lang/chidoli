@@ -26,20 +26,27 @@ const (
 	count      = `(0|[1-9][0-9]*)`
 	reviewer   = `(?:codex|claude-code session|claude-code subagent|antigravity) [a-z0-9][a-z0-9.-]*(?: high)?`
 	answers    = `; fixed ` + count + `, issue ` + count + `, won't fix ` + count
-	alone      = `(?:; alone ` + count + `)?$`
+	alone      = `(?:; alone ` + count + `)?`
+	cost       = `; cost (?:` + count + `|missing) s, (?:` + count + `|missing) tokens$`
 	tallyForms = `
-  Tally: tier <D|M|H>, <round 1|round 2|extra review>, <reviewer> <model>[ high]: <n> blocking, <n> non-blocking, <n> nit; fixed <n>, issue <n>, won't fix <n>[; alone <n>]
+  Tally: tier <D|M|H>, <round 1|round 2|extra review>, <reviewer> <model>[ high]: <n> blocking, <n> non-blocking, <n> nit; fixed <n>, issue <n>, won't fix <n>[; alone <n>]; cost <n> s, <n> tokens
   Tally: decision review, round <n>, <reviewer> <model>[ high]: <the same, without alone>
   Tally: tier <D|M|H>, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>
-where <reviewer> is codex, claude-code session, claude-code subagent or antigravity`
+  Faults: <n> tried, <n> noticed, <n> not[ (<why>)]; cost <n> s, <n> s of computing[; later: <rules>]
+where <reviewer> is codex, claude-code session, claude-code subagent or antigravity.
+A cost that was not measured is "missing" (docs/costs.md)`
 	maxBody = 1 << 20
 )
 
 var (
 	findings     = reviewer + `: ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit` + answers
-	reviewTally  = regexp.MustCompile(`^Tally: tier [DMH], (round [12]|extra review), ` + findings + alone)
-	decideTally  = regexp.MustCompile(`^Tally: decision review, round [1-9][0-9]*, ` + findings + `$`)
+	reviewTally  = regexp.MustCompile(`^Tally: tier [DMH], (round [12]|extra review), ` + findings + alone + cost)
+	decideTally  = regexp.MustCompile(`^Tally: decision review, round [1-9][0-9]*, ` + findings + cost)
 	copilotTally = regexp.MustCompile(`^Tally: tier [DMH], copilot: ` + count + ` comments` + answers + `$`)
+	// A series of trials of faults. Another line that begins with "Faults:" is
+	// left alone: a record of the codebase review has one of its own.
+	trialsLine = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed, ` + count + ` not(?: \([^()]*\))?; cost (?:` + count + `|missing) s, (?:` + count + `|missing) s of computing(?:; later: .+)?$`)
+	trialsLike = regexp.MustCompile(`^Faults: [0-9]+ (?:tried|of)\b`)
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
 	// characters.
 	tallyLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*tally[\\s\\p{Z}\\p{C}*_`]*[:\uff1a]")
@@ -273,6 +280,11 @@ func checkBody(body string, tally bool) error {
 	rounds := map[string]int{} // review lines of each round
 	var single []tallyLine     // those without "alone"
 	for i, line := range strings.Split(otherEnds.ReplaceAllString(body, "\n"), "\n") {
+		if trialsLike.MatchString(line) {
+			if err := checkTrials(line); err != nil {
+				return fmt.Errorf("line %d: %w", i+1, err)
+			}
+		}
 		if !tallyLike.MatchString(line) {
 			continue
 		}
@@ -306,15 +318,35 @@ type tallyLine struct {
 	round  string
 }
 
+// checkTrials checks a line on trials of faults: its form, and that the
+// faults tried are those noticed and those not.
+func checkTrials(line string) error {
+	m := trialsLine.FindStringSubmatch(line)
+	if m == nil {
+		return fmt.Errorf("%q has not the form of a Faults: line:%s", line, tallyForms)
+	}
+	var n [3]uint64
+	for i := range n {
+		var err error
+		if n[i], err = strconv.ParseUint(m[i+1], 10, 32); err != nil {
+			return err
+		}
+	}
+	if n[0] != n[1]+n[2] {
+		return fmt.Errorf("%q has %d faults but %d results", line, n[0], n[1]+n[2])
+	}
+	return nil
+}
+
 // checkTally checks one line. It returns the round of a review ("" for a
 // decision review and for Copilot) and whether the line has "alone".
 func checkTally(line string) (round string, alone bool, err error) {
 	numbers := []string(nil)
 	only := ""
 	if m := reviewTally.FindStringSubmatch(line); m != nil {
-		round, numbers, only = m[1], m[2:len(m)-1], m[len(m)-1]
+		round, numbers, only = m[1], m[2:len(m)-3], m[len(m)-3]
 	} else if m := decideTally.FindStringSubmatch(line); m != nil {
-		numbers = m[1:]
+		numbers = m[1 : len(m)-2]
 	} else if m := copilotTally.FindStringSubmatch(line); m != nil {
 		numbers = m[1:]
 	} else {

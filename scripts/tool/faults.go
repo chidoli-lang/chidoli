@@ -120,7 +120,7 @@ func faults(args []string, out io.Writer) (int, error) {
 		}
 		return 0, nil
 	}
-	start := time.Now()
+	start, computed := time.Now(), childSeconds()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := tryFaults(ctx, all, pkg, *match, time.Duration(*seconds)*time.Second, min(*jobs, len(all))); err != nil {
@@ -136,7 +136,19 @@ func faults(args []string, out io.Writer) (int, error) {
 	}
 	fmt.Fprintf(out, "%d faults: %d noticed, %d unnoticed, %d not built, %d unclear; %d s\n", len(all),
 		ends[noticed], ends[unnoticed], ends[notBuilt], ends[unclear], int(time.Since(start).Seconds()))
+	fmt.Fprintf(out, "Faults: %d tried, %d noticed, %d not; cost %.0f s, %.0f s of computing\n",
+		ends[noticed]+ends[unnoticed], ends[noticed], ends[unnoticed], time.Since(start).Seconds(), childSeconds()-computed)
 	return 0, nil
+}
+
+// childSeconds returns the computing time of every child that has ended and
+// that this process, or a child, waited for.
+func childSeconds() float64 {
+	var u syscall.Rusage
+	if syscall.Getrusage(syscall.RUSAGE_CHILDREN, &u) != nil {
+		return 0
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano()).Seconds()
 }
 
 // noLink refuses a path that a link is part of: its copy could lead out.

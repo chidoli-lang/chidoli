@@ -78,7 +78,7 @@ reviewer names the faults and judges the results; Claude Code only applies
 them. The answer has a line before its `Tally:` lines:
 
 ```text
-Faults: 12 tried, 11 noticed, 1 not (finding 2); later: 8.7
+Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; later: 8.7
 ```
 
 ## Before a human decision
@@ -181,12 +181,12 @@ review ends with one line per reviewer and model. After answering Copilot and
 resolving its threads, the App adds one. Forms:
 
 ```text
-Tally: tier H, round 1, claude-code subagent opus-5.5 high: 0 blocking, 2 non-blocking, 1 nit; fixed 3, issue 0, won't fix 0; alone 2
-Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0
+Tally: tier H, round 1, claude-code subagent opus-5.5 high: 0 blocking, 2 non-blocking, 1 nit; fixed 3, issue 0, won't fix 0; alone 2; cost 463 s, 373427 tokens
+Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0; cost 38 s, 26821 tokens
 Tally: tier M, copilot: 2 comments; fixed 2, issue 0, won't fix 0
 ```
 
-The answers add up to the findings. `alone` counts the findings whose
+The answers add up to the findings. Every line but Copilot's has its [cost](costs.md). `alone` counts the findings whose
 underlying problem no other reviewer of that round named, in whatever class.
 Each line of a round with two or more reviewers has it, those added by a move
 up included, and each of an `extra review`, which is compared with the
@@ -206,19 +206,17 @@ it.
 
 **What.** Since the previous review (or from the start):
 
-- Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
-  mode, seconds, exit status, tokens when reported): count, time and tokens
-  by agent, model and mode (per tier only from the `Tally:` lines).
-- Findings per tier, round and reviewer, from the `Tally:` lines; Copilot
+- Findings and cost per tier, round and reviewer, and of the trials of
+  faults, from [`scripts/costs.sh report`](costs.md), with a judgment of
+  what is worth its cost; agent runs for no review; Copilot
   comments fixed; `found-in-review` issues by `Source:` and how many were
   blocking.
 - Items that reached *Needs human*, from the `ready-for-human` label events,
   with the reason from the App's comment. The App adds that
   comment, naming the decision needed, whenever it adds
   `ready-for-human`.
-- Claude Code's own time and tokens, for the orchestration session and
-  each subagent, from the transcripts
-  (`~/.claude/projects/`), if readable.
+- Claude Code's own time and tokens, for each session and
+  subagent, from the transcripts.
 - The [trials of faults](fault-trials.md): runs, share noticed, time and
   computing time, what the faults not noticed led to, and whether they are
   worth their cost (#905).

@@ -54,7 +54,8 @@ runs of `trials` on `main`, passed or failed, that no comment of the App on
    test, one for each kind, with its [source](review-tiers.md#blocking-or-not).
 
 Then the comment on #905 names the run, its figures and what followed from
-each fault.
+each fault, and has the line `Faults:` of a [review](costs.md), with the run
+in brackets.
 
 Each workflow review reports for the runs since the last one: the share of
 faults noticed, how many were tried, the time and computing time they took,
