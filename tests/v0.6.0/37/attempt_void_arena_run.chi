@@ -1,0 +1,36 @@
+// rule: 37.6, 34.4
+// expect: run
+// caught: stop R0503 line 16 column 21
+// caught: stop R0503 line 16 column 21
+// stdout:
+// kept
+// 503
+// kept
+// 503
+// end
+
+// Takes want * 8 bytes of store.
+fn reserve(store: mut Arena, want: i64) {
+    // store has 32 bytes: 16 are taken and kept; 24 more do not fit and leave
+    // it as it was; 16 more fill it, and then not even 8 fit.
+    let xs: []i64 = alloc_filled(mut store, want, 5)
+    assert(xs[want - 1] == 5)
+}
+
+fn main() {
+    let wants: [4]i64 = [2, 3, 2, 1]
+    arena room(256) {
+        arena store(32) {
+            for i in 0..4 {
+                match attempt(mut room, reserve(mut store, wants[i])) {
+                    Ok {
+                        print("kept")
+                    }
+                    Err(s) {
+                        print(s.code)
+                    }
+                }
+            }
+        }
+    }
+}

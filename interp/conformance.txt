@@ -4045,6 +4045,7 @@ v0.6.0/36/sum_single_stops_row3_r0101.chi
 v0.6.0/36/sum_table_ending_run.chi
 v0.6.0/36/sum_wrapping_order_run.chi
 v0.6.0/37/attempt_result_one_type_run.chi
+v0.6.0/37/attempt_void_arena_run.chi
 v0.6.0/37/attempt_void_run.chi
 v0.6.0/37/drop_builtins_run.chi
 v0.6.0/37/drop_eval_order_side_effects_run.chi
