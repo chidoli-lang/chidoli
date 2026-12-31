@@ -123,8 +123,16 @@ func (ev *evaluator) abortAttempt(caught *StopError) {
 
 func (ev *evaluator) finishAttempt() {
 	a := ev.popAttempt()
-	retVal := ev.popOp()
 	resTyp := a.fn.ReturnType
+	if resTyp == nil {
+		for _, s := range a.snaps {
+			s.finishKept()
+		}
+		a.ar.used = a.oldUsed
+		ev.pushOp(makeCase(a.resultTyp, 0, Value{}))
+		return
+	}
+	retVal := ev.popOp()
 	discard := false
 	if resTyp.Kind == TyResult && caseTag(resTyp, retVal.bytes()) == 1 {
 		discard = true

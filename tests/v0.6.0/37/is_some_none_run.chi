@@ -1,0 +1,109 @@
+// rule: 37.5, 7.12
+// expect: run
+// stdout:
+// eval
+// some 10
+// eval
+// none
+// place 5 99
+// copy 7
+// else-if some 3
+// else-if none
+// nested 42
+// defer-in-is
+// loop 1
+// ret 8
+// end
+fn make_opt(counter: mut i64, ok: bool) -> Option[i64] {
+    counter += 1
+    print("eval")
+    return select(ok, Some(counter * 10), None)
+}
+
+fn note(msg: ref str) {
+    print(msg)
+}
+
+fn early_ret(o: Option[i64]) -> i64 {
+    if o is Some(v) {
+        defer note("defer-in-is")
+        return v
+    }
+    return 0
+}
+
+fn main() {
+    var calls: i64 = 0
+    if make_opt(mut calls, true) is Some(x) {
+        assert(calls == 1)
+        print("some 10")
+        assert(x == 10)
+    }
+    if make_opt(mut calls, false) is None {
+        assert(calls == 2)
+        print("none")
+    }
+
+    // Assignment to the place in the block does not change x.
+    var slot: Option[i64] = Some(5)
+    if slot is Some(val) {
+        slot = Some(99)
+        assert(val == 5)
+        if slot is Some(updated) {
+            assert(updated == 99)
+            print("place 5 99")
+        }
+    }
+
+    // Copied variable (explicit-copy type).
+    let arr_opt: Option[[2]i64] = Some([3, 4])
+    if copy(arr_opt) is Some(pair) {
+        assert(pair[0] + pair[1] == 7)
+        print("copy 7")
+    }
+
+    // else if ... is Some / None
+    let flag = false
+    let a: Option[i64] = Some(3)
+    if flag {
+        print("bad")
+    } else if a is Some(n) {
+        assert(n == 3)
+        print("else-if some 3")
+    }
+
+    let b: Option[i64] = None
+    if flag {
+        print("bad")
+    } else if b is None {
+        print("else-if none")
+    }
+
+    // Nested if ... is
+    let outer: Option[Option[i64]] = Some(Some(42))
+    if outer is Some(inner) {
+        if inner is Some(deep) {
+            assert(deep == 42)
+            print("nested 42")
+        }
+    }
+
+    // Return with defer inside if ... is
+    let got = early_ret(Some(8))
+
+    // Break and continue inside loop
+    let items: [3]Option[i64] = [None, Some(1), Some(2)]
+    for i in 0..3 {
+        if items[i] is None {
+            continue
+        }
+        if items[i] is Some(v) {
+            assert(v == 1)
+            print("loop 1")
+            break
+        }
+    }
+
+    assert(got == 8)
+    print("ret 8")
+}

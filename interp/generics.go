@@ -110,8 +110,10 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		b.WriteByte(']')
 	case TyResult:
 		b.WriteString("Result[")
-		writeTypeKey(b, t.Cases[0].Payload)
-		b.WriteString(", ")
+		if t.Cases[0].Payload != nil {
+			writeTypeKey(b, t.Cases[0].Payload)
+			b.WriteString(", ")
+		}
 		writeTypeKey(b, t.Cases[1].Payload)
 		b.WriteByte(']')
 	case TyPool:
@@ -209,8 +211,10 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 		b.WriteByte(']')
 	case *ResultTypeExpr:
 		b.WriteString("Result[")
-		c.writeTypeExprKey(b, t.Ok, env)
-		b.WriteString(", ")
+		if t.Ok != nil {
+			c.writeTypeExprKey(b, t.Ok, env)
+			b.WriteString(", ")
+		}
 		c.writeTypeExprKey(b, t.Err, env)
 		b.WriteByte(']')
 	case *PoolTypeExpr:
@@ -535,7 +539,9 @@ func collectTypeParamDeps(te TypeExpr, tpSet map[string]bool, seen map[string]bo
 	case *OptionTypeExpr:
 		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *ResultTypeExpr:
-		collectTypeParamDeps(t.Ok, tpSet, seen)
+		if t.Ok != nil {
+			collectTypeParamDeps(t.Ok, tpSet, seen)
+		}
 		collectTypeParamDeps(t.Err, tpSet, seen)
 	case *PoolTypeExpr:
 		collectTypeParamDeps(t.Elem, tpSet, seen)
@@ -730,10 +736,12 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 		}
 		c.unifyTypeExpr(t.Elem, actual.Elem, tpSet, settled, argPos)
 	case *ResultTypeExpr:
-		if actual.Kind != TyResult {
+		if actual.Kind != TyResult || (t.Ok == nil) != (actual.Cases[0].Payload == nil) {
 			failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
 		}
-		c.unifyTypeExpr(t.Ok, actual.Cases[0].Payload, tpSet, settled, argPos)
+		if t.Ok != nil {
+			c.unifyTypeExpr(t.Ok, actual.Cases[0].Payload, tpSet, settled, argPos)
+		}
 		c.unifyTypeExpr(t.Err, actual.Cases[1].Payload, tpSet, settled, argPos)
 	case *PoolTypeExpr:
 		if actual.Kind != TyPool {
@@ -1054,7 +1062,11 @@ func cloneTypeExpr(te TypeExpr) TypeExpr {
 	case *OptionTypeExpr:
 		return &OptionTypeExpr{Elem: cloneTypeExpr(t.Elem), Pos: t.Pos}
 	case *ResultTypeExpr:
-		return &ResultTypeExpr{Ok: cloneTypeExpr(t.Ok), Err: cloneTypeExpr(t.Err), Pos: t.Pos}
+		var ok TypeExpr
+		if t.Ok != nil {
+			ok = cloneTypeExpr(t.Ok)
+		}
+		return &ResultTypeExpr{Ok: ok, Err: cloneTypeExpr(t.Err), Pos: t.Pos}
 	case *PoolTypeExpr:
 		return &PoolTypeExpr{Elem: cloneTypeExpr(t.Elem), Pos: t.Pos}
 	case *SavesTypeExpr:
@@ -1103,6 +1115,20 @@ func cloneStmt(st Stmt) Stmt {
 		}
 	case *CallStmt:
 		return &CallStmt{Call: cloneCallExpr(s.Call)}
+	case *DropStmt:
+		return &DropStmt{Pos: s.Pos, Expr: cloneExpr(s.Expr)}
+	case *QuestionStmt:
+		return &QuestionStmt{Expr: cloneExpr(s.Expr).(*QuestionExpr)}
+	case *IfIsStmt:
+		return &IfIsStmt{
+			Pos:     s.Pos,
+			Subject: cloneExpr(s.Subject),
+			Case:    s.Case,
+			CasePos: s.CasePos,
+			Binding: s.Binding,
+			Body:    cloneBlock(s.Body),
+			Slot:    -1,
+		}
 	case *IfStmt:
 		return &IfStmt{
 			Cond: cloneExpr(s.Cond),

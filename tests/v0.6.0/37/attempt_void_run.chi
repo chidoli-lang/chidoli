@@ -1,0 +1,97 @@
+// rule: 37.6, 37.4, 34.4
+// expect: run
+// caught: stop R0101 line 19 column 11
+// caught: stop R0101 line 19 column 11
+// caught: stop R0101 line 19 column 11
+// stdout:
+// noop
+// ok 3
+// stop 101 3
+// nested ok 13
+// nested inner stop 13
+// nested outer stop 13
+// end
+fn noop() {
+    print("noop")
+}
+
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn outer_step(total: mut i64, inner_amt: i64, outer_amt: i64) {
+    arena inner(64) {
+        match attempt(mut inner, add(mut total, inner_amt)) {
+            Ok {}
+            Err(s) {}
+        }
+    }
+    add(mut total, outer_amt)
+}
+
+fn main() {
+    arena room(128) {
+        match attempt(mut room, noop()) {
+            Ok {}
+            Err(s) {
+                print(s.code)
+            }
+        }
+
+        var total: i64 = 1
+        match attempt(mut room, add(mut total, 2)) {
+            Ok {
+                print("ok 3")
+                assert(total == 3)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+
+        match attempt(mut room, add(mut total, 9223372036854775807)) {
+            Ok {
+                print("bad")
+            }
+            Err(s) {
+                assert(s.code == 101)
+                assert(total == 3)
+                print("stop 101 3")
+            }
+        }
+
+        // Nested: inner succeeds (+4), outer succeeds (+6) -> total 13.
+        match attempt(mut room, outer_step(mut total, 4, 6)) {
+            Ok {
+                assert(total == 13)
+                print("nested ok 13")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+
+        // Nested: inner stops (discarded), outer succeeds (+0) -> total stays 13.
+        match attempt(mut room, outer_step(mut total, 9223372036854775807, 0)) {
+            Ok {
+                assert(total == 13)
+                print("nested inner stop 13")
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+
+        // Nested: inner succeeds (+5), outer stops (discarded) -> total put back to 13.
+        match attempt(mut room, outer_step(mut total, 5, 9223372036854775807)) {
+            Ok {
+                print("bad")
+            }
+            Err(s) {
+                assert(s.code == 101)
+                assert(total == 13)
+                print("nested outer stop 13")
+            }
+        }
+    }
+}

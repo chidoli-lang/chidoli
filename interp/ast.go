@@ -229,6 +229,32 @@ type AssignStmt struct {
 	Value  Expr
 }
 type CallStmt struct{ Call *CallExpr }
+
+// DropStmt is `drop call [?] ` (37.2).
+type DropStmt struct {
+	Pos  Pos
+	Expr Expr // *CallExpr or *QuestionExpr whose Operand is *CallExpr
+}
+
+// QuestionStmt is `call?` as a statement when `?` leaves no value (37.4).
+type QuestionStmt struct {
+	Expr *QuestionExpr
+}
+
+// IfIsStmt is `if [move] bor_expr is pattern block` (37.5).
+type IfIsStmt struct {
+	Pos         Pos
+	Subject     Expr
+	Case        string
+	CasePos     Pos
+	Binding     string
+	Body        *Block
+	CaseIdx     int
+	Slot        int
+	IsBytes     bool
+	PayloadType *Type
+}
+
 type IfStmt struct {
 	Cond Expr
 	Then *Block
@@ -294,6 +320,9 @@ func (*Block) stmtNode()        {}
 func (*LetDecl) stmtNode()      {}
 func (*AssignStmt) stmtNode()   {}
 func (*CallStmt) stmtNode()     {}
+func (*DropStmt) stmtNode()     {}
+func (*QuestionStmt) stmtNode() {}
+func (*IfIsStmt) stmtNode()     {}
 func (*IfStmt) stmtNode()       {}
 func (*ForRangeStmt) stmtNode() {}
 func (*ForCondStmt) stmtNode()  {}

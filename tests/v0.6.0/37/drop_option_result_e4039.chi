@@ -1,0 +1,9 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 8 column 10
+fn maybe_res() -> Option[Result[i64, bool]] {
+    return None
+}
+
+fn main() {
+    drop maybe_res()
+}

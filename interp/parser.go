@@ -377,11 +377,15 @@ func (p *parser) parseType() TypeExpr {
 		}
 	case "Result":
 		p.expect(TokLBracket)
-		ok := p.parseType()
-		p.expect(TokComma)
-		err := p.parseType()
+		first := p.parseType()
+		if p.peek().Kind == TokComma {
+			p.next()
+			err := p.parseType()
+			p.expect(TokRBracket)
+			return &ResultTypeExpr{Ok: first, Err: err, Pos: tok.Pos}
+		}
 		p.expect(TokRBracket)
-		return &ResultTypeExpr{Ok: ok, Err: err, Pos: tok.Pos}
+		return &ResultTypeExpr{Ok: nil, Err: first, Pos: tok.Pos}
 	case "Map":
 		if p.peek().Kind == TokLBracket {
 			p.next()
@@ -448,6 +452,19 @@ func (p *parser) parseStmt() Stmt {
 			failf("syntax error at %d:%d: defer needs a call", kw.Pos.Line, kw.Pos.Col)
 		}
 		return &DeferStmt{Pos: kw.Pos, Call: call}
+	case TokDrop:
+		kw := p.next()
+		expr := p.parseExpr()
+		switch x := expr.(type) {
+		case *CallExpr:
+			return &DropStmt{Pos: kw.Pos, Expr: x}
+		case *QuestionExpr:
+			if _, ok := x.Operand.(*CallExpr); ok {
+				return &DropStmt{Pos: kw.Pos, Expr: x}
+			}
+		}
+		failf("E2011: drop requires a call at %d:%d", kw.Pos.Line, kw.Pos.Col)
+		return nil
 	case TokBreak:
 		return &BreakStmt{Pos: p.next().Pos}
 	case TokContinue:
@@ -467,6 +484,11 @@ func (p *parser) parseStmt() Stmt {
 		}
 		if call, ok := lhs.(*CallExpr); ok {
 			return &CallStmt{Call: call}
+		}
+		if q, ok := lhs.(*QuestionExpr); ok {
+			if _, ok := q.Operand.(*CallExpr); ok {
+				return &QuestionStmt{Expr: q}
+			}
 		}
 		tok := p.peek()
 		failf("syntax error at %d:%d: invalid statement", tok.Pos.Line, tok.Pos.Col)
@@ -506,29 +528,63 @@ func (p *parser) parseExprAllowStructLit() Expr {
 	return e
 }
 
-func (p *parser) parseIfStmt() *IfStmt {
-	p.expect(TokIf)
-	root := &IfStmt{
-		Cond: p.parseExprNoStructLit(),
-		Then: p.parseBlock(),
+func (p *parser) parseIfStmt() Stmt {
+	kw := p.expect(TokIf)
+	first := p.parseIfBranch(kw.Pos)
+	root, ok := first.(*IfStmt)
+	if !ok {
+		return first
 	}
 	cur := root
 	for p.peek().Kind == TokElse {
 		p.next()
 		if p.peek().Kind == TokIf {
-			p.next()
-			next := &IfStmt{
-				Cond: p.parseExprNoStructLit(),
-				Then: p.parseBlock(),
-			}
+			ik := p.next()
+			next := p.parseIfBranch(ik.Pos)
 			cur.Else = next
-			cur = next
-			continue
+			if nextIf, ok := next.(*IfStmt); ok {
+				cur = nextIf
+				continue
+			}
+			break
 		}
 		cur.Else = p.parseBlock()
 		break
 	}
 	return root
+}
+
+func (p *parser) parseIfBranch(ifPos Pos) Stmt {
+	cond := p.parseExprNoStructLit()
+	if p.peek().Kind == TokIs {
+		p.next()
+		caseTok := p.expect(TokIdent)
+		var binding string
+		if p.peek().Kind == TokLParen {
+			p.next()
+			b := p.expect(TokIdent)
+			binding = b.Text
+			p.expect(TokRParen)
+		}
+		body := p.parseBlock()
+		if p.peek().Kind == TokElse {
+			tok := p.peek()
+			failf("E2012: else is not allowed after if ... is at %d:%d", tok.Pos.Line, tok.Pos.Col)
+		}
+		return &IfIsStmt{
+			Pos:     ifPos,
+			Subject: cond,
+			Case:    caseTok.Text,
+			CasePos: caseTok.Pos,
+			Binding: binding,
+			Body:    body,
+			Slot:    -1,
+		}
+	}
+	return &IfStmt{
+		Cond: cond,
+		Then: p.parseBlock(),
+	}
 }
 
 func (p *parser) parseForStmt() Stmt {
@@ -612,7 +668,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString, TokByte,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
-		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokExport, TokAtNoalloc,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokExport, TokAtNoalloc, TokDrop, TokIs,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,
@@ -824,6 +880,9 @@ func (p *parser) parsePrimary() Expr {
 		}
 		// None, Some, Ok and Err are predeclared and never rebound (2.6).
 		if tok.Text == "None" {
+			return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos}
+		}
+		if tok.Text == "Ok" && p.peek().Kind != TokLParen {
 			return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos}
 		}
 		if p.peek().Kind == TokLParen {

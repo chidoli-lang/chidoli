@@ -536,9 +536,12 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		}
 		return c.recordType(NewOptionType(elem))
 	case *ResultTypeExpr:
-		ok := c.resolveType(t.Ok)
+		var ok *Type
+		if t.Ok != nil {
+			ok = c.resolveType(t.Ok)
+		}
 		err := c.resolveType(t.Err)
-		if (ok.IsResourceType() && ok.Kind != TyResource) || err.IsResourceType() {
+		if (ok != nil && ok.IsResourceType() && ok.Kind != TyResource) || err.IsResourceType() {
 			failf("E4020: invalid resource type in Result at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewResultType(ok, err))
@@ -847,6 +850,37 @@ func (c *checker) checkStmt(st Stmt) {
 		}
 	case *CallStmt:
 		c.checkCall(s.Call, nil)
+	case *DropStmt:
+		t := c.checkExpr(s.Expr, nil)
+		if t == nil {
+			failf("E4017: nothing to drop at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
+	case *QuestionStmt:
+		t := c.checkExpr(s.Expr, nil)
+		if t != nil {
+			failf("E4017: unused result of ? statement at %d:%d", s.Expr.Pos.Line, s.Expr.Pos.Col)
+		}
+	case *IfIsStmt:
+		st := c.checkExpr(s.Subject, nil)
+		if st.Kind != TyOption {
+			failf("E4040: is requires an Option at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
+		s.CaseIdx = st.CaseIndex(s.Case)
+		if s.CaseIdx < 0 {
+			failf("E4024: unknown Option case %q at %d:%d", s.Case, s.CasePos.Line, s.CasePos.Col)
+		}
+		c.pushScope()
+		if s.Binding != "" {
+			if st.Cases[s.CaseIdx].Payload == nil {
+				failf("E4007: case %q has no payload at %d:%d", s.Case, s.CasePos.Line, s.CasePos.Col)
+			}
+			s.PayloadType = st.Cases[s.CaseIdx].Payload
+			s.Slot, s.IsBytes = c.addLocal(s.Binding, s.PayloadType, false, false)
+		} else if st.Cases[s.CaseIdx].Payload != nil {
+			failf("E4007: case %q requires a payload at %d:%d", s.Case, s.CasePos.Line, s.CasePos.Col)
+		}
+		c.checkBlock(s.Body)
+		c.popScope()
 	case *DeferStmt:
 		c.checkCall(s.Call, nil)
 	case *IfStmt:
@@ -2070,8 +2104,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		call.Typ = NewOptionType(c.checkPair(args[0], args[1], elem))
 	case CallOkOr:
 		if expected != nil {
-			if expected.Kind != TyResult {
-				failf("E4001: ok_or() with non-Result expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			if expected.Kind != TyResult || expected.Cases[0].Payload == nil {
+				failf("E4001: ok_or() with non-Result[T, E] expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 			}
 			c.checkExpr(args[0], NewOptionType(expected.Cases[0].Payload))
 			c.checkExpr(args[1], expected.Cases[1].Payload)
@@ -2336,10 +2370,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			pos := exprPos(args[1])
 			failf("E4036: attempt() target must be a user function at %d:%d", pos.Line, pos.Col)
 		}
-		if resTyp == nil {
-			failf("E4017: attempt() function has no result at %d:%d", inner.NamePos.Line, inner.NamePos.Col)
-		}
-		if resTyp.IsResourceType() {
+		if resTyp != nil && resTyp.IsResourceType() {
 			failf("E4020: attempt() function returns a resource type at %d:%d", inner.NamePos.Line, inner.NamePos.Col)
 		}
 		call.Typ = NewResultType(resTyp, TypeStop)
@@ -2478,6 +2509,16 @@ func stmtCost(st Stmt, placeVisits *uint64) int64 {
 		return exprCost(s.Target, true, placeVisits) + exprCost(s.Value, false, placeVisits)
 	case *CallStmt:
 		return exprCost(s.Call, false, placeVisits)
+	case *DropStmt:
+		return exprCost(s.Expr, false, placeVisits)
+	case *QuestionStmt:
+		return exprCost(s.Expr, false, placeVisits)
+	case *IfIsStmt:
+		cost := exprCost(s.Subject, false, placeVisits)
+		if s.Binding != "" {
+			cost += s.PayloadType.Size
+		}
+		return cost + stmtCost(s.Body, placeVisits)
 	case *DeferStmt:
 		return exprCost(s.Call, false, placeVisits)
 	case *IfStmt:

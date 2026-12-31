@@ -1,0 +1,10 @@
+// rule: 37.5, 8.1
+// expect: compile-error E5001 line 9 column 11
+fn main() {
+    let o: Option[i64] = Some(1)
+    let x: i64
+    if o is Some(v) {
+        x = v
+    }
+    print(x)
+}

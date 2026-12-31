@@ -1,0 +1,109 @@
+// rule: 37.1, 37.2, 37.6
+// expect: run
+// stdout:
+// 7
+// 1
+// 1
+// end
+struct Pair {
+    a: i64
+    b: i64
+}
+
+struct Holder {
+    r: Result[i64]
+}
+
+union Wrap {
+    One(Result[i64, bool])
+    Empty
+}
+
+fn make_i64(n: i64) -> i64 {
+    return n + 1
+}
+
+fn make_pair(n: i64) -> Pair {
+    return Pair{a: n, b: n + 1}
+}
+
+fn make_opt(n: i64) -> Option[i64] {
+    return Some(n)
+}
+
+fn make_res_array() -> [2]Result[i64] {
+    return [Ok, Err(1)]
+}
+
+fn make_holder() -> Holder {
+    return Holder{r: Err(2)}
+}
+
+fn make_wrap() -> Wrap {
+    return Wrap.One(Err(true))
+}
+
+fn number() -> i64 {
+    return 42
+}
+
+fn try_drop_attempt(a: mut Arena) -> Result[i64, Stop] {
+    drop attempt(mut a, number())?
+    return Ok(7)
+}
+
+fn main() {
+    drop make_i64(1)
+    drop make_pair(2)
+    drop make_opt(3)
+    drop make_res_array()
+    drop make_holder()
+    drop make_wrap()
+
+    drop i32(10)
+    drop wrapping_add(1, 2)
+    drop saturating_add(1, 2)
+    drop checked_add(1, 2)
+    drop sqrt(4.0)
+    drop dot(Vec2{x: 1.0, y: 2.0}, Vec2{x: 3.0, y: 4.0})
+    drop cross(Vec3{x: 1.0, y: 0.0, z: 0.0}, Vec3{x: 0.0, y: 1.0, z: 0.0})
+    drop clock_ns()
+    drop select(true, 1, 2)
+
+    let bytes: [1]u8 = [65]
+    drop is_utf8(bytes)
+
+    let xs: [4]f32 = [1.0, 2.0, 3.0, 4.0]
+    let v = load4(xs, 0)
+    drop load4(xs, 0)
+    let m = v < v
+    drop any_of(m)
+    drop all_of(m)
+    drop count_of(m)
+
+    arena a(4096) {
+        match try_drop_attempt(mut a) {
+            Ok(got) {
+                print(got)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+
+        var p: Pool[Pair] = alloc_pool(mut a, 4)
+        let h = insert(mut p, Pair{a: 1, b: 2})
+        drop insert(mut p, Pair{a: 3, b: 4})
+        drop get(p, h)
+        drop set(mut p, h, Pair{a: 5, b: 6})
+        drop remove(mut p, h)
+        print(p.rows.len)
+
+        var mp: Map[i64, i64] = alloc_map(mut a, 4)
+        drop put(mut mp, 1, 10)
+        drop get(mp, 1)
+        drop put(mut mp, 2, 20)
+        drop remove(mut mp, 1)
+        print(mp.keys.len)
+    }
+}

@@ -1,0 +1,6 @@
+// rule: 37.2
+// expect: compile-error E2011 line 5 column 10
+fn main() {
+    let h: Option[i64] = None
+    drop h is None
+}

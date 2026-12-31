@@ -558,6 +558,26 @@ var helpDueEntries = map[string]bool{
 	"35/type_param_ref_arena_e4020.chi":                     true,
 	"35/type_param_str_no_mode_e4020.chi":                   true,
 	"35/world_non_export_return_e4020.chi":                  true,
+
+	// Rule 37.8 (v0.6.0): dropped values, Result[E], f(x)?, is, attempt
+	"v0.6.0/37/attempt_drop_void_q_e4017.chi":          true,
+	"v0.6.0/37/attempt_void_stmt_e4017.chi":            true,
+	"v0.6.0/37/call_stmt_generic_t_e4017.chi":          true,
+	"v0.6.0/37/call_stmt_resource_e4017.chi":           true,
+	"v0.6.0/37/call_stmt_result_nonkept_e4017.chi":     true,
+	"v0.6.0/37/drop_defer_e2001.chi":                   true,
+	"v0.6.0/37/drop_void_builtin_e4017.chi":            true,
+	"v0.6.0/37/drop_void_fn_e4017.chi":                 true,
+	"v0.6.0/37/question_stmt_call_without_q_e4017.chi": true,
+	"v0.6.0/37/question_stmt_leaves_generic_e4017.chi": true,
+	"v0.6.0/37/question_stmt_leaves_kept_e4017.chi":    true,
+	"v0.6.0/37/question_stmt_leaves_value_e4017.chi":   true,
+	"v0.6.0/37/question_void_in_drop_e4017.chi":        true,
+	"v0.6.0/37/question_void_in_let_e4017.chi":         true,
+	"v0.6.0/37/result_match_ok_payload_e4007.chi":      true,
+	"v0.6.0/37/result_ok_empty_parens_e4007.chi":       true,
+	"v0.6.0/37/result_ok_missing_arg_e4007.chi":        true,
+	"v0.6.0/37/result_ok_with_arg_e4007.chi":           true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1235,6 +1255,15 @@ var helpNotDueEntries = map[string]bool{
 	"35/type_result_distinct_e4020.chi":                       true,
 	"35/type_result_array_e4020.chi":                          true,
 	"35/several_errors_doubtful_param_e4020.chi:10:22":        true,
+
+	// Rule 37.8 (v0.6.0): no help row in 37.8, 13.5 or 26.8
+	"v0.6.0/37/drop_generic_resource_e4020.chi": true,
+	"v0.6.0/37/drop_in_let_e2001.chi":           true,
+	"v0.6.0/37/is_move_no_is_e2001.chi":         true,
+	"v0.6.0/37/is_pair_pattern_e4024/main.chi":  true,
+	"v0.6.0/37/is_wrong_case_e4024.chi":         true,
+	"v0.6.0/37/result_empty_brackets_e2001.chi": true,
+	"v0.6.0/37/result_ok_two_args_e4007.chi":    true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2475,6 +2504,38 @@ var helpContentCases = []helpContentCase{
 	{"35.11", "export_result_list_e4020", "E4020", "35/type_result_list_e4020.chi", "", []string{"world", "slice"}, nil, nil, nil},
 	{"35.11", "export_world_open_call_e4038", "E4038", "35/world_open_call_expr_e4038.chi", "", []string{"let", "var"}, nil, nil, nil},
 	{"35.11", "export_resource_e5019", "E5019", "35/resource_direct_e5019.chi", "", []string{"defer", "C"}, nil, nil, nil},
+
+	// Rule 37.8 (v0.6.0)
+	{"37.8", "call_stmt_result_one_e4017", "E4017", "v0.6.0/37/question_stmt_call_without_q_e4017.chi", "", []string{"?", "match"}, nil, nil, nil},
+	{"37.8", "call_stmt_result_two_nonkept_e4017", "E4017", "v0.6.0/37/call_stmt_result_nonkept_e4017.chi", "", []string{"drop", "?", "match"}, nil, nil, nil},
+	{"37.8", "call_stmt_attempt_e4017", "E4017", "v0.6.0/37/attempt_void_stmt_e4017.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "call_stmt_resource_e4017", "E4017", "v0.6.0/37/call_stmt_resource_e4017.chi", "", []string{"let"}, nil, nil, nil},
+	{"37.8", "call_stmt_generic_t_e4017", "E4017", "v0.6.0/37/call_stmt_generic_t_e4017.chi", "", []string{"let", "drop"}, nil, nil, nil},
+	{"37.8", "defer_value_call_e4017", "E4017", "v0.6.0/07/defer_value_function_e4017.chi", "", []string{"defer"}, nil, nil, nil},
+	{"37.8", "call_stmt_other_e4017", "E4017", "v0.6.0/07/call_stmt_discard_user_fn.chi", "", []string{"drop", "let"}, nil, nil, nil},
+	{"37.8", "question_stmt_generic_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_generic_e4017.chi", "", []string{"let", "drop"}, nil, nil, nil},
+	{"37.8", "question_stmt_nonkept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_value_e4017.chi", "", []string{"drop", "let"}, nil, nil, nil},
+	{"37.8", "question_stmt_kept_e4017", "E4017", "v0.6.0/37/question_stmt_leaves_kept_e4017.chi", "", []string{"let", "match"}, nil, nil, nil},
+	{"37.8", "drop_void_fn_e4017", "E4017", "v0.6.0/37/drop_void_fn_e4017.chi", "", []string{"drop"}, nil, nil, nil},
+	{"37.8", "drop_void_question_e4017", "E4017", "v0.6.0/37/question_void_in_drop_e4017.chi", "", []string{"drop"}, nil, nil, nil},
+	{"37.8", "question_void_value_e4017", "E4017", "v0.6.0/37/question_void_in_let_e4017.chi", "", []string{"?"}, nil, nil, nil},
+	{"37.8", "defer_drop_e2001", "E2001", "v0.6.0/37/drop_defer_e2001.chi", "", []string{"defer"}, nil, nil, nil},
+	{"37.8", "drop_non_call_e2011", "E2011", "v0.6.0/37/drop_ident_e2011.chi", "", []string{"drop"}, nil, nil, nil},
+	{"37.8", "is_else_e2012", "E2012", "v0.6.0/37/is_else_same_line_e2012.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "is_in_for_e2012", "E2012", "v0.6.0/37/is_in_for_e2012.chi", "", []string{"for", "match", "break"}, nil, nil, nil},
+	{"37.8", "is_with_and_e2012", "E2012", "v0.6.0/37/is_after_and_e2012.chi", "", []string{"if"}, nil, nil, nil},
+	{"37.8", "is_other_e2012", "E2012", "v0.6.0/37/is_in_let_e2012.chi", "", []string{"is", "if"}, nil, nil, nil},
+	{"37.8", "drop_result_e4039", "E4039", "v0.6.0/37/drop_result_one_e4039.chi", "", []string{"?", "match"}, nil, nil, nil},
+	{"37.8", "drop_other_kept_e4039", "E4039", "v0.6.0/37/drop_option_result_e4039.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "is_none_kept_e4039", "E4039", "v0.6.0/37/is_none_option_result_e4039.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "generic_origin_e4039", "E4039", "v0.6.0/37/drop_generic_result_e4039.chi", "", []string{"waste"}, nil, nil, nil},
+	{"37.8", "generic_origin_other_mod_e4039", "E4039", "v0.6.0/37/drop_generic_other_module_e4039/main.chi", "", []string{"util", "waste"}, nil, nil, nil},
+	{"37.8", "is_on_result_e4040", "E4040", "v0.6.0/37/is_result_e4040.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "is_on_union_e4040", "E4040", "v0.6.0/37/is_union_e4040.chi", "", []string{"match"}, nil, nil, nil},
+	{"37.8", "is_on_other_e4040", "E4040", "v0.6.0/37/is_bool_e4040.chi", "", []string{"Option", "is"}, nil, nil, nil},
+	{"37.8", "ok_missing_payload_e4007", "E4007", "v0.6.0/37/result_ok_missing_arg_e4007.chi", "", []string{"Ok("}, nil, nil, nil},
+	{"37.8", "ok_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_ok_with_arg_e4007.chi", "", []string{"Ok"}, nil, nil, nil},
+	{"37.8", "ok_pattern_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_match_ok_payload_e4007.chi", "", []string{"Ok"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the

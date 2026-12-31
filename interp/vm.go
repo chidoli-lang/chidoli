@@ -866,7 +866,9 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			b := ev.popOp().bytes()
 			goesOn, leaves := questionCases(ins.typ)
 			if caseTag(ins.typ, b) == goesOn {
-				ev.pushOp(payloadOf(ins.typ, goesOn, b))
+				if ins.typ.Cases[goesOn].Payload != nil {
+					ev.pushOp(payloadOf(ins.typ, goesOn, b))
+				}
 				fr.pc = ins.arg
 				break
 			}
@@ -890,6 +892,9 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 
 		case opReturnVoid:
 			ev.unwindFrame(fr)
+			if len(ev.attempts) > 0 && len(ev.frames) == ev.attempts[len(ev.attempts)-1].savedFrameDepth {
+				ev.finishAttempt()
+			}
 
 		case opBuiltin:
 			ev.execBuiltin(ins)

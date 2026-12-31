@@ -1,0 +1,18 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 14 column 18
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+fn pass(f: move File) -> File {
+    return move f
+}
+
+fn main() {
+    match open_file("a.txt") {
+        Some(f) {
+            drop pass(move f)
+        }
+        None {}
+    }
+}

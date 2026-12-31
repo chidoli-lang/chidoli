@@ -1,0 +1,9 @@
+// rule: 37.2, 37.5
+// expect: compile-error E2012 line 8 column 17
+fn make() -> Option[i64] {
+    return None
+}
+
+fn main() {
+    drop make() is None
+}
