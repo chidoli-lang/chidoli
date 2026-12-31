@@ -22,9 +22,12 @@
 # review must give its body as an argument, a file or a field of gh api, and
 # without such a line (scripts/tool/comment.go). A file is read once, and
 # what was checked is what is posted.
+# gh pr ready, and adding the label ready-for-human, put an item before the
+# maintainer. They run only if the deferrals that the item lists can be read
+# (scripts/check-deferrals.sh), and need its number.
 # Exit statuses: 120 no App token and 1 the push address is rewritten
-# (nothing was run), 2 usage error or a refused comment (nothing was
-# posted), otherwise those of orchestrate-lock.sh
+# (nothing was run), 2 usage error, a refused comment (nothing was
+# posted) or an item that may not be offered, otherwise those of orchestrate-lock.sh
 # run (a command's own 120 becomes 1); a lost lock or the checkpoint is
 # reported before a token is minted.
 set -euo pipefail
@@ -81,6 +84,7 @@ if [ -z "$push" ]; then
   { tool=$("$dir/build-tool.sh") && "$tool" gh-args "$own" "$kind" "$@" > "$own/args"; } || exit 2
   set -- gh
   while IFS= read -r -d '' arg; do set -- "$@" "$arg"; done < "$own/args"
+  "$tool" may-offer "${@:2}" || exit 2
 fi
 
 app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] && [ "$app" != null ] || {
