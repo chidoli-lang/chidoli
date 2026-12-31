@@ -123,10 +123,6 @@ func TestAttemptRestoreState(t *testing.T) {
 							want := expectedLowGen(p, prevLow[ptrAddr(p)])
 							wantLow[ptrAddr(p)], prevLow[ptrAddr(p)] = want, want
 						}
-						wantAlloc := map[uintptr]uint64{}
-						for _, ar := range arenas {
-							wantAlloc[ptrAddr(ar)] = ar.allocCount
-						}
 						// What a stop in the middle of f leaves behind.
 						ev.operands = append(ev.operands, Value{})
 						ev.places = append(ev.places, placeRef{})
@@ -139,7 +135,7 @@ func TestAttemptRestoreState(t *testing.T) {
 							t.Fatalf("evaluator state mismatch after discard:\n got: %+v\nwant: %+v", got, rec.evState)
 						}
 						for i, root := range roots {
-							if d := diffImage(tc.kinds[i], "", 0, "", rec.imgs[i], takeImage(root), wantLow, wantAlloc, rec.igs[i]); d != "" {
+							if d := diffImage(tc.kinds[i], "", 0, "", rec.imgs[i], takeImage(root), wantLow, rec.igs[i]); d != "" {
 								t.Fatalf("state mismatch after discard: %s", d)
 							}
 						}
@@ -424,7 +420,6 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 			old := o.used
 			o.used += 32
 			flipBytes(o.mem.buf[old:o.used], byte(0xdd+s))
-			o.mems = append(o.mems, &memObj{arena: o, buf: o.mem.buf})
 		} else {
 			mem, off := ev.allocArena(o, 4, 8, 8, Pos{})
 			writeVal(mem.buf, off, TypeI64, Value{u: uint64(800 + s)})
@@ -564,8 +559,7 @@ func ignoreFor(root any) map[uintptr][][2]int64 {
 			}
 		}
 	case *arenaObj:
-		m[ptrAddr(o.mem)] = [][2]int64{{o.used, o.capacity}}
-		for _, mo := range o.mems {
+		for mo := o.mem; mo != nil; mo = mo.parent {
 			m[ptrAddr(mo)] = [][2]int64{{o.used, o.capacity}}
 		}
 	}
@@ -678,11 +672,10 @@ func snapValue(v reflect.Value, seen map[[2]uintptr]int) any {
 	}
 }
 
-func diffImage(path, parentType string, parentAddr uintptr, field string, a, b any, wantLow map[uintptr]uint32, wantAlloc map[uintptr]uint64, ignoreBuf map[uintptr][][2]int64) string {
+func diffImage(path, parentType string, parentAddr uintptr, field string, a, b any, wantLow map[uintptr]uint32, ignoreBuf map[uintptr][][2]int64) string {
 	// Explicit allowlist of fields and pointer identities permitted to differ after restore:
 	//   - poolObj.lowGen: 32.4, raised on restore, never lowered.
 	//   - mapObj.version: internal mutation counter incremented on restore; only grows.
-	//   - arenaObj.allocCount: internal allocation counter; not rolled back on discard, stays at pre-discard value.
 	//   - memObj.buf: bytes beyond current length of list/pool/map, unused bytes of Saves places, or arena.used.
 	//   - savedPlace pointer address: snapSaves.restore allocates new savedPlace structs.
 	switch parentType + "." + field {
@@ -695,15 +688,6 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 	case "mapObj.version":
 		if b.(uint64) <= a.(uint64) {
 			return fmt.Sprintf("%s: version = %d, want > %d", path, b.(uint64), a.(uint64))
-		}
-		return ""
-	case "arenaObj.allocCount":
-		want, ok := wantAlloc[parentAddr]
-		if !ok {
-			want = a.(uint64)
-		}
-		if b.(uint64) != want {
-			return fmt.Sprintf("%s: allocCount = %d, want %d", path, b.(uint64), want)
 		}
 		return ""
 	case "memObj.buf":
@@ -724,12 +708,12 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 		if av.typ != "savedPlace" && av.addr != bv.addr {
 			return fmt.Sprintf("%s: ptr %s addr 0x%x != 0x%x", path, av.typ, av.addr, bv.addr)
 		}
-		return diffImage(path, av.typ, av.addr, "", av.elem, bv.elem, wantLow, wantAlloc, ignoreBuf)
+		return diffImage(path, av.typ, av.addr, "", av.elem, bv.elem, wantLow, ignoreBuf)
 	case imgStruct:
 		bv := b.(imgStruct)
 		for i := range av.fields {
 			name := av.typ.Field(i).Name
-			if d := diffImage(path+"."+name, av.typ.Name(), parentAddr, name, av.fields[i], bv.fields[i], wantLow, wantAlloc, ignoreBuf); d != "" {
+			if d := diffImage(path+"."+name, av.typ.Name(), parentAddr, name, av.fields[i], bv.fields[i], wantLow, ignoreBuf); d != "" {
 				return d
 			}
 		}
@@ -739,7 +723,7 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 			return fmt.Sprintf("%s: len %d != %d", path, len(av), len(bv))
 		}
 		for i := range av {
-			if d := diffImage(fmt.Sprintf("%s[%d]", path, i), "", 0, "", av[i], bv[i], wantLow, wantAlloc, ignoreBuf); d != "" {
+			if d := diffImage(fmt.Sprintf("%s[%d]", path, i), "", 0, "", av[i], bv[i], wantLow, ignoreBuf); d != "" {
 				return d
 			}
 		}
@@ -753,7 +737,7 @@ func diffImage(path, parentType string, parentAddr uintptr, field string, a, b a
 			if !ok {
 				return fmt.Sprintf("%s: missing map key %s", path, k)
 			}
-			if d := diffImage(fmt.Sprintf("%s[%s]", path, k), "", 0, "", v, bvVal, wantLow, wantAlloc, ignoreBuf); d != "" {
+			if d := diffImage(fmt.Sprintf("%s[%s]", path, k), "", 0, "", v, bvVal, wantLow, ignoreBuf); d != "" {
 				return d
 			}
 		}

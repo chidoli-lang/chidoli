@@ -144,13 +144,14 @@ func (ev *evaluator) closeLastArena() {
 		}
 	}
 	ar.saves = nil
-	for _, m := range ar.mems {
-		m.buf = nil
+	var buf []byte
+	if ar.mem != nil {
+		buf = ar.mem.buf
+		for m := ar.mem; m != nil; m = m.parent {
+			m.buf = nil
+		}
 	}
-	ar.mems = nil
-	if ar.mem != nil && ar.mem.buf != nil {
-		buf := ar.mem.buf
-		ar.mem.buf = nil
+	if buf != nil {
 		ev.freeArenaMem(buf)
 	}
 	ev.arenaBudgetUsed -= ar.capacity
