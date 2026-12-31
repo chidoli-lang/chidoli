@@ -57,6 +57,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "calls", count: 32000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_host.c", libSymbol: "calls_step"},
 	{name: "calls_rare", count: 32, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, hostFile: "calls_rare_host.c", libSymbol: "calls_rare_wide"},
 	{name: "picture", count: 1025, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "lane_kinds", count: 65539, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 }
 
 type versionStats struct {

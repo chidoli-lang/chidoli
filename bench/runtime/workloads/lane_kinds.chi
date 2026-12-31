@@ -1,0 +1,242 @@
+let count: i64 = 65539
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+let pos_lo: i32 = -10000
+let pos_hi: i32 = 10000
+let hot_limit: i32 = 100
+
+let move_reps: i64 = 14
+let noise_reps: i64 = 24
+let norm_reps: i64 = 6
+let hits_reps: i64 = 13
+let filter_reps: i64 = 19
+
+@noalloc
+fn move_clamp8(pos: mut []i32, vel: ref []i32, drag: i32, lo: i32, hi: i32) {
+    let drag_v: i32x8 = filled(drag)
+    let lo_v: i32x8 = filled(lo)
+    let hi_v: i32x8 = filled(hi)
+    let full = pos.len / 8
+    let rest = full * 8
+    for b in 0..full {
+        let off = b * 8
+        let moved = load8(pos, off) + (load8(vel, off) - drag_v)
+        let low = select(moved < lo_v, lo_v, moved)
+        let clamped = select(low > hi_v, hi_v, low)
+        store8(mut pos, off, clamped)
+    }
+    for i in rest..pos.len {
+        let moved = pos[i] + (vel[i] - drag)
+        let low = select(moved < lo, lo, moved)
+        pos[i] = select(low > hi, hi, low)
+    }
+}
+
+@noalloc
+fn mix_noise4(noise: mut []u32, salt: ref []u32) {
+    let k1: u32x4 = filled(0x9e3779b9)
+    let k2: u32x4 = filled(0x85ebca6b)
+    let full = noise.len / 4
+    let rest = full * 4
+    for b in 0..full {
+        let off = b * 4
+        let a = wrapping_add(load4(noise, off), load4(salt, off))
+        let t = wrapping_sub(a ^ wrapping_shl(a, 5), k1)
+        let c = wrapping_mul(t ^ (t >> 7), k2)
+        store4(mut noise, off, c)
+    }
+    for i in rest..noise.len {
+        let a = wrapping_add(noise[i], salt[i])
+        let t = wrapping_sub(a ^ wrapping_shl(a, 5), 0x9e3779b9)
+        noise[i] = wrapping_mul(t ^ (t >> 7), 0x85ebca6b)
+    }
+}
+
+@noalloc
+fn normalize8(dx: mut []f64, dy: mut []f64, kick_x: f64, kick_y: f64) {
+    let kx: f64x8 = filled(kick_x)
+    let ky: f64x8 = filled(kick_y)
+    let eps: f64x8 = filled(0.000000001)
+    let full = dx.len / 8
+    let rest = full * 8
+    for b in 0..full {
+        let off = b * 8
+        let x = load8(dx, off) + kx
+        let y = load8(dy, off) + ky
+        let len = sqrt(x * x + y * y + eps)
+        store8(mut dx, off, x / len)
+        store8(mut dy, off, y / len)
+    }
+    for i in rest..dx.len {
+        let x = dx[i] + kick_x
+        let y = dy[i] + kick_y
+        let len = sqrt(x * x + y * y + 0.000000001)
+        dx[i] = x / len
+        dy[i] = y / len
+    }
+}
+
+@noalloc
+fn count_hits8(dx: ref []f64, dy: ref []f64, lo: f64, hi: f64) -> i64 {
+    let lo_v: f64x8 = filled(lo)
+    let hi_v: f64x8 = filled(hi)
+    var hits: i64 = 0
+    let full = dx.len / 8
+    let rest = full * 8
+    for b in 0..full {
+        let off = b * 8
+        let x = load8(dx, off)
+        let y = load8(dy, off)
+        let d = x * x - y * y
+        let m = (d >= lo_v) & (d <= hi_v)
+        hits += count_of(m)
+    }
+    for i in rest..dx.len {
+        let d = dx[i] * dx[i] - dy[i] * dy[i]
+        if d >= lo and d <= hi {
+            hits += 1
+        }
+    }
+    return hits
+}
+
+@noalloc
+fn filter_blocks8(zone: mut []i32, delta: i32, hi: i32) -> i64 {
+    let zero_v: i32x8 = zeroed()
+    let hi_v: i32x8 = filled(hi)
+    let delta_v: i32x8 = filled(delta)
+    var skipped: i64 = 0
+    var full_hot: i64 = 0
+    let full = zone.len / 8
+    let rest = full * 8
+    for b in 0..full {
+        let off = b * 8
+        let v = load8(zone, off)
+        let active = v > zero_v
+        if not any_of(active) {
+            skipped += 1
+        } else {
+            let hot = v >= hi_v
+            if all_of(hot) {
+                store8(mut zone, off, v + delta_v)
+                full_hot += 1
+            } else {
+                store8(mut zone, off, select(active, v - delta_v, v))
+            }
+        }
+    }
+    for i in rest..zone.len {
+        let v = zone[i]
+        if v > 0 {
+            if v >= hi {
+                zone[i] = v + delta
+            } else {
+                zone[i] = v - delta
+            }
+        }
+    }
+    return skipped * 3 + full_hot
+}
+
+@noalloc
+fn mix_u64(h: u64, v: u64) -> u64 {
+    return wrapping_mul(h ^ v, 1099511628211)
+}
+
+fn main() {
+    let cap_bytes = count * 36 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var final_hash: u64 = 14695981039346656037
+    arena mem(cap_bytes) {
+        var pos: []i32 = alloc_zeroed(mut mem, count)
+        var vel: []i32 = alloc_zeroed(mut mem, count)
+        var noise: []u32 = alloc_zeroed(mut mem, count)
+        var salt: []u32 = alloc_zeroed(mut mem, count)
+        var dx: []f64 = alloc_zeroed(mut mem, count)
+        var dy: []f64 = alloc_zeroed(mut mem, count)
+        var zone: []i32 = alloc_zeroed(mut mem, count)
+        var fbytes: List[u8] = alloc_list(mut mem, 32)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        let full_blocks = count / 8 * 8
+        for i in 0..count {
+            pos[i] = i32((i * 17 + bias * 3) % 19001) - 9500
+            vel[i] = i32((i * 13 + 7 + bias * 5) % 81) - 40
+            noise[i] = u32((i * 2654435761 + 17 + bias * 11) % 4294967296)
+            salt[i] = u32((i * 2246822519 + 31 + bias * 13) % 4294967296)
+            dx[i] = f64((i * 19 + 5 + bias * 7) % 200 - 100) * 0.01 + 0.005
+            dy[i] = f64((i * 23 + 11 + bias * 9) % 200 - 100) * 0.01 - 0.005
+            if i >= full_blocks {
+                zone[i] = select(i % 2 == 0, 40 + i32((i + bias) % 30), 140 + i32((i + bias) % 30))
+            } else {
+                let blk = i / 8
+                let kind = blk % 3
+                if kind == 0 {
+                    zone[i] = 140 + i32((i + bias) % 40)
+                } else if kind == 1 {
+                    zone[i] = -30 + i32((i + bias) % 20)
+                } else {
+                    zone[i] = select(i % 2 == 0, -20 + i32((i + bias) % 10), 30 + i32((i + bias) % 40))
+                }
+            }
+        }
+
+        var total_hits: i64 = 0
+        var total_filter: i64 = 0
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            for n in 0..move_reps {
+                let p = (frame * 29 + n * 41 + bias) % count
+                pos[p] = select(pos[p] > 0, pos[p] - 7, pos[p] + 7)
+                let drag = i32((frame + n) % 5) - 2
+                move_clamp8(mut pos, vel, drag, pos_lo, pos_hi)
+            }
+            for n in 0..noise_reps {
+                let p = (frame * 31 + n * 43 + bias) % count
+                noise[p] ^= 1
+                mix_noise4(mut noise, salt)
+            }
+            for n in 0..norm_reps {
+                let p = (frame * 37 + n * 47 + bias) % count
+                dx[p] += 0.25
+                let kx = select((frame + n) % 2 == 0, 0.03, -0.03)
+                let ky = select((frame + n) % 2 == 0, -0.02, 0.02)
+                normalize8(mut dx, mut dy, kx, ky)
+            }
+            for n in 0..hits_reps {
+                let p = (frame * 41 + n * 53 + bias) % count
+                dx[p] = 1.0 - dx[p] * 0.5
+                total_hits += count_hits8(dx, dy, -0.35, 0.45)
+            }
+            for n in 0..filter_reps {
+                let p = (frame * 43 + n * 59 + bias) % count
+                zone[p] ^= 1
+                let delta: i32 = select((frame + n) % 2 == 0, 1, -1)
+                total_filter += filter_blocks8(mut zone, delta, hot_limit)
+            }
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        final_hash = mix_u64(final_hash, u64(total_hits))
+        final_hash = mix_u64(final_hash, u64(total_filter))
+        for i in 0..count {
+            final_hash = mix_u64(final_hash, u64(i64(pos[i]) + 2147483648))
+            final_hash = mix_u64(final_hash, u64(noise[i]))
+            final_hash = mix_u64(final_hash, u64(i64(zone[i]) + 2147483648))
+            clear(mut fbytes)
+            append_bytes(mut fbytes, dx[i])
+            append_bytes(mut fbytes, dy[i])
+            for k in 0..fbytes.len {
+                final_hash = mix_u64(final_hash, u64(fbytes[k]))
+            }
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(final_hash)
+}
