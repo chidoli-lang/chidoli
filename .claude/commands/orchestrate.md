@@ -58,7 +58,7 @@ For every pass:
    step of the loop" first freezes the current version's specification
    ("Freezing a specification") before any test or implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree in the
-   session's scratchpad, with a prompt file for the task and
+   session's scratchpad, with a prompt file and
    `CHIDOLI_RUN_FOR` (`docs/costs.md`).
    Run agents in the background; wait for their notifications, never
    poll. Name in the prompt the files and sections to read

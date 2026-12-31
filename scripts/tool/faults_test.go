@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -470,7 +472,13 @@ func TestF(t *testing.T) {
 }
 
 func TestFaultsStopped(t *testing.T) {
-	faultyRepository(t, "package p\n\nfunc f(n int) bool { return n > 1 }\n", "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.WriteFile(os.Getenv(\"STARTED\"), nil, 0o600)\n\tf(1)\n\ttime.Sleep(time.Hour)\n}\n")
+	t.Run("before the first", func(t *testing.T) { stopFaults(t, 1, 0) })
+	t.Run("after two", func(t *testing.T) { stopFaults(t, 4, 2) }) // the first run has no fault
+}
+
+// stopFaults stops the trials in their nth run.
+func stopFaults(t *testing.T, nth, done int) {
+	faultyRepository(t, "package p\n\nfunc f(n int) bool { return n > 1 && n < 9 }\n", "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestF(t *testing.T) {\n\tf(1)\n\truns := os.Getenv(\"STARTED\") + \".runs\"\n\tn, _ := os.ReadFile(runs)\n\tn = append(n, 'x')\n\tos.WriteFile(runs, n, 0o600)\n\tif len(n) == "+strconv.Itoa(nth)+" {\n\t\tos.WriteFile(os.Getenv(\"STARTED\"), nil, 0o600)\n\t\ttime.Sleep(time.Hour)\n\t}\n}\n")
 	scratch, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	t.Setenv("TMPDIR", scratch)
 	t.Setenv("STARTED", started)
@@ -483,9 +491,11 @@ func TestFaultsStopped(t *testing.T) {
 		}
 		syscall.Kill(os.Getpid(), syscall.SIGTERM)
 	}()
-	status, out, err := runFaults(t, "-seconds", "3600", "p", "p/p.go")
-	if status != 1 || err == nil || !strings.Contains(err.Error(), "canceled") || out != "" {
-		t.Errorf("%d, %v\n%s", status, err, out)
+	status, out, err := runFaults(t, "-seconds", "3600", "-jobs", "1", "p", "p/p.go")
+	last := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
+	want := fmt.Sprintf("Faults: %d tried, 0 noticed, %d not (stopped, %d of ", done, done, done)
+	if status != 1 || !errors.Is(err, context.Canceled) || !strings.HasPrefix(last, want) || checkTrials(last) != nil || strings.Count(out, "\n") != done+1 {
+		t.Errorf("%d, %v, want %q in\n%s", status, err, want, out)
 	}
 	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
 		t.Errorf("left behind: %v, %v", left, err)

@@ -120,35 +120,56 @@ func faults(args []string, out io.Writer) (int, error) {
 		}
 		return 0, nil
 	}
-	start, computed := time.Now(), childSeconds()
+	start, computed := time.Now(), computingTime()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := tryFaults(ctx, all, pkg, *match, time.Duration(*seconds)*time.Second, min(*jobs, len(all))); err != nil {
-		return 1, err
+	stopped := tryFaults(ctx, all, pkg, *match, time.Duration(*seconds)*time.Second, min(*jobs, len(all)))
+	if stopped != nil && ctx.Err() == nil {
+		return 1, stopped // no trial was made
 	}
 	ends := map[string]int{}
 	for _, x := range all {
+		if stopped != nil && x.end != noticed && x.end != unnoticed {
+			continue
+		}
 		ends[x.end]++
 		fmt.Fprintf(out, "%-9s %s\n", x.end, x)
 		if x.detail != "" {
 			fmt.Fprintf(out, "          %s\n", x.detail)
 		}
 	}
-	fmt.Fprintf(out, "%d faults: %d noticed, %d unnoticed, %d not built, %d unclear; %d s\n", len(all),
-		ends[noticed], ends[unnoticed], ends[notBuilt], ends[unclear], int(time.Since(start).Seconds()))
-	fmt.Fprintf(out, "Faults: %d tried, %d noticed, %d not; cost %.0f s, %.0f s of computing\n",
-		ends[noticed]+ends[unnoticed], ends[noticed], ends[unnoticed], time.Since(start).Seconds(), childSeconds()-computed)
+	tried, part := ends[noticed]+ends[unnoticed], ""
+	if stopped != nil { // what was done has its cost all the same
+		part = fmt.Sprintf(" (stopped, %d of %d done)", tried, len(all))
+	} else {
+		fmt.Fprintf(out, "%d faults: %d noticed, %d unnoticed, %d not built, %d unclear; %d s\n", len(all),
+			ends[noticed], ends[unnoticed], ends[notBuilt], ends[unclear], int(time.Since(start).Seconds()))
+	}
+	computing := "missing"
+	if now := computingTime(); computed >= 0 && now >= 0 {
+		computing = fmt.Sprintf("%.0f", (now - computed).Seconds())
+	}
+	fmt.Fprintf(out, "Faults: %d tried, %d noticed, %d not%s; cost %.0f s, %s s of computing\n",
+		tried, ends[noticed], ends[unnoticed], part, time.Since(start).Seconds(), computing)
+	if stopped != nil {
+		return 1, stopped
+	}
 	return 0, nil
 }
 
-// childSeconds returns the computing time of every child that has ended and
-// that this process, or a child, waited for.
-func childSeconds() float64 {
-	var u syscall.Rusage
-	if syscall.Getrusage(syscall.RUSAGE_CHILDREN, &u) != nil {
-		return 0
+// computingTime returns the computing time of this process, which copies the
+// repository, and of every child that has ended and was waited for, or -1 if
+// it cannot be read.
+func computingTime() time.Duration {
+	var sum time.Duration
+	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
+		var u syscall.Rusage
+		if syscall.Getrusage(who, &u) != nil {
+			return -1
+		}
+		sum += time.Duration(u.Utime.Nano() + u.Stime.Nano())
 	}
-	return time.Duration(u.Utime.Nano() + u.Stime.Nano()).Seconds()
+	return sum
 }
 
 // noLink refuses a path that a link is part of: its copy could lead out.
@@ -348,6 +369,9 @@ func tryFaults(ctx context.Context, all []fault, pkg, match string, limit time.D
 	defer os.RemoveAll(dir)
 	c := faultCopy{ctx: ctx, pkg: pkg, match: match, limit: limit}
 	if end, detail := c.try(filepath.Join(dir, "none"), nil); end != unnoticed {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("without a fault: %s: %s", end, detail)
 	}
 	next := make(chan int)
@@ -438,7 +462,11 @@ func (c faultCopy) try(path string, x *fault) (end, detail string) {
 	if err != nil {
 		return unclear, err.Error()
 	}
-	return c.test(path, x == nil)
+	end, detail = c.test(path, x == nil)
+	if c.ctx.Err() != nil { // it may have been killed
+		return unclear, "stopped"
+	}
+	return end, detail
 }
 
 func (c faultCopy) prepare(path string, x *fault) error {

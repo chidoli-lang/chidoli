@@ -46,7 +46,7 @@ var (
 	// A series of trials of faults. Another line that begins with "Faults:" is
 	// left alone: a record of the codebase review has one of its own.
 	trialsLine = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed, ` + count + ` not(?: \([^()]*\))?; cost (?:` + count + `|missing) s, (?:` + count + `|missing) s of computing(?:; later: .+)?$`)
-	trialsLike = regexp.MustCompile(`^Faults: [0-9]+ (?:tried|of)\b`)
+	trialsLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*faults[\\s\\p{Z}\\p{C}*_`]*[:\uff1a][\\s\\p{Z}\\p{C}*_`]*[0-9]+[\\s\\p{Z}\\p{C}*_`]+(?:tried|of)\\b")
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
 	// characters.
 	tallyLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*tally[\\s\\p{Z}\\p{C}*_`]*[:\uff1a]")
@@ -307,7 +307,7 @@ func checkBody(body string, tally bool) error {
 	}
 	for _, l := range single {
 		if l.round == "extra review" || rounds[l.round] > 1 {
-			return fmt.Errorf(`line %d: a Tally: line of an extra review, or of a round with more than one reviewer, ends with "; alone <n>", the findings that no other reviewer had`, l.number)
+			return fmt.Errorf(`line %d: a Tally: line of an extra review, or of a round with more than one reviewer, has "; alone <n>" before its cost, the findings that no other reviewer had`, l.number)
 		}
 	}
 	return nil

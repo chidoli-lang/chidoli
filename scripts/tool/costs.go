@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,19 +16,15 @@ import (
 	"time"
 )
 
-const costsUsage = `usage: costs runs "<number> <what>" | costs transcript <file.jsonl> [<from> <to>] | costs report <from> <to>`
+const costsUsage = `usage: costs runs "<number> <what>" "<agent> <model>" | costs transcript <file.jsonl> [<from> <to>] | costs report <from> <to>`
 
 // costs prints what reviews and trials of faults cost (docs/costs.md).
 // Nothing is estimated: what was not measured is "missing".
 func costs(args []string, out io.Writer) (int, error) {
 	var err error
 	switch {
-	case len(args) == 2 && args[0] == "runs":
-		path := os.Getenv("CHIDOLI_RUN_LOG")
-		if path == "" {
-			path = filepath.Join(os.Getenv("HOME"), ".local/state/chidoli/runs.tsv")
-		}
-		err = runCost(path, args[1], out)
+	case len(args) == 3 && args[0] == "runs":
+		err = runCost(runLog(), args[1], args[2], out)
 	case (len(args) == 2 || len(args) == 4) && args[0] == "transcript":
 		from, to := time.Time{}, time.Time{}
 		if len(args) == 4 {
@@ -41,6 +38,9 @@ func costs(args []string, out io.Writer) (int, error) {
 		if from, to, err = period(args[1], args[2]); err == nil {
 			err = costReport(githubRepo("chidoli-lang/chidoli"), from, to, out)
 		}
+		if err == nil {
+			err = runReport(runLog(), from, to, out)
+		}
 	default:
 		err = errors.New(costsUsage)
 	}
@@ -48,6 +48,13 @@ func costs(args []string, out io.Writer) (int, error) {
 		return 2, err
 	}
 	return 0, nil
+}
+
+func runLog() string {
+	if path := os.Getenv("CHIDOLI_RUN_LOG"); path != "" {
+		return path
+	}
+	return filepath.Join(os.Getenv("HOME"), ".local/state/chidoli/runs.tsv")
 }
 
 func period(a, b string) (from, to time.Time, err error) {
@@ -80,9 +87,9 @@ func (a amount) String() string {
 	return strconv.Itoa(a.sum)
 }
 
-// runCost adds up the runs of agents for one review: also those that failed,
-// since they were paid for.
-func runCost(path, what string, out io.Writer) error {
+// runCost adds up the runs of one agent and model for one review: also those
+// that failed, since they were paid for.
+func runCost(path, what, who string, out io.Writer) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -90,23 +97,66 @@ func runCost(path, what string, out io.Writer) error {
 	var seconds, tokens amount
 	n := 0
 	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Split(line, "\t"); len(f) == 8 && f[7] == what {
+		if f := strings.Split(line, "\t"); len(f) == 8 && f[7] == what && f[1]+" "+f[2] == who {
 			n++
 			seconds.add(f[4])
 			tokens.add(f[6])
 		}
 	}
 	if n == 0 {
-		return fmt.Errorf("no run for %q in %s", what, path)
+		return fmt.Errorf("no run of %q for %q in %s", who, what, path)
 	}
 	fmt.Fprintf(out, "; cost %s s, %s tokens\n", seconds, tokens)
+	return nil
+}
+
+// runReport adds up all runs from <from> until <to>, whatever they were for.
+func runReport(path string, from, to time.Time, out io.Writer) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		runs, failed, unnamed int
+		seconds, tokens       amount
+	}
+	rows := map[string]*row{}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 7 {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, f[0]); err != nil || at.Before(from) || !at.Before(to) {
+			continue
+		}
+		key := strings.Join(f[1:4], " | ")
+		if rows[key] == nil {
+			rows[key] = &row{}
+		}
+		r := rows[key]
+		r.runs++
+		r.seconds.add(f[4])
+		r.tokens.add(f[6])
+		if f[5] != "0" {
+			r.failed++
+		}
+		if len(f) < 8 || f[7] == "missing" {
+			r.unnamed++
+		}
+	}
+	fmt.Fprint(out, "\n| Agent | Model | Mode | Runs | Failed | For nothing named | Seconds | Tokens | Runs without tokens |\n| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+	for _, k := range slices.Sorted(maps.Keys(rows)) {
+		r := rows[k]
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %d | %d |\n", k, r.runs, r.failed, r.unnamed, r.seconds.sum, r.tokens.sum, r.tokens.missing)
+	}
 	return nil
 }
 
 // transcriptCost adds up the answers of the model in a transcript of Claude
 // Code: input, input written to the cache and output, but not input read from
 // the cache. An answer is written in several lines, the last of which counts.
-// The time is that from the first line of the period to the last.
+// The time is the period, or without one that from the first line to the last.
+// If an answer says no usage, the sum is missing.
 func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -114,9 +164,9 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 	}
 	defer f.Close()
 	var first, last time.Time
-	tokens := map[string]int{}
+	tokens := map[string]string{}
 	r := bufio.NewReader(f)
-	for {
+	for number := 1; ; number++ {
 		data, err := r.ReadBytes('\n')
 		if err != nil && err != io.EOF {
 			return err
@@ -127,10 +177,10 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 			Timestamp time.Time
 			Message   struct {
 				ID    string
-				Usage *struct {
-					Input  int `json:"input_tokens"`
-					Write  int `json:"cache_creation_input_tokens"`
-					Output int `json:"output_tokens"`
+				Usage struct {
+					Input  *int `json:"input_tokens"`
+					Write  *int `json:"cache_creation_input_tokens"`
+					Output *int `json:"output_tokens"`
 				}
 			}
 		}
@@ -142,8 +192,16 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 			if l.Timestamp.After(last) {
 				last = l.Timestamp
 			}
-			if u := l.Message.Usage; l.Type == "assistant" && u != nil {
-				tokens[l.Message.ID] = u.Input + u.Write + u.Output
+			if l.Type == "assistant" {
+				id := l.Message.ID
+				if id == "" {
+					id = "line " + strconv.Itoa(number)
+				}
+				if u := l.Message.Usage; u.Input != nil && u.Write != nil && u.Output != nil {
+					tokens[id] = strconv.Itoa(*u.Input + *u.Write + *u.Output)
+				} else if tokens[id] == "" {
+					tokens[id] = "missing"
+				}
 			}
 		}
 		if end {
@@ -153,11 +211,14 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 	if len(tokens) == 0 {
 		return fmt.Errorf("no answer of a model in %s in that time", path)
 	}
-	sum := 0
+	var sum amount
 	for _, n := range tokens {
-		sum += n
+		sum.add(n)
 	}
-	fmt.Fprintf(out, "; cost %.0f s, %d tokens\n", last.Sub(first).Seconds(), sum)
+	if !to.IsZero() {
+		first, last = from, to
+	}
+	fmt.Fprintf(out, "; cost %.0f s, %s tokens\n", last.Sub(first).Seconds(), sum)
 	return nil
 }
 
@@ -205,7 +266,8 @@ func (m measured) cells(reviews int) string {
 
 // costReport reads the comments of the App from <from> until <to>.
 func costReport(src gateSource, from, to time.Time, out io.Writer) error {
-	data, err := src.get("issues/comments?per_page=100&since="+from.UTC().Format(time.RFC3339), true)
+	// GitHub leaves out what was changed in the second that it is given.
+	data, err := src.get("issues/comments?per_page=100&since="+from.UTC().Add(-time.Second).Format(time.RFC3339), true)
 	if err != nil {
 		return err
 	}
@@ -247,6 +309,10 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 					r.tokens.add(m[9], n[0], n[0]+n[1]+n[2])
 				} else if m := reportFaults.FindStringSubmatch(line); m != nil {
 					n := atoiAll(m[1:4])
+					if n[1] > n[0] || m[3] != "" && n[1]+n[2] != n[0] {
+						unread++
+						continue
+					}
 					series++
 					faults[0] += n[0]
 					faults[1] += n[1]
@@ -260,12 +326,7 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 		}
 	}
 	fmt.Fprint(out, "| Review | Reviewer | Reviews | Blocking | Other | Seconds | for each blocking | for each finding | Tokens | for each blocking | for each finding |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
-	var keys []string
-	for k := range rows {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(rows)) {
 		r := rows[k]
 		fmt.Fprintf(out, "| %s | %d | %d | %d | %s | %s |\n", k, r.reviews, r.blocking, r.others, r.seconds.cells(r.reviews), r.tokens.cells(r.reviews))
 	}

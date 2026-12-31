@@ -588,8 +588,8 @@ fresh; rows=$(wc -l < "$aux/runs.tsv")
 expect 2 "a run for something else than an item" env CHIDOLI_RUN_FOR=$'7 round 1\tx' "${RA[@]}"
 [ ! -e "$aux/agent" ] && [ "$(wc -l < "$aux/runs.tsv")" -eq "$rows" ] && ok "does not run" || bad "does not run"
 cp "$src/costs.sh" scripts/
-[[ "$(scripts/costs.sh runs "7 round 1")" =~ ^"; cost "[0-9]+" s, 42 tokens"$ ]] && ok "costs.sh gives its cost" || bad "costs.sh gives its cost"
-expect 2 "costs.sh finds no other run" scripts/costs.sh runs "8 round 1"
+[[ "$(scripts/costs.sh runs "7 round 1" "agy dummy")" =~ ^"; cost "[0-9]+" s, 42 tokens"$ ]] && ok "costs.sh gives its cost" || bad "costs.sh gives its cost"
+expect 2 "costs.sh finds no other run" scripts/costs.sh runs "8 round 1" "agy dummy"
 
 fresh
 expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"

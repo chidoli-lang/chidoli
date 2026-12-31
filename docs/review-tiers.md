@@ -206,16 +206,16 @@ it.
 
 **What.** Since the previous review (or from the start):
 
-- Findings and cost per tier, round and reviewer, and of the trials of
-  faults, from [`scripts/costs.sh report`](costs.md), with a judgment of
-  what is worth its cost; agent runs for no review; Copilot
+- From [`scripts/costs.sh report`](costs.md): count, time and tokens of all
+  agent runs by agent, model and mode; findings and cost per tier, round and
+  reviewer, and of trials of faults. Judge if each is worth it. Copilot
   comments fixed; `found-in-review` issues by `Source:` and how many were
   blocking.
 - Items that reached *Needs human*, from the `ready-for-human` label events,
   with the reason from the App's comment. The App adds that
   comment, naming the decision needed, whenever it adds
   `ready-for-human`.
-- Claude Code's own time and tokens, for each session and
+- Claude Code's time and tokens, for each session and
   subagent, from the transcripts.
 - The [trials of faults](fault-trials.md): runs, share noticed, time and
   computing time, what the faults not noticed led to, and whether they are

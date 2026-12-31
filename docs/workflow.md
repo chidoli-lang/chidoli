@@ -600,8 +600,9 @@ specification".
 - **Deterministic tests.** A test must not depend on time, randomness,
   order of execution or the machine. A test that fails only sometimes is
   fixed or removed first, before any other work on its role.
-- **Cost record.** Every review and trial of faults says its
-  [cost](costs.md).
+- **Cost record.** `scripts/run-agent.sh` appends one line per run to
+  `~/.local/state/chidoli/runs.tsv`; each review and trial says
+  its [cost](costs.md).
 
 ## Interventions
 
