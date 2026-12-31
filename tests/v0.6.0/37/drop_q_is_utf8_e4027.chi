@@ -1,0 +1,11 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 5 column 20
+fn check() -> Option[i64] {
+    let b: [1]u8 = [65]
+    drop is_utf8(b)?
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

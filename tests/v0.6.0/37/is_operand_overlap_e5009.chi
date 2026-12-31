@@ -1,0 +1,13 @@
+// rule: 37.5, 8.7
+// expect: compile-error E5009 line 10 column 13
+fn bump(a: mut i64, b: i64) -> Option[i64] {
+    a += b
+    return Some(a)
+}
+
+fn main() {
+    var x: i64 = 1
+    if bump(mut x, x) is Some(n) {
+        print(n)
+    }
+}

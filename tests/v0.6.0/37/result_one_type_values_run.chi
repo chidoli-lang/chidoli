@@ -7,14 +7,14 @@
 // field ok
 // some ok
 // zero ok
-// err 42
+// 42
 // copy 9
 // end
 struct Boxed {
     status: Result[i64]
 }
 
-let TOP_STATUS: Result[bool] = Ok
+let top_status: Result[bool] = Ok
 
 fn make_ok() -> Result[i64] {
     return Ok
@@ -36,7 +36,7 @@ fn take_res(r: Result[i64]) {
 }
 
 fn main() {
-    match TOP_STATUS {
+    match top_status {
         Ok {
             print("top ok")
         }
@@ -99,7 +99,8 @@ fn main() {
             print("bad")
         }
         Err(code) {
-            print("err 42")
+            assert(code == 42)
+            print(code)
         }
     }
 

@@ -1,0 +1,7 @@
+// rule: 37.2, 10.2
+// expect: compile-error E4009 line 5 column 14
+fn main() {
+    arena a(64) {
+        drop alloc_map(mut a, 4)
+    }
+}

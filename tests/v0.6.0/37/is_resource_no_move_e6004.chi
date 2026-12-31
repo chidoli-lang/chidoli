@@ -1,8 +1,9 @@
 // rule: 37.5, 26.2
-// expect: compile-error E6004 line 16 column 8
+// expect: compile-error E6004 line 17 column 8
 resource File
 
 extern "open_file" fn open_file(path: ref str) -> Option[File]
+
 extern "close_file" fn close_file(file: move File)
 
 fn close_opt(o: move Option[File]) {

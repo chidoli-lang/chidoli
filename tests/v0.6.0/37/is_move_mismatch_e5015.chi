@@ -1,8 +1,9 @@
 // rule: 37.5, 26.5
-// expect: compile-error E5015 line 11 column 9
+// expect: compile-error E5015 line 12 column 9
 resource File
 
 extern "open_file" fn open_file(path: ref str) -> Option[File]
+
 extern "close_file" fn close_file(file: move File)
 
 fn main() {

@@ -1,0 +1,12 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 5 column 39
+fn check() -> Option[i64] {
+    arena a(64) {
+        drop alloc_filled(mut a, 2, 1)?
+    }
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

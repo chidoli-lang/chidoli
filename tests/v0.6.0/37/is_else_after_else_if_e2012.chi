@@ -1,0 +1,6 @@
+// rule: 37.5
+// expect: compile-error E2012 line 5 column 41
+fn main() {
+    let a: Option[i64] = Some(1)
+    if false {} else if a is Some(n) {} else {}
+}

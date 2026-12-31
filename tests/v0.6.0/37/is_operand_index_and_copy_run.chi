@@ -1,0 +1,32 @@
+// rule: 37.5
+// expect: run
+// stdout:
+// 10
+// none
+// copy none
+// end
+fn pick_idx(calls: mut i64, idx: i64) -> i64 {
+    calls += 1
+    return idx
+}
+
+fn main() {
+    let items: [2]Option[i64] = [Some(10), None]
+    var calls: i64 = 0
+    if items[pick_idx(mut calls, 0)] is Some(v) {
+        assert(calls == 1)
+        print(v)
+    }
+    assert(calls == 1)
+
+    if items[pick_idx(mut calls, 1)] is None {
+        assert(calls == 2)
+        print("none")
+    }
+    assert(calls == 2)
+
+    let arr_none: Option[[2]i64] = None
+    if copy(arr_none) is None {
+        print("copy none")
+    }
+}

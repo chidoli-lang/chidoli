@@ -1,0 +1,38 @@
+// rule: 37.4, 11.3
+// expect: stop R0401 line 26 column 12
+
+// Frame costs by 11.3 and 37.4:
+//   Result[[16384]u8] has size 16388.
+//   cost(leaf) = 256 + 16388 (result) + 16388 (Ok) = 33032
+//   cost(down) = 256 + 8 (n) + 16388 (result Result[[16384]u8])
+//              + 8 (n) + 8 (0) + 1 (n == 0)
+//              + 16388 (leaf()) + 0 (? leaves no value)
+//              + 16388 (Ok)
+//              + 16388 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 65857
+//   cost(main) = 256 + 16384 (e) + 16388 (down(...)) + 8 (1018) + 16 ("ok") + 1 (e[0]) + 8 (0) = 33061
+// For N = 1018: 1018 frames of down use 33061 + 1018 * 65857 = 67,075,487 (fits);
+// the 1019th call down(0) needs 33061 + 1019 * 65857 = 67,141,344 > 67,108,864 -> R0401.
+
+fn leaf() -> Result[[16384]u8] {
+    return Ok
+}
+
+fn down(n: i64) -> Result[[16384]u8] {
+    if n == 0 {
+        leaf()?
+        return Ok
+    }
+    return down(n - 1)
+}
+
+fn main() {
+    match down(1018) {
+        Ok {
+            print("ok")
+        }
+        Err(e) {
+            print(e[0])
+        }
+    }
+}
