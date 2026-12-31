@@ -147,8 +147,9 @@ error **E2003**:
   come between), after any other statement (`print(1)` then `else {}`,
   also when an `if` came earlier), or at the start of a block; reported at
   the `else`. This replaces the E2001 that the grammar alone would give. An
-  `else` on the line of the `}` of a block that is not the body of an `if`,
-  as in `for true {} else {}`, is E2006 (3.10, case 5).
+  `else` that directly follows, on the same line, the closing `}` of a body
+  of 3.10 other than the body of an `if`, as in `for true {} else {}`, is
+  E2006 instead (3.10, case 5).
 - the `{` or `if` after `else` on a later line than the `else`, reported at
   that `{` or `if`.
 
