@@ -96,3 +96,4 @@ and can keep a world between calls while it is open (section 35).
 - [Errors, handles and data layout](runtime.md)
 - [Syntax and style](syntax.md)
 - [Roadmap and verification plan](roadmap.md)
+- [Parallel execution](parallel.md), a proposal
