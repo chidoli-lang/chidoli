@@ -212,7 +212,8 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				g.emit(fn.Position(), "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
 			}
 		}
-		if pass.laneScratchUsed[wideMaskLaneForm] == 3 {
+		// Both f64 comparisons and selects transfer wide masks in pairs.
+		if pass.laneScratchUsed[wideMaskLaneForm] != 0 {
 			g.emit(fn.Position(), "int32_t chd_mask2 __attribute__((vector_size(8)));")
 		}
 		if pass.byteCursor {

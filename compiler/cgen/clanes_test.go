@@ -91,6 +91,7 @@ fn main() {}
 // 28.6. Each pair of doubles needs two widened mask lanes. Reuse the
 // scratch vectors across selects without scalarizing the result.
 func TestDoubleLaneSelectGroups(t *testing.T) {
+	load := regexp.MustCompile(`__builtin_memcpy\(&chd_mask2, &\w+\.e\[(\d+)\], sizeof\(chd_mask2\)\);`)
 	for _, width := range []int{4, 8} {
 		code := translateConstantData(t, fmt.Sprintf(`fn blend(a: f64x%[1]d, b: f64x%[1]d, m: boolx%[1]d) -> f64x%[1]d {
     let x = select(m, a, b)
@@ -103,6 +104,7 @@ fn main() {}
 		if strings.Count(body, "vector_size(8)") != 1 || strings.Count(body, "vector_size(16)") != 3 {
 			t.Errorf("f64x%d: expected one shared mask pair and three wide vectors", width)
 		}
+		checkMaskPairOffsets(t, body, load, width, 2)
 		for _, expr := range []string{
 			"__builtin_memcpy(&chd_mask2, ",
 			"chd_lm = __builtin_convertvector(chd_mask2, __typeof__(chd_lm));",
@@ -111,6 +113,52 @@ fn main() {}
 			if got := strings.Count(body, expr); got != width {
 				t.Errorf("f64x%d: got %d groups for %q, want %d", width, got, expr, width)
 			}
+		}
+	}
+}
+
+// 28.6. Narrow each pair of comparison results together. Arithmetic alone
+// needs no mask storage.
+func TestDoubleLaneComparisonGroups(t *testing.T) {
+	store := regexp.MustCompile(`__builtin_memcpy\(&\w+\.e\[(\d+)\], &chd_mask2, sizeof\(chd_mask2\)\);`)
+	scalar := regexp.MustCompile(`\.e\[\d+\] =`)
+	for _, width := range []int{4, 8} {
+		code := translateConstantData(t, fmt.Sprintf(`fn less(a: f64x%[1]d, b: f64x%[1]d) -> boolx%[1]d {
+    return a < b
+}
+
+fn add(a: f64x%[1]d, b: f64x%[1]d) -> f64x%[1]d {
+    return a + b
+}
+
+fn main() {}
+`, width))
+		body := generatedFunction(t, code, "less")
+		if strings.Count(body, "int32_t chd_mask2 __attribute__((vector_size(8)));") != 1 {
+			t.Errorf("f64x%d: expected one shared mask pair", width)
+		}
+		if got := strings.Count(body, "chd_mask2 = __builtin_convertvector(chd_lx, __typeof__(chd_mask2));"); got != width/2 {
+			t.Errorf("f64x%d: got %d mask conversions, want %d", width, got, width/2)
+		}
+		checkMaskPairOffsets(t, body, store, width, 1)
+		if scalar.MatchString(body) {
+			t.Errorf("f64x%d: found a scalar lane store in comparison", width)
+		}
+		if strings.Contains(generatedFunction(t, code, "add"), "chd_mask2") {
+			t.Errorf("f64x%d: unexpected mask pair in arithmetic", width)
+		}
+	}
+}
+
+func checkMaskPairOffsets(t *testing.T, body string, transfer *regexp.Regexp, width, operations int) {
+	t.Helper()
+	matches := transfer.FindAllStringSubmatch(body, -1)
+	if want := operations * width / 2; len(matches) != want {
+		t.Errorf("f64x%d: got %d mask pair copies matching %s, want %d", width, len(matches), transfer, want)
+	}
+	for i, match := range matches {
+		if want := fmt.Sprint(2 * i % width); match[1] != want {
+			t.Errorf("f64x%d: mask pair copy %d has offset %s, want %s", width, i, match[1], want)
 		}
 	}
 }
