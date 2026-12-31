@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -885,27 +886,49 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(allApps)
-	marker := []byte("The " + version + " sample")
+	reSampleMarker := regexp.MustCompile(`The (v\d+\.\d+\.\d+) sample`)
 	reLink := regexp.MustCompile(`\((appendix-[a-z]-[^)]+\.md)\)`)
-	var matches []string
-	seen := map[string]bool{}
-	wantLibrary := false
+	type appDoc struct {
+		path string
+		data []byte
+	}
+	var docs []appDoc
+	bestVersion := ""
 	for _, path := range allApps {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(data, marker) {
+		docs = append(docs, appDoc{path: path, data: data})
+		for _, sm := range reSampleMarker.FindAllSubmatch(data, -1) {
+			v := string(sm[1])
+			if slices.Compare(versionNumbers(v), versionNumbers(version)) > 0 {
+				continue
+			}
+			if bestVersion == "" || slices.Compare(versionNumbers(v), versionNumbers(bestVersion)) > 0 {
+				bestVersion = v
+			}
+		}
+	}
+	if bestVersion == "" {
+		t.Fatalf("no sample appendix up to %s found in %s", version, specDir)
+	}
+	marker := []byte("The " + bestVersion + " sample")
+	var matches []string
+	seen := map[string]bool{}
+	wantLibrary := false
+	for _, doc := range docs {
+		if !bytes.Contains(doc.data, marker) {
 			continue
 		}
-		if bytes.Contains(data, []byte("chidoli build --library")) {
+		if bytes.Contains(doc.data, []byte("chidoli build --library")) {
 			wantLibrary = true
 		}
-		if !seen[path] {
-			seen[path] = true
-			matches = append(matches, path)
+		if !seen[doc.path] {
+			seen[doc.path] = true
+			matches = append(matches, doc.path)
 		}
-		for _, lm := range reLink.FindAllSubmatch(data, -1) {
+		for _, lm := range reLink.FindAllSubmatch(doc.data, -1) {
 			linked := filepath.Join(specDir, string(lm[1]))
 			if !seen[linked] {
 				seen[linked] = true
