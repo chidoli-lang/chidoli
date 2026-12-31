@@ -15,8 +15,9 @@ code a conforming compiler reports. The rules of
 The syntax of the new parts, a way to drop the value of a call and a `Result`
 without a value (both [#1306](https://github.com/chidoli-lang/chidoli/issues/1306))
 and a condition on one case of an `Option`
-([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), is not confirmed
-yet, so no rule here has them.
+([#1307](https://github.com/chidoli-lang/chidoli/issues/1307)), is
+confirmed ([#1332](https://github.com/chidoli-lang/chidoli/pull/1332)).
+No rule here has it yet.
 Until v0.6.0 has a quick reference, [that of v0.5.0](../v0.5.0-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements
