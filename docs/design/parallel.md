@@ -22,11 +22,11 @@ fn step(forces: mut []Vec2, birds: ref []Bird, grid: ref Grid) {
 
 - `parts(n, size)` divides `0..n` into consecutive **parts** of `size` numbers; the last may be shorter. The program chooses `size`, never the machine.
 - The block holds **one call** of a function of the program without a result. It is made once for each part.
-- `forces[part]` is the piece of an array, slice, list or column with the indices of the part. It exists only as an argument of this call, so no variable ever holds a piece. The function gets an ordinary slice and is written and checked as today.
-- `part.start` is the first index and `part.index` the number of the part, both `i64`. An element `mut sums[part.index]` takes one answer from each part.
+- `forces[part]`, as `mut` or `ref`, is the piece of an array, slice, list or column with the indices of the part. It exists only as an argument of this call, so no variable ever holds a piece. The function gets an ordinary slice and is written and checked as today.
+- `part.start` is the first index, `part.len` the length and `part.index` the number of the part, all `i64`. An element `mut sums[part.index]` takes one answer from each part.
 - **What it means:** the calls behave as if made one after the other, in the order of the parts, with the rules for stops below. Threads change only the time.
 
-**Before any part**, once and in this order: `n` and `size` are evaluated; the statement stops if `n < 0` or `size <= 0`; then, from left to right, what stands before each `[part]` or `[part.index]` is found (it may not use `part`), and its length must be `n` or the number of parts. This is done with no parts too. The number of parts is computed without overflow.
+**Before any part**, once and in this order: `n` and `size` are evaluated; the statement stops if `n < 0` or `size <= 0`; then, from left to right, what stands before each `[part]` or `[part.index]` is found (it may not use `part`), and its length is checked: `n` for `[part]`, at least the number of parts for `[part.index]`. This is done with no parts too. The number of parts is computed without overflow.
 
 **In each part** its arguments are evaluated, then the call is made. An argument contains no call, no `move` and no `?`. So no argument changes anything, and none leaves the function around the statement. Inside the function that is called, all three are allowed.
 
@@ -57,21 +57,21 @@ So neither the message nor the memory depends on which part was first in time. T
 - Later parts have written their own pieces, which is seen only from C as above.
 - If part 0 stops and part 1 never ends, the stop is never reported.
 
-To keep exactly what calls in order leave, each part would write to a copy, which costs memory and time for all programs, also those that never stop.
+Parts that have not begun could be skipped after a stop, with the same message. But then it would depend on time whether an endless later part begins, and so whether the program ends. To keep exactly what calls in order leave, each part would write to a copy, which costs memory and time for all programs, also those that never stop.
 
 ### 4. Allocation
 
-A part takes no memory in the first version: all arenas together have one budget (11.6), and which part got the last bytes would depend on time. Room to work in is allocated before and divided, or is a local array. A budget for each part, written in the program, can be added later.
+A part takes no memory in the first version: all arenas together have one budget (11.6), and which part got the last bytes would depend on time. Room to work in is allocated before and divided, or is a local array of the function that is called. A budget for each part, written in the program, can be added later. It would count for all parts, not for all threads, and `alloc_pool` would stay forbidden, since pools are numbered in the order of time.
 
 ### 5. The state of a run (#1267)
 
 | State in the C today | Then |
 | --- | --- |
-| The stack counter `chd_used` | One for each thread, set at the start of each part |
+| The stack counter `chd_used` and the budget | One for each thread; 0 and 1 MiB in each part, also on the calling thread, which gets its own back afterwards |
 | Where a stop goes, its code and place | One for each thread while it runs a part, the calling thread too; its own are put back before the stop is raised |
 | Open arenas, handler of an attempt, number of pools made | One for all; no part can reach them |
 | Record, replay, output, work block of a library | One for all; no part can reach them |
-| The guard region and the stack for signals (14.7) | One for each thread |
+| The guard region and the stack for signals (14.7) | One for each thread; the handler knows every guard region |
 
 What the calling thread wrote before the statement is seen by every part, and what the parts wrote is seen after it (release and acquire in C). The statement ends only when no other thread uses its data any more, and a thread that wakes late finds nothing to do.
 
@@ -113,8 +113,8 @@ Each has the recommendation `A`.
 
 1. **The form** `parallel part in parts(n, size) {` with one call, and no new reserved word. `B`: another form; say which.
 2. **Determinism without a way out.** `B`: a mark gives it up in some functions; a replay of such a program could then differ, against D23.
-3. **Every part runs after a stop, the first by number counts.** `B`: the others may end early, and what they wrote is not defined after a stop. `C`: exactly what calls in order leave, with a copy of everything that parts write.
+3. **Every part runs after a stop, the first by number counts.** `B`: the others may end early; then which stop is reported and what C sees after it depend on time, against D23. `C`: exactly what calls in order leave, with a copy of everything that parts write.
 4. **No arenas in a part** in the first version. `B`: with a budget for each part from the start.
-5. **Threads and stack:** one thread for each core, at most 64, changed by `CHIDOLI_THREADS`; 1 MiB of stack budget for each part, and R0401 beyond it. `B`: threads only with a number that the user gives. `C`: another budget; say which.
+5. **Threads and stack:** one thread for each core, at most 64, changed by `CHIDOLI_THREADS`; 1 MiB of stack budget for each part, and R0401 beyond it. `B`: one thread unless `CHIDOLI_THREADS` says more. `C`: another budget; say which.
 6. **A library makes no threads** in the first version. `B`: C can lend its threads from the start.
 7. **The first program and the six criteria** of point 13. `B`: other ones; say which.

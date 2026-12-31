@@ -5,7 +5,7 @@ The second part of [parallel.md](parallel.md), with the same numbers of points.
 ### 7. Checking
 
 - The interpreter runs the parts in order. In a second run of the program from the start, it runs them in reverse. A difference is a hole in the rule of point 1.
-- The compiled program runs with 1, 2, 3 and 8 threads, and with a mode for tests that mixes the order in which parts start. Output, every line of a stop and the exit code must be those of the interpreter, with `--virtual-clock` or a replay. The memory after a stop in a library is checked from C.
+- The compiled program runs with 1, 2, 3 and 8 threads, and with a mode for tests that mixes the order in which parts start. Output with the values that the parts wrote, every line of a stop and the exit code must be those of the interpreter, with `--virtual-clock` or a replay. The values after a stop in a library are checked from C.
 - ThreadSanitizer runs on all these programs, with Clang and GCC. The random programs of today get `parallel` statements.
 - Faults put in on purpose, such as parts that overlap by one element or a missing release, must be found.
 
@@ -28,7 +28,7 @@ Memory that the threads share can make the parts themselves slower. The program 
 
 - **Threads:** 1 to 64 run parts, the calling thread included. The default is the number of cores, not of hardware threads, at most 64, and 1 if it is not known. The environment variable `CHIDOLI_THREADS` sets another number from 1 to 64; any other value is ignored, since this setting may change nothing but speed. If the system refuses a thread or its memory, the program runs with fewer. That is settled before `main` runs.
 - **Stack:** each part has a budget of 1 MiB, counted from 0 as in 11.3, on every thread. The arguments of the part and the call count in it, and it is checked before they are made; beyond it the part stops with R0401. The statement needs 1 MiB of the budget of its caller, or stops with R0401 before any part, so the calling thread can run parts within its own budget. The C function for a part is checked as in 11.8.
-- **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime. With its guard region and stack for signals, less than 13 MiB is reserved. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
+- **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime, which also hold the functions for bytes (33.6). With its guard region and stack for signals, less than 13 MiB is reserved. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
 
 ### 13. When it is fast enough
 
@@ -44,9 +44,9 @@ A trial in C (100,000 birds, parts of 1,024, GCC 15.2, a laptop with 8 cores and
 
 All birds were bit for bit the same for every number of threads and every size of the parts; the sum was the same for every number of threads and differed between sizes. With 8 threads, sizes from 64 to 4,096 took 7.8 to 9.0 ms; two parts of 50,000 took 25 ms. The row of 16 is why the default is the number of cores.
 
-Proposed for acceptance, on the reference machine (D26), as far as it has the cores, each time the median of five runs as in D19, for both workloads unless one is named:
+Proposed for acceptance, for both workloads unless one is named. The first holds on every machine. The others are measured on the reference machine (D26), as far as it has the cores, as the median of five runs (D19), and all must be met:
 
-1. Results are equal for 1, 2, 4 and 8 threads.
+1. Results are equal for 1, 2, 3, 4 and 8 threads.
 2. With one thread, a program takes at most 1.05 times that with ordinary loops in place of `parallel`.
 3. With 4 threads and with all cores, it is within 1.05 times C with the same parts, checks and way of sharing work.
 4. The flock is at least 3.0 times as fast with 4 threads as with one, and 5.0 times with 8.
