@@ -141,11 +141,14 @@ Rejected: `p.update()` (E2002), `let n = a.len()` (E2002).
 `else` and the `{` or `if` that follows `else` on one line. Each of these is
 error **E2003**:
 
-- `else` where a statement would start, whatever comes before it: after
+- `else` where a statement would start, that is, on a later line than the
+  statement before it or at the start of a block, whatever comes before it: after
   the `NL` that ends an `if` statement (whatever blank or comment lines
   come between), after any other statement (`print(1)` then `else {}`,
   also when an `if` came earlier), or at the start of a block; reported at
-  the `else`. This replaces the E2001 that the grammar alone would give.
+  the `else`. This replaces the E2001 that the grammar alone would give. An
+  `else` on the line of the `}` of a block that is not the body of an `if`,
+  as in `for true {} else {}`, is E2006 (3.10, case 5).
 - the `{` or `if` after `else` on a later line than the `else`, reported at
   that `{` or `if`.
 
