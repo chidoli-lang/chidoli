@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -167,6 +168,9 @@ func TestLineCountsAndLimits(t *testing.T) {
 	}
 }
 
+// TestLaneKindsCoverage checks that each kind of lanes and each operation
+// stands in a worker function. The patterns name the lanes' variables, so that
+// scalar code such as the loops does not count.
 func TestLaneKindsCoverage(t *testing.T) {
 	src := string(LaneKinds(1000))
 	start := strings.Index(src, "fn lane_kind_work_0(")
@@ -174,61 +178,67 @@ func TestLaneKindsCoverage(t *testing.T) {
 		t.Fatal("LaneKinds(1000): missing worker function lane_kind_work_0")
 	}
 	workers := src[start:]
-
-	required := []struct {
-		desc  string
-		token string
-	}{
-		{"i32x4 type", "i32x4"},
-		{"i32x8 type", "i32x8"},
-		{"u32x4 type", "u32x4"},
-		{"u32x8 type", "u32x8"},
-		{"f64x4 type", "f64x4"},
-		{"f64x8 type", "f64x8"},
-		{"boolx4 mask", "boolx4"},
-		{"boolx8 mask", "boolx8"},
-		{"load4", "load4("},
-		{"load8", "load8("},
-		{"store4", "store4("},
-		{"store8", "store8("},
-		{"checked +", " + "},
-		{"checked -", " - "},
-		{"unary - on i32 lanes", "-v"},
-		{"unary - on f64 lanes", "-d"},
-		{"wrapping_add", "wrapping_add("},
-		{"wrapping_sub", "wrapping_sub("},
-		{"wrapping_mul", "wrapping_mul("},
-		{"wrapping_shl", "wrapping_shl("},
-		{"bitwise &", " & "},
-		{"bitwise |", " | "},
-		{"bitwise ^", " ^ "},
-		{"bitwise ~", "~"},
-		{"shift >>", " >> "},
-		{"f64 *", " * "},
-		{"f64 /", " / "},
-		{"f64 sqrt", "sqrt("},
-		{"comparison ==", " == "},
-		{"comparison !=", " != "},
-		{"comparison <", " < "},
-		{"comparison <=", " <= "},
-		{"comparison >", " > "},
-		{"comparison >=", " >= "},
-		{"select", "select("},
-		{"any_of", "any_of("},
-		{"all_of", "all_of("},
-		{"count_of", "count_of("},
-		{"compound +=", " += "},
-		{"compound -=", " -= "},
-		{"compound &=", " &= "},
-		{"compound |=", " |= "},
-		{"compound ^=", " ^= "},
-		{"compound >>=", " >>= "},
-		{"compound *=", " *= "},
-		{"compound /=", " /= "},
-	}
-	for _, tc := range required {
-		if !strings.Contains(workers, tc.token) {
-			t.Errorf("LaneKinds(1000) workers missing %s (%q)", tc.desc, tc.token)
+	for _, tc := range []struct{ desc, pattern string }{
+		{"i32x4 arithmetic", `var v\d+: i32x4 = `},
+		{"i32x8 arithmetic", `var v\d+: i32x8 = `},
+		{"u32x4 arithmetic", `var v\d+: u32x4 = `},
+		{"u32x8 arithmetic", `var v\d+: u32x8 = `},
+		{"f64x4 arithmetic", `var d\d+: f64x4 = `},
+		{"f64x8 arithmetic", `var r\d+: f64x8 = `},
+		{"boolx4 mask", `var m\d+: boolx4 = `},
+		{"boolx8 mask", `var m\d+: boolx8 = `},
+		{"load4", `load4\(`},
+		{"load8", `load8\(`},
+		{"store4", `store4\(`},
+		{"store8", `store8\(`},
+		{"checked + of integer lanes", `a\d+ \+ b\d+`},
+		{"checked - of integer lanes", `a\d+ - b\d+`},
+		{"unary - of i32 lanes", `, -v\d+`},
+		{"unary - of f64 lanes", `= -d\d+`},
+		{"wrapping_add", `wrapping_add\(v\d+, `},
+		{"wrapping_sub", `wrapping_sub\(`},
+		{"wrapping_mul", `wrapping_mul\([ab]\d+, `},
+		{"wrapping_shl", `wrapping_shl\([ab]\d+, `},
+		{"&", ` & [iu]m\d+`},
+		{"|", `w\d+ \| b\d+`},
+		{"^", ` \^ b\d+`},
+		{"~ of lanes", `~[vb]\d+`},
+		{"~ of a mask", `~\(`},
+		{">>", `[ab]\d+ >> `},
+		{"+ of f64 lanes", `x\d+ \+ y\d+`},
+		{"*", `x\d+ \* x\d+`},
+		{"/", `\) / two\d+`},
+		{"sqrt", `sqrt\([xy]\d+`},
+		{"& of masks", `\) & (\(|~\()`},
+		{"| of masks", `\) \| \(`},
+		{"== of integer lanes", `[abvw]\d+ == [a-z]+\d+`},
+		{"!= of integer lanes", `[abvw]\d+ != [a-z]+\d+`},
+		{"< of integer lanes", `[abvw]\d+ < [a-z]+\d+`},
+		{"<= of integer lanes", `[abvw]\d+ <= [a-z]+\d+`},
+		{"> of integer lanes", `[abvw]\d+ > [a-z]+\d+`},
+		{">= of integer lanes", `[abvw]\d+ >= [a-z]+\d+`},
+		{"< of f64 lanes", `r\d+ < [a-z]+\d+`},
+		{"<= of f64 lanes", `d\d+ <= [a-z]+\d+`},
+		{">= of f64 lanes", `x\d+ >= [a-z]+\d+`},
+		{"select", `select\(m\d+`},
+		{"any_of", `any_of\(m\d+`},
+		{"all_of", `all_of\(m\d+`},
+		{"count_of", `count_of\(m\d+`},
+		{"integer lanes +=", `v\d+ \+= `},
+		{"integer lanes -=", `v\d+ \-= `},
+		{"integer lanes &=", `v\d+ \&= `},
+		{"integer lanes |=", `v\d+ \|= `},
+		{"integer lanes ^=", `v\d+ \^= `},
+		{"integer lanes >>=", `v\d+ >>= `},
+		{"f64 lanes +=", `d\d+ \+= `},
+		{"f64 lanes -=", `d\d+ \-= `},
+		{"f64 lanes *=", `r\d+ \*= `},
+		{"f64 lanes /=", `r\d+ /= `},
+		{"a mask &=", `m\d+ \&= `},
+		{"a mask |=", `m\d+ \|= `},
+	} {
+		if !regexp.MustCompile(tc.pattern).MatchString(workers) {
+			t.Errorf("LaneKinds(1000) workers miss %s (%s)", tc.desc, tc.pattern)
 		}
 	}
 }
