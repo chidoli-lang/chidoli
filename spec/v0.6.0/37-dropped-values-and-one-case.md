@@ -245,9 +245,10 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 | Trigger | Code | Help |
 | --- | --- | --- |
 | A call as a statement, with a declared result type `Result[E]` | E4017 | It can fail. Write `f(x)?` to pass the error on, or `match f(x) {`. |
-| The same with `Result[T, E]` and a `T` that is no kept type | E4017 | It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`. |
+| The same with `Result[T, E]` and a `T` that is no kept type and, in a generic function, none that 37.1 leaves to each use | E4017 | It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`. |
 | The same with any other `Result`, or with an `Option` of a kept type, or `attempt` or `ok_or` | E4017 | Write `match f(x) {`, so that nothing is lost. |
 | The same with a resource alone | E4017 | Give it a name with `let`, and end it. |
+| The same with a type that 37.1 leaves to each use | E4017 | Give it a name with `let`. If it is no `Result` here, `drop f(x)` drops it. |
 | A call after `defer` whose value is not used | E4017 | Write a function without a result that makes the call, and put `defer` before a call of that one. |
 | Any other call as a statement whose value is not used | E4017 | Write `drop f(x)` if the value is not needed, or give it a name with `let`. |
 | `f(x)?` as a statement that leaves a value of a type that is not kept | E4017 | Write `drop f(x)?` if the value is not needed, or give it a name with `let`. |
