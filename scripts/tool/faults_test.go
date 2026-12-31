@@ -501,3 +501,30 @@ func stopFaults(t *testing.T, nth, done int) {
 		t.Errorf("left behind: %v, %v", left, err)
 	}
 }
+
+// Time in the system counts like the program's own, and that of this process
+// like that of its children.
+func TestComputingTime(t *testing.T) {
+	read := func(who int) (user, system time.Duration) {
+		var u syscall.Rusage
+		if err := syscall.Getrusage(who, &u); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(u.Utime.Nano()), time.Duration(u.Stime.Nano())
+	}
+	start := computingTime()
+	user, system := read(syscall.RUSAGE_SELF)
+	childUser, childSystem := read(syscall.RUSAGE_CHILDREN)
+	if err := exec.Command(os.Args[0], "-test.run", "^$").Run(); err != nil {
+		t.Fatal(err)
+	}
+	u, s := read(syscall.RUSAGE_SELF)
+	for ; u-user < 20*time.Millisecond || s-system < 20*time.Millisecond; u, s = read(syscall.RUSAGE_SELF) {
+		os.Lstat(".")
+	}
+	cu, cs := read(syscall.RUSAGE_CHILDREN)
+	least := u - user + s - system + cu - childUser + cs - childSystem
+	if got := computingTime() - start; got < least || got > least+time.Second {
+		t.Errorf("%v, want %v or a little more", got, least)
+	}
+}
