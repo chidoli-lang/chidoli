@@ -43,7 +43,7 @@ a payload and a `move` parameter are neither (E5003), so begin with `var own = m
 
 An expression of a resource type that is no place stands only as the initializer of a `let` or `var`, as an argument that takes `move` (26.2), after `return`, after `match`,
 before `is` or before `?`, possibly in parentheses. As an argument for a parameter `ref R` with the same `R`, it would never be ended: error **E6006**, at its first token. In other places its type does not fit, or
-it is a result that is not used (E4017). For `select`, a resource type counts as a view type does (10.2).
+it is a result that is not used (E4017; E4039 after `drop`, 37.2). For `select`, a resource type counts as a view type does (10.2).
 
 `Some`, `Ok` and `ok_or` take a resource `R` where 5.14 speaks of `T`, never an `Option` or a `Result` of one and never as the `E`, also when no type is written (E4020, at `Some` or `ok_or`), and `match` (7.10), `is` (37.5) and `?` (7.11) take apart a `Result` or an `Option` of one: its owner then
 is the payload name, or whatever takes the value of `e?`. `ok_or` drops an error that it does not need; it is a value.
