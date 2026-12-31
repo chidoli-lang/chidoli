@@ -12,13 +12,15 @@
 # run of its own (#1328), so its run has to be started again
 # (gh run rerun <id>), which tests the same commit under the same id. So its
 # issue stays open until that run has finished and what it found is settled.
+# After 30 days GitHub refuses that; then the way below serves.
 # A merge without any run has no id to start again. The same commit is tested by
-# a run started by hand on a tag of its own, which is deleted afterwards:
+# a run started by hand on a tag of its own, deleted once the run has ended:
 #   gh api repos/chidoli-lang/chidoli/git/refs -f ref=refs/tags/nightly-<commit> -f sha=<commit>
 #   gh workflow run nightly.yml --ref nightly-<commit> -f compare=false
 #   gh api -X DELETE repos/chidoli-lang/chidoli/git/refs/tags/nightly-<commit>
 # The App may start no run, so the issue asks the maintainer for it. The commit
-# is printed until such a run has passed; its issue stays open as above.
+# is printed until such a run has passed; its issue stays open as above. One that
+# failed is printed too, by its id.
 # A merge of the last 15 minutes is left for the next time.
 # A run that was started again waits since then, not since it was first made.
 # Any other cancelled run does not count.
@@ -42,18 +44,23 @@ over_time() {
   return 1
 }
 
-# The three lists, read at the same time.
+# The lists, read at the same time.
 since=$(jq -nr --argjson now "$now" '$now - 14 * 86400 | todate')
 until=$(jq -nr --argjson now "$now" '$now - 900 | todate')
+row='.workflow_runs[] | "\(.head_sha) \(.event) \(.status) \(.run_started_at | fromdateiso8601) \(.id) \(.conclusion)"'
+passed=' workflow_dispatch completed .* success$'
 lists=$(mktemp -d)
 trap 'rm -rf "$lists"' EXIT
-gh run list --repo "$repo" --branch main --limit 1000 --json databaseId,status,conclusion,workflowName,event \
-  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(if .conclusion == "cancelled" and .workflowName == "nightly" and .event == "push" then "lost" else .conclusion end)"' > "$lists/runs" &
+gh run list --repo "$repo" --branch main --limit 1000 --json databaseId,status,conclusion,workflowName,event,headSha \
+  --jq '.[] | select(.status == "completed") | "\(.databaseId) \(if .conclusion == "cancelled" and .workflowName == "nightly" and .event == "push" then "lost \(.headSha)" else .conclusion end)"' > "$lists/runs" &
 pids=($!)
 gh api --paginate "repos/$repo/commits?sha=main&since=$since&until=$until&per_page=100" --jq '.[].sha' > "$lists/merges" &
 pids+=($!)
 gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?event=push&branch=main&created=>=$since&per_page=100" \
-  --jq '.workflow_runs[] | "\(.head_sha) \(.status) \(.run_started_at | fromdateiso8601) \(.id) \(.conclusion)"' > "$lists/nightly" &
+  --jq "$row" > "$lists/nightly" &
+pids+=($!)
+gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?event=workflow_dispatch&created=>=$since&per_page=100" \
+  --jq '.workflow_runs[] | select(.head_branch | startswith("nightly-")) | select(.conclusion == "failure" or .conclusion == "timed_out") | .id' > "$lists/by-hand" &
 pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || exit 1; done
 
@@ -65,11 +72,21 @@ name() {
   echo "$1"
 }
 
-while read -r id conclusion; do
+# of <commit>: its nightly runs, those by hand too.
+of() { gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?head_sha=$1&per_page=100" --jq "$row"; }
+# lost <id> <commit>: names a cancelled run, unless one by hand passed and no
+# job of it went over its time limit.
+lost() {
+  of "$2" > "$lists/again" || exit 1
+  if ! grep -q "$passed" "$lists/again" || over_time "$1"; then name "$1"; fi
+}
+
+while read -r id conclusion commit; do
   [ -n "$id" ] || continue   # no run at all
   case "$conclusion" in
     success | skipped | neutral) ;;
     cancelled) if over_time "$id"; then name "$id"; fi ;;
+    lost) lost "$id" "$commit" ;;
     *) name "$id" ;;
   esac
 done < "$lists/runs"
@@ -78,16 +95,29 @@ done < "$lists/runs"
 # A list of runs has at most 1,000, so GitHub is asked again for each commit
 # that the list of nightly runs leaves out.
 while read -r commit; do
-  runs=$(awk -v c="$commit" '$1 == c { print "push", $2, $4, $5 }' "$lists/nightly")
-  [ -n "$runs" ] || runs=$(gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
-    --jq '.workflow_runs[] | select(.event == "push" or (.event == "workflow_dispatch" and .conclusion == "success")) | "\(.event) \(.status) \(.id) \(.conclusion)"') || exit 1
-  [ -n "$runs" ] || name "$commit"
-  while read -r event status id conclusion; do
-    [ "$event $status" != "push completed" ] || [ "$conclusion" = success ] || name "$id"
-  done <<< "$runs"
+  grep "^$commit push " "$lists/nightly" > "$lists/of" || {
+    of "$commit" > "$lists/of" || exit 1
+    grep " push " "$lists/of" >> "$lists/nightly" || :
+  }
+  if grep -q " push " "$lists/of"; then
+    while read -r _ event status _ id conclusion; do
+      [ "$event $status" = "push completed" ] || continue
+      case "$conclusion" in
+        success) ;;
+        cancelled) lost "$id" "$commit" ;;
+        *) name "$id" ;;
+      esac
+    done < "$lists/of"
+  elif ! grep -q "$passed" "$lists/of"; then
+    name "$commit"
+  fi
 done < "$lists/merges"
 
+# A run by hand on such a tag that failed counts, also if a later one passed:
+# it may have found what the other did not.
+while read -r id; do name "$id"; done < "$lists/by-hand"
+
 awk -v now="$now" '
-  $2 != "" && $2 != "completed" && $2 != "in_progress" { n++; if (oldest == "" || $3 < oldest) oldest = $3 }
+  $3 != "completed" && $3 != "in_progress" { n++; if (oldest == "" || $4 < oldest) oldest = $4 }
   END { if (n) printf "Nightly runs that wait after a merge: %d, the oldest for %d minutes.\n", n, (now - oldest) / 60 }
 ' "$lists/nightly" >&2

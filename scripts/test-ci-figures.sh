@@ -47,8 +47,8 @@ at() { printf '2026-01-%02dT%02d:%02d:%02dZ' $(($1 / 86400 + 1)) $(($1 / 3600 % 
 # run <id> <event> <status> <conclusion> <commit> <start> [<attempt>]
 # It was made when it started, or at $made.
 run() {
-  printf '{"id":%s,"event":"%s","status":"%s","conclusion":"%s","head_sha":"%s","head_branch":"b","run_attempt":%s,"created_at":"%s","run_started_at":"%s"}' \
-    "$1" "$2" "$3" "$4" "$5" "${7:-1}" "$(at "${made:-$6}")" "$(at "$6")"
+  printf '{"id":%s,"event":"%s","status":"%s","conclusion":"%s","head_sha":"%s","head_branch":"b","run_attempt":%s,"created_at":"%s","run_started_at":"%s","updated_at":"%s"}' \
+    "$1" "$2" "$3" "$4" "$5" "${7:-1}" "$(at "${made:-$6}")" "$(at "$6")" "$(at "${done:-$6}")"
 }
 # job <id> <name> <conclusion> <start> <end> [<conclusion of its test step>]
 # It was made when it started, or at $made.
@@ -99,11 +99,11 @@ list jobs jobs-22 "$(job 205 "checks (x, other random programs)" failure 700 800
 # third try and k two days later. The run by hand of merge a, which has its own,
 # does not count. Run 37, of merge n, was cancelled and waits again. Merge o got
 # no run; one by hand failed and another goes on.
-for m in c e h i; do list workflow_runs "of-$m"; done
+for m in c e h i n; do list workflow_runs "of-$m"; done
 list workflow_runs of-e "$(run 25 schedule completed success e 9000)"
 list workflow_runs of-c "$(run 23 push completed cancelled c 3799)" "$(run 40 workflow_dispatch completed failure c 5000)"
 list workflow_runs of-j "$(run 41 workflow_dispatch completed failure j 50500)" "$(run 42 workflow_dispatch completed cancelled j 50700)" \
-  "$(run 31 workflow_dispatch completed success j 51000)" "$(run 43 workflow_dispatch completed success j 52000)"
+  "$(done=51100 run 31 workflow_dispatch completed success j 51000)" "$(done=90000 run 3 workflow_dispatch completed success j 50100 2)" "$(run 43 workflow_dispatch completed success j 52000)"
 list workflow_runs of-k "$(run 33 workflow_dispatch completed success k 233000)"
 list workflow_runs of-o "$(run 44 workflow_dispatch completed failure o 76500)" "$(run 45 workflow_dispatch in_progress "" o 77000)"
 echo '{"head_sha":"n","conclusion":"cancelled"}' > "$tmp/first-37"
@@ -152,8 +152,18 @@ has "a run that waits" "| Merges whose run waits or goes on | 4 |"
 has "cancelled or missing runs" "| Merges without a run of their own | 4 |"
 has "a lost run counts, also if it was started again" "| Merges that lost their run at first (more than a third ends the trial) | 7 |"
 has "the cancelled one is named" "No complete run: c"
+has "a failed run by hand is named, also if a later one passed" "Did not pass, started by hand: run 41, j"
+if [ "$(grep -c "Did not pass, started by hand" "$tmp/out")" -eq 4 ]; then ok "no other run by hand is"; else bad "no other run by hand is"; fi
 has "the run at night does not count" "No complete run: e"
 has "the failed one is named" "Failed after a merge: run 22, b"
+
+# A lost run that waits again, but one by hand passed meanwhile; and a first run
+# that waits, for which nobody is asked.
+list workflow_runs of-n "$(run 46 workflow_dispatch completed success n 81000)"
+list jobs jobs-46 "$(job 460 scripts success 81000 81100)"
+"$src/ci-figures.sh" "$from" "$to" > "$tmp/out" 2> "$tmp/err" || bad "tested by hand while it waits again: $(cat "$tmp/err")"
+has "tested by hand while it waits again" "| Merges whose run waits or goes on | 3 |"
+has "it still lost its run at first" "| Merges that lost their run at first (more than a third ends the trial) | 7 |"
 
 # Nothing at all is no error.
 echo '[]' > "$tmp/commits"; list workflow_runs ci; list workflow_runs nightly; list workflow_runs nightly-later

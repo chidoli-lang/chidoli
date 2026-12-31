@@ -47,7 +47,7 @@ OUT=$(mktemp -d)
 export OUT
 trap 'rm -rf "$OUT"' EXIT
 
-FIELDS='{id, event, status, conclusion, head_sha, run_attempt, created_at, run_started_at}'
+FIELDS='{id, event, status, conclusion, head_sha, run_attempt, created_at, run_started_at, updated_at}'
 
 # fetch <workflow> <end> <filter of the jobs>: its runs from <from> to <end>,
 # one JSON object for each line, and the jobs of each finished one in
@@ -80,15 +80,16 @@ fetch nightly.yml "$(jq -nr --arg to "$to" '$to | fromdateiso8601 + 86400 | toda
 jq -c --slurpfile m "$OUT/merges" 'select(.event == "push" and (.head_sha | IN($m[].sha)))' "$OUT/nightly.yml" > "$OUT/after"
 
 # A merge whose run is missing or was lost may have one started by hand, also
-# later than the runs above. The first that passed stands for it, else one that
-# waits or goes on; one that ended otherwise is only counted.
+# later than the runs above and while the lost one runs again. The first that
+# passed stands for it, else one that waits or goes on; one that ended otherwise
+# is only counted and named.
 jq -r --slurpfile after "$OUT/after" '.sha | select(IN($after[]
-  | select(.status != "completed" or (.conclusion | IN("success", "failure", "timed_out"))) | .head_sha) | not)' "$OUT/merges" |
+  | select(if .status == "completed" then .conclusion | IN("success", "failure", "timed_out") else .run_attempt == 1 end) | .head_sha) | not)' "$OUT/merges" |
   while read -r commit; do
     gh api --paginate "repos/$REPO/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
       --jq ".workflow_runs[] | select(.event == \"workflow_dispatch\") | $FIELDS" || exit 1
   done > "$OUT/by-hand"
-jq -sc 'group_by(.head_sha)[] | (map(select(.conclusion == "success")) | min_by(.id)) // (map(select(.status != "completed")) | min_by(.id)) // empty' \
+jq -sc 'group_by(.head_sha)[] | (map(select(.conclusion == "success")) | min_by([.updated_at, .id])) // (map(select(.status != "completed")) | min_by(.id)) // empty' \
   "$OUT/by-hand" > "$OUT/instead"
 jobs_of "$OUT/instead" all
 cat "$OUT/instead" >> "$OUT/after"
@@ -184,5 +185,6 @@ jq -nr --arg from "$from" --arg to "$to" --argjson now "$now" \
     "| Merges without a run of their own | \($m | map(select((.own or .open) | not)) | length) |",
     "",
     ($m[] | select((.own or .open) | not) | "No complete run: \(.sha)"),
+    ($hand[] | select(.status == "completed" and .conclusion != "success") | "Did not pass, started by hand: run \(.id), \(.head_sha)"),
     ($done[] | select(.conclusion != "success") | "Failed after a merge: run \(.id), \(.head_sha)")
   '
