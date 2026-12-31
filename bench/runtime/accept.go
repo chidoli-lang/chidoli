@@ -22,12 +22,13 @@ const (
 	acceptPlaceRuns  = 3
 	acceptRuns       = 5
 	placeRatioRelTol = 1e-9
-	usageLine        = "usage: runtime [-runs N] [-only NAME[,NAME...]] | runtime -accept"
+	usageLine        = "usage: runtime [-runs N] [-only NAME[,NAME...]] | runtime -paths [-runs N] | runtime -accept"
 )
 
 type cliConfig struct {
 	runs      int
 	accept    bool
+	paths     bool
 	ratiosOut string
 	offset    int
 	only      string
@@ -92,6 +93,7 @@ func parseArgs(args []string) (cliConfig, error) {
 	var cfg cliConfig
 	fs.IntVar(&cfg.runs, "runs", defaultRuns, "number of repetitions per place")
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
+	fs.BoolVar(&cfg.paths, "paths", false, "measure each of the five paths of calls_rare")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
 	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version runs first at each place")
 	fs.StringVar(&cfg.only, "only", "", "run only the named workloads (comma-separated)")
@@ -115,6 +117,9 @@ func parseArgs(args []string) (cliConfig, error) {
 	if cfg.accept && runsSet {
 		return cliConfig{}, errors.New("-accept cannot be combined with -runs")
 	}
+	if cfg.accept && cfg.paths {
+		return cliConfig{}, errors.New("-accept cannot be combined with -paths")
+	}
 	if cfg.accept && cfg.ratiosOut != "" {
 		return cliConfig{}, errors.New("-accept cannot be combined with -ratios-out")
 	}
@@ -123,6 +128,15 @@ func parseArgs(args []string) (cliConfig, error) {
 	}
 	if cfg.accept && onlySet {
 		return cliConfig{}, errors.New("-accept cannot be combined with -only")
+	}
+	if cfg.paths && onlySet {
+		return cliConfig{}, errors.New("-paths cannot be combined with -only")
+	}
+	if cfg.paths && cfg.ratiosOut != "" {
+		return cliConfig{}, errors.New("-paths cannot be combined with -ratios-out")
+	}
+	if cfg.paths && cfg.offset != 0 {
+		return cliConfig{}, errors.New("-paths cannot be combined with -offset")
 	}
 	if onlySet && cfg.only == "" {
 		return cliConfig{}, errors.New("-only requires a workload name")

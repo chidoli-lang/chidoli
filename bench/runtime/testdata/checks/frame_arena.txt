@@ -1,0 +1,7 @@
+frame_arena.chi:20:26: bounds check
+frame_arena.chi:21:18: bounds check
+frame_arena.chi:22:20: bounds check
+frame_arena.chi:27:44: bounds check
+frame_arena.chi:27:48: bounds check
+frame_arena.chi:33:18: bounds check
+frame_arena.chi:33:47: overflow check

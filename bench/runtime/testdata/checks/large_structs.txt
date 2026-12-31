@@ -1,0 +1,16 @@
+large_structs.chi:77:20: bounds check
+large_structs.chi:83:24: overflow check
+large_structs.chi:83:37: overflow check
+large_structs.chi:84:25: overflow check
+large_structs.chi:84:25: zero check
+large_structs.chi:84:31: overflow check
+large_structs.chi:85:30: bounds check
+large_structs.chi:86:20: bounds check
+large_structs.chi:86:34: bounds check
+large_structs.chi:87:20: bounds check
+large_structs.chi:88:16: overflow check
+large_structs.chi:104:39: overflow check
+large_structs.chi:105:39: overflow check
+large_structs.chi:120:22: bounds check
+large_structs.chi:120:51: overflow check
+large_structs.chi:125:30: bounds check

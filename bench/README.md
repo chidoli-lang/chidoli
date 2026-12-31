@@ -16,9 +16,11 @@ Chidoli v0.5.0. Targets:
   suite, and prints a Markdown report (`-short` skips `smoke_test.go`).
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
   unchecked C) at four code shifts, checks shifts and checksums, and prints a
-  Markdown report; `-accept` runs five processes for D19 medians. Tests:
+  Markdown report; `-accept` runs five processes for D19 medians; `-paths`
+  records the five paths of `calls_rare`. Tests:
   `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
-  `align_test.go`, `attempts_test.go`, `calls_test.go`, `calls_rare_test.go`, `picture_test.go`.
+  `align_test.go`, `attempts_test.go`, `calls_test.go`, `calls_rare_test.go`,
+  `checks_test.go`, `paths_test.go`, `picture_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   linked C (`sprites_draw.c`), library hosts (`calls_host.c`, `calls_rare_host.c`), and `common.h`.
 
@@ -57,6 +59,9 @@ go run ./bench/runtime -runs 3
 
 # Selected workloads
 go run ./bench/runtime -only saves,bytes
+
+# Per-path times of calls_rare (record only)
+go run ./bench/runtime -paths
 
 # D19 acceptance check (5 processes, 3 repetitions per place; about 15 minutes)
 go run ./bench/runtime -accept
@@ -109,8 +114,13 @@ Exit codes (the built binary; `go run` itself exits `1`):
   (whatever the ratios), `2` measurement failure, checksum mismatch, a report
   that cannot be written, or invalid usage, such as an unknown or empty name
   after `-only` or `-runs` outside 1 to 1000.
+- `bench/runtime -paths` (cannot combine with `-accept` or `-only`; honours
+  `-runs`): builds `calls_rare` with `-DPATH_TIMES` at all four code places,
+  checks checksums against each other and the plain build, and prints each
+  path's per-step time and ratios (record only, never judged); `0` on success,
+  `2` on measurement failure, checksum mismatch, write error, or invalid usage.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
-  `-runs` or `-only`): compares unrounded 5-run medians against each figure and records
+  `-runs`, `-only` or `-paths`): compares unrounded 5-run medians against each figure and records
   each run's per-place medians (ns) and 5-run per-place ratios (record only);
   `0` all binding targets met (even if a goal is missed), `1` any binding
   target missed, `2` measurement failure, missing or mismatched checksum, a
