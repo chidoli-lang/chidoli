@@ -8,6 +8,7 @@ this tree:
 - `tests/v0.5.0/`: the conformance suite for v0.5.0 (frozen), which the
   compiler still implements.
 - `tests/v0.6.0/`: the conformance suite for v0.6.0 (current, frozen).
+  The programs of its section 37 are still to be added.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.

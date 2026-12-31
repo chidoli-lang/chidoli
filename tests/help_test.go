@@ -21,7 +21,7 @@ const (
 )
 
 // helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 or 31.4.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4 or 37.8.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true, "E2011": true, "E2012": true,
