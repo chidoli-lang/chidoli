@@ -97,7 +97,7 @@ var laneForms = [...]struct {
 	maskLaneForm:     {"int32_t", []string{"chd_ix", "chd_iy", "chd_im"}, ""},
 	unsignedLaneForm: {"uint32_t", []string{"chd_ux", "chd_uy"}, ""},
 	doubleLaneForm:   {"double", []string{"chd_dx", "chd_dy"}, "__builtin_sqrt"},
-	wideMaskLaneForm: {"int64_t", []string{"chd_lx"}, ""},
+	wideMaskLaneForm: {"int64_t", []string{"chd_lx", "chd_ly", "chd_lm"}, ""},
 }
 
 func laneFormFor(t check.Type) int {
@@ -124,11 +124,6 @@ func laneMaskCast() string { return "-(" + laneForms[maskLaneForm].cType + ")" }
 // another operator can run. A 21.9 loop function has no source of lanes
 // among plain elements (1), conversions (2), or outside reads (4).
 func (g *generator) laneGroups(at lexer.Position, operand, t check.Type, op, a, b, mask string, checked bool) string {
-	if mask != "" && laneFormFor(t) == doubleLaneForm {
-		return g.laneResult(at, t, func(i string) string {
-			return lane(mask, i) + " != 0 ? " + lane(a, i) + " : " + lane(b, i)
-		})
-	}
 	result := g.storage(at, t, "")
 	g.laneGroupsInto(at, operand, t, op, a, b, mask, checked, result)
 	return result
@@ -140,6 +135,8 @@ func (g *generator) laneGroupsInto(at lexer.Position, operand, t check.Type, op,
 	scratch := laneFormFor(operand)
 	integer := operand.Elem().Kind() == check.IntegerKind
 	switch {
+	case mask != "" && scratch == doubleLaneForm:
+		scratch = wideMaskLaneForm
 	case mask != "":
 		scratch = maskLaneForm // Select combines the bits of both operands.
 	case integer && !t.Mask() && op != ">>":
@@ -156,10 +153,10 @@ func (g *generator) laneGroupsInto(at lexer.Position, operand, t check.Type, op,
 		*used = max(*used, 2)
 		expr = x + " " + op + " " + y
 	}
-	maskNames := laneForms[maskLaneForm].names
-	m := maskNames[2]
+	var m string
 	if mask != "" {
-		g.laneScratchUsed[maskLaneForm] = 3
+		m = names[2]
+		*used = 3
 		expr = "(" + m + " & " + x + ") | (~" + m + " & " + y + ")"
 	} else if scratch != maskLaneForm && t.Mask() {
 		maskForm := maskLaneForm
@@ -187,7 +184,12 @@ func (g *generator) laneGroupsInto(at lexer.Position, operand, t check.Type, op,
 		if b != "" && !shift {
 			g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], %d);", y, b, offset, laneVectorBytes)
 		}
-		if mask != "" {
+		if mask != "" && scratch == wideMaskLaneForm {
+			// Sign-extend both 0/-1 mask lanes before selecting the double
+			// bit patterns. Keep the whole group in vector form through select.
+			g.emit(at, "__builtin_memcpy(&chd_mask2, &%s.e[%d], sizeof(chd_mask2));", mask, offset)
+			g.emit(at, "%s = __builtin_convertvector(chd_mask2, __typeof__(%s));", m, m)
+		} else if mask != "" {
 			g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], %d);", m, mask, offset, laneVectorBytes)
 		}
 		switch {

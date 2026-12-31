@@ -212,6 +212,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				g.emit(fn.Position(), "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
 			}
 		}
+		if pass.laneScratchUsed[wideMaskLaneForm] == 3 {
+			g.emit(fn.Position(), "int32_t chd_mask2 __attribute__((vector_size(8)));")
+		}
 		if pass.byteCursor {
 			g.emit(fn.Position(), "chd_bytes %s;", byteCursorName)
 		}
