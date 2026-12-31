@@ -8,7 +8,7 @@ name: human-gate
 # read (scripts/check-deferrals.sh, #1387).
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited, milestoned, demilestoned]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -33,13 +33,22 @@ jobs:
             /scripts/build-tool.sh
             /scripts/tool/
           sparse-checkout-cone-mode: false
+      # Read now: a rerun has the event of its first run.
+      - name: Look for deferrals
+        id: lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ITEM: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}
+        run: |
+          answer=$(gh api "$ITEM" --jq 'if any(.labels[]; .name == "acceptance") or ((.body // "") | contains("## Deferred improvements")) then "yes" else "no" end')
+          echo "deferrals=$answer" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
-        if: ${{ contains(github.event.pull_request.labels.*.name, 'acceptance') || contains(github.event.pull_request.body, '## Deferred improvements') }}
+        if: steps.lists.outputs.deferrals != 'no'
         with:
           go-version-file: go.mod
           cache: false
       - name: Check the deferrals that the pull request lists
-        if: ${{ contains(github.event.pull_request.labels.*.name, 'acceptance') || contains(github.event.pull_request.body, '## Deferred improvements') }}
+        if: steps.lists.outputs.deferrals != 'no'
         env:
           GH_TOKEN: ${{ github.token }}
           CHIDOLI_KEEP_TOKEN: 1

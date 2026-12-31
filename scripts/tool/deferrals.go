@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -42,6 +43,8 @@ var plainNumber = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 // The flags of the commands that can offer an item, as in commentFlags.
 var offerFlags = map[string][]string{
 	"pr ready": {"R repo=", " undo"},
+	"pr create": {"a assignee=", " attach=", "B base=", "b body=", "F body-file=", "d draft", " dry-run", "e editor", "f fill", " fill-first", " fill-verbose",
+		"H head=", "l label=", "m milestone=", " no-maintainer-edit", "p project=", " recover=", "R repo=", "r reviewer=", "T template=", "t title=", "w web"},
 	"pr edit": {"R repo=", " add-assignee=", " add-label=", " add-project=", " add-reviewer=", " attach=", "B base=", "b body=", "F body-file=",
 		"m milestone=", " remove-assignee=", " remove-label=", " remove-milestone", " remove-project=", " remove-reviewer=", "t title="},
 	"issue edit": {"R repo=", " add-assignee=", " add-blocked-by=", " add-blocking=", " add-label=", " add-project=", " add-sub-issue=", " attach=",
@@ -49,7 +52,15 @@ var offerFlags = map[string][]string{
 		" remove-milestone", " remove-parent", " remove-project=", " remove-sub-issue=", " remove-type", "t title=", " type="},
 }
 
-var offerMutation = regexp.MustCompile(`(?i)\b(?:markPullRequestReadyForReview|addLabelsToLabelable)\b`)
+// The flags that may stand beside the label in the command that adds it. The
+// others change what the check reads, so they need a command of their own.
+var besideOffer = map[string]bool{"repo": true, "add-label": true, "remove-label": true, "add-assignee": true, "remove-assignee": true,
+	"add-project": true, "remove-project": true, "add-reviewer": true, "remove-reviewer": true}
+
+var offerMutation = regexp.MustCompile(`(?i)\b(?:markPullRequestReadyForReview|addLabelsToLabelable|labelIds)\b`)
+
+// The endpoints of the GitHub API that set the labels of an item.
+var labelEndpoint = regexp.MustCompile(`(?i)(?:^|/)issues/[^/]+(?:/labels)?/*$`)
 
 // mayOffer runs for scripts/as-app.sh before a gh command: one that marks a
 // pull request ready, or puts offerLabel on an item, runs only if the
@@ -84,15 +95,6 @@ func offered(args []string) (string, []int, error) {
 	switch {
 	case args[0] == "api":
 		return "", nil, offeredByAPI(args)
-	case name == "pr create":
-		// A new pull request has no number to check yet.
-		for i, a := range args {
-			label := strings.TrimPrefix(strings.TrimPrefix(a, "--label="), "-l")
-			if (label != a || i > 0 && (args[i-1] == "--label" || args[i-1] == "-l")) && hasOfferLabel(label) {
-				return "", nil, fmt.Errorf("gh pr create cannot add %s; add it with gh pr edit <number>", offerLabel)
-			}
-		}
-		return "", nil, nil
 	case offerFlags[name] == nil:
 		return "", nil, nil
 	case name != "pr ready" && !strings.Contains(strings.ToLower(strings.Join(args, " ")), offerLabel):
@@ -109,12 +111,20 @@ func offered(args []string) (string, []int, error) {
 			repo = f.value
 		case "undo":
 			offers = false
-		case "add-label":
-			offers = offers || hasOfferLabel(f.value)
+		case "add-label", "label":
+			offers = offers || hasLabel(f.value, offerLabel)
 		}
 	}
 	if !offers {
 		return "", nil, nil
+	}
+	if name == "pr create" { // a new pull request has no number to check yet
+		return "", nil, fmt.Errorf("gh pr create cannot add %s; add it with gh pr edit <number>", offerLabel)
+	}
+	for _, f := range flags {
+		if name != "pr ready" && !besideOffer[f.name] || strings.HasSuffix(f.name, "-label") && hasLabel(f.value, "acceptance") {
+			return "", nil, fmt.Errorf("gh %s: add %s in a command of its own, after --%s %s", name, offerLabel, f.name, f.value)
+		}
 	}
 	if repo != "" && !gateRepoName.MatchString(repo) {
 		return "", nil, fmt.Errorf("gh %s: give the repository as owner/name, not %q", name, repo)
@@ -133,9 +143,9 @@ func offered(args []string) (string, []int, error) {
 	return repo, items, nil
 }
 
-func hasOfferLabel(list string) bool {
+func hasLabel(list, label string) bool {
 	for _, l := range strings.Split(list, ",") {
-		if strings.EqualFold(strings.Trim(l, " \t\""), offerLabel) {
+		if strings.EqualFold(strings.Trim(l, " \t\""), label) {
 			return true
 		}
 	}
@@ -148,20 +158,40 @@ func offeredByAPI(args []string) error {
 	if err != nil {
 		return fmt.Errorf("gh api: %w", err)
 	}
-	labels := false
+	labels, reads := false, false
 	for _, t := range targets {
-		labels = labels || strings.HasSuffix(strings.TrimSuffix(t, "/"), "/labels")
+		t, _, _ = strings.Cut(t, "?")
+		if plain, err := url.PathUnescape(t); err == nil {
+			t = plain
+		}
+		labels = labels || labelEndpoint.MatchString(t)
 	}
 	for _, f := range flags {
-		switch f.name {
-		case "input":
-			if labels {
-				return errors.New("gh api --input: the labels cannot be checked; give them as fields")
+		reads = reads || f.name == "method" && strings.EqualFold(f.value, "GET")
+	}
+	for _, f := range flags {
+		key, value, _ := strings.Cut(f.value, "=")
+		path, isFile := strings.CutPrefix(value, "@")
+		isFile = isFile && f.name == "field"
+		switch {
+		case reads:
+		case f.name == "input" && labels:
+			return errors.New("gh api --input: the labels cannot be checked; give the values as fields")
+		case f.name != "field" && f.name != "raw-field":
+		case strings.HasPrefix(key, "labels") && isFile:
+			return errors.New("gh api: a label from a file cannot be checked; give it as a field")
+		case strings.HasPrefix(key, "labels") && hasLabel(value, offerLabel):
+			return fmt.Errorf("gh api cannot add %s; use gh pr edit or gh issue edit", offerLabel)
+		case key == "query":
+			if isFile { // the copy that gh-args made
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				value = string(data)
 			}
-		case "field", "raw-field":
-			key, value, _ := strings.Cut(f.value, "=")
-			if strings.HasPrefix(key, "labels") && hasOfferLabel(value) || key == "query" && offerMutation.MatchString(value) {
-				return fmt.Errorf("gh api cannot add %s or mark a pull request ready; use gh pr edit, gh issue edit or gh pr ready", offerLabel)
+			if offerMutation.MatchString(value) {
+				return errors.New("gh api graphql: a query names labels by their ids, so none can be added here, nor a pull request marked ready; use gh pr edit, gh issue edit or gh pr ready")
 			}
 		}
 	}
@@ -216,6 +246,9 @@ func (g *gate) offeredRows(n int) {
 	if g.failures > before {
 		return
 	}
+	if g.strayRows(p); g.failures > before {
+		return
+	}
 	next := ""
 	if accepts {
 		if p.Milestone == nil || !gateVersion.MatchString(p.Milestone.Title) {
@@ -239,6 +272,40 @@ func (g *gate) offeredRows(n int) {
 	sort.Ints(ids)
 	for _, id := range ids {
 		g.offeredRow(p.Number, id, listed[id], next)
+	}
+}
+
+var tableRule = regexp.MustCompile(`^\s*\|[\s:|-]*-[\s:|-]*$`)
+
+// strayRows fails for a row or an item of the section that names no issue in
+// the way that the check of a version reads, which would pass over it: its
+// deferral would be lost. Only the head of a table and its rule may stand there.
+func (g *gate) strayRows(p gatePull) {
+	inside, rows, none := false, 0, false
+	lines := strings.Split(strings.ReplaceAll(p.Body, "\r\n", "\n"), "\n")
+	table := func(i int) bool {
+		return i >= 0 && i < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i]), "|")
+	}
+	for i, line := range lines {
+		if strings.HasPrefix(line, "## ") {
+			inside = strings.HasPrefix(line, "## Deferred improvements")
+			continue
+		}
+		if !inside {
+			continue
+		}
+		none = none || line == "None."
+		head := table(i) && !table(i-1) && i+1 < len(lines) && tableRule.MatchString(lines[i+1])
+		rule := tableRule.MatchString(line) && table(i-1) && !table(i-2)
+		switch {
+		case listedIssue.MatchString(line):
+			rows++
+		case (table(i) || itemStart.MatchString(line)) && !head && !rule:
+			g.fail("#%d: this row of the deferrals names no issue at its start: %s", p.Number, line)
+		}
+	}
+	if none && rows > 0 {
+		g.fail("#%d says None. and lists deferrals", p.Number)
 	}
 }
 
