@@ -6,7 +6,9 @@ typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 
 #define CHD_ARENA_BUDGET (INT64_C(1) << 30)
 
-static uint64_t chd_used;
+// An array of one element, not a scalar, only to keep C builds fast: Clang's
+// IPSCCPPass tracks scalars through long chains of calls and skips arrays.
+static uint64_t chd_used[1];
 static int64_t chd_open, chd_top;
 static _Noreturn void chd_stop(const char *, int, int, const char *);
 static _Noreturn void chd_arena_stop(const chd_arena *, uint64_t, int, int);

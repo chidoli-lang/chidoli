@@ -157,7 +157,7 @@ func (g *generator) emitAttempt(n *ast.Call) {
 	fmt.Fprintf(out, noinlinePrefix+"void %s(chd_arena *a, %s%s *out%s) {\n", helper.name, params, g.cType(result), extra)
 	fmt.Fprintf(out, `chd_snapshot s = {*a, a, %s, %s, CHD_COPY};
 int64_t start = a->used, opened = chd_open, top = chd_top;
-uint64_t used = chd_used;
+uint64_t used = %s;
 jmp_buf here;
 jmp_buf *outer = chd_handler;
 for (;;) {
@@ -166,17 +166,17 @@ s.cursor.used = chd_align_up(start, 8);
 a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
-`, snapshotArgs, stop, walk)
-	chargeCall(c, "chd_used", names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
+`, snapshotArgs, stop, stackCounterElement, walk)
+	chargeCall(c, stackCounterElement, names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
 		fmt.Fprint(out, "    ")
 		fmt.Fprintf(out, format, args...)
 		fmt.Fprintln(out)
 	})
 	payload := g.taggedPayload(result, 0).access()
 	fmt.Fprintf(out, `    out->%s = %s(%s);
-    chd_used = used;
+    %s = used;
     out->tag = 0;
-`, payload, names.symbol, g.bodyArguments(fn, arg))
+`, payload, names.symbol, g.bodyArguments(fn, arg), stackCounterElement)
 	t := result.Elem()
 	if t.Kind() == check.OptionKind || t.Kind() == check.ResultKind {
 		success := 0
@@ -190,7 +190,7 @@ if (_setjmp(here) == 0) {
 	fmt.Fprintf(out, `} else {
     chd_open = opened;
     chd_top = top;
-    chd_used = used;
+    %s = used;
     out->tag = 1;
     out->%s.%s = chd_caught;
 }
@@ -199,7 +199,7 @@ s.phase = CHD_DISCARD;
 chd_handler = outer;
 a->used = start;
 }
-`, g.taggedPayload(result, 1).access(), user("code"))
+`, stackCounterElement, g.taggedPayload(result, 1).access(), user("code"))
 	g.sourceLine = 0
 }
 
