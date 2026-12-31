@@ -37,6 +37,13 @@ func TestRuntimeSharesAlignment(t *testing.T) {
 	}
 }
 
+func TestRuntimeStackCounterUsed(t *testing.T) {
+	code := translateConstantData(t, "fn main() {}\n")
+	if !strings.Contains(code, "\nstatic __attribute__((used)) uint64_t chd_used;\n") {
+		t.Fatal("generated stack counter must be marked __attribute__((used))")
+	}
+}
+
 // 12.4, 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7, 27.2–27.5 and 33.6.
 func TestRuntimeParts(t *testing.T) {
 	const entry = "process.c"
