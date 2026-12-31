@@ -7,8 +7,14 @@ Chidoli.
 
 In the timed loops, the checked C follows the checks listed by
 `chidoli check --checks` under 30.2 and the Differences below. Outside those
-loops, a row that one sum reads several times is checked once. When a `.chi`
-source or section 30 changes, compare the two again:
+loops, a row that one sum reads several times is checked once.
+`TestWorkloadChecksPinned` runs `chidoli check --checks <name>.chi` on every
+workload and compares the output byte for byte against
+`bench/runtime/testdata/checks/<name>.txt`. After comparing the checked C with
+section 30 and updating its row below, rewrite a file by hand with
+`(cd bench/runtime/workloads && chidoli check --checks <name>.chi) > bench/runtime/testdata/checks/<name>.txt`.
+
+When a `.chi` source or section 30 changes, compare the two again:
 
 | Workload | Checks kept | Left out, by item of 30.2 |
 | --- | --- | --- |

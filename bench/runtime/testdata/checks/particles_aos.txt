@@ -1,0 +1,2 @@
+particles_aos.chi:32:18: bounds check
+particles_aos.chi:32:47: overflow check

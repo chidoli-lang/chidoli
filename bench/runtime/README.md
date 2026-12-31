@@ -43,7 +43,7 @@ stops with `R0201` (writing its stop line to standard error and closing its `mut
 world) followed by a refused call (`-7`) on the closed world (1 pair/step), and
 (5) closing and reopening the world in the same block (256 calls/step plus a
 verification peek). The per-step repetition counts (64, 256, 256, 1, 256)
-balance the five paths: none takes more than about a quarter of Chidoli's step time. In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
+balance the five paths (`-paths`: about 23%, 26%, 26%, 9% and 16% of Chidoli's step time). In `calls_rare_unchecked.c`, kind 3 keeps only the minimal
 null/alignment (`-3`) and slice-overlap (`-6`) guards needed to avoid undefined
 behavior and return the same refusal codes, and kind 4 keeps only the index check
 (`201` closing `head->open`) and open-flag check (`-7`) without writing to

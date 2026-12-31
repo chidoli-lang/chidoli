@@ -166,6 +166,10 @@ func buildLibraryWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpe
 // numPlaces alignment-shifted binaries per implementation; when false, it
 // builds one unshifted binary per implementation (stored at index 0).
 func buildLibraryBins(compilerBin, cc, tmpDir string, w workloadSpec, placed bool) ([3][numPlaces]string, error) {
+	return buildLibraryBinsWithHostFlags(compilerBin, cc, tmpDir, w, placed, nil)
+}
+
+func buildLibraryBinsWithHostFlags(compilerBin, cc, tmpDir string, w workloadSpec, placed bool, hostFlags []string) ([3][numPlaces]string, error) {
 	var bins [3][numPlaces]string
 
 	chiName := w.name + ".chi"
@@ -218,6 +222,7 @@ func buildLibraryBins(compilerBin, cc, tmpDir string, w workloadSpec, placed boo
 		if placed {
 			args = append(args, "-include", hostAF.padHeaders[p])
 		}
+		args = append(args, hostFlags...)
 		args = append(args, compileFlags...)
 		args = append(args, "-c", hostPath, "-o", hostObj)
 		cmd := exec.Command(cc, args...)

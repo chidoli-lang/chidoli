@@ -35,6 +35,13 @@ func main() {
 		}
 		os.Exit(code)
 	}
+	if cfg.paths {
+		if err := runPaths(cfg.runs); err != nil {
+			fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
 	if err := runAll(cfg.runs, cfg.ratiosOut, cfg.offset, cfg.only); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
 		os.Exit(2)

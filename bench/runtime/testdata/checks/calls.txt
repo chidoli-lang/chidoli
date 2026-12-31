@@ -1,0 +1,4 @@
+calls.chi:70:16: overflow check
+calls.chi:97:33: bounds check
+calls.chi:97:54: bounds check
+calls.chi:98:12: bounds check
