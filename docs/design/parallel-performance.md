@@ -50,9 +50,9 @@ Memory that the threads share can make the parts themselves slower. The program 
 
 ### 13. When it is fast enough
 
-A trial in C, `go run ./bench/parallel` (100,000 birds, parts of 1,024, GCC 15.2, a laptop with 8 cores and 16 hardware threads on x86-64, 200 frames, two runs, nothing else running), gave the following. It has the two statements of point 8, but none of the checks of Chidoli:
+A trial in C, `CC=gcc go run ./bench/parallel` (100,000 birds, parts of 1,024, GCC 15.2, a laptop with 8 cores and 16 hardware threads on x86-64, 200 frames, two runs, no other work), gave the following. It has the two statements of point 8, but none of the checks of Chidoli. A frame includes building the grid:
 
-| Threads | Median frame | Speed-up | 99% of frames within | Empty statement | The same after 2 ms idle |
+| Threads | Median frame | Speed-up | 99% of frames within | Empty statement, mean | After 2 ms idle, median |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 32.1–32.2 ms | 1.0 | 32.4–32.7 ms | 0 | 0.4 µs |
 | 2 | 16.2–16.6 ms | 1.9–2.0 | 16.6–16.8 ms | 0.1 µs | 16–19 µs |
@@ -60,19 +60,11 @@ A trial in C, `go run ./bench/parallel` (100,000 birds, parts of 1,024, GCC 15.2
 | 8 | 5.7–5.8 ms | 5.5–5.6 | 5.8–6.1 ms | 0.5 µs | 25 µs |
 | 16 | 4.1 ms | 7.9 | 5.2–6.7 ms | 0.8–0.9 µs | 29 µs |
 
-The same with two other programs that are busy all the time; the speed-up is over one thread beside them too:
+For every number of threads and every size of the parts, the birds were bit for bit the same at the end. The sum was the same for every number of threads; it may differ between sizes (point 11). With 8 threads, parts of 64, 1,024 and 4,096 took 5.6 to 6.4 ms; two parts of 50,000 took 17.6 to 17.8 ms.
 
-| Threads | Median frame | Speed-up | 99% of frames within | Empty statement | The same after 2 ms idle |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 4 | 11.5–11.9 ms | 2.9–3.1 | 11.8–12.1 ms | 0.3 µs | 24–27 µs |
-| 8 | 7.6 ms | 4.5–4.7 | 7.8–8.0 ms | 0.6 µs | 28–30 µs |
-| 16 | 5.6–5.9 ms | 5.7–6.4 | 6.6–7.3 ms | 304–310 µs | 731–737 µs |
+**Why the default is the number of cores.** Beside at least two other programs that were busy all the time (four runs), an empty statement took 300 to 490 µs with 16 threads, and at most 0.7 µs with up to 8. The likely reason is that a statement ends only when all threads have answered, and with one on every hardware thread some must share theirs with the other programs. Without other work, 16 threads were faster in this trial.
 
-All birds were bit for bit the same for every number of threads and every size of the parts; the sum was the same for every number of threads and differed between sizes. With 8 threads and nothing else running, parts of 64 to 4,096 took 5.6 to 6.4 ms; two parts of 50,000 took 18 ms.
-
-**Why the default is the number of cores.** With a thread on every hardware thread, any other busy program takes the place of one of them, and each statement waits for it: an empty one then takes some 300 µs in place of 1. With one for each core there is room for others. On a quiet machine 16 threads are faster.
-
-The first version of this table had 50.1 ms with one thread, 8.3 ms with 8, and 6.9 ms and 190–300 µs for an empty statement with 16. It came from the same calculation: birds and sum were the same bit for bit. The most likely reason is other work on the machine at that time. With four busy programs beside it, the first program now takes 54 ms, 8.0 ms, 6.6 ms and 191 µs; its compiler flags make no difference.
+**Cores are not all equal.** This laptop has 4 cores of up to 5.1 GHz and 4 of up to 3.5 GHz. One thread takes 31 ms on the first and 45 ms on the others. So a time with one thread, and each speed-up over it, depends on the core, and measurements must say which one it was. The first version of this table had 50.1 ms with one thread, 8.3 ms with 8, 6.9 ms with 16, and 190–300 µs for an empty statement with 16. The program was the same one; the slower cores and other work at that time would explain the difference.
 
 Proposed for acceptance, for the flock and the picture unless one is named. The first holds on every machine. The others are measured on the reference machine (D26), as far as it has the cores, as the median of five runs (D19), and all must be met:
 
@@ -91,4 +83,4 @@ Proposed for acceptance, for the flock and the picture unless one is named. The 
 
 The first measurements of these say which limits make sense; the maintainer decides on them before the version is accepted. The maximum depends on the operating system most of all, so the same program in C is measured in turn with it.
 
-**The programs in C are in the repository**, in `bench/`, beside the workloads: for each one the same parts, checks and way of sharing work. One command builds both sides, runs them in turn and compares the results bit for bit. It writes down the commit, the compilers and their flags, the system, the numbers of cores and threads, and every frame time. Input comes from a fixed seed. CI builds both and compares the results of a small size, without judging times. The program of the trial above is there already (#1358).
+**The programs in C are in the repository**, in `bench/`, beside the workloads: for each one the same parts, checks and way of sharing work. One command builds both sides, runs them in turn and compares the results bit for bit. It writes down the commit, the compilers and their flags, the system, the numbers of cores and threads, and every frame time. Input comes from a fixed seed. CI builds both and compares the results of a small size, without judging times. So far there is the C side of the flock, the trial above, without the checks (#1358).
