@@ -26,10 +26,12 @@
 # people and is left out. A nightly run counts for the merge of its commit,
 # with the jobs of all its attempts, but the time of its "checks" jobs only at
 # the first attempt; it is looked for until a day after <to>. If the run after
-# the push is missing or was lost, one started by hand on the same commit counts
-# in its place, but the merge stays among those that lost their run at first.
+# the push is missing or was lost, one started by hand on the same commit, at any
+# time since, counts in its place once it passed, but the merge stays among those
+# that lost their run at first.
 # A run waits from its creation until GitHub makes its jobs. Of the runs that
-# wait or go on, only those that wait now are in the figures on waiting.
+# wait or go on, only those that wait now are in the figures on waiting. One that
+# was started again waits since then; once it has ended, its wait is not counted.
 # Times are in seconds. Random programs are those that passed, by the logs,
 # which GitHub keeps for 90 days; a job whose log does not say is counted.
 # Exits with 1, and may have printed a part, if GitHub cannot be read.
@@ -45,6 +47,8 @@ OUT=$(mktemp -d)
 export OUT
 trap 'rm -rf "$OUT"' EXIT
 
+FIELDS='{id, event, status, conclusion, head_sha, run_attempt, created_at, run_started_at}'
+
 # fetch <workflow> <end> <filter of the jobs>: its runs from <from> to <end>,
 # one JSON object for each line, and the jobs of each finished one in
 # jobs-<id>. GitHub gives at most 1,000 runs for one question, so each day is
@@ -55,27 +59,39 @@ fetch() {
     '($to | fromdateiso8601) as $e | range($from | fromdateiso8601; $e; 86400) | "\(todate) \([. + 86400, $e] | min | todate)"' |
     while read -r a b; do
       gh api --paginate "repos/$REPO/actions/workflows/$1/runs?created=$a..$b&per_page=100" \
-        --jq '{total: .total_count, runs: [.workflow_runs[] | {id, event, status, conclusion, head_sha, run_attempt, created_at, run_started_at}]}' > "$OUT/day"
+        --jq '{total: .total_count, runs: [.workflow_runs[] | '"$FIELDS"']}' > "$OUT/day"
       all=$(jq -s 'map(.total) | max // 0' "$OUT/day")
       [ "$all" -le 1000 ] || { echo "More than 1,000 runs of $1 from $a to $b: GitHub leaves some out." >&2; exit 1; }
       jq -c '.runs[]' "$OUT/day"
     done > "$OUT/twice"
   jq -sc 'unique_by(.id)[]' "$OUT/twice" > "$OUT/$1"
+  jobs_of "$OUT/$1" "$3"
+}
+# jobs_of <file with runs> <filter of the jobs>
+jobs_of() {
   # shellcheck disable=SC2016 # the inner shell expands these
-  jq -r 'select(.status == "completed") | .id' "$OUT/$1" | FILTER="$3" xargs -P 8 -I '{}' bash -c \
+  jq -r 'select(.status == "completed") | .id' "$1" | FILTER="$2" xargs -P 8 -I '{}' bash -c \
     'gh api --paginate "repos/$REPO/actions/runs/{}/jobs?filter=$FILTER&per_page=100" --jq "{run: {}, job: .jobs[]}" > "$OUT/jobs-{}"' || exit 1
 }
 gh api --paginate "repos/$REPO/commits?sha=main&since=$from&until=$to&per_page=100" \
   --jq '.[] | {sha, date: .commit.committer.date}' > "$OUT/merges"
 fetch ci.yml "$to" latest
 fetch nightly.yml "$(jq -nr --arg to "$to" '$to | fromdateiso8601 + 86400 | todate')" all
-# Only the runs after a push whose commit is one of the merges, and for a merge
-# whose run is missing or was lost those started by hand.
-jq -nc --slurpfile m "$OUT/merges" --slurpfile runs "$OUT/nightly.yml" '
-  ($runs | map(select(.event == "push" and (.head_sha | IN($m[].sha))))) as $push
-  | ($push | map(select(.status != "completed" or (.conclusion | IN("success", "failure", "timed_out"))) | .head_sha)) as $kept
-  | $push[], ($runs[] | select(.event == "workflow_dispatch" and (.head_sha | IN($m[].sha)) and (.head_sha | IN($kept[]) | not)))
-' > "$OUT/after"
+jq -c --slurpfile m "$OUT/merges" 'select(.event == "push" and (.head_sha | IN($m[].sha)))' "$OUT/nightly.yml" > "$OUT/after"
+
+# A merge whose run is missing or was lost may have one started by hand, also
+# later than the runs above. The first that passed stands for it, else one that
+# waits or goes on; one that ended otherwise is only counted.
+jq -r --slurpfile after "$OUT/after" '.sha | select(IN($after[]
+  | select(.status != "completed" or (.conclusion | IN("success", "failure", "timed_out"))) | .head_sha) | not)' "$OUT/merges" |
+  while read -r commit; do
+    gh api --paginate "repos/$REPO/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
+      --jq ".workflow_runs[] | select(.event == \"workflow_dispatch\") | $FIELDS" || exit 1
+  done > "$OUT/by-hand"
+jq -sc 'group_by(.head_sha)[] | (map(select(.conclusion == "success")) | min_by(.id)) // (map(select(.status != "completed")) | min_by(.id)) // empty' \
+  "$OUT/by-hand" > "$OUT/instead"
+jobs_of "$OUT/instead" all
+cat "$OUT/instead" >> "$OUT/after"
 
 # How the first attempt ended of each run that was started again.
 jq -r 'select(.run_attempt > 1 and .event == "push") | .id' "$OUT/after" | while read -r id; do
@@ -100,7 +116,7 @@ done < "$OUT/random" > "$OUT/programs"
 cat "$OUT"/jobs-* > "$OUT/jobs" 2>/dev/null || : > "$OUT/jobs"
 jq -nr --arg from "$from" --arg to "$to" --argjson now "$now" \
   --slurpfile ci "$OUT/ci.yml" --slurpfile after "$OUT/after" --slurpfile jobs "$OUT/jobs" \
-  --slurpfile merges "$OUT/merges" --slurpfile programs "$OUT/programs" --slurpfile first "$OUT/first" '
+  --slurpfile merges "$OUT/merges" --slurpfile programs "$OUT/programs" --slurpfile first "$OUT/first" --slurpfile hand "$OUT/by-hand" '
   def secs: fromdateiso8601;
   def median: sort | if length == 0 then "-" elif length % 2 == 1 then .[(length - 1) / 2]
     else ((.[length / 2 - 1] + .[length / 2]) / 2 | floor) end;
@@ -122,14 +138,15 @@ jq -nr --arg from "$from" --arg to "$to" --argjson now "$now" \
   | ($after | map(select(ended))) as $done
   | ($done | map(.head_sha as $c | ($merges[] | select(.sha == $c) | .date | secs) as $s | (jobs | map(.completed_at | secs) | max) - $s)) as $wait
   | ($done | map(select(.run_attempt == 1 and .event == "push") | jobs | map(select(.name | startswith("checks ("))) | select(length > 0) | span)) as $checks
-  | ($after | map(select(.event == "push" and .run_attempt == 1) | (.created_at | secs) as $s
+  | ($after | map(select(.event == "push") | (.run_started_at | secs) as $s
       | if waits then {s: $s, e: $now, open: true}
-        elif ended then {s: $s, e: (jobs | map(.created_at | secs) | min)} else empty end)) as $queue
+        elif ended and .run_attempt == 1 then {s: $s, e: (jobs | map(.created_at | secs) | min)} else empty end)) as $queue
   | ($queue | map(select(.open | not) | .e - .s)) as $waited
   | ($merges | map(.sha as $c | . + {own: ($done | any(.head_sha == $c)),
       lost: ($after | map(select(.event == "push" and .head_sha == $c)) | .[0]
-        | . == null or (.status == "completed" and
-          (((if .run_attempt > 1 then ($first | map(select(.sha == $c)) | .[0].conclusion) else .conclusion end) | whole) | not))),
+        | if . == null then true
+          elif .run_attempt > 1 then $first | map(select(.sha == $c)) | .[0].conclusion | whole | not
+          else .status == "completed" and (.conclusion | whole | not) end),
       open: ($after | any(.head_sha == $c and .status != "completed"))})) as $m
   | (($to | secs) - ($from | secs)) as $length
   | "Period: \($from) to \($to), \($length / 360 | round / 10) hours.",
@@ -163,6 +180,7 @@ jq -nr --arg from "$from" --arg to "$to" --argjson now "$now" \
     "| Merges whose run waits or goes on | \($m | map(select(.own | not) | select(.open)) | length) |",
     "| Merges that lost their run at first (more than a third ends the trial) | \($m | map(select(.lost)) | length) |",
     "| Runs started by hand in place of a lost one | \($after | map(select(.event == "workflow_dispatch")) | length) |",
+    "| Runs started by hand for a lost one that did not pass | \($hand | map(select(.status == "completed" and .conclusion != "success")) | length) |",
     "| Merges without a run of their own | \($m | map(select((.own or .open) | not)) | length) |",
     "",
     ($m[] | select((.own or .open) | not) | "No complete run: \(.sha)"),

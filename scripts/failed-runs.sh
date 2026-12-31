@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints the id of each failed run among the 1,000 newest on main, and the
-# commit of each merge of the last 14 days for which GitHub made no nightly run
+# Prints the id of each failed run among the 1,000 newest on main and among the
+# nightly runs after the merges of the last 14 days, and the commit of each of these merges for which GitHub made no nightly run
 # at all, one for each line ("One pass" in docs/workflow.md, step 1: a commit
 # is dealt with like the id of a failed run). On standard error it says how
 # many nightly runs wait after a merge, and since when the oldest does.
@@ -20,6 +20,7 @@
 # The App may start no run, so the issue asks the maintainer for it. The commit
 # is printed until such a run has passed; its issue stays open as above.
 # A merge of the last 15 minutes is left for the next time.
+# A run that was started again waits since then, not since it was first made.
 # Any other cancelled run does not count.
 # Exits with 1, and may have printed only a part, if GitHub cannot be read.
 # scripts/test-failed-runs.sh tests this script.
@@ -52,26 +53,38 @@ pids=($!)
 gh api --paginate "repos/$repo/commits?sha=main&since=$since&until=$until&per_page=100" --jq '.[].sha' > "$lists/merges" &
 pids+=($!)
 gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?event=push&branch=main&created=>=$since&per_page=100" \
-  --jq '.workflow_runs[] | "\(.head_sha) \(.status) \(.created_at | fromdateiso8601)"' > "$lists/nightly" &
+  --jq '.workflow_runs[] | "\(.head_sha) \(.status) \(.run_started_at | fromdateiso8601) \(.id) \(.conclusion)"' > "$lists/nightly" &
 pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || exit 1; done
+
+# name <id or commit>: prints it, unless it was printed before.
+named=" "
+name() {
+  case "$named" in *" $1 "*) return 0 ;; esac
+  named+="$1 "
+  echo "$1"
+}
 
 while read -r id conclusion; do
   [ -n "$id" ] || continue   # no run at all
   case "$conclusion" in
     success | skipped | neutral) ;;
-    cancelled) if over_time "$id"; then echo "$id"; fi ;;
-    *) echo "$id" ;;
+    cancelled) if over_time "$id"; then name "$id"; fi ;;
+    *) name "$id" ;;
   esac
 done < "$lists/runs"
 
-# The merges without a nightly run, by their commits. A list of runs has at most
-# 1,000, so GitHub is asked again for each commit that this one leaves out.
+# Each merge by its commit: its nightly run may be too old for the list above.
+# A list of runs has at most 1,000, so GitHub is asked again for each commit
+# that the list of nightly runs leaves out.
 while read -r commit; do
-  ! grep -q "^$commit " "$lists/nightly" || continue
-  runs=$(gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
-    --jq '.workflow_runs[] | select(.event == "push" or (.event == "workflow_dispatch" and .conclusion == "success")) | .id') || exit 1
-  [ -n "$runs" ] || echo "$commit"
+  runs=$(awk -v c="$commit" '$1 == c { print "push", $2, $4, $5 }' "$lists/nightly")
+  [ -n "$runs" ] || runs=$(gh api --paginate "repos/$repo/actions/workflows/nightly.yml/runs?head_sha=$commit&per_page=100" \
+    --jq '.workflow_runs[] | select(.event == "push" or (.event == "workflow_dispatch" and .conclusion == "success")) | "\(.event) \(.status) \(.id) \(.conclusion)"') || exit 1
+  [ -n "$runs" ] || name "$commit"
+  while read -r event status id conclusion; do
+    [ "$event $status" != "push completed" ] || [ "$conclusion" = success ] || name "$id"
+  done <<< "$runs"
 done < "$lists/merges"
 
 awk -v now="$now" '

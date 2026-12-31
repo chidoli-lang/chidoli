@@ -23,7 +23,8 @@ case "$path" in
   "repos/o/r/actions/workflows/ci.yml/runs?created=$WANT&per_page=100") file=ci ;;
   "repos/o/r/actions/workflows/nightly.yml/runs?created=$WANT&per_page=100") file=nightly ;;
   "repos/o/r/actions/workflows/nightly.yml/runs?created=${WANT#*..}..2026-01-03T00:00:00Z&per_page=100") file=nightly-later ;;
-  repos/o/r/actions/runs/1*/jobs\?filter=latest\&per_page=100 | repos/o/r/actions/runs/[23]*/jobs\?filter=all\&per_page=100) file=${path#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
+  repos/o/r/actions/workflows/nightly.yml/runs\?head_sha=*\&per_page=100) file=${path#*head_sha=}; file=of-${file%%&*} ;;
+  repos/o/r/actions/runs/1*/jobs\?filter=latest\&per_page=100 | repos/o/r/actions/runs/[234]*/jobs\?filter=all\&per_page=100) file=${path#repos/o/r/actions/runs/}; file=jobs-${file%%/*} ;;
   repos/o/r/actions/runs/*/attempts/1) file=${path#repos/o/r/actions/runs/}; file=first-${file%%/*} ;;
   repos/o/r/actions/jobs/*/logs) file=${path#repos/o/r/actions/jobs/}; file=log-${file%%/*} ;;
   "repos/o/r/commits?sha=main&since=${WANT%..*}&until=${WANT#*..}&per_page=100") file=commits ;;
@@ -44,9 +45,10 @@ has() { if grep -qxF -- "$2" "$tmp/out"; then ok "$1"; else bad "$1: no line \"$
 # at <seconds>: that time after 00:00:00.
 at() { printf '2026-01-%02dT%02d:%02d:%02dZ' $(($1 / 86400 + 1)) $(($1 / 3600 % 24)) $(($1 / 60 % 60)) $(($1 % 60)); }
 # run <id> <event> <status> <conclusion> <commit> <start> [<attempt>]
+# It was made when it started, or at $made.
 run() {
   printf '{"id":%s,"event":"%s","status":"%s","conclusion":"%s","head_sha":"%s","head_branch":"b","run_attempt":%s,"created_at":"%s","run_started_at":"%s"}' \
-    "$1" "$2" "$3" "$4" "$5" "${7:-1}" "$(at "$6")" "$(at "$6")"
+    "$1" "$2" "$3" "$4" "$5" "${7:-1}" "$(at "${made:-$6}")" "$(at "$6")"
 }
 # job <id> <name> <conclusion> <start> <end> [<conclusion of its test step>]
 # It was made when it started, or at $made.
@@ -76,11 +78,11 @@ ci 18 100 210; ci 19 200 330
 # f (passed; it started after the period). a and b merged 10 s before their
 # runs came. Run 22 comes twice, as on the border of two days, and its second
 # attempt ran one job again; GitHub lists job 205 for both. Run 26 is of a commit before the period.
-echo "[$(for m in a:90 b:190 c:3789 d:3790 e:9000 f:86390 g:19990 h:29990 i:39990 j:50000 k:60000 l:70000 m:86399; do printf '{"sha":"%s","commit":{"committer":{"date":"%s"}}},' "${m%:*}" "$(at "${m#*:}")"; done | sed 's/,$//')]" > "$tmp/commits"
+echo "[$(for m in a:90 b:190 c:3789 d:3790 e:9000 f:86390 g:19990 h:29990 i:39990 j:50000 k:60000 l:70000 m:86399 n:1000 o:76000; do printf '{"sha":"%s","commit":{"committer":{"date":"%s"}}},' "${m%:*}" "$(at "${m#*:}")"; done | sed 's/,$//')]" > "$tmp/commits"
 list workflow_runs nightly "$(run 21 push completed success a 100)" "$(run 22 push completed failure b 200 2)" \
-  "$(run 26 push completed success before 5)" "$(run 28 push completed success g 20000 2)" "$(run 29 push completed cancelled h 30000 2)" "$(run 30 push completed cancelled i 40000 2)" "$(run 31 workflow_dispatch completed success j 51000)" \
-  "$(run 32 push completed cancelled k 60010)" "$(run 33 workflow_dispatch completed success k 61000)" "$(run 34 workflow_dispatch completed success a 62000)" \
-  "$(run 35 push in_progress "" l 70000)" "$(run 23 push completed cancelled c 3799)" "$(run 24 push pending "" d 3800)" "$(run 25 schedule completed success e 9000)"
+  "$(run 26 push completed success before 5)" "$(run 28 push completed success g 20000 2)" "$(run 29 push completed cancelled h 30000 2)" "$(run 30 push completed cancelled i 40000 2)" \
+  "$(run 32 push completed cancelled k 60010)" "$(run 34 workflow_dispatch completed success a 62000)" \
+  "$(run 35 push in_progress "" l 70000)" "$(made=1010 run 37 push pending "" n 80000 2)" "$(run 23 push completed cancelled c 3799)" "$(run 24 push pending "" d 3800)" "$(run 25 schedule completed success e 9000)"
 list workflow_runs nightly-later "$(run 22 push completed failure b 200 2)" "$(run 27 push completed success f 86410)" "$(run 36 push completed success m 86425)"
 list jobs jobs-26 "$(job 260 "checks (x, plain random programs)" success 5 90000)"
 # Run 36, of merge m, comes just when run 27 no longer waits.
@@ -93,11 +95,21 @@ list jobs jobs-22 "$(job 205 "checks (x, other random programs)" failure 700 800
   "$(job 205 "checks (x, other random programs)" failure 700 800)"
 # Run 22 failed at first; run 28, of merge g, was cancelled and then passed;
 # runs 29 and 30, of merges h and i, failed and were then cancelled. Merge j got
-# no run after the push and k a cancelled one; both were tested by hand. The run
-# by hand of merge a, which has its own, does not count.
+# no run after the push and k a cancelled one; both were tested by hand, j at the
+# third try and k two days later. The run by hand of merge a, which has its own,
+# does not count. Run 37, of merge n, was cancelled and waits again. Merge o got
+# no run; one by hand failed and another goes on.
+for m in c e h i; do list workflow_runs "of-$m"; done
+list workflow_runs of-e "$(run 25 schedule completed success e 9000)"
+list workflow_runs of-c "$(run 23 push completed cancelled c 3799)" "$(run 40 workflow_dispatch completed failure c 5000)"
+list workflow_runs of-j "$(run 41 workflow_dispatch completed failure j 50500)" "$(run 42 workflow_dispatch completed cancelled j 50700)" \
+  "$(run 31 workflow_dispatch completed success j 51000)" "$(run 43 workflow_dispatch completed success j 52000)"
+list workflow_runs of-k "$(run 33 workflow_dispatch completed success k 233000)"
+list workflow_runs of-o "$(run 44 workflow_dispatch completed failure o 76500)" "$(run 45 workflow_dispatch in_progress "" o 77000)"
+echo '{"head_sha":"n","conclusion":"cancelled"}' > "$tmp/first-37"
 echo '{"jobs":[]}' > "$tmp/jobs-32"
 list jobs jobs-31 "$(job 310 "checks (x, other tests)" success 51000 51100)"
-list jobs jobs-33 "$(job 330 "checks (x, plain random programs)" success 61000 61200)"
+list jobs jobs-33 "$(job 330 "checks (x, plain random programs)" success 233000 233200)"
 list jobs jobs-34 "$(job 340 "checks (x, plain random programs)" success 62000 62900)"
 echo "2026-01-01T00:01:00Z 50 of 50 programs passed (idx)" > "$tmp/log-330"
 echo '{"head_sha":"b","conclusion":"failure"}' > "$tmp/first-22"
@@ -117,27 +129,28 @@ if "$src/ci-figures.sh" "$from" "$to" > "$tmp/out" 2> "$tmp/err"; then ok "runs"
 has "pull requests" "| Pull requests | 3 | 300 | 301 | 1 | 317 | 318 | 4 | 342 |"
 has "pushes, a median of two" "| Pushes | 2 | 110 | 120 | 0 | 127 | 137 | 4 | 152 |"
 has "a second attempt is counted apart" "Runs at a second or later attempt, left out: 1."
-has "merges" "| Merges | 13 |"
-has "merges for each day" "| Merges for each day | 13 |"
-has "an hour is under 3600 s" "| Most merges within one hour | 2 |"
+has "merges" "| Merges | 15 |"
+has "merges for each day" "| Merges for each day | 15 |"
+has "an hour is under 3600 s" "| Most merges within one hour | 3 |"
 has "complete runs" "| Complete nightly runs | 7 |"
 has "failed runs" "| Of these failed | 1 |"
 has "jobs of all attempts, without skipped ones" "| Jobs of a run, median | 1 |"
 # shellcheck disable=SC2016 # the backquotes are text
 has "checks jobs, median" '| First to last of the `checks` jobs at the first attempt, median | 15 |'
 has "from the merge to the end, with the scripts job" "| Merge to the end of its run, median | 410 |"
-has "the longest" "| The same, longest | 1200 |"
+has "the longest, two days later" "| The same, longest | 173200 |"
 has "random programs after a push" "| Random programs that passed | 549 |"
 has "jobs without a count, two without a log" "| Jobs with random programs without a count | 3 |"
 has "waiting for the start, median" "| Creation of a run to its start, median | 10 |"
 has "waiting for the start, longest" "| The same, longest | 15 |"
-has "two waited at one time" "| Most runs that waited 10 s or longer at one time | 2 |"
-has "runs that wait now" "| Runs that wait now | 1 |"
+has "three waited at one time" "| Most runs that waited 10 s or longer at one time | 3 |"
+has "runs that wait now, also started again" "| Runs that wait now | 2 |"
 has "since when the oldest waits" "| Of these the oldest waits for | 83200 |"
-has "runs by hand count only in place of a lost one" "| Runs started by hand in place of a lost one | 2 |"
-has "a run that waits" "| Merges whose run waits or goes on | 2 |"
+has "runs by hand count only in place of a lost one" "| Runs started by hand in place of a lost one | 3 |"
+has "runs by hand that did not pass" "| Runs started by hand for a lost one that did not pass | 4 |"
+has "a run that waits" "| Merges whose run waits or goes on | 4 |"
 has "cancelled or missing runs" "| Merges without a run of their own | 4 |"
-has "a lost run counts, also if it was started again" "| Merges that lost their run at first (more than a third ends the trial) | 5 |"
+has "a lost run counts, also if it was started again" "| Merges that lost their run at first (more than a third ends the trial) | 7 |"
 has "the cancelled one is named" "No complete run: c"
 has "the run at night does not count" "No complete run: e"
 has "the failed one is named" "Failed after a merge: run 22, b"
@@ -164,6 +177,7 @@ rm "$tmp/log-205"
 expect "a log that cannot be read is an error" 1 "$from" "$to"
 echo x > "$tmp/log-205"
 expect "without that error it passes" 0 "$from" "$to"
+list workflow_runs of-b
 total=1000 list workflow_runs nightly
 expect "1,000 runs in a day are all given" 0 "$from" "$to"
 total=1001 list workflow_runs nightly
@@ -172,6 +186,11 @@ list workflow_runs nightly
 list workflow_runs ci "$(run 19 push completed success a 100)"
 rm "$tmp/jobs-19"
 expect "jobs that cannot be read are an error" 1 "$from" "$to"
+list workflow_runs ci
+expect "a merge without a run is no error" 0 "$from" "$to"
+rm "$tmp/of-b"
+expect "a commit that cannot be asked for is one" 1 "$from" "$to"
+list workflow_runs of-b
 rm "$tmp/ci"
 expect "runs that cannot be read are an error" 1 "$from" "$to"
 expect "usage: a time in another form" 2 2026-01-01 "$to"

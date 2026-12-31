@@ -87,7 +87,8 @@ echo "[$(of 7 cancelled nightly push),$(of 6 cancelled nightly schedule),$(of 5 
 expect "a cancelled nightly run after a push counts" 0 "7;"
 
 # Merges without a nightly run. of-<commit> is what GitHub knows of a commit.
-night() { printf '{"id":1,"head_sha":"%s","event":"%s","status":"%s","conclusion":"%s","created_at":"%s"}' "$1" "$2" "$3" "$4" "${5:-2026-01-14T00:00:00Z}"; }
+# night <commit> <event> <status> <conclusion> [<start of the last attempt>] [<id>]
+night() { printf '{"id":%s,"head_sha":"%s","event":"%s","status":"%s","conclusion":"%s","created_at":"2026-01-10T00:00:00Z","run_started_at":"%s"}' "${6:-1}" "$1" "$2" "$3" "$4" "${5:-2026-01-14T00:00:00Z}"; }
 known() { local name="$1" IFS=,; shift; echo "{\"workflow_runs\":[$*]}" > "$tmp/$name"; }
 echo '[]' > "$tmp/runs"
 echo '[{"sha":"aa"},{"sha":"bb"}]' > "$tmp/merges"
@@ -110,6 +111,20 @@ expect "a run that waits is one" 0 ""
 echo "[$(run 9 completed failure)]" > "$tmp/runs"
 known nightly; known of-aa; known of-bb
 expect "both kinds together" 0 "9;aa;bb;"
+# Runs that are too old for the list of all runs.
+echo '[]' > "$tmp/runs"
+known nightly "$(night aa push completed cancelled "" 31)" "$(night bb push completed success "" 32)"
+expect "a cancelled nightly run counts, also if only its own list has it" 0 "31;"
+known nightly "$(night aa push completed failure "" 31)" "$(night bb push pending "" "" 32)"
+expect "a failed one too" 0 "31;"
+echo "[$(run 31 completed failure)]" > "$tmp/runs"
+expect "a run in both lists is named once" 0 "31;"
+echo '[]' > "$tmp/runs"
+known nightly "$(night aa push completed success)"
+known of-bb "$(night bb push completed cancelled "" 33)" "$(night bb workflow_dispatch completed success "" 34)"
+expect "a cancelled one that only the question for its commit finds" 0 "33;"
+known of-bb "$(night bb push completed success "" 33)"
+expect "one that passed and only that question finds" 0 ""
 rm "$tmp/merges"
 expect "merges that cannot be read are an error" 1 ""
 echo '[]' > "$tmp/merges"; mv "$tmp/nightly" "$tmp/away"
