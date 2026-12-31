@@ -1,0 +1,54 @@
+# Parallel execution: checking, time and memory
+
+The second part of [parallel.md](parallel.md), with the same numbers of points.
+
+### 7. Checking
+
+- The interpreter runs the parts in order. In a second run of the program from the start, it runs them in reverse. A difference is a hole in the rule of point 1.
+- The compiled program runs with 1, 2, 3 and 8 threads, and with a mode for tests that mixes the order in which parts start. Output, every line of a stop and the exit code must be those of the interpreter, with `--virtual-clock` or a replay. The memory after a stop in a library is checked from C.
+- ThreadSanitizer runs on all these programs, with Clang and GCC. The random programs of today get `parallel` statements.
+- Faults put in on purpose, such as parts that overlap by one element or a missing release, must be found.
+
+### 8. The first program
+
+A flock of 100,000 birds on a grid, with two statements in each frame. In the first, each part reads all birds and the grid and writes its own forces. In the second, each part reads its own forces and moves its own birds. The grid is built between frames in the ordinary way. Neighbors are used while they are found, so no list is shared. A second workload divides the rows of a picture. Neither needs anything that a part may not do.
+
+### 9. Predictable time
+
+Threads take the next part from one counter, in order; the calling thread works too. If `W` threads run all the time, a statement takes about, and in an ideal machine at most
+
+    (time of all parts + number of parts × cost of taking one) / W
+    + time of the longest part + cost of waking and joining
+
+Memory that the threads share can make the parts themselves slower. The program controls the longest part and the number of parts by `size`. The two costs are measured on their own. Threads are made before `main` runs; no statement makes one or allocates.
+
+**Not promised:** the operating system can take a processor away, and then the statement waits. Fewer threads than cores leave room for that.
+
+### 10. Limits
+
+- **Threads:** 1 to 64 run parts, the calling thread included. The default is the number of cores, not of hardware threads, at most 64, and 1 if it is not known. The environment variable `CHIDOLI_THREADS` sets another number from 1 to 64; any other value is ignored, since this setting may change nothing but speed. If the system refuses a thread or its memory, the program runs with fewer. That is settled before `main` runs.
+- **Stack:** each part has a budget of 1 MiB, counted from 0 as in 11.3, on every thread. The arguments of the part and the call count in it, and it is checked before they are made; beyond it the part stops with R0401. The statement needs 1 MiB of the budget of its caller, or stops with R0401 before any part, so the calling thread can run parts within its own budget. The C function for a part is checked as in 11.8.
+- **Memory:** each thread besides the calling one has a stack of 12 MiB: four times the budget (11.8) and the 8 MiB that 14.7 keeps for the runtime. With its guard region and stack for signals, less than 13 MiB is reserved. That is at most 91 MiB more for 8 threads and 819 MiB for 64. It is address space; the system gives memory only for what is touched. The list of threads has a fixed size. A program without `parallel` has none of this.
+
+### 13. When it is fast enough
+
+A trial in C (100,000 birds, parts of 1,024, GCC 15.2, a laptop with 8 cores and 16 hardware threads on x86-64, 150 frames, two runs) gave the following. It computes the forces and moves the birds in one pass, from one flock into another, so it is not yet the program of point 8:
+
+| Threads | Median frame | Speed-up | 99% of frames within | Empty statement | The same after 2 ms idle |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 50.1 ms | 1.0 | 51.2 ms | 0 | 0.2 µs |
+| 2 | 26.2 ms | 1.9 | 27.0 ms | 0.3 µs | 20 µs |
+| 4 | 14.5 ms | 3.5 | 14.8 ms | 0.7 µs | 21 µs |
+| 8 | 8.3 ms | 6.0 | 9.7 ms | 1.7 µs | 24 µs |
+| 16 | 6.9 ms | 7.2 | 8.1 ms | 190–300 µs | 170–720 µs |
+
+All birds were bit for bit the same for every number of threads and every size of the parts; the sum was the same for every number of threads and differed between sizes. With 8 threads, sizes from 64 to 4,096 took 7.8 to 9.0 ms; two parts of 50,000 took 25 ms. The row of 16 is why the default is the number of cores.
+
+Proposed for acceptance, on the reference machine (D26), as far as it has the cores, each time the median of five runs as in D19, for both workloads unless one is named:
+
+1. Results are equal for 1, 2, 4 and 8 threads.
+2. With one thread, a program takes at most 1.05 times that with ordinary loops in place of `parallel`.
+3. With 4 threads and with all cores, it is within 1.05 times C with the same parts, checks and way of sharing work.
+4. The flock is at least 3.0 times as fast with 4 threads as with one, and 5.0 times with 8.
+5. A statement with one part for each thread, whose function only returns, takes at most 5 µs, and 50 µs after 2 ms without work, up to the number of cores.
+6. With 4 threads, the 990th of 1,000 frame times in order is at most 1.25 times the 500th.
