@@ -860,7 +860,8 @@ func TestNewerVersion(t *testing.T) {
 }
 
 // TestSampleTargetMatchesSpec checks that the 300 ms sample target
-// (D26, 3) is on the sample of sampleVersion, as the specification has it.
+// (D26, 3) is on the newest sample in the specification of sampleVersion. Each
+// sample appendix names the version that added it, as "The vX.Y.Z sample".
 func TestSampleTargetMatchesSpec(t *testing.T) {
 	version := sampleVersion
 
@@ -900,18 +901,19 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 			t.Fatal(err)
 		}
 		docs = append(docs, appDoc{path: path, data: data})
-		for _, sm := range reSampleMarker.FindAllSubmatch(data, -1) {
+		markers := reSampleMarker.FindAllSubmatch(data, -1)
+		if len(markers) == 0 && strings.HasSuffix(path, "-sample.md") {
+			t.Fatalf("%s does not name the version of its sample", path)
+		}
+		for _, sm := range markers {
 			v := string(sm[1])
-			if slices.Compare(versionNumbers(v), versionNumbers(version)) > 0 {
-				continue
-			}
 			if bestVersion == "" || slices.Compare(versionNumbers(v), versionNumbers(bestVersion)) > 0 {
 				bestVersion = v
 			}
 		}
 	}
 	if bestVersion == "" {
-		t.Fatalf("no sample appendix up to %s found in %s", version, specDir)
+		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
 	}
 	marker := []byte("The " + bestVersion + " sample")
 	var matches []string
@@ -935,9 +937,6 @@ func TestSampleTargetMatchesSpec(t *testing.T) {
 				matches = append(matches, linked)
 			}
 		}
-	}
-	if len(matches) == 0 {
-		t.Fatalf("no sample appendix for %s found in %s", version, specDir)
 	}
 	if sample.library != wantLibrary {
 		t.Fatalf("target3Sample workload %q library=%v, want %v for spec/%s", sample.name, sample.library, wantLibrary, version)
