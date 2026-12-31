@@ -21,6 +21,15 @@ on:
 permissions:
   contents: read
 
+# After a merge one run at a time, so that CI waits less for machines: an
+# experiment (#1328). Up to 100 others wait, so every merge keeps its own
+# complete run; without "queue: max" GitHub would keep only the newest that
+# waits. Should one be cancelled all the same, scripts/failed-runs.sh names it.
+# Every other run has a group of its own and waits for none.
+concurrency:
+  group: nightly-${{ github.event_name == 'push' && 'push' || github.run_id }}
+  queue: max
+
 jobs:
   # The conformance suite with both C compilers and under the sanitizers
   # (rules 14.11 and 14.10; AddressSanitizer: 14.7), and random programs that the compiler and the
