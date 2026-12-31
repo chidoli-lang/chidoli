@@ -14,12 +14,12 @@ const (
 	// Expected output when screen_open returns NULL (Appendices H and I).
 	gameNoScreen = "4\nno screen\n"
 
-	// Exact line in v0.5.0 screen.c (Appendix I) that triggers going back.
-	v050BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
+	// Exact line in v0.6.0 screen.c (Appendix I) that triggers going back.
+	v060BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
 
 	// Program checking Appendix J refused bytes, target handles and round-trip
 	// writing without needing draw.chi or screen.c.
-	v050RefusedBytesMain = `import game
+	v060RefusedBytesMain = `import game
 import saved
 
 // Byte offsets in saved.write output (5.5 sizes, 33.1 no padding; Vec2 holds two f32 = 8 bytes):
@@ -224,14 +224,14 @@ fn main() {
 }
 `
 
-	// Expected stdout of v050RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
+	// Expected stdout of v060RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
 	// 220 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
 	// the target None of shot 1 and the gone enemy of shot 2 are read as None, and the
 	// re-written bytes match. Then the version, the frame and the target of shot 0, each
 	// with accepted values beside the refused ones, and a byte too few and too many.
 	// Then the counts at both sides of their limits: 0 and 0 (76 bytes), -1 of each,
 	// 64 enemies (76 + 64 * 28 = 1868) and 65, 128 shots (76 + 28 + 128 * 32 = 4200) and 129.
-	v050RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
+	v060RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
 		"220\nnone\n220\nnone\n" +
 		"220\n220\n220\nnone\nnone\n" +
 		"none\nnone\n" +
@@ -255,11 +255,10 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specification from Appendices H, I and J of v0.5.0, the version
-// that the compiler implements.
+// Game sample specification from Appendices H, I and J of v0.6.0.
 var gameSamples = []gameSampleSpec{
 	{
-		version: "v0.5.0",
+		version: "v0.6.0",
 		files: []gameSampleFile{
 			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
@@ -268,7 +267,7 @@ var gameSamples = []gameSampleSpec{
 			{name: "saved.chi", appendix: "appendix-j-game-sample-saves.md"},
 			{name: "main.chi", appendix: "appendix-j-game-sample-saves.md"},
 		},
-		// Appendices H, I and J of v0.5.0: 1200 + 85 = 1285 screen_show calls,
+		// Appendices H, I and J of v0.6.0: 1200 + 85 = 1285 screen_show calls,
 		// every tenth saved -> (1285-1)/10 + 1 = 129 files. Going back 60 at frame
 		// 150 makes 0150.ppm..0200.ppm equal 0090.ppm..0140.ppm; going back 25 at
 		// frame 200 shifts by 25 (not a multiple of 10), so no other files match.
@@ -344,7 +343,7 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the v0.5.0 (Appendices H, I and J) game sample, per
+// TestGameSample tests the v0.6.0 (Appendices H, I and J) game sample, per
 // rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
@@ -490,7 +489,7 @@ func TestGameSample(t *testing.T) {
 				}
 				checkCHeaderResult(t, r, listed, checkCompileErrorDiagnostics(badRes.stderr, "main.chi", testHeader{
 					kind:   expectCompileError,
-					errors: []expectedError{{file: "game.chi", code: "E5018", line: line, column: 5}},
+					errors: []expectedError{{file: "game.chi", code: "E5018", line: line, column: callColumn(t, mutGame, line, "spawn(")}},
 				}))
 			})
 
@@ -572,7 +571,7 @@ func TestGameSample(t *testing.T) {
 			t.Run("back_past_kept", func(t *testing.T) {
 				t.Parallel()
 				const newLine = `    if ((frame == 30 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
-				mutC := replaceOnce(t, "v0.5.0 screen.c back line", files["screen.c"], v050BackLine, newLine)
+				mutC := replaceOnce(t, "v0.6.0 screen.c back line", files["screen.c"], v060BackLine, newLine)
 				gdir, _, _ := stage(t)
 				writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -616,7 +615,7 @@ func TestGameSample(t *testing.T) {
 					tc := tc
 					t.Run(tc.name, func(t *testing.T) {
 						t.Parallel()
-						mutC := replaceOnce(t, "v0.5.0 screen.c back line", files["screen.c"], v050BackLine, tc.newLine)
+						mutC := replaceOnce(t, "v0.6.0 screen.c back line", files["screen.c"], v060BackLine, tc.newLine)
 						gdir, _, _ := stage(t)
 						writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 						res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -633,13 +632,13 @@ func TestGameSample(t *testing.T) {
 				for _, name := range []string{"level.chi", "game.chi", "saved.chi"} {
 					writeCLIFile(t, filepath.Join(gdir, name), files[name])
 				}
-				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v050RefusedBytesMain)
+				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v060RefusedBytesMain)
 
 				fmtRes := r.execCmd(gdir, r.bin, "fmt", "--check", "main.chi")
 				checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
 
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--virtual-clock")
-				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v050RefusedBytesWant}))
+				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v060RefusedBytesWant}))
 			})
 		})
 	}
@@ -666,24 +665,28 @@ func extractSingleCodeBlock(t *testing.T, path string) (src string, prose string
 	return rest[:j] + "\n", prose
 }
 
-func orderBookExpectations() (wantRun testHeader, wantShort testHeader) {
+func orderBookExpectations(t *testing.T, src string) (wantRun testHeader, wantShort testHeader) {
+	t.Helper()
+	assertCol := callColumn(t, src, 39, "assert(")
+	insertCol := callColumn(t, src, 37, "insert(")
+	attemptCol := callColumn(t, src, 117, "attempt(")
 	wantRun = testHeader{
 		kind: expectRun,
 		caught: []expectedError{
-			{code: "R0301", line: 40, column: 13},
-			{code: "R0506", line: 37, column: 13},
-			{code: "R0101", line: 50, column: 30},
-			{code: "R0301", line: 40, column: 13},
-			{code: "R0506", line: 37, column: 13},
-			{code: "R0101", line: 50, column: 30},
+			{code: "R0301", line: 39, column: assertCol},
+			{code: "R0506", line: 37, column: insertCol},
+			{code: "R0101", line: 47, column: 30},
+			{code: "R0301", line: 39, column: assertCol},
+			{code: "R0506", line: 37, column: insertCol},
+			{code: "R0101", line: 47, column: 30},
 		},
 		stdout: "40\n0\n0\n40\n4\n6\n13387340002287522798\ntrue\n",
 	}
 	wantShort = testHeader{
 		kind:   expectStop,
 		code:   "R0503",
-		line:   120,
-		column: 11,
+		line:   117,
+		column: attemptCol,
 	}
 	return wantRun, wantShort
 }
@@ -694,11 +697,11 @@ func TestOrderBookSampleInterp(t *testing.T) {
 	bin := buildInterp(t)
 	r := testRunner{kind: implInterp, bin: bin}
 
-	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.5.0", "appendix-k-order-book-sample.md"))
+	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.6.0", "appendix-k-order-book-sample.md"))
 	if !strings.Contains(prose, "13387340002287522798") {
 		t.Fatalf("Appendix K prose does not state expected checksum")
 	}
-	wantRun, wantShort := orderBookExpectations()
+	wantRun, wantShort := orderBookExpectations(t, src)
 
 	t.Run("run", func(t *testing.T) {
 		t.Parallel()
@@ -734,13 +737,13 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading compiler conformance list: %v", err)
 	}
-	listed := req["v0.5.0/34/order_book_run.chi"]
+	listed := req["v0.6.0/34/order_book_run.chi"]
 	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
-		t.Skip("v0.5.0/34/order_book_run.chi not listed in compiler/conformance.txt")
+		t.Skip("v0.6.0/34/order_book_run.chi not listed in compiler/conformance.txt")
 	}
 
-	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.5.0", "appendix-k-order-book-sample.md"))
-	wantRun, wantShort := orderBookExpectations()
+	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.6.0", "appendix-k-order-book-sample.md"))
+	wantRun, wantShort := orderBookExpectations(t, src)
 
 	t.Run("fmt_and_run", func(t *testing.T) {
 		t.Parallel()
@@ -763,7 +766,7 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 }
 
 var screenSample = gameSampleSpec{
-	version: "v0.5.0",
+	version: "v0.6.0",
 	files: []gameSampleFile{
 		{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 		{name: "game.chi", appendix: "appendix-h-game-sample.md"},
@@ -833,7 +836,7 @@ func TestScreenSampleCompiler(t *testing.T) {
 	})
 
 	wantTestCStdout := screenSample.wantStdout + "301\n1\n-7\n0\n0\n1\n"
-	wantTestCStops := []expectedError{{code: "R0301", line: 107, column: 5}}
+	wantTestCStops := []expectedError{{code: "R0301", line: 107, column: callColumn(t, files["play.chi"], 107, "assert(")}}
 
 	for _, cc := range ccs {
 		cc := cc
