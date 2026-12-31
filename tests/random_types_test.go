@@ -218,12 +218,13 @@ func (t genType) isTagged() bool {
 func (t genType) isView() bool {
 	return t.kind == gkSlice || t.kind == gkList || t.kind == gkStr || t.kind == gkSoaSlice
 }
-func (t genType) isVec() bool       { return t.kind == gkVec }
-func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
-func (t genType) isFloat() bool     { return t.kind == gkPrim && t.prim.isFloat }
-func (t genType) isInt() bool       { return t.kind == gkPrim && !t.prim.isFloat && t.prim.name != "bool" }
-func (t genType) isSignedInt() bool { return t.isInt() && t.prim.signed }
-func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
+func (t genType) isErrOnlyResult() bool { return t.kind == gkResult && t.elem == nil }
+func (t genType) isVec() bool           { return t.kind == gkVec }
+func (t genType) isBool() bool          { return t.kind == gkPrim && t.prim.name == "bool" }
+func (t genType) isFloat() bool         { return t.kind == gkPrim && t.prim.isFloat }
+func (t genType) isInt() bool           { return t.kind == gkPrim && !t.prim.isFloat && t.prim.name != "bool" }
+func (t genType) isSignedInt() bool     { return t.isInt() && t.prim.signed }
+func (t genType) isNumeric() bool       { return t.isInt() || t.isFloat() }
 
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {
@@ -249,7 +250,13 @@ func (t genType) equal(o genType) bool {
 	case gkUnion:
 		return t.unionIdx == o.unionIdx
 	case gkResult:
-		return t.elem.equal(*o.elem) && t.errTyp.equal(*o.errTyp)
+		if (t.elem == nil) != (o.elem == nil) {
+			return false
+		}
+		if t.elem != nil && !t.elem.equal(*o.elem) {
+			return false
+		}
+		return t.errTyp.equal(*o.errTyp)
 	case gkVec:
 		return t.vecLen == o.vecLen
 	case gkLanes:
@@ -283,6 +290,9 @@ func (t genType) name(structs []genStruct, unions ...genUnion) string {
 	case gkOption:
 		return "Option[" + t.elem.name(structs, unions...) + "]"
 	case gkResult:
+		if t.elem == nil {
+			return "Result[" + t.errTyp.name(structs, unions...) + "]"
+		}
 		return fmt.Sprintf("Result[%s, %s]", t.elem.name(structs, unions...), t.errTyp.name(structs, unions...))
 	case gkVec:
 		return fmt.Sprintf("Vec%d", t.vecLen)
@@ -326,7 +336,7 @@ func (t genType) explicitCopy(structs []genStruct, unions ...genUnion) bool {
 	case gkOption:
 		return t.elem.explicitCopy(structs, unions...)
 	case gkResult:
-		return t.elem.explicitCopy(structs, unions...) || t.errTyp.explicitCopy(structs, unions...)
+		return (t.elem != nil && t.elem.explicitCopy(structs, unions...)) || t.errTyp.explicitCopy(structs, unions...)
 	}
 	unhandledKind("explicitCopy", t.kind)
 	return false
@@ -492,8 +502,11 @@ func (t genType) layout(structs []genStruct, unions ...genUnion) (size, align in
 		s, a := t.elem.layout(structs, unions...)
 		return taggedLayout(typeLayout{s, a})
 	case gkResult:
-		s1, a1 := t.elem.layout(structs, unions...)
 		s2, a2 := t.errTyp.layout(structs, unions...)
+		if t.elem == nil {
+			return taggedLayout(typeLayout{s2, a2})
+		}
+		s1, a1 := t.elem.layout(structs, unions...)
 		return taggedLayout(typeLayout{s1, a1}, typeLayout{s2, a2})
 	case gkSlice, gkStr, gkSoaSlice:
 		return 16, 8
@@ -532,6 +545,7 @@ func TestRandomTypeRules(t *testing.T) {
 	u0, u1 := genType{kind: gkUnion, unionIdx: 0}, genType{kind: gkUnion, unionIdx: 1}
 	optP, optQ := genType{kind: gkOption, elem: &p}, genType{kind: gkOption, elem: &q}
 	resP, resQ := genType{kind: gkResult, elem: &i32, errTyp: &u0}, genType{kind: gkResult, elem: &i32, errTyp: &u1}
+	resErrP, resErrQ := genType{kind: gkResult, errTyp: &u0}, genType{kind: gkResult, errTyp: &u1}
 	sl, ls := genType{kind: gkSlice, elem: &q}, genType{kind: gkList, elem: &i32}
 	str, arena := genType{kind: gkStr}, genType{kind: gkArena}
 	v2, v3, v4 := genType{kind: gkVec, vecLen: 2}, genType{kind: gkVec, vecLen: 3}, genType{kind: gkVec, vecLen: 4}
@@ -553,6 +567,8 @@ func TestRandomTypeRules(t *testing.T) {
 		{optQ, "Option[Q]", "copy(v)"},
 		{resP, "Result[i32, U0]", "v"},
 		{resQ, "Result[i32, U1]", "copy(v)"},
+		{resErrP, "Result[U0]", "v"},
+		{resErrQ, "Result[U1]", "copy(v)"},
 		{v2, "Vec2", "v"},
 		{v3, "Vec3", "v"},
 		{v4, "Vec4", "v"},
@@ -603,7 +619,7 @@ func TestRandomTypeRules(t *testing.T) {
 	arr3.arrLen, arr3.arrLenStr = 3, "3"
 	plainP3 := genType{kind: gkArray, elem: &p, arrLen: 3, arrLenStr: "3"}
 	slP := genType{kind: gkSlice, elem: &p}
-	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {u0, u1}, {optP, optQ}, {resP, resQ}, {sl, slP}, {ls, sl}, {str, arena},
+	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {u0, u1}, {optP, optQ}, {resP, resQ}, {resP, resErrP}, {resErrP, resErrQ}, {sl, slP}, {ls, sl}, {str, arena},
 		{arr2, genType{kind: gkArray, elem: &i64, arrLen: 2, arrLenStr: "2"}},
 		{ls, genType{kind: gkList, elem: &i64}},
 		{v2, v3}, {v3, v4}, {soaArr, plainP3}, {soaSl, slP}, {soaArr, soaArr0}} {
@@ -695,6 +711,8 @@ func TestRandomTypeRules(t *testing.T) {
 		{genType{kind: gkOption, elem: &f64}, nil, nil, 16, 8},
 		{genType{kind: gkUnion, unionIdx: 0}, nil, emptyUnion, 4, 4},
 		{genType{kind: gkResult, elem: &f64, errTyp: &u8}, nil, nil, 16, 8},
+		{genType{kind: gkResult, errTyp: &u8}, nil, nil, 8, 4},
+		{genType{kind: gkResult, errTyp: &f64}, nil, nil, 16, 8},
 		{sl, structs, unions, 16, 8},
 		{str, structs, unions, 16, 8},
 		{ls, structs, unions, 24, 8},

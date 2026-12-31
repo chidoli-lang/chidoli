@@ -202,7 +202,9 @@ func (c *layoutCoverage) recordType(t genType, inStruct, inUnion, inSoa, inArr b
 	case gkOption:
 		c.recordType(*t.elem, inStruct, true, inSoa, inArr)
 	case gkResult:
-		c.recordType(*t.elem, inStruct, true, inSoa, inArr)
+		if t.elem != nil {
+			c.recordType(*t.elem, inStruct, true, inSoa, inArr)
+		}
 		c.recordType(*t.errTyp, inStruct, true, inSoa, inArr)
 	}
 }

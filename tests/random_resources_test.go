@@ -142,6 +142,7 @@ const (
 	rrMoveOutFn
 	rrMultiBox
 	rrMoveOpt
+	rrIfMoveIsSome
 	rrMoveRes
 	rrOpenFail
 	rrIfGive
@@ -169,7 +170,7 @@ const (
 
 var rrFormNames = [rrFormCount]string{
 	"var_res", "move_into_fn", "move_out_fn", "multi_box", "move_opt",
-	"move_res", "open_fail", "if_give", "if_keep", "match_give", "match_keep",
+	"if_move_is_some", "move_res", "open_fail", "if_give", "if_keep", "match_give", "match_keep",
 	"defer_move", "early_exit_defer", "loop_open_close", "extern_num",
 	"extern_vec", "extern_slice", "extern_struct", "stop_while_open",
 	"mut_drop_close", "mut_drop_if_arm", "mut_drop_match_arm", "mut_for_move",
@@ -491,8 +492,11 @@ func (g *rrGen) stepMultiBox() {
 
 func (g *rrGen) stepMoveOptAndFail() {
 	id, d, keep, neg := g.rng.rng(1, 20), g.rng.rng(1, 9), g.idx%2 == 0, -g.rng.rng(1, 5)
+	id2, id3 := g.rng.rng(1, 20), g.rng.rng(1, 20)
 	opt, b, f := g.fresh("o"), g.fresh("b"), g.fresh("f")
+	oa, ba, ob, bb, oc, bc1, bc2 := g.fresh("o"), g.fresh("b"), g.fresh("o"), g.fresh("b"), g.fresh("o"), g.fresh("b"), g.fresh("b")
 	g.counts[rrMoveOpt]++
+	g.counts[rrIfMoveIsSome]++
 	g.counts[rrOpenFail]++
 	g.openModel(b, id)
 	g.addModel(b, d)
@@ -505,13 +509,34 @@ func (g *rrGen) stepMoveOptAndFail() {
 	}
 	g.openFailModel(neg)
 	g.printInt(0)
+	// if move o is Some(x) on Some, None, and after else (37.5, 26.2).
+	g.openModel(ba, id2)
+	g.addModel(ba, d)
+	g.printInt(g.getModel(ba))
+	g.closeModel(ba, rrStateHas)
+	g.openFailModel(neg)
+	g.openModel(bc2, id3)
+	g.addModel(bc2, d)
+	g.printInt(g.getModel(bc2))
+	g.closeModel(bc2, rrStateHas)
 	g.emitBlock(
 		"    let %s = wrap_opt(%d, %d)\n    match take_opt(move %s, %t) {\n"+
 			"        Some(%s) {\n            print(get_box(%s))\n            close_box(move %s)\n        }\n"+
 			"        None {\n            print(-1)\n        }\n    }\n"+
 			"    match wrap_opt(%d, %d) {\n        Some(%s) {\n            close_box(move %s)\n        }\n"+
-			"        None {\n            print(0)\n        }\n    }",
-		opt, id, d, opt, keep, b, b, b, neg, d, f, f)
+			"        None {\n            print(0)\n        }\n    }\n"+
+			"    let %s = wrap_opt(%d, %d)\n    if move %s is Some(%s) {\n"+
+			"        print(get_box(%s))\n        close_box(move %s)\n    }\n"+
+			"    let %s = wrap_opt(%d, %d)\n    if move %s is Some(%s) {\n"+
+			"        print(get_box(%s))\n        close_box(move %s)\n    }\n"+
+			"    let %s = wrap_opt(%d, %d)\n    if false {\n        match move %s {\n"+
+			"            Some(%s) {\n                close_box(move %s)\n            }\n"+
+			"            None {}\n        }\n    } else if move %s is Some(%s) {\n"+
+			"        print(get_box(%s))\n        close_box(move %s)\n    }",
+		opt, id, d, opt, keep, b, b, b, neg, d, f, f,
+		oa, id2, d, oa, ba, ba, ba,
+		ob, neg, d, ob, bb, bb, bb,
+		oc, id3, d, oc, bc1, bc1, oc, bc2, bc2, bc2)
 }
 
 func (g *rrGen) stepMoveRes() {

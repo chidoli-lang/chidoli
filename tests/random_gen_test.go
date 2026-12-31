@@ -659,6 +659,8 @@ type structGen struct {
 	lanesStopUseParam      bool
 	lanesStopBadAmt        uint64
 	lanesStopSlice         string
+	rng37                  *splitMix64
+	s37ErrTyp              genType
 }
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
@@ -667,6 +669,10 @@ func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
 
 func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, index int) (string, genStats) {
 	g := &structGen{rng: r, gLen: 2 + r.intn(2), soaStructIdx: -1, byteLits: byteLits, index: index}
+	g.rng37 = &splitMix64{state: r.state ^ 0x3737c0de9a1b2c3d}
+	if g.rng37.state == 0 {
+		g.rng37.state = 0x94d049bb133111eb
+	}
 	otherElems := []string{"i32", "u32", "f64"}
 	g.lanesElem2 = otherElems[(index/2)%len(otherElems)]
 	allLanesElems := []string{"f32", "i32", "u32", "f64"}
@@ -674,6 +680,15 @@ func generateStructuredProgramWithStatsForVersion(r *splitMix64, byteLits bool, 
 	if structOrd < 0 {
 		structOrd = 0
 	}
+	i64ForArr := genType{kind: gkPrim, prim: intPrims[3]}
+	s37ErrTypes := []genType{
+		{kind: gkPrim, prim: intPrims[4]},                            // u8: size 1, align 1
+		{kind: gkPrim, prim: intPrims[5]},                            // u16: size 2, align 2
+		{kind: gkVec, vecLen: 3},                                     // Vec3: size 12, align 4
+		{kind: gkPrim, prim: intPrims[3]},                            // i64: size 8, align 8
+		{kind: gkArray, elem: &i64ForArr, arrLen: 2, arrLenStr: "2"}, // [2]i64: size 16, align 8, explicit-copy
+	}
+	g.s37ErrTyp = s37ErrTypes[structOrd%len(s37ErrTypes)]
 	g.lanesMemElem = allLanesElems[structOrd%len(allLanesElems)]
 	g.lanesConstIdx = structOrd % len(lanesTypes)
 	g.maskConstIdx = structOrd % len(maskTypes)
@@ -1092,6 +1107,17 @@ func (g *structGen) buildDecls() {
 		}
 		g.funcs = append(g.funcs, fn)
 	}
+	// Struct holding Result[E] and explicit-copy Option[[2]i64] for section 37.
+	s37Err := g.s37ErrTyp
+	s37Arr2I64 := genType{kind: gkArray, elem: &i64t, arrLen: 2, arrLenStr: "2"}
+	g.structs = append(g.structs, genStruct{
+		name: "S37Box",
+		fields: []genField{
+			{name: "res", typ: genType{kind: gkResult, errTyp: &s37Err}},
+			{name: "opt", typ: genType{kind: gkOption, elem: &s37Arr2I64}},
+			{name: "tag", typ: i64t},
+		},
+	})
 }
 
 func (g *structGen) constExpr(t genType) string {
@@ -1153,6 +1179,14 @@ func (g *structGen) constExpr(t genType) string {
 		g.cov[covOptionSome]++
 		return fmt.Sprintf("Some(%s)", g.constExpr(*t.elem))
 	case gkResult:
+		if t.isErrOnlyResult() {
+			if g.rng.chance(1, 2) {
+				g.cov[covResultOk]++
+				return "Ok"
+			}
+			g.cov[covResultErr]++
+			return fmt.Sprintf("Err(%s)", g.constExpr(*t.errTyp))
+		}
 		if g.rng.chance(1, 2) {
 			g.cov[covResultOk]++
 			return fmt.Sprintf("Ok(%s)", g.constExpr(*t.elem))
@@ -1246,6 +1280,7 @@ func (g *structGen) emitTopLevel() {
 		g.emitPoolHelpers()
 	}
 	g.emitVecHelper()
+	g.emitSec37Helpers()
 	g.emitLanesHelper("lanes_step", "f32", g.withExport)
 	g.emitLanesHelper("lanes_step_"+g.lanesElem2, g.lanesElem2, false)
 	g.emitLanesReduceHelper("f32")
@@ -1278,6 +1313,7 @@ func (g *structGen) emitTopLevel() {
 	nStmts := 4 + g.rng.intn(5)
 	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, genType{})
 	g.emitVecMain(scope)
+	g.emitSec37Main()
 	if g.hasRecFin {
 		g.emitRecFinCall()
 	}
@@ -1566,6 +1602,17 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 		if hasExp && g.rng.chance(1, 6) {
 			return rExpr{"zeroed()", precAtom, true}
 		}
+		if t.isErrOnlyResult() {
+			if hasExp {
+				if g.rng.chance(1, 2) {
+					g.cov[covResultOk]++
+					return rExpr{"Ok", precAtom, true}
+				}
+				g.cov[covResultErr]++
+				return rExpr{fmt.Sprintf("Err(%s)", g.genExpr(scope, *t.errTyp, depth-1, true).code), precAtom, true}
+			}
+			return g.genLeaf(scope, t, false)
+		}
 		if g.rng.chance(1, 3) {
 			optE := g.genTyped(scope, genType{kind: gkOption, elem: t.elem}, depth-1, hasExp).code
 			errE := g.genTyped(scope, *t.errTyp, depth-1, hasExp).code
@@ -1688,6 +1735,14 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 		g.cov[covOptionSome]++
 		return rExpr{fmt.Sprintf("Some(%s)", g.genLeaf(scope, *t.elem, hasExp).code), precAtom, true}
 	case gkResult:
+		if t.isErrOnlyResult() {
+			if g.rng.chance(1, 2) {
+				g.cov[covResultOk]++
+				return rExpr{"Ok", precAtom, true}
+			}
+			g.cov[covResultErr]++
+			return rExpr{fmt.Sprintf("Err(%s)", g.genLeaf(scope, *t.errTyp, true).code), precAtom, true}
+		}
 		if hasExp {
 			if g.rng.chance(1, 2) {
 				g.cov[covResultOk]++
@@ -2056,6 +2111,9 @@ func (g *structGen) taggedArms(t genType) []genCase {
 	case gkOption:
 		return []genCase{{name: "Some", hasPayload: true, payload: *t.elem}, {name: "None"}}
 	case gkResult:
+		if t.isErrOnlyResult() {
+			return []genCase{{name: "Ok"}, {name: "Err", hasPayload: true, payload: *t.errTyp}}
+		}
 		return []genCase{{name: "Ok", hasPayload: true, payload: *t.elem}, {name: "Err", hasPayload: true, payload: *t.errTyp}}
 	default:
 		unhandledKind("taggedArms", t.kind)
@@ -2162,7 +2220,7 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 		if fn := g.funcs[i]; fn.hasRet {
 			if fn.retTyp.kind == gkOption {
 				optFns = append(optFns, i)
-			} else if retTyp.kind == gkResult && fn.retTyp.kind == gkResult && fn.retTyp.errTyp.equal(*retTyp.errTyp) {
+			} else if retTyp.kind == gkResult && !retTyp.isErrOnlyResult() && fn.retTyp.kind == gkResult && !fn.retTyp.isErrOnlyResult() && fn.retTyp.errTyp.equal(*retTyp.errTyp) {
 				resFns = append(resFns, i)
 			}
 		}
@@ -4654,5 +4712,231 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 			g.wf("        print(%s.len)\n", cs)
 		}
 		g.wf("    }\n")
+	}
+}
+
+func (g *structGen) s37ErrLit(seed int) string {
+	switch g.s37ErrTyp.kind {
+	case gkPrim:
+		switch g.s37ErrTyp.prim.name {
+		case "u8":
+			return fmt.Sprintf("u8(%d)", seed&127)
+		case "u16":
+			return fmt.Sprintf("u16(%d)", seed&255)
+		default:
+			return fmt.Sprintf("%d", seed)
+		}
+	case gkVec:
+		return fmt.Sprintf("Vec3{x: %d.0, y: 2.5, z: -1.25}", seed&63)
+	case gkArray:
+		return fmt.Sprintf("[%d, %d]", seed, seed+1)
+	default:
+		unhandledKind("s37ErrLit", g.s37ErrTyp.kind)
+		return ""
+	}
+}
+
+func (g *structGen) emitS37PrintErr(expr, ind string) {
+	switch g.s37ErrTyp.kind {
+	case gkPrim:
+		g.wf("%sprint(%s)\n", ind, expr)
+	case gkVec:
+		g.wf("%sprint(%s.x)\n%sprint(%s.y)\n%sprint(%s.z)\n", ind, expr, ind, expr, ind, expr)
+	case gkArray:
+		g.wf("%sprint(%s[0])\n%sprint(%s[1])\n", ind, expr, ind, expr)
+	default:
+		unhandledKind("emitS37PrintErr", g.s37ErrTyp.kind)
+	}
+}
+
+func (g *structGen) emitSec37Helpers() {
+	errT := g.s37ErrTyp
+	resT := genType{kind: gkResult, errTyp: &errT}
+	eName := g.typeName(errT)
+	rName := g.typeName(resT)
+	rPlace := resT.placeAsValue("r", g.structs, g.unions...)
+	errLit1 := g.s37ErrLit(11 + g.rng37.intn(30))
+	errLit2 := g.s37ErrLit(41 + g.rng37.intn(30))
+
+	g.wf(`fn s37_show(r: %s) {
+    match %s {
+        Ok {
+            print(3700)
+        }
+        Err(e) {
+            print(3701)
+`, rName, rPlace)
+	g.emitS37PrintErr("e", "            ")
+	g.wf(`        }
+    }
+}
+
+fn s37_opt(acc: mut i64, ok: bool) -> Option[i64] {
+    acc = wrapping_add(acc, 3)
+    if not ok {
+        return None
+    }
+    return Some(acc)
+}
+
+fn s37_drop_opt(acc: mut i64, ok: bool) -> Option[i64] {
+    drop s37_opt(mut acc, ok)?
+    acc = wrapping_add(acc, 10)
+    return Some(acc)
+}
+
+fn s37_check(n: i64, lim: i64) -> %s {
+    if n >= lim {
+        return Err(%s)
+    }
+    return Ok
+}
+
+fn s37_loop1(acc: mut i64, lim: i64) -> %s {
+    var tag: i64 = 1
+    defer print(tag)
+    for i in 0..2 {
+        tag += 1
+        s37_check(i, lim)?
+        acc = wrapping_add(acc, i + 1)
+    }
+    return Ok
+}
+
+fn s37_loop2(acc: mut i64, lim: i64, ok: bool) -> Result[i64, %s] {
+    var tag: i64 = 10
+    defer print(tag)
+    drop ok_or(s37_opt(mut acc, ok), %s)?
+    for i in 0..2 {
+        tag += 1
+        s37_check(i, lim)?
+        acc = wrapping_add(acc, i + 2)
+    }
+    return Ok(acc)
+}
+
+`, rName, errLit1, rName, eName, errLit2)
+}
+
+func (g *structGen) emitSec37Main() {
+	errT := g.s37ErrTyp
+	resT := genType{kind: gkResult, errTyp: &errT}
+	optResT := genType{kind: gkOption, elem: &resT}
+	rName := g.typeName(resT)
+	boxResPlace := resT.placeAsValue("s37_box.res", g.structs, g.unions...)
+	arrIdxPlace := resT.placeAsValue("s37_arr[s37_i]", g.structs, g.unions...)
+	optRPlace := optResT.placeAsValue("s37_opt_r", g.structs, g.unions...)
+	innerRPlace := resT.placeAsValue("r", g.structs, g.unions...)
+	structOrd := g.index/2 - g.index/8
+	if structOrd < 0 {
+		structOrd = 0
+	}
+
+	initAcc := 1 + g.rng37.intn(40)
+	a0, a1 := 100+g.rng37.intn(50), 200+g.rng37.intn(50)
+	b0, b1 := 300+g.rng37.intn(50), 400+g.rng37.intn(50)
+
+	g.wf(`    var s37_acc: i64 = %d
+    drop s37_opt(mut s37_acc, true)
+    print(s37_acc)
+    if s37_drop_opt(mut s37_acc, true) is Some(s37_ov) {
+        print(s37_ov)
+    }
+    if s37_drop_opt(mut s37_acc, false) is None {
+        print(3703)
+    }
+    print(s37_acc)
+    s37_show(s37_loop1(mut s37_acc, 5))
+    s37_show(s37_loop1(mut s37_acc, 1))
+    print(s37_acc)
+    match s37_loop2(mut s37_acc, 5, true) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(3702)
+`, initAcc)
+	g.emitS37PrintErr("e", "            ")
+	g.wf(`        }
+    }
+    match s37_loop2(mut s37_acc, 1, %t) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(3702)
+`, structOrd%2 == 0)
+	g.emitS37PrintErr("e", "            ")
+	g.wf(`        }
+    }
+    print(s37_acc)
+    var s37_box: S37Box = S37Box{res: s37_check(0, 2), opt: Some([%d, %d]), tag: 7}
+    s37_show(%s)
+    s37_box.res = s37_check(5, 2)
+    s37_show(%s)
+    var s37_arr: [2]%s = [Ok, Err(%s)]
+    for s37_i in 0..2 {
+        s37_show(%s)
+    }
+    var s37_opt_r: Option[%s] = Some(s37_check(4, 2))
+    match %s {
+        Some(r) {
+            s37_show(%s)
+        }
+        None {
+            print(3709)
+        }
+    }
+    var s37_calls: i64 = 0
+    if s37_opt(mut s37_calls, true) is Some(x) {
+        print(x)
+    }
+    if s37_opt(mut s37_calls, false) is None {
+        print(3710)
+    }
+    if s37_calls < 0 {
+        print(3712)
+    } else if s37_opt(mut s37_calls, true) is Some(x) {
+        print(x)
+    }
+    if s37_calls < 0 {
+        print(3713)
+    } else if s37_opt(mut s37_calls, false) is None {
+        print(3714)
+    }
+    print(s37_calls)
+    var s37_oarr: [2]Option[[2]i64] = [Some([%d, %d]), None]
+    if copy(s37_oarr[0]) is Some(x) {
+        s37_oarr[0] = None
+        print(x[0])
+        print(x[1])
+    }
+    if copy(s37_oarr[1]) is None {
+        print(3716)
+    }
+    if copy(s37_box.opt) is Some(x) {
+        s37_box.opt = None
+        print(x[0])
+        print(x[1])
+    }
+    if copy(s37_box.opt) is None {
+        print(3717)
+    }
+`, b0, b1, boxResPlace, boxResPlace, rName, g.s37ErrLit(9), arrIdxPlace, rName, optRPlace, innerRPlace, a0, a1)
+	if structOrd%2 == 1 {
+		p0 := 25 + g.rng37.intn(50)
+		g.wf(`    arena s37_ar(128) {
+        var s37_p: Pool[i64] = alloc_pool(mut s37_ar, 2)
+        let s37_h = insert(mut s37_p, %d)
+        if get(s37_p, s37_h) is Some(x) {
+            drop set(mut s37_p, s37_h, x + 50)
+            print(x)
+        }
+        drop remove(mut s37_p, s37_h)
+        if get(s37_p, s37_h) is None {
+            print(3718)
+        }
+    }
+`, p0)
 	}
 }
