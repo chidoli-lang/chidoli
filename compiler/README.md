@@ -10,7 +10,7 @@ Section numbers refer to the [v0.6.0 specification](../spec/v0.6.0/README.md).
 | Package | Rules |
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
-| `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23) |
+| `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23), `drop` and `is` (§37) |
 | `check` | Static semantics and diagnostics (§§4–14, 17, 19–37) |
 | `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–35, 37) |
 | `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27, 35) |
