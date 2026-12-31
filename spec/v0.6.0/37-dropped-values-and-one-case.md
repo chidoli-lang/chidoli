@@ -12,7 +12,7 @@ No other type is one. A struct, a union or an array that holds a `Result` is dat
 
 In a generic function the type can be a type parameter, or an `Option` of one at any depth of `Option`. Then nothing is reported in the function itself. Each use of it (24.6) is judged with its type arguments put in, in phase 7, and E4039 is at the origin of the use. Of several errors at one origin, E4039 comes after E4012 and before E4019. Every other type is judged where it stands.
 
-Kept: `Result[i64]`, `Option[Result[i64, bool]]`, `Option[File]` of a `resource File`. Not kept: `[2]Result[i64]`, `Option[i64]`, `Handle[Enemy]`.
+Kept: `Result[i64]`, `Option[Result[i64, bool]]`, `Option[File]` of a `resource File`. Not kept: `[2]Result[i64]`, `Option[i64]`, `Handle[Enemy]`. Programs for E4039 are in 37.2 and 37.5.
 
 **37.2** `drop f(x)` calls `f` and drops its value. It is a statement:
 
@@ -20,7 +20,7 @@ Kept: `Result[i64]`, `Option[Result[i64, bool]]`, `Option[File]` of a `resource 
 drop_stmt = "drop" call [ "?" ] ;
 ```
 
-What follows `drop` is read as an expression, the longest that the grammar allows. If it is no `call`, with or without a `?` directly after it, that is error **E2011**, at its first token. This is a syntax error, about the whole expression, as E5008 in 3.14 is: where there is no expression or a syntax error in it, only that error is reported.
+What follows `drop` is read as an expression, the longest that the grammar allows. If it is no `call`, with or without a `?` directly after it, that is error **E2011**, at its first token. This is a syntax error, about the whole expression, as E5008 in 3.14 is: where there is no expression or a syntax error in it, only that error is reported. What stands after the expression changes nothing: `drop h is None` is E2011 at the `h`.
 
 - The call, with its `?` if it has one, is checked and evaluated as the initializer of a `let` without a type is, in one statement (8.7). So a call that needs an expected type is E4009, and one without a value is E4017 at its name.
 - What is dropped is the value that is left, after the `?`. If its type is a kept type, that is E4039, at the name of the call. If its type is unknown (13.3), there is no error.
@@ -106,7 +106,7 @@ The shape:
 
 - Where E2001 would be reported at a token `is`, it is error **E2012** instead, at the same token. So `is` stands only between the operand and the pattern of an `if`. Since the operand is a `bor_expr` (3), an `and`, `or`, `not` or comparison before the `is` stands in parentheses or is E2012 at the `is`. An `and` or `or` directly after the pattern is E2012 too, at that token.
 - An `else` on the same line as the `}` of this block, directly after it, is E2012, at the `else`. An `else` on a later line is E2003, as always (3.3). The statement itself may stand after an `else`: `} else if e is Some(x) {`.
-- After `move`, 26.2 holds as after `match`: what follows is a variable. It reads the longest expression, so `if move a and b is None {` is E5008 at the `a`. An `if move a {` without an `is` is E2001 at the `{`.
+- After `move`, 26.2 holds as after `match`: what follows is a variable. It reads the longest expression, and what stands after it changes nothing, so `if move a and b is None {` and `if move a + b {` are E5008 at the `a`. An `if move a {` without an `is` is E2001 at the `{`.
 
 The check:
 
@@ -234,7 +234,7 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 
 **37.7** Translation to C. `drop f(x)` is the call in a statement of its own, whose value is not used. In `drop f(x)?`, the `?` comes first, as in 14.5: an error leaves the function, and only then is the value that is left not used. `if e is …` evaluates `e` into a temporary and compares its `tag` in a C `if`; with `Some`, the C block first copies the member of the case into a `const` local, as an arm of 14.5 does. `Ok` without a value sets the `tag` alone. For `e?` of a `Result[E]`, the member of `Err` is read as always; after `Ok` there is no member, and nothing is read.
 
-**37.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E2011 and E2012 belong to phase 3, E4039 and E4040 to phase 5, but for the E4039 of 37.1 in phase 7. The anchors are in the rules, which go before 13.3; for a pair they are those of 23.12. A row of the second table goes before those of 13.5, 26.8 and 34.10.
+**37.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E2011 and E2012 belong to phase 3, E4039 and E4040 to phase 5, but for the E4039 of 37.1 in phase 7. The anchors are in the rules, which go before 13.3; for a pair they are those of 23.12. A row of the second table goes before those of 13.5, 26.8 and 34.10. In the rows for a call as a statement, a type parameter of the called function in its declared result type counts as one that 37.1 leaves to each use, since the arguments are not checked (7.4).
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -246,25 +246,29 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 | Trigger | Code | Help |
 | --- | --- | --- |
 | A call as a statement, with a declared result type `Result[E]` | E4017 | It can fail. Write `f(x)?` to pass the error on, or `match f(x) {`. |
-| The same with `Result[T, E]` and a `T` that is no kept type and, in a generic function, none that 37.1 leaves to each use | E4017 | It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`. |
+| The same with `Result[T, E]` and a `T` that is no kept type and none that 37.1 leaves to each use | E4017 | It can fail. Write `drop f(x)?` to pass the error on and drop the value, or `match f(x) {`. |
 | The same with any other `Result`, or with an `Option` of a kept type, or `attempt` or `ok_or` | E4017 | Write `match f(x) {`, so that nothing is lost. |
 | The same with a resource alone | E4017 | Give it a name with `let`, and end it. |
 | The same with a type that 37.1 leaves to each use | E4017 | Give it a name with `let`. If no `Result` is lost by it, `drop f(x)` drops it. |
 | A call after `defer` whose value is not used | E4017 | Write a function without a result that makes the call, and put `defer` before a call of that one. |
+| A built-in that needs an expected type (E4009 without one), as a statement | E4017 | Give the value a name and a type: `let x: T = zeroed()`. |
 | Any other call as a statement whose value is not used | E4017 | Write `drop f(x)` if the value is not needed, or give it a name with `let`. |
 | `f(x)?` as a statement that leaves a value of a type that 37.1 leaves to each use (this row before the next one) | E4017 | Give the value a name with `let`. If no `Result` is lost by it, `drop f(x)?` drops it. |
 | `f(x)?` as a statement that leaves a value of a type that is not kept | E4017 | Write `drop f(x)?` if the value is not needed, or give it a name with `let`. |
 | `f(x)?` as a statement that leaves a value of a kept type | E4017 | Give the value a name with `let`. Then look at it with `match`, or, for a resource, end it. |
 | `drop` before a call without a value, or before a `?` that leaves none | E4017 | There is nothing to drop. Leave out `drop`. |
-| Any other `?` that leaves no value, used as a value | E4017 | On success there is no value here. Write `f(x)?` as a statement of its own. |
+| Any other `?` that leaves no value, used as a value, directly after a call | E4017 | On success there is no value here. Write `f(x)?` as a statement of its own. |
+| The same after anything else, as in `let x = r?` | E4017 | On success there is no value here. Write `match`, with an arm for each case. |
 | `drop` after `defer` | E2001 | Write a function without a result that makes the call, and put `defer` before a call of that one. |
 | E2011 | E2011 | `drop` stands before one call, as in `drop f(x)` or `drop f(x)?`. |
 | `else` after the block of an `is` | E2012 | Write `match`, with one arm for each case. |
 | `is` in the condition of a `for` (this row before the next one) | E2012 | Write `for {` with a `match` in it, and `break` in one arm. |
 | `is` with `and`, `or` or `not` in the same condition | E2012 | `e is Some(x)` is a whole condition. Write a second `if` around it or inside. |
 | Any other E2012 | E2012 | `is` stands only in an `if`: `if e is Some(x) {`. |
-| E4039 after `drop`, for a `Result` | E4039 | An error would be lost. Write `?` after the call, or `match`. |
-| E4039 after `drop`, for another kept type | E4039 | It would be lost. Write `match`, and end the resource or look at the result. |
+| E4039 after `drop`, for a `Result[E]` and no `?` | E4039 | An error would be lost. If the function can pass it on (37.4), write `f(x)?` without `drop`. Otherwise write `match`. |
+| E4039 after `drop`, for a resource alone, also where a `?` leaves it | E4039 | Give it a name with `let`, and end it. |
+| E4039 after `drop`, for a `Result[T, E]` whose `T` is no kept type and none that 37.1 leaves to each use | E4039 | An error would be lost. If the function can pass it on (37.4), write `?` after the call. Otherwise write `match`. |
+| Any other E4039 after `drop`, also where a `?` leaves a kept type | E4039 | It would be lost. Write `match`, and end the resource or look at the result. |
 | E4039 at a `None` | E4039 | In the other case the value would be lost. Write `match`, with an arm for each case. |
 | E4039 at an origin | E4039 | With these type arguments, a `Result` is lost: in the function that is named, with its module if that is another one than that of the origin, and in the line that is named. It is the first such place in the order of the program (23.3). |
 | `is` on a `Result` or a union | E4040 | Write `match`, with an arm for each case. |
