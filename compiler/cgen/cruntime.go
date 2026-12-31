@@ -56,9 +56,7 @@ var cResourcePrefix, cResourceLayoutAndHelpers = cutRuntimeMarker(cResourceBytes
 var cResourceLayout, cResourceHelpers = cutRuntimeMarker(cResourceLayoutAndHelpers, "CHD_VALUE_LAYOUT_END")
 
 //go:embed runtime/begin_run.c
-var cBeginRunTemplate string
-
-var cBeginRun = fillRuntimePlaceholder(cBeginRunTemplate, "CHD_STACK_COUNTER", stackCounterElement, 1)
+var cBeginRun string
 
 //go:embed runtime/process.c
 var cProcess string
