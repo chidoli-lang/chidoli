@@ -1,0 +1,8 @@
+integers.chi:20:17: overflow check
+integers.chi:20:25: overflow check
+integers.chi:20:32: overflow check
+integers.chi:24:15: overflow check
+integers.chi:27:18: bounds check
+integers.chi:27:47: overflow check
+integers.chi:36:13: overflow check
+integers.chi:36:21: overflow check

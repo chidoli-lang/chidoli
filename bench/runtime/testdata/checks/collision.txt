@@ -1,0 +1,4 @@
+collision.chi:51:26: overflow check
+collision.chi:55:20: overflow check
+collision.chi:58:18: bounds check
+collision.chi:58:47: overflow check

@@ -1,0 +1,4 @@
+calls_rare.chi:46:44: bounds check
+calls_rare.chi:46:68: bounds check
+calls_rare.chi:47:10: bounds check
+calls_rare.chi:55:19: bounds check

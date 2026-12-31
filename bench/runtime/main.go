@@ -35,6 +35,13 @@ func main() {
 		}
 		os.Exit(code)
 	}
+	if cfg.paths {
+		if err := runPaths(cfg.runs); err != nil {
+			fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
 	if err := runAll(cfg.runs, cfg.ratiosOut, cfg.offset, cfg.only); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
 		os.Exit(2)
@@ -120,7 +127,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Repetitions per place: %d (%d code places: +0, +16, +32, +48 bytes; %d runs per version, the first rotating across places)\n",
 		runs, numPlaces, runs*numPlaces)
-	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, particles_lanes, sprites, maps, saves, bytes, attempts, calls, calls_rare, and picture use arenas or blocks\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, particles_lanes, sprites, maps, saves, bytes, attempts, calls, calls_rare, picture, and lane_kinds use arenas or blocks\n")
 }
 
 func printReport(w io.Writer, cc string, runs int, results []workloadResult) error {
