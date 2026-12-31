@@ -110,7 +110,7 @@ jq -nr --arg from "$from" --arg to "$to" \
   | ($done | map(.head_sha as $c | ($merges[] | select(.sha == $c) | .date | secs) as $s | (jobs | map(.completed_at | secs) | max) - $s)) as $wait
   | ($done | map(select(.run_attempt == 1) | jobs | map(select(.name | startswith("checks ("))) | select(length > 0) | span)) as $checks
   | ($merges | map(.sha as $c | . + {own: ($done | any(.head_sha == $c)),
-      again: ($first | any(.sha == $c and .conclusion == "cancelled")),
+      first: ($first | map(select(.sha == $c)) | .[0].conclusion),
       open: ($after | any(.head_sha == $c and .status != "completed"))})) as $m
   | (($to | secs) - ($from | secs)) as $length
   | "Period: \($from) to \($to), \($length / 360 | round / 10) hours.",
@@ -137,7 +137,7 @@ jq -nr --arg from "$from" --arg to "$to" \
     "| Random programs that passed | \($programs | map(numbers) | add // 0) |",
     "| Jobs with random programs without a count | \($programs | map(select(. == null)) | length) |",
     "| Merges whose run waits or goes on | \($m | map(select(.own | not) | select(.open)) | length) |",
-    "| Merges that lost their run at first (more than a third ends the trial) | \($m | map(select(.again or ((.own or .open) | not))) | length) |",
+    "| Merges that lost their run at first (more than a third ends the trial) | \($m | map(select(if .first then .first == "cancelled" else (.own or .open) | not end)) | length) |",
     "| Merges without a run of their own | \($m | map(select((.own or .open) | not)) | length) |",
     "",
     ($m[] | select((.own or .open) | not) | "No complete run: \(.sha)"),
