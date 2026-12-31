@@ -1538,3 +1538,241 @@ fn main() {
 		}
 	}
 }
+
+// TestReplayExternByteSliceLengths checks 18.4 and 27.4 for mut []u8 (as well
+// as []i8 and a single-field wrapper around u8) across lengths including 0, 1,
+// around 4096 and well beyond recordBufSize, plus checkArena on length 0.
+func TestReplayExternByteSliceLengths(t *testing.T) {
+	t.Parallel()
+	wrappedU8 := ComputeStructLayout("ByteWrap", []StructField{{Name: "v", Type: TypeU8}})
+	elemTypes := []struct {
+		name string
+		typ  *Type
+	}{
+		{"u8", TypeU8},
+		{"i8", TypeI8},
+		{"wrapped_u8", wrappedU8},
+	}
+	lengths := []int{0, 1, 4095, 4096, 4097, 70000}
+
+	for _, et := range elemTypes {
+		for _, n := range lengths {
+			t.Run(fmt.Sprintf("%s_%d", et.name, n), func(t *testing.T) {
+				t.Parallel()
+				in := make([]byte, n)
+				want := make([]byte, n)
+				for i := range n {
+					in[i] = byte((i*31 + 7) & 0xff)
+					want[i] = byte((i*53 + 19) & 0xff)
+				}
+				recText := testHead + "call f x" + hex.EncodeToString(in) + " = x" + hex.EncodeToString(want) + "\n"
+				hash, err := checkRecordVersion(strings.NewReader(recText), DefaultRecordVersion)
+				if err != nil {
+					t.Fatalf("checkRecordVersion failed: %v", err)
+				}
+				rec, err := newRecord(strings.NewReader(recText), hash, DefaultRecordVersion)
+				if err != nil {
+					t.Fatalf("newRecord failed: %v", err)
+				}
+				buf := make([]byte, n)
+				copy(buf, in)
+				ext := &ExternDecl{
+					CName:      "f",
+					Name:       "f",
+					Params:     []Param{{Name: "s", Mode: ModeMut}},
+					ParamTypes: []*Type{NewSliceType(et.typ)},
+				}
+				slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: et.typ, length: int64(n)}}}
+				if stop := catchStop(func() {
+					rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)
+					rec.finish(Pos{Line: 1, Col: 1})
+				}); stop != nil {
+					t.Fatalf("replay stopped: %+v", stop)
+				}
+				if !bytes.Equal(buf, want) {
+					t.Fatalf("replayed bytes do not match expected output")
+				}
+			})
+		}
+	}
+
+	// checkArena must still be called for length 0 when write is true.
+	closedMem := &memObj{arena: &arenaObj{closed: true}}
+	slot := localSlot{ref: &sliceView{mem: closedMem, off: 0, elemType: TypeU8, length: 0}}
+	rec := &Record{lines: bufio.NewReader(strings.NewReader("x\n"))}
+	var panicked any
+	func() {
+		defer func() { panicked = recover() }()
+		rec.readSlotHex(NewSliceType(TypeU8), slot, true)
+	}()
+	if panicked == nil {
+		t.Fatal("readSlotHex on closed arena with length 0 did not panic via checkArena")
+	}
+}
+
+// readSlotHexViaValue is the reference element-by-element implementation
+// through readValueHex, used to verify byte-for-byte parity on failures.
+func readSlotHexViaValue(rec *Record, slot localSlot, write bool) bool {
+	if !rec.matchByte('x') {
+		return false
+	}
+	sv := slot.ref.(*sliceView)
+	var buf []byte
+	if write {
+		checkArena(sv.mem)
+		if sv.length > 0 {
+			buf = sv.mem.buf
+		}
+	}
+	elem := sv.elemType
+	stride := elem.Size
+	for i := int64(0); i < sv.length; i++ {
+		if !rec.readValueHex(elem, buf, sv.off+i*stride, write) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestReplayExternByteSliceParity compares readSlotHex on []u8 directly
+// against the path through readValueHex on wrong digits, uppercase digits, and
+// lines ending early at the first, middle, and last byte, with write both true
+// and false, checking return value, buffer contents, and reader position.
+func TestReplayExternByteSliceParity(t *testing.T) {
+	t.Parallel()
+	sliceU8 := NewSliceType(TypeU8)
+
+	type mode struct {
+		name   string
+		n      int
+		useMem bool
+	}
+	modes := []mode{
+		{"mem_short", 16, true},
+		{"buf_short", 16, false},
+		{"buf_long", recordBufSize + 101, false},
+	}
+
+	for _, m := range modes {
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			want := make([]byte, m.n)
+			initBuf := make([]byte, m.n)
+			for i := range m.n {
+				want[i] = byte((i*29 + 0x23) & 0xff)
+				initBuf[i] = byte((i*17 + 0xa5) & 0xff)
+			}
+			validHex := hex.EncodeToString(want)
+			positions := []struct {
+				name string
+				idx  int
+			}{
+				{"first", 0},
+				{"middle", m.n / 2},
+				{"last", m.n - 1},
+			}
+
+			for _, pos := range positions {
+				off := 2 * pos.idx
+				cases := []struct {
+					name  string
+					input string
+				}{
+					{"wrong_hi", "x" + validHex[:off] + "g" + validHex[off+1:] + "\n"},
+					{"wrong_lo", "x" + validHex[:off+1] + "z" + validHex[off+2:] + "\n"},
+					{"upper_hi", "x" + validHex[:off] + "A" + validHex[off+1:] + "\n"},
+					{"upper_lo", "x" + validHex[:off+1] + "F" + validHex[off+2:] + "\n"},
+					{"eof_hi", "x" + validHex[:off]},
+					{"eof_lo", "x" + validHex[:off+1]},
+					{"lf_hi", "x" + validHex[:off] + "\n"},
+					{"lf_lo", "x" + validHex[:off+1] + "\n"},
+				}
+
+				for _, tc := range cases {
+					for _, write := range []bool{false, true} {
+						bufFast := make([]byte, m.n)
+						bufRef := make([]byte, m.n)
+						copy(bufFast, initBuf)
+						copy(bufRef, initBuf)
+
+						slotFast := localSlot{ref: &sliceView{mem: &memObj{buf: bufFast}, off: 0, elemType: TypeU8, length: int64(m.n)}}
+						slotRef := localSlot{ref: &sliceView{mem: &memObj{buf: bufRef}, off: 0, elemType: TypeU8, length: int64(m.n)}}
+
+						var recFast, recRef *Record
+						if m.useMem {
+							recFast = &Record{mem: []byte(tc.input)}
+							recRef = &Record{mem: []byte(tc.input)}
+						} else {
+							rFast := strings.NewReader(tc.input)
+							rRef := strings.NewReader(tc.input)
+							recFast = &Record{rs: rFast, lines: bufio.NewReaderSize(rFast, recordBufSize)}
+							recRef = &Record{rs: rRef, lines: bufio.NewReaderSize(rRef, recordBufSize)}
+						}
+
+						okFast := recFast.readSlotHex(sliceU8, slotFast, write)
+						okRef := readSlotHexViaValue(recRef, slotRef, write)
+
+						if okFast != okRef || okFast {
+							t.Fatalf("%s/%s write=%v: okFast=%v okRef=%v, want both false", pos.name, tc.name, write, okFast, okRef)
+						}
+						if !write && !bytes.Equal(bufFast, initBuf) {
+							t.Fatalf("%s/%s write=false: buffer was modified", pos.name, tc.name)
+						}
+						if !bytes.Equal(bufFast, bufRef) {
+							t.Fatalf("%s/%s write=%v: buffer mismatch between readSlotHex and readValueHex", pos.name, tc.name, write)
+						}
+						if m.useMem {
+							if !bytes.Equal(recFast.mem, recRef.mem) {
+								t.Fatalf("%s/%s write=%v: remaining mem %d bytes vs %d bytes", pos.name, tc.name, write, len(recFast.mem), len(recRef.mem))
+							}
+						} else {
+							if recFast.offset() != recRef.offset() {
+								t.Fatalf("%s/%s write=%v: offset %d vs %d", pos.name, tc.name, write, recFast.offset(), recRef.offset())
+							}
+							restFast, err1 := io.ReadAll(recFast.lines)
+							restRef, err2 := io.ReadAll(recRef.lines)
+							if err1 != nil || err2 != nil || !bytes.Equal(restFast, restRef) {
+								t.Fatalf("%s/%s write=%v: remaining stream mismatch (len %d vs %d, errs %v, %v)", pos.name, tc.name, write, len(restFast), len(restRef), err1, err2)
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkReplayBytes(b *testing.B) {
+	const size = 1 << 20
+	in := make([]byte, size)
+	out := make([]byte, size)
+	for i := range size {
+		in[i] = byte((i*13 + 0x11) & 0xff)
+		out[i] = byte((i*37 + 0x5a) & 0xff)
+	}
+	recBytes := []byte(testHead + "call f x" + hex.EncodeToString(in) + " = x" + hex.EncodeToString(out) + "\n")
+	r := bytes.NewReader(recBytes)
+	rec, err := newRecord(r, testHash, DefaultRecordVersion)
+	if err != nil {
+		b.Fatal(err)
+	}
+	startOff := rec.offset()
+	buf := make([]byte, size)
+	ext := &ExternDecl{
+		CName:      "f",
+		Name:       "f",
+		Params:     []Param{{Name: "s", Mode: ModeMut}},
+		ParamTypes: []*Type{NewSliceType(TypeU8)},
+	}
+	slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: size}}}
+
+	b.SetBytes(size)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		copy(buf, in)
+		rec.line = 2
+		rec.seekTo(startOff)
+		rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)
+	}
+}
