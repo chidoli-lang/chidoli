@@ -19,11 +19,12 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.3.0 | Recovery from a stop, also of an allocation: the failed phase is discarded ([syntax](syntax-v0.3.0.md)) | An order book discards wrong messages; its checksum is that of a run without them |
 | v0.4.0 | In this order (#1162): calling Chidoli functions from a C program ([syntax](syntax-v0.4.0.md)); a sample to play on the screen; `alloc_filled` without a written type (not for `soa`): the value gives that of the elements | A C program that owns the window and the loop calls Chidoli for each step |
 | v0.5.0 | Lanes of integers and of `f64` ([syntax](syntax-v0.5.0.md)); before them their structure (#1250), after them the timing of more calls (#1251) | A picture is the same with lanes and without |
+| v0.6.0 | Early: the new lanes and each path of `calls_rare` are timed, and the checks of the workloads pinned (#1314). Then in this order: three unclear places of the specification (#1308); a way to drop the value of a call, and a `Result` without a value (#1306); a condition on one case of an `Option` (#1307). The syntax of the last two is still to be proposed and confirmed; it changes D33 | Set with the syntax |
 
-After it: an allocation that fails without a stop waits for a sample (D36). Errors
+Without a version: an allocation that fails without a stop waits for a sample (D36). Errors
 as JSON wait until a tool needs them (#1162). `sin` and `cos` wait for a sample
 that needs them (#1188). Parallelism comes in v0.6.0 or
-later, and a few small conveniences per version that meet D14.
+later (not decided), and a few small conveniences per version that meet D14.
 
 Generated read and write functions (level 3) come when data crosses versions.
 Later samples include audio effects.
@@ -126,45 +127,5 @@ code. Each specification has the full list.
 
 ## Performance
 
-Figures against two baselines, set again after measuring v0.0.1. D19
-gives the rule: which figure binds, and when a workload meets one.
-
-| Baseline | What it shows | Figure |
-| --- | --- | --- |
-| Hand-written C with the same checks | Quality of this compiler's translation | Within 1.05x, required to accept a version |
-| C without checks | The price of the safety policy | Within 1.1x for float-heavy, 1.5x for mixed and 1.5x for integer-heavy code; goals, reported at each acceptance |
-
-Overflow checks prevent auto-vectorization, so loops that keep adding
-integers are the worst case. Floating-point math and `for` counters are not
-checked. Three workloads are measured:
-
-1. Particle update (float-heavy). Starting at one million particles; AoS and
-   SoA, spawn/delete rate and arena reuse are measured separately.
-2. Integer aggregation (worst case).
-3. Mixed work, such as collision.
-
-Inputs are non-zero and supplied at run time, and a checksum of every element
-is verified outside the timed region, so the optimizer cannot delete the
-computation. From v0.0.4: random handle lookups, mass spawn and delete,
-`get`/`set` of large structs, and frame arena allocation and reuse.
-
-If integer-heavy code misses its goal, as v0.0.1 does, checks are still not
-removed. More places are proven check-free, and if that is not enough a
-wrapping integer type is added, built on the same mechanism as distinct
-types:
-
-```text
-type Hash = wrapping u32
-```
-
-- Record inputs, results, layout, safety checks and optimization settings. State what cannot be aligned.
-- Frame time: mean, median, P95, P99, P99.9 and max; allocation count
-  and peak memory.
-- CI measures every run. A 5% slowdown triggers a re-run; a reproduced 10%
-  slowdown fails the build.
-- Warm-up and measured frame counts are fixed. Lines of code are kept for
-  reference.
-
-### Compile time
-
-The D26 targets and how they are measured: [compile-time.md](compile-time.md).
+The baselines, their figures and how they are measured:
+[performance.md](performance.md).
