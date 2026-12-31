@@ -252,6 +252,7 @@ Rejected there: `drop attempt(mut room, add(mut total, 1))` in `main` (E4039 at 
 | The same with a type that 37.1 leaves to each use | E4017 | Give it a name with `let`. If no `Result` is lost by it, `drop f(x)` drops it. |
 | A call after `defer` whose value is not used | E4017 | Write a function without a result that makes the call, and put `defer` before a call of that one. |
 | Any other call as a statement whose value is not used | E4017 | Write `drop f(x)` if the value is not needed, or give it a name with `let`. |
+| `f(x)?` as a statement that leaves a value of a type that 37.1 leaves to each use (this row before the next one) | E4017 | Give the value a name with `let`. If no `Result` is lost by it, `drop f(x)?` drops it. |
 | `f(x)?` as a statement that leaves a value of a type that is not kept | E4017 | Write `drop f(x)?` if the value is not needed, or give it a name with `let`. |
 | `f(x)?` as a statement that leaves a value of a kept type | E4017 | Give the value a name with `let`. Then look at it with `match`, or, for a resource, end it. |
 | `drop` before a call without a value, or before a `?` that leaves none | E4017 | There is nothing to drop. Leave out `drop`. |
