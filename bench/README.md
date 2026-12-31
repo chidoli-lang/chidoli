@@ -20,7 +20,7 @@ Chidoli v0.5.0. Targets:
   records the five paths of `calls_rare`. Tests:
   `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
   `align_test.go`, `attempts_test.go`, `calls_test.go`, `calls_rare_test.go`,
-  `checks_test.go`, `paths_test.go`, `picture_test.go`.
+  `checks_test.go`, `paths_test.go`, `picture_test.go`, `lane_kinds_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   linked C (`sprites_draw.c`), library hosts (`calls_host.c`, `calls_rare_host.c`), and `common.h`.
 
