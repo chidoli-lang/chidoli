@@ -219,12 +219,21 @@ func (t genType) isView() bool {
 	return t.kind == gkSlice || t.kind == gkList || t.kind == gkStr || t.kind == gkSoaSlice
 }
 func (t genType) isErrOnlyResult() bool { return t.kind == gkResult && t.elem == nil }
-func (t genType) isVec() bool           { return t.kind == gkVec }
-func (t genType) isBool() bool          { return t.kind == gkPrim && t.prim.name == "bool" }
-func (t genType) isFloat() bool         { return t.kind == gkPrim && t.prim.isFloat }
-func (t genType) isInt() bool           { return t.kind == gkPrim && !t.prim.isFloat && t.prim.name != "bool" }
-func (t genType) isSignedInt() bool     { return t.isInt() && t.prim.signed }
-func (t genType) isNumeric() bool       { return t.isInt() || t.isFloat() }
+func (t genType) isKept() bool {
+	if t.kind == gkResult {
+		return true
+	}
+	if t.kind == gkOption {
+		return t.elem.isKept()
+	}
+	return false
+}
+func (t genType) isVec() bool       { return t.kind == gkVec }
+func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
+func (t genType) isFloat() bool     { return t.kind == gkPrim && t.prim.isFloat }
+func (t genType) isInt() bool       { return t.kind == gkPrim && !t.prim.isFloat && t.prim.name != "bool" }
+func (t genType) isSignedInt() bool { return t.isInt() && t.prim.signed }
+func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
 
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {

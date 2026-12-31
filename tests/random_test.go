@@ -2324,7 +2324,11 @@ func typeExprFor(t *interp.Type) interp.TypeExpr {
 	case interp.TyOption:
 		return &interp.OptionTypeExpr{Elem: typeExprFor(t.Elem)}
 	case interp.TyResult:
-		return &interp.ResultTypeExpr{Ok: typeExprFor(t.Cases[0].Payload), Err: typeExprFor(t.Cases[1].Payload)}
+		var ok interp.TypeExpr
+		if t.Cases[0].Payload != nil {
+			ok = typeExprFor(t.Cases[0].Payload)
+		}
+		return &interp.ResultTypeExpr{Ok: ok, Err: typeExprFor(t.Cases[1].Payload)}
 	default:
 		return &interp.NamedTypeExpr{Name: t.Name}
 	}
@@ -2359,6 +2363,43 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 	case *interp.MatchStmt:
 		c, ok := st.Subject.(*interp.CallExpr)
 		return ok && (c.Kind == interp.CallSet || c.Kind == interp.CallRemove)
+	case *interp.DropStmt:
+		e := unwrapParen(st.Expr)
+		if q, ok := e.(*interp.QuestionExpr); ok {
+			e = unwrapParen(q.Operand)
+		}
+		if c, ok := e.(*interp.CallExpr); ok {
+			if c.Kind == interp.CallInsert || c.Kind == interp.CallSet || c.Kind == interp.CallRemove {
+				return true
+			}
+			for i, isMut := range c.ArgMut {
+				if !isMut {
+					continue
+				}
+				arg := c.Args[i]
+				t := arg.GetType()
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+					return true
+				}
+			}
+		}
+	case *interp.QuestionStmt:
+		e := unwrapParen(st.Expr)
+		if q, ok := e.(*interp.QuestionExpr); ok {
+			e = unwrapParen(q.Operand)
+		}
+		if c, ok := e.(*interp.CallExpr); ok {
+			for i, isMut := range c.ArgMut {
+				if !isMut {
+					continue
+				}
+				arg := c.Args[i]
+				t := arg.GetType()
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -2389,6 +2430,8 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 				if st.Else != nil {
 					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
 				}
+			case *interp.IfIsStmt:
+				inner = append(inner, st.Body)
 			case *interp.Block:
 				inner = append(inner, st)
 			case *interp.ForRangeStmt:
@@ -2455,8 +2498,12 @@ func stripFnPrints(p *interp.Program, fnName string) {
 						strip(eb)
 					} else if ei, ok := st.Else.(*interp.IfStmt); ok {
 						strip(&interp.Block{Stmts: []interp.Stmt{ei}})
+					} else if eii, ok := st.Else.(*interp.IfIsStmt); ok {
+						strip(eii.Body)
 					}
 				}
+			case *interp.IfIsStmt:
+				strip(st.Body)
 			case *interp.Block:
 				strip(st)
 			case *interp.ForRangeStmt:
@@ -2528,7 +2575,7 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
-		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
+		src, _ := generateStructuredProgramWithStatsForVersion(newRNG(defaultRandomSeed, idx), true, idx*2)
 		if !strings.Contains(src, "Pool[") && !strings.Contains(src, "soa [") {
 			continue
 		}
@@ -3584,34 +3631,48 @@ func isErrOnlyResultType(t *interp.Type) bool {
 func TestRandomDefaultSec37Coverage(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{
-		"drop_mut_call":            0,
-		"drop_try_opt":             0,
-		"drop_try_res":             0,
-		"res1_fn":                  0,
-		"res1_ok":                  0,
-		"res1_err":                 0,
-		"res1_align_1":             0,
-		"res1_align_2":             0,
-		"res1_align_4":             0,
-		"res1_align_8":             0,
-		"res1_match":               0,
-		"res1_field":               0,
-		"res1_array":               0,
-		"res1_option":              0,
-		"try_stmt_in_res1":         0,
-		"try_stmt_in_res2":         0,
-		"try_stmt_in_loop":         0,
-		"try_stmt_with_defer":      0,
-		"if_is_some":               0,
-		"if_is_none":               0,
-		"else_if_is_some":          0,
-		"else_if_is_none":          0,
-		"if_is_call":               0,
-		"if_is_copy_elem":          0,
-		"if_is_copy_field":         0,
-		"if_is_get":                0,
-		"if_is_mut_place_in_block": 0,
-		"if_move_is_some":          0,
+		"drop_mut_call":        0,
+		"drop_try_opt":         0,
+		"drop_try_res":         0,
+		"res1_fn":              0,
+		"res1_ok":              0,
+		"res1_err":             0,
+		"res1_align_1":         0,
+		"res1_align_2":         0,
+		"res1_align_4":         0,
+		"res1_align_8":         0,
+		"res1_match":           0,
+		"res1_field":           0,
+		"res1_array":           0,
+		"res1_option":          0,
+		"try_stmt_in_res1":     0,
+		"try_stmt_in_res2":     0,
+		"try_stmt_in_loop":     0,
+		"try_stmt_with_defer":  0,
+		"if_is_some":           0,
+		"if_is_none":           0,
+		"else_if_is_some":      0,
+		"else_if_is_none":      0,
+		"if_is_var":            0,
+		"if_is_elem":           0,
+		"if_is_field":          0,
+		"if_is_call":           0,
+		"if_is_copy_elem":      0,
+		"if_is_copy_field":     0,
+		"if_is_get":            0,
+		"if_is_mut_var":        0,
+		"if_is_mut_elem":       0,
+		"if_is_mut_field":      0,
+		"if_is_mut_copy_elem":  0,
+		"if_is_mut_copy_field": 0,
+		"if_is_mut_get":        0,
+		"if_move_is_some":      0,
+		"run_try_stmt_ok":      0,
+		"run_try_stmt_err":     0,
+		"run_drop_opt_ok":      0,
+		"run_drop_opt_none":    0,
+		"run_drop_res_ok":      0,
+		"run_drop_res_err":     0,
 	}
 	res1Sizes := map[int64]int{}
 
@@ -3630,55 +3691,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 			}
 		}
 	}
-	blockMutatesRoot := func(b *interp.Block, root string) bool {
-		if b == nil || root == "" {
-			return false
-		}
-		found := false
-		var scanS func(interp.Stmt)
-		scanS = func(s interp.Stmt) {
-			if s == nil || found {
-				return
-			}
-			switch st := s.(type) {
-			case *interp.Block:
-				for _, bs := range st.Stmts {
-					scanS(bs)
-				}
-			case *interp.AssignStmt:
-				if rootVarOf(st.Target) == root {
-					found = true
-				}
-			case *interp.CallStmt:
-				for i, a := range st.Call.Args {
-					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && rootVarOf(a) == root {
-						found = true
-					}
-				}
-			case *interp.DropStmt:
-				e := unwrapParen(st.Expr)
-				if q, ok := e.(*interp.QuestionExpr); ok {
-					e = unwrapParen(q.Operand)
-				}
-				if ce, ok := e.(*interp.CallExpr); ok {
-					for i, a := range ce.Args {
-						if i < len(ce.ArgMut) && ce.ArgMut[i] && rootVarOf(a) == root {
-							found = true
-						}
-					}
-				}
-			case *interp.IfStmt:
-				scanS(st.Then)
-				scanS(st.Else)
-			case *interp.IfIsStmt:
-				scanS(st.Body)
-			}
-		}
-		scanS(b)
-		return found
-	}
-	blockPrintsName := func(b *interp.Block, name string) bool {
-		if b == nil || name == "" {
+	exprUsesName := func(e interp.Expr, name string) bool {
+		if e == nil || name == "" {
 			return false
 		}
 		found := false
@@ -3705,9 +3719,18 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				}
 			}
 		}
+		scanE(e)
+		return found
+	}
+	blockMutatesBeforePrint := func(b *interp.Block, root, name string) bool {
+		if b == nil || root == "" || name == "" {
+			return false
+		}
+		mutated := false
+		printedAfter := false
 		var scanS func(interp.Stmt)
 		scanS = func(s interp.Stmt) {
-			if s == nil || found {
+			if s == nil || printedAfter {
 				return
 			}
 			switch st := s.(type) {
@@ -3715,10 +3738,37 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				for _, bs := range st.Stmts {
 					scanS(bs)
 				}
+			case *interp.AssignStmt:
+				if rootVarOf(st.Target) == root {
+					mutated = true
+				}
 			case *interp.CallStmt:
 				if st.Call.Kind == interp.CallPrint {
-					for _, a := range st.Call.Args {
-						scanE(a)
+					if mutated {
+						for _, a := range st.Call.Args {
+							if exprUsesName(a, name) {
+								printedAfter = true
+								return
+							}
+						}
+					}
+					return
+				}
+				for i, a := range st.Call.Args {
+					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && rootVarOf(a) == root {
+						mutated = true
+					}
+				}
+			case *interp.DropStmt:
+				e := unwrapParen(st.Expr)
+				if q, ok := e.(*interp.QuestionExpr); ok {
+					e = unwrapParen(q.Operand)
+				}
+				if ce, ok := e.(*interp.CallExpr); ok {
+					for i, a := range ce.Args {
+						if i < len(ce.ArgMut) && ce.ArgMut[i] && rootVarOf(a) == root {
+							mutated = true
+						}
 					}
 				}
 			case *interp.IfStmt:
@@ -3729,7 +3779,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 			}
 		}
 		scanS(b)
-		return found
+		return printedAfter
 	}
 
 	for i := 0; i < defaultRandomCount; i++ {
@@ -3742,19 +3792,37 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("index %d parse: %v", i, err)
 		}
-		if _, err := interp.Check(prog); err != nil {
+		cp, err := interp.Check(prog)
+		if err != nil {
 			t.Fatalf("index %d check: %v", i, err)
 		}
-		for _, sd := range prog.Structs {
-			if sd.Resolved == nil {
-				continue
-			}
-			for _, f := range sd.Resolved.Fields {
-				if isErrOnlyResultType(f.Type) {
-					counts["res1_field"]++
-				}
+		var out bytes.Buffer
+		_ = interp.Run(cp, interp.RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				out.Write(b)
+				return nil
+			},
+		})
+		for _, line := range strings.Split(out.String(), "\n") {
+			switch line {
+			case "S37_TRY_STMT_OK":
+				counts["run_try_stmt_ok"]++
+			case "S37_TRY_STMT_ERR":
+				counts["run_try_stmt_err"]++
+			case "S37_DROP_OPT_OK":
+				counts["run_drop_opt_ok"]++
+			case "S37_DROP_OPT_NONE":
+				counts["run_drop_opt_none"]++
+			case "S37_DROP_RES_OK":
+				counts["run_drop_res_ok"]++
+			case "S37_DROP_RES_ERR":
+				counts["run_drop_res_err"]++
 			}
 		}
+
+		res1FieldStored := false
+		res1FieldRead := false
 		for _, fn := range prog.Funcs {
 			retT := fn.ReturnType
 			if isErrOnlyResultType(retT) {
@@ -3818,6 +3886,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					walkE(x.Left)
 					walkE(x.Right)
 				case *interp.FieldExpr:
+					if isErrOnlyResultType(x.GetType()) {
+						res1FieldRead = true
+					}
 					walkE(x.Base)
 				case *interp.IndexExpr:
 					walkE(x.Base)
@@ -3828,6 +3899,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					}
 				case *interp.StructLitExpr:
 					for _, f := range x.Fields {
+						if isErrOnlyResultType(f.Value.GetType()) {
+							res1FieldStored = true
+						}
 						walkE(f.Value)
 					}
 				case *interp.ArrayLitExpr:
@@ -3870,7 +3944,12 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					}
 					walkE(st.Init)
 				case *interp.AssignStmt:
-					walkE(st.Target)
+					if fe, ok := unwrapParen(st.Target).(*interp.FieldExpr); ok && isErrOnlyResultType(fe.GetType()) {
+						res1FieldStored = true
+						walkE(fe.Base)
+					} else {
+						walkE(st.Target)
+					}
 					walkE(st.Value)
 				case *interp.CallStmt:
 					walkE(st.Call)
@@ -3886,7 +3965,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 						}
 						e = unwrapParen(q.Operand)
 					}
-					if ce, ok := e.(*interp.CallExpr); ok {
+					if ce, ok := e.(*interp.CallExpr); ok && ce.Kind == interp.CallUser {
 						for _, m := range ce.ArgMut {
 							if m {
 								counts["drop_mut_call"]++
@@ -3923,31 +4002,43 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 						}
 					}
 					subj := unwrapParen(st.Subject)
-					var mutRoot string
-					if ce, ok := subj.(*interp.CallExpr); ok {
-						switch ce.Kind {
+					var mutRoot, mutKey string
+					switch sx := subj.(type) {
+					case *interp.IdentExpr:
+						counts["if_is_var"]++
+						mutRoot, mutKey = sx.Name, "if_is_mut_var"
+					case *interp.IndexExpr:
+						counts["if_is_elem"]++
+						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_elem"
+					case *interp.FieldExpr:
+						counts["if_is_field"]++
+						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_field"
+					case *interp.CallExpr:
+						switch sx.Kind {
 						case interp.CallCopy:
-							if len(ce.Args) == 1 {
-								arg := unwrapParen(ce.Args[0])
+							if len(sx.Args) == 1 {
+								arg := unwrapParen(sx.Args[0])
 								switch arg.(type) {
 								case *interp.IndexExpr:
 									counts["if_is_copy_elem"]++
+									mutKey = "if_is_mut_copy_elem"
 								case *interp.FieldExpr:
 									counts["if_is_copy_field"]++
+									mutKey = "if_is_mut_copy_field"
 								}
 								mutRoot = rootVarOf(arg)
 							}
 						case interp.CallGet:
 							counts["if_is_get"]++
-							if len(ce.Args) >= 1 {
-								mutRoot = rootVarOf(ce.Args[0])
+							if len(sx.Args) >= 1 {
+								mutRoot, mutKey = rootVarOf(sx.Args[0]), "if_is_mut_get"
 							}
 						default:
 							counts["if_is_call"]++
 						}
 					}
-					if st.Case == "Some" && mutRoot != "" && blockMutatesRoot(st.Body, mutRoot) && blockPrintsName(st.Body, st.Binding) {
-						counts["if_is_mut_place_in_block"]++
+					if st.Case == "Some" && mutRoot != "" && mutKey != "" && blockMutatesBeforePrint(st.Body, mutRoot, st.Binding) {
+						counts[mutKey]++
 					}
 					walkE(st.Subject)
 					walkS(st.Body, inLoop, false)
@@ -3980,6 +4071,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				}
 			}
 			walkS(fn.Body, false, false)
+		}
+		if res1FieldStored && res1FieldRead {
+			counts["res1_field"]++
 		}
 	}
 	for i := 0; i < defaultRandomCount; i++ {
