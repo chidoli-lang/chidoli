@@ -79,22 +79,23 @@ A world is a variable of a block, and can go only downward, as an argument. Each
 
 ### Borrows while the table grows
 
-- 8.7 stays as it is. A field is a path of its own, so `add(mut facts.types, facts.names)` is accepted, and `append(mut names.list, names.list[0])` is E5009, as for a list that is a variable.
+- 8.7 stays, with one exception wider: in the literal of a world, the arena arguments of all `alloc_` calls that are values of its fields may overlap, as those of `alloc_pool` may today, also in a `return` (35.3). The calls take space in the order of the fields. A capacity or a value to fill with still may not use the arena.
+- A field is a path of its own, so `add(mut facts.types, facts.names)` is accepted, and `append(mut names.list, names.list[0])` is E5009, as for a list that is a variable.
 - Nothing can hold a row while the table grows: there is no variable that refers to an element, and a `mut` or `ref` argument ends with its statement. Besides, elements never move (10.5).
 - 8.8 does not apply. It forbids `insert` and `remove` while a loop walks the rows of a pool, since `remove` moves rows. `append` moves none, and `for i in 0..names.list.len {` reads its end once. So the loop may append, as with a list today. After a `clear` in the loop, the check of the index stops the program (R0201).
 - An index into a field keeps its check: 30.2 leaves out that of `x[i]` only for a name `x`. The rows of a pool have the same check today, so nothing gets slower.
 
 ### Copies, saves and attempts
 
-- Reading `let l = names.list` stays E6003, with the help for a list.
+- `let l = names.list` is E6003, as for a list that is a variable. Today 9.6 lets every field of such a struct be read whose type is no pool, which was right while these were all values. It becomes: every field of a value type. Otherwise two names could change the same elements.
 - **Saves:** `Saves[T]` takes a world with at least one pool, as today. A state then has each list with its length and its elements, and each slice with its elements; a place has room for full lists. `restore` gives them back. R0510 finds the wrong world by the numbers of its pools, and the fields of a world are made together, so this is right for its lists and slices too. A world without a pool has no number, and its addresses are no replacement: whether two of them are equal depends on the system. So it cannot be saved in this version (question 3).
-- **Attempts:** a world passed as `mut` into an `attempt` is put back whole. The room counts each list and slice as 34.3 does for a parameter. This needs no pool.
+- **Attempts:** a world passed as `mut` into an `attempt` is put back whole. The room is the size of the struct, which has the 24 or 16 bytes of each list or slice in it already, and for each field the room of its elements: the full capacity of a list, the length of a slice. A place of a `Saves` counts the same way. An attempt needs no pool in the world.
 
 ### A larger table
 
 **A table cannot be replaced by a larger one.** `names.list = alloc_list(mut other, n)` would need a proof that `other` closes no earlier than the arena of `names`. A function that gets both as parameters cannot know that, so types would have to carry their arena. The old memory would stay taken until its arena closes, so growing by doubling would leave about as much unused memory behind as the last table has.
 
-What it is wanted for is had more simply. The capacity is only the most that a table can hold. The runtime maps the memory of an arena without touching it, so rows that are never written take none, whatever the capacity. What a capacity costs is a part of the 1 GiB that all arenas have (11.6). A pool has the same property today, but a pool or a slice that is filled at its start touches everything.
+What it is wanted for is had more simply. The capacity is only the most that a table can hold. The runtime of today maps the memory of an arena without touching it, so on the systems it supports, rows that are never written take no physical memory. A large capacity still has a price: all of it counts in its arena, in the 1 GiB of all arenas (11.6), and in the room of each save and each attempt. A pool has the same property today, but a pool or a slice that is filled at its start touches everything.
 
 ### Calls from C
 
@@ -114,7 +115,7 @@ The struct has the member that a variable of the type has: 24 bytes for a list, 
 
 ## #1354: pools whose handles are never used
 
-**The slots stay, and #1354 is closed**, if this comes. The programs that it was made for want no handles, and with a list they say so. To leave the slots out behind the scenes, the compiler would have to prove for the whole program that no handle is used, with `remove`, saves, attempts, recording and calls from C. The capacity of an arena would still have to count them, since R0503 must not depend on the proof, so arenas would not get smaller. And one new `get` far away could double the memory of a program without a word.
+**The slots stay, and #1354 is closed**, if this comes (question 1). The programs that it was made for want no handles, and with a list they say so. To leave the slots out behind the scenes, the compiler would have to prove for the whole program that no handle is used, with `remove`, saves, attempts, recording and calls from C. The capacity of an arena would still have to count them, since R0503 must not depend on the proof, so arenas would not get smaller. And one new `get` far away could double the memory of a program without a word.
 
 ## What changes for programs of today
 
@@ -144,10 +145,9 @@ Nothing. A list or a slice in a field is E4020 today, so no valid program change
 
 ## Questions
 
-The recommended answer is `A` for each.
+The recommended answer is `A` for each. Questions 2 to 4 are only asked if the first is answered with `A`.
 
-1. **The form.** `A`: `List[T]` as a field, no new type. `B`: a new type for tables. `C`: neither; the slots of pools are left out where the compiler can prove that no handle is used (#1354).
-2. **Which types.** `A`: `List[T]` and `[]T`; the 5 tables of a fixed size need the second. `B`: only `List[T]`. `C`: also `Map[K, V]` and `soa []T`; the same rules would hold, but no program needs them yet (D14).
+1. **What comes.** `A`: `List[T]` and perhaps others as fields, no new type; the slots of pools stay, and #1354 is closed. `B`: as `A`, and besides, slots are left out where the compiler can prove that no handle is used. `C`: only that proof, no such fields. `D`: a new type for tables; it then gets a page of its own.
+2. **Which types may be fields.** `A`: `List[T]` and `[]T`; the 5 tables of a fixed size need the second. `B`: only `List[T]`. `C`: also `Map[K, V]` and `soa []T`; the same rules would hold, but no program needs them yet (D14).
 3. **Saves.** `A`: a world can be saved if it has a pool, and its lists and slices are saved with it. `B`: any world; one without a pool then gets a hidden number of 8 bytes, for R0510.
-4. **Replacing a table by a larger one.** `A`: no; the capacity is chosen once, and unused rows take no memory. `B`: it is designed first, and v0.6.1 waits for it.
-5. **#1354.** `A`: the slots stay, and the issue is closed. `B`: the proof is made as well.
+4. **Replacing a table by a larger one.** `A`: no. The capacity is chosen once; a generous one takes no physical memory until it is used, but room in the arena and in each save and attempt. `B`: a way to do it is designed first, and v0.6.1 waits for it.
