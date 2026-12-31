@@ -153,7 +153,7 @@ Pass rules:
   | 1, until #1339 | 125 statements: 0.35 s, 250: 1.4 s, 500: 4.3 s | `SROAPass`, 5.9 of 6.8 s |
   | 1 with `f64x4`, until #1339 | 500: 1.2 s, 1,000: 4.3 s | not looked at |
   | 1 with `f32x8` | 500: 0.24 s | not looked at |
-  | 2, until #1357 | 1,000 functions: 0.74 s, 2,000: 2.1 s, 4,000: 6.4 s | `IPSCCPPass`, 5.6 of 11.0 s |
+  | 2, at d3792e4a | 1,000 functions: 0.74 s, 2,000: 2.1 s, 4,000: 6.4 s | `IPSCCPPass`, 5.6 of 11.0 s |
   | 3 | 125 loops: 0.29 s, 250: 0.82 s, 500: 4.8 s | `ConstraintEliminationPass`, 3.6 of 5.3 s |
   | 4 | 125 loops: 0.26 s, 250: 0.84 s, 500: 5.2 s | `ConstraintEliminationPass`, 3.6 of 5.5 s |
 
@@ -163,17 +163,17 @@ Pass rules:
   Since #1339, the C for `select` on lanes of `f64` chooses two values at a
   time, with the two 32-bit lanes of the mask made wider first. Shape 1 takes
   0.27 s, 0.41 s, 0.90 s and about 2.3 s for 125, 250, 500 and 1,000
-  statements (median of three, the same day, while the machine did other
-  work; the last varied from 1.5 to 2.4 s). With `f64x4`, 500 take 0.32 s and
-  1,000 take 0.64 s. For comparison, `f32x8`, which did not change, takes
-  0.27 s for 500 and 0.49 s for 1,000 in these runs. A comparison
-  of `f64` lanes still writes its result lane by lane: in pairs, GCC
-  compiled faster, but its program ran slower.
-  Since #1357, the stack counter in the C is an array of one element, which
-  `IPSCCPPass` does not follow through every function of shape 2. The machine code of
-  18 workloads stayed the same. Its 1,000, 2,000 and 4,000
-  functions now take 0.54 s, 1.08 s and 2.06 s, and before the change 0.77 s, 2.11 s and 7.83 s (user
-  time, median of three, in turn).
+  statements (median of three on a busy machine; the last varied from 1.5 to
+  2.4 s). With `f64x4`, 500 take 0.32 s and 1,000 take 0.64 s; with `f32x8`,
+  which did not change, 0.27 s and 0.49 s. In pairs, GCC compiled comparisons
+  of `f64` lanes faster but the program ran slower, so they still write lane
+  by lane.
+  Since #1357, the C declares the stack counter `chd_used` as an array of
+  one element: `IPSCCPPass` tracks scalars through long chains of calls and
+  skips arrays. For shape 2, the median user time of three builds fell from
+  0.77 to 0.54 s for 1,000 functions, from 2.11 to 1.08 s for 2,000 and from
+  7.83 to 2.06 s for 4,000. The machine code of 18 workloads (not `calls` and
+  `calls_rare`) and of the first two chains is the same with Clang and GCC.
   With the 500 loops of shape 4 in four functions, 125 in each, which `main`
   calls in turn with the same array, the build takes 0.88 s.
 - **Many instances of generic functions.** The ceiling of 12.6 on time and
