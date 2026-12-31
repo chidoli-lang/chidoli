@@ -855,6 +855,17 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 	return blocks[0]
 }
 
+// callColumn finds the call in a line of a sample. The versions differ in what
+// stands before it: `let old = put(` in v0.5.0, `drop put(` in v0.6.0.
+func callColumn(t *testing.T, source string, line int, call string) int {
+	t.Helper()
+	lines := strings.Split(source, "\n")
+	if line > len(lines) || strings.Count(lines[line-1], call) != 1 {
+		t.Fatalf("line %d of the sample does not have %s once", line, call)
+	}
+	return strings.Index(lines[line-1], call) + 1
+}
+
 // TestSpecificationCFiles tests rules 15.5, 27.6, Appendices C and F, and the quick reference program,
 // as well as the Font/Mark example and `void send(...)` line in 27.6 and the C11 system-header names of 15.5.
 func TestSpecificationCFiles(t *testing.T) {
@@ -1019,19 +1030,19 @@ void draw_tile(int32_t x, int32_t y, int32_t color);
 				name:    "stops_17_distinct_bytes",
 				hasFile: true,
 				content: "abcdefghijklmnopq",
-				want:    testHeader{kind: expectStop, code: "R0508", line: 19, column: 23, stdout: ""},
+				want:    testHeader{kind: expectStop, code: "R0508", line: 19, column: callColumn(t, blocks["main.chi"], 19, "put("), stdout: ""},
 			},
 			{
 				name:    "stops_17_enemies",
 				hasFile: true,
 				content: strings.Repeat("E", 17) + ".",
-				want:    testHeader{kind: expectStop, code: "R0506", line: 33, column: 25, stdout: ""},
+				want:    testHeader{kind: expectStop, code: "R0506", line: 33, column: callColumn(t, blocks["main.chi"], 33, "insert("), stdout: ""},
 			},
 			{
 				name:    "stops_17_coins",
 				hasFile: true,
 				content: strings.Repeat("C", 17) + ".",
-				want:    testHeader{kind: expectStop, code: "R0506", line: 35, column: 25, stdout: ""},
+				want:    testHeader{kind: expectStop, code: "R0506", line: 35, column: callColumn(t, blocks["main.chi"], 35, "insert("), stdout: ""},
 			},
 		}
 		for _, tc := range cases {
@@ -1103,6 +1114,11 @@ void level_close(struct File *file);
 			checkC23Compatibility(t, r, listed, stageQR42, hdrRes.stdout, []string{"level_open", "level_read", "level_close"}, nil)
 		})
 
+		// The program of v0.5.0 prints a word here, that of v0.6.0 a number.
+		noFile := "0\n"
+		if ver == "v0.5.0" {
+			noFile = "no\n"
+		}
 		for _, tc := range []struct {
 			name    string
 			hasFile bool
@@ -1110,7 +1126,7 @@ void level_close(struct File *file);
 			want    testHeader
 		}{
 			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\n"}},
-			{"no_file", false, "", testHeader{kind: expectRun, stdout: "no\n"}},
+			{"no_file", false, "", testHeader{kind: expectRun, stdout: noFile}},
 			{"full_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "64\n"}},
 		} {
 			tc := tc
