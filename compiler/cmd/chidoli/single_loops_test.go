@@ -191,7 +191,7 @@ func TestThirdAttemptPasses(t *testing.T) {
 func TestSecondTranslationIsTheSame(t *testing.T) {
 	var paths []string
 	for _, section := range []string{"21", "28", "34"} {
-		programs, err := filepath.Glob("../../../tests/v0.5.0/" + section + "/*.chi")
+		programs, err := filepath.Glob("../../../tests/v0.6.0/" + section + "/*.chi")
 		if err != nil || len(programs) == 0 {
 			t.Fatalf("no programs of section %s: %v", section, err)
 		}
