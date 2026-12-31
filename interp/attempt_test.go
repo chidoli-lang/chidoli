@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"weak"
@@ -736,7 +737,7 @@ fn main() {
 		}
 		// Once the outer attempt has ended, the arena is back on its root memory.
 		if work.attemptDepth != 0 || work.mem.parent != nil {
-			t.Errorf("work_a: attemptDepth = %d, mem.parent = %v, want 0 and nil", work.attemptDepth, work.mem.parent)
+			t.Errorf("work_a: attemptDepth = %d, has a parent: %v, want 0 and false", work.attemptDepth, work.mem.parent != nil)
 		}
 		return nil
 	}
@@ -991,14 +992,14 @@ fn main() {
 			switch step {
 			case 1:
 				if work.used != 8 || work.attemptDepth != 0 || work.mem.parent != nil {
-					t.Errorf("after discarded outer: used=%d depth=%d parent=%v, want 8, 0, nil",
-						work.used, work.attemptDepth, work.mem.parent)
+					t.Errorf("after discarded outer: used=%d depth=%d parent=%v, want 8, 0, false",
+						work.used, work.attemptDepth, work.mem.parent != nil)
 				}
 			case 2:
 				wantUsed := int64(8 + 500*8)
 				if work.used != wantUsed || work.attemptDepth != 0 || work.mem.parent != nil {
-					t.Errorf("after kept outer: used=%d depth=%d parent=%v, want %d, 0, nil",
-						work.used, work.attemptDepth, work.mem.parent, wantUsed)
+					t.Errorf("after kept outer: used=%d depth=%d parent=%v, want %d, 0, false",
+						work.used, work.attemptDepth, work.mem.parent != nil, wantUsed)
 				}
 			}
 			return nil
@@ -1152,6 +1153,108 @@ func TestAttemptThreeLevelsMixed(t *testing.T) {
 				expectDiscardedView(t, "L3c", func() { checkRef(TySlice, vL3c) })
 			}
 		})
+	}
+}
+
+// A view that comes out of many nested kept attempts walks past them once:
+// afterwards the memory of the outermost one is its parent, or that of the
+// arena when that one is kept too, and it is still marked with the outermost.
+func TestAttemptDeepKeptShortWalk(t *testing.T) {
+	t.Parallel()
+
+	const depth = 1000
+	for _, keepOuter := range []bool{false, true} {
+		ev := &evaluator{}
+		ar := newTestArena(64)
+		root := ar.mem
+		outer := newArenaAttemptSnap(ar)
+		outer.activateArena()
+		outerMem := ar.mem
+		var inner []*arenaSnap
+		for range depth {
+			s := newArenaAttemptSnap(ar)
+			s.activateArena()
+			inner = append(inner, s)
+		}
+		m, off := ev.allocArena(ar, 1, 8, 8, Pos{})
+		view := &sliceView{mem: m, off: off, elemType: TypeI64, length: 1}
+		for _, s := range slices.Backward(inner) {
+			s.finishKept()
+		}
+		want := outerMem
+		if keepOuter {
+			outer.finishKept()
+			want = root
+		}
+		steps := 0
+		for ; m.parent != want; steps++ {
+			if steps > 10 { // each check halves the way
+				t.Fatalf("keepOuter=%v: still a long way after %d checks", keepOuter, steps)
+			}
+			checkRef(TySlice, view)
+		}
+		checkRef(TySlice, view)
+		if m.parent != want {
+			t.Fatalf("keepOuter=%v: a check went past the attempt that still counts", keepOuter)
+		}
+		if !keepOuter {
+			outer.restore()
+			expectDiscardedView(t, "view", func() { checkRef(TySlice, view) })
+		}
+	}
+}
+
+// Closing an arena while attempts on it run, as a stop does, gives its bytes
+// back once and leaves no way to them through the attempts that still run.
+func TestAttemptCloseWhileRunning(t *testing.T) {
+	t.Parallel()
+
+	freed := 0
+	ev := &evaluator{freeArenaMem: func(b []byte) {
+		if len(b) != 64 {
+			t.Errorf("gave back %d bytes, want 64", len(b))
+		}
+		freed++
+	}}
+	ar := newTestArena(64)
+	ev.openArenas = append(ev.openArenas, ar)
+	ev.arenaBudgetUsed = ar.capacity
+	var views []*sliceView
+	take := func() {
+		m, off := ev.allocArena(ar, 1, 8, 8, Pos{})
+		views = append(views, &sliceView{mem: m, off: off, elemType: TypeI64, length: 1})
+	}
+	running := []*memObj{ar.mem}
+	take()
+	for range 2 {
+		newArenaAttemptSnap(ar).activateArena()
+		running = append(running, ar.mem)
+		take()
+	}
+	kept := newArenaAttemptSnap(ar)
+	kept.activateArena()
+	take()
+	kept.finishKept()
+
+	ev.closeLastArena()
+	if freed != 1 || ev.arenaBudgetUsed != 0 {
+		t.Errorf("freed %d times, budget used %d, want 1 and 0", freed, ev.arenaBudgetUsed)
+	}
+	for i, m := range running {
+		if m.buf != nil {
+			t.Errorf("memory %d still has the bytes", i)
+		}
+	}
+	for i, v := range views {
+		func() {
+			defer func() {
+				r := recover()
+				if se, ok := r.(*StopError); !ok || !se.IsInternal || !strings.Contains(se.Msg, "closed arena") {
+					t.Errorf("view %d: got panic %+v, want the internal error for a closed arena", i, r)
+				}
+			}()
+			checkRef(TySlice, v)
+		}()
 	}
 }
 
