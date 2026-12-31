@@ -23,9 +23,11 @@ Features whose safety cannot yet be checked are not released in that version.
 
 Without a version: an allocation that fails without a stop waits for a sample (D36). Errors
 as JSON wait until a tool needs them (#1162). `sin` and `cos` wait for a sample
-that needs them (#1188). Parallel execution is designed in v0.6.0 and
-implemented in the next larger version (#1341). A few small conveniences come
-per version, if they meet D14.
+that needs them (#1188). A few small conveniences
+come per version, if they meet D14.
+
+Parallel execution is designed in v0.6.0 and implemented in the next larger
+version (#1341).
 
 Generated read and write functions (level 3) come when data crosses versions.
 Later samples include audio effects.

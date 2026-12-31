@@ -1,6 +1,6 @@
 # Syntax of v0.6.0: dropped values, errors without a value, one case of an `Option`
 
-Three small additions, proposed here for confirmation. The maintainer decided that they come (#1306, #1307); their form is open until this page is merged.
+Three small additions (#1306, #1307), as confirmed in [#1332](https://github.com/chidoli-lang/chidoli/pull/1332), with `A` for each question.
 Error codes and exact rules belong to the specification.
 
 ## What the programs showed
