@@ -557,6 +557,22 @@ func (p *checksPredictor) walkStmt(s interp.Stmt) {
 		}
 	case *interp.CallStmt:
 		p.walkExpr(st.Call)
+	case *interp.DropStmt:
+		p.walkExpr(st.Expr)
+	case *interp.QuestionStmt:
+		p.walkExpr(st.Expr)
+	case *interp.IfIsStmt:
+		p.walkExpr(st.Subject)
+		p.pushScope()
+		if st.Binding != "" {
+			p.bind(st.Binding, nil, nil)
+		}
+		if st.Body != nil {
+			for _, bs := range st.Body.Stmts {
+				p.walkStmt(bs)
+			}
+		}
+		p.popScope()
 	case *interp.IfStmt:
 		p.walkExpr(st.Cond)
 		p.walkBlock(st.Then)
@@ -711,6 +727,22 @@ func (p *checksPredictor) blockHasMutArg(b *interp.Block, name string, varID int
 			walkE(st.Value)
 		case *interp.CallStmt:
 			walkE(st.Call)
+		case *interp.DropStmt:
+			walkE(st.Expr)
+		case *interp.QuestionStmt:
+			walkE(st.Expr)
+		case *interp.IfIsStmt:
+			walkE(st.Subject)
+			p.pushScope()
+			if st.Binding != "" {
+				p.bind(st.Binding, nil, nil)
+			}
+			if st.Body != nil {
+				for _, bs := range st.Body.Stmts {
+					walkS(bs)
+				}
+			}
+			p.popScope()
 		case *interp.IfStmt:
 			walkE(st.Cond)
 			walkB(st.Then)

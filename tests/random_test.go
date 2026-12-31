@@ -2324,7 +2324,11 @@ func typeExprFor(t *interp.Type) interp.TypeExpr {
 	case interp.TyOption:
 		return &interp.OptionTypeExpr{Elem: typeExprFor(t.Elem)}
 	case interp.TyResult:
-		return &interp.ResultTypeExpr{Ok: typeExprFor(t.Cases[0].Payload), Err: typeExprFor(t.Cases[1].Payload)}
+		var ok interp.TypeExpr
+		if t.Cases[0].Payload != nil {
+			ok = typeExprFor(t.Cases[0].Payload)
+		}
+		return &interp.ResultTypeExpr{Ok: ok, Err: typeExprFor(t.Cases[1].Payload)}
 	default:
 		return &interp.NamedTypeExpr{Name: t.Name}
 	}
@@ -2359,6 +2363,43 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 	case *interp.MatchStmt:
 		c, ok := st.Subject.(*interp.CallExpr)
 		return ok && (c.Kind == interp.CallSet || c.Kind == interp.CallRemove)
+	case *interp.DropStmt:
+		e := unwrapParen(st.Expr)
+		if q, ok := e.(*interp.QuestionExpr); ok {
+			e = unwrapParen(q.Operand)
+		}
+		if c, ok := e.(*interp.CallExpr); ok {
+			if c.Kind == interp.CallInsert || c.Kind == interp.CallSet || c.Kind == interp.CallRemove {
+				return true
+			}
+			for i, isMut := range c.ArgMut {
+				if !isMut {
+					continue
+				}
+				arg := c.Args[i]
+				t := arg.GetType()
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+					return true
+				}
+			}
+		}
+	case *interp.QuestionStmt:
+		e := unwrapParen(st.Expr)
+		if q, ok := e.(*interp.QuestionExpr); ok {
+			e = unwrapParen(q.Operand)
+		}
+		if c, ok := e.(*interp.CallExpr); ok {
+			for i, isMut := range c.ArgMut {
+				if !isMut {
+					continue
+				}
+				arg := c.Args[i]
+				t := arg.GetType()
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }
@@ -2389,6 +2430,8 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 				if st.Else != nil {
 					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
 				}
+			case *interp.IfIsStmt:
+				inner = append(inner, st.Body)
 			case *interp.Block:
 				inner = append(inner, st)
 			case *interp.ForRangeStmt:
@@ -2455,8 +2498,12 @@ func stripFnPrints(p *interp.Program, fnName string) {
 						strip(eb)
 					} else if ei, ok := st.Else.(*interp.IfStmt); ok {
 						strip(&interp.Block{Stmts: []interp.Stmt{ei}})
+					} else if eii, ok := st.Else.(*interp.IfIsStmt); ok {
+						strip(eii.Body)
 					}
 				}
+			case *interp.IfIsStmt:
+				strip(st.Body)
 			case *interp.Block:
 				strip(st)
 			case *interp.ForRangeStmt:
@@ -2523,12 +2570,12 @@ func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*inter
 // handle's type so `h` stays declared (rules 5.17, 10.2, 10.10).
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1702 of 1920 (88.65%), older 1411 of 1618 (87.21%).
+	// Measured: 1779 of 1974 (90.12%), older 1403 of 1587 (88.41%).
 	const programs, minPercent = 60, 80
-	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen := 0, 0, 0, 0, 0, 0, 0
+	total, seen, olderTotal, olderSeen, colCallsSeen, letInsertsSeen, assignInsertsSeen, dropWritesSeen := 0, 0, 0, 0, 0, 0, 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
-		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
+		src, _ := generateStructuredProgramWithStatsForVersion(newRNG(defaultRandomSeed, idx), true, idx*2)
 		if !strings.Contains(src, "Pool[") && !strings.Contains(src, "soa [") {
 			continue
 		}
@@ -2543,6 +2590,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		var callees []string
 		var insertTypes []*interp.Type
 		var isAssignInsert []bool
+		var isDrop []bool
+		var isQuestion []bool
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
@@ -2566,6 +2615,10 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					}
 				}
 				isAssignInsert = append(isAssignInsert, assignIns)
+				_, d := s.(*interp.DropStmt)
+				isDrop = append(isDrop, d)
+				_, q := s.(*interp.QuestionStmt)
+				isQuestion = append(isQuestion, q)
 			}
 			return false
 		})
@@ -2606,9 +2659,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 					stripFnPrints(p, callees[i])
 				}
 			})
-			// Every write but column calls and inserts, which joined the sample later.
+			// Every write but column calls, inserts, drop, and ? statements, which joined the sample later.
 			// A threshold of their own keeps the larger sample from hiding a loss here.
-			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i]
+			older := callees[i] != "soa_col_touch" && insertTypes[i] == nil && !isAssignInsert[i] && !isDrop[i] && !isQuestion[i]
 			total++
 			if older {
 				olderTotal++
@@ -2632,6 +2685,9 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				if isAssignInsert[i] {
 					assignInsertsSeen++
 				}
+				if isDrop[i] {
+					dropWritesSeen++
+				}
 			}
 		}
 	}
@@ -2650,8 +2706,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if assignInsertsSeen == 0 {
 		t.Fatal("no assign insert(...) pool writes observed")
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, older=%d/%d %.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d); the others: %v",
-		seen, total, 100*float64(seen)/float64(total), olderSeen, olderTotal, 100*float64(olderSeen)/float64(olderTotal), colCallsSeen, letInsertsSeen, assignInsertsSeen, unseen)
+	if dropWritesSeen == 0 {
+		t.Fatal("no drop pool/column writes observed")
+	}
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%, older=%d/%d %.2f%%, soa_col_touch=%d, let_insert=%d, assign_insert=%d, drop_write=%d); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), olderSeen, olderTotal, 100*float64(olderSeen)/float64(olderTotal), colCallsSeen, letInsertsSeen, assignInsertsSeen, dropWritesSeen, unseen)
 }
 
 // TestRandomLanesStoresObserved deletes each call statement of store4 and
@@ -3354,6 +3413,13 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				walkE(st.Value)
 			case *interp.CallStmt:
 				walkE(st.Call)
+			case *interp.DropStmt:
+				walkE(st.Expr)
+			case *interp.QuestionStmt:
+				walkE(st.Expr)
+			case *interp.IfIsStmt:
+				walkE(st.Subject)
+				walkS(st.Body)
 			case *interp.IfStmt:
 				walkE(st.Cond)
 				walkS(st.Then)
@@ -3567,6 +3633,489 @@ func TestRandomByteLiterals(t *testing.T) {
 	}
 	if !sawConst || !sawGlobal || !sawIndex {
 		t.Fatalf("random generator missing byte literals: const=%v global=%v index=%v", sawConst, sawGlobal, sawIndex)
+	}
+}
+
+func isErrOnlyResultType(t *interp.Type) bool {
+	return t != nil && t.Kind == interp.TyResult && len(t.Cases) == 2 && t.Cases[0].Payload == nil && t.Cases[1].Payload != nil
+}
+
+func TestRandomDefaultSec37Coverage(t *testing.T) {
+	t.Parallel()
+	counts := map[string]int{
+		"drop_mut_call":        0,
+		"drop_try_opt":         0,
+		"drop_try_res":         0,
+		"res1_fn":              0,
+		"res1_ok":              0,
+		"res1_err":             0,
+		"res1_align_1":         0,
+		"res1_align_2":         0,
+		"res1_align_4":         0,
+		"res1_align_8":         0,
+		"res1_match":           0,
+		"res1_field":           0,
+		"res1_array":           0,
+		"res1_option":          0,
+		"try_stmt_in_res1":     0,
+		"try_stmt_in_res2":     0,
+		"try_stmt_in_loop":     0,
+		"try_stmt_with_defer":  0,
+		"if_is_some":           0,
+		"if_is_none":           0,
+		"else_if_is_some":      0,
+		"else_if_is_none":      0,
+		"if_is_var":            0,
+		"if_is_elem":           0,
+		"if_is_field":          0,
+		"if_is_call":           0,
+		"if_is_copy_elem":      0,
+		"if_is_copy_field":     0,
+		"if_is_get":            0,
+		"if_is_mut_var":        0,
+		"if_is_mut_elem":       0,
+		"if_is_mut_field":      0,
+		"if_is_mut_copy_elem":  0,
+		"if_is_mut_copy_field": 0,
+		"if_is_mut_get":        0,
+		"if_move_is_some":      0,
+		"run_try_stmt_ok":      0,
+		"run_try_stmt_err":     0,
+		"run_drop_opt_ok":      0,
+		"run_drop_opt_none":    0,
+		"run_drop_res_ok":      0,
+		"run_drop_res_err":     0,
+		"try_res2_user":        0,
+		"drop_res2_try":        0,
+		"try_res1_stmt":        0,
+		"rand_drop_call":       0,
+		"rand_drop_try":        0,
+		"rand_is_call":         0,
+		"rand_is_place":        0,
+		"rand_is_none":         0,
+	}
+	res1Sizes := map[int64]int{}
+
+	rootVarOf := func(e interp.Expr) string {
+		for {
+			e = unwrapParen(e)
+			switch x := e.(type) {
+			case *interp.IdentExpr:
+				return x.Name
+			case *interp.FieldExpr:
+				e = x.Base
+			case *interp.IndexExpr:
+				e = x.Base
+			default:
+				return ""
+			}
+		}
+	}
+	exprUsesName := func(e interp.Expr, name string) bool {
+		if e == nil || name == "" {
+			return false
+		}
+		found := false
+		var scanE func(interp.Expr)
+		scanE = func(e interp.Expr) {
+			if e == nil || found {
+				return
+			}
+			switch x := e.(type) {
+			case *interp.IdentExpr:
+				if x.Name == name {
+					found = true
+				}
+			case *interp.ParenExpr:
+				scanE(x.Inner)
+			case *interp.IndexExpr:
+				scanE(x.Base)
+				scanE(x.Index)
+			case *interp.FieldExpr:
+				scanE(x.Base)
+			case *interp.CallExpr:
+				for _, a := range x.Args {
+					scanE(a)
+				}
+			}
+		}
+		scanE(e)
+		return found
+	}
+	blockMutatesBeforePrint := func(b *interp.Block, root, name string) bool {
+		if b == nil || root == "" || name == "" {
+			return false
+		}
+		mutated := false
+		printedAfter := false
+		var scanS func(interp.Stmt)
+		scanS = func(s interp.Stmt) {
+			if s == nil || printedAfter {
+				return
+			}
+			switch st := s.(type) {
+			case *interp.Block:
+				for _, bs := range st.Stmts {
+					scanS(bs)
+				}
+			case *interp.AssignStmt:
+				if rootVarOf(st.Target) == root {
+					mutated = true
+				}
+			case *interp.CallStmt:
+				if st.Call.Kind == interp.CallPrint {
+					if mutated {
+						for _, a := range st.Call.Args {
+							if exprUsesName(a, name) {
+								printedAfter = true
+								return
+							}
+						}
+					}
+					return
+				}
+				for i, a := range st.Call.Args {
+					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && rootVarOf(a) == root {
+						mutated = true
+					}
+				}
+			case *interp.DropStmt:
+				e := unwrapParen(st.Expr)
+				if q, ok := e.(*interp.QuestionExpr); ok {
+					e = unwrapParen(q.Operand)
+				}
+				if ce, ok := e.(*interp.CallExpr); ok {
+					for i, a := range ce.Args {
+						if i < len(ce.ArgMut) && ce.ArgMut[i] && rootVarOf(a) == root {
+							mutated = true
+						}
+					}
+				}
+			case *interp.IfStmt:
+				scanS(st.Then)
+				scanS(st.Else)
+			case *interp.IfIsStmt:
+				scanS(st.Body)
+			}
+		}
+		scanS(b)
+		return printedAfter
+	}
+
+	for i := 0; i < defaultRandomCount; i++ {
+		src, st := generateRandomProgramWithStats(defaultRandomSeed, i)
+		counts["try_res2_user"] += st.cov[covTryResultUser]
+		counts["drop_res2_try"] += st.cov[covDropResultTry]
+		counts["try_res1_stmt"] += st.cov[covTryResultStmt]
+		counts["rand_drop_call"] += st.cov[covDropCall]
+		counts["rand_drop_try"] += st.cov[covDropTry]
+		counts["rand_is_call"] += st.cov[covIsCall]
+		counts["rand_is_place"] += st.cov[covIsPlace]
+		counts["rand_is_none"] += st.cov[covIsNone]
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("index %d lex: %v", i, err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("index %d parse: %v", i, err)
+		}
+		cp, err := interp.Check(prog)
+		if err != nil {
+			t.Fatalf("index %d check: %v", i, err)
+		}
+		var out bytes.Buffer
+		_ = interp.Run(cp, interp.RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				out.Write(b)
+				return nil
+			},
+		})
+		for _, line := range strings.Split(out.String(), "\n") {
+			switch line {
+			case "S37_TRY_STMT_OK":
+				counts["run_try_stmt_ok"]++
+			case "S37_TRY_STMT_ERR":
+				counts["run_try_stmt_err"]++
+			case "S37_DROP_OPT_OK":
+				counts["run_drop_opt_ok"]++
+			case "S37_DROP_OPT_NONE":
+				counts["run_drop_opt_none"]++
+			case "S37_DROP_RES_OK":
+				counts["run_drop_res_ok"]++
+			case "S37_DROP_RES_ERR":
+				counts["run_drop_res_err"]++
+			}
+		}
+
+		res1FieldStored := false
+		res1FieldRead := false
+		for _, fn := range prog.Funcs {
+			retT := fn.ReturnType
+			if isErrOnlyResultType(retT) {
+				counts["res1_fn"]++
+				errT := retT.Cases[1].Payload
+				res1Sizes[errT.Size]++
+				switch errT.Align {
+				case 1:
+					counts["res1_align_1"]++
+				case 2:
+					counts["res1_align_2"]++
+				case 4:
+					counts["res1_align_4"]++
+				case 8:
+					counts["res1_align_8"]++
+				}
+			}
+			hasDefer := false
+			var checkDefer func(interp.Stmt)
+			checkDefer = func(s interp.Stmt) {
+				if s == nil || hasDefer {
+					return
+				}
+				switch st := s.(type) {
+				case *interp.Block:
+					for _, bs := range st.Stmts {
+						checkDefer(bs)
+					}
+				case *interp.DeferStmt:
+					hasDefer = true
+				case *interp.IfStmt:
+					checkDefer(st.Then)
+					checkDefer(st.Else)
+				case *interp.IfIsStmt:
+					checkDefer(st.Body)
+				case *interp.ForRangeStmt:
+					checkDefer(st.Body)
+				case *interp.ForCondStmt:
+					checkDefer(st.Body)
+				case *interp.ArenaStmt:
+					checkDefer(st.Body)
+				case *interp.MatchStmt:
+					for _, a := range st.Arms {
+						checkDefer(a.Body)
+					}
+				}
+			}
+			checkDefer(fn.Body)
+
+			var walkE func(interp.Expr)
+			walkE = func(e interp.Expr) {
+				if e == nil {
+					return
+				}
+				switch x := e.(type) {
+				case *interp.ParenExpr:
+					walkE(x.Inner)
+				case *interp.UnaryExpr:
+					walkE(x.Operand)
+				case *interp.BinaryExpr:
+					walkE(x.Left)
+					walkE(x.Right)
+				case *interp.FieldExpr:
+					if isErrOnlyResultType(x.GetType()) {
+						res1FieldRead = true
+					}
+					walkE(x.Base)
+				case *interp.IndexExpr:
+					walkE(x.Base)
+					walkE(x.Index)
+				case *interp.CallExpr:
+					for _, a := range x.Args {
+						walkE(a)
+					}
+				case *interp.StructLitExpr:
+					for _, f := range x.Fields {
+						if isErrOnlyResultType(f.Value.GetType()) {
+							res1FieldStored = true
+						}
+						walkE(f.Value)
+					}
+				case *interp.ArrayLitExpr:
+					for _, el := range x.Elems {
+						walkE(el)
+					}
+				case *interp.CaseValueExpr:
+					if isErrOnlyResultType(x.Typ) {
+						if x.Case == "Ok" && !x.HasParens {
+							counts["res1_ok"]++
+						} else if x.Case == "Err" {
+							counts["res1_err"]++
+						}
+					}
+					for _, a := range x.Args {
+						walkE(a)
+					}
+				case *interp.QuestionExpr:
+					walkE(x.Operand)
+				}
+			}
+			var walkS func(s interp.Stmt, inLoop bool, afterElse bool)
+			walkS = func(s interp.Stmt, inLoop bool, afterElse bool) {
+				if s == nil {
+					return
+				}
+				switch st := s.(type) {
+				case *interp.Block:
+					for _, bs := range st.Stmts {
+						walkS(bs, inLoop, false)
+					}
+				case *interp.LetDecl:
+					if st.ResolvedType != nil {
+						if st.ResolvedType.Kind == interp.TyArray && isErrOnlyResultType(st.ResolvedType.Elem) {
+							counts["res1_array"]++
+						}
+						if st.ResolvedType.Kind == interp.TyOption && isErrOnlyResultType(st.ResolvedType.Elem) {
+							counts["res1_option"]++
+						}
+					}
+					walkE(st.Init)
+				case *interp.AssignStmt:
+					if fe, ok := unwrapParen(st.Target).(*interp.FieldExpr); ok && isErrOnlyResultType(fe.GetType()) {
+						res1FieldStored = true
+						walkE(fe.Base)
+					} else {
+						walkE(st.Target)
+					}
+					walkE(st.Value)
+				case *interp.CallStmt:
+					walkE(st.Call)
+				case *interp.DropStmt:
+					e := unwrapParen(st.Expr)
+					if q, ok := e.(*interp.QuestionExpr); ok {
+						if retT != nil {
+							if retT.Kind == interp.TyOption {
+								counts["drop_try_opt"]++
+							} else if retT.Kind == interp.TyResult {
+								counts["drop_try_res"]++
+							}
+						}
+						e = unwrapParen(q.Operand)
+					}
+					if ce, ok := e.(*interp.CallExpr); ok && ce.Kind == interp.CallUser {
+						for _, m := range ce.ArgMut {
+							if m {
+								counts["drop_mut_call"]++
+								break
+							}
+						}
+					}
+					walkE(st.Expr)
+				case *interp.QuestionStmt:
+					if retT != nil && retT.Kind == interp.TyResult {
+						if isErrOnlyResultType(retT) {
+							counts["try_stmt_in_res1"]++
+						} else {
+							counts["try_stmt_in_res2"]++
+						}
+					}
+					if inLoop {
+						counts["try_stmt_in_loop"]++
+					}
+					if hasDefer {
+						counts["try_stmt_with_defer"]++
+					}
+					walkE(st.Expr)
+				case *interp.IfIsStmt:
+					if st.Case == "Some" {
+						counts["if_is_some"]++
+						if afterElse {
+							counts["else_if_is_some"]++
+						}
+					} else if st.Case == "None" {
+						counts["if_is_none"]++
+						if afterElse {
+							counts["else_if_is_none"]++
+						}
+					}
+					subj := unwrapParen(st.Subject)
+					var mutRoot, mutKey string
+					switch sx := subj.(type) {
+					case *interp.IdentExpr:
+						counts["if_is_var"]++
+						mutRoot, mutKey = sx.Name, "if_is_mut_var"
+					case *interp.IndexExpr:
+						counts["if_is_elem"]++
+						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_elem"
+					case *interp.FieldExpr:
+						counts["if_is_field"]++
+						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_field"
+					case *interp.CallExpr:
+						switch sx.Kind {
+						case interp.CallCopy:
+							if len(sx.Args) == 1 {
+								arg := unwrapParen(sx.Args[0])
+								switch arg.(type) {
+								case *interp.IndexExpr:
+									counts["if_is_copy_elem"]++
+									mutKey = "if_is_mut_copy_elem"
+								case *interp.FieldExpr:
+									counts["if_is_copy_field"]++
+									mutKey = "if_is_mut_copy_field"
+								}
+								mutRoot = rootVarOf(arg)
+							}
+						case interp.CallGet:
+							counts["if_is_get"]++
+							if len(sx.Args) >= 1 {
+								mutRoot, mutKey = rootVarOf(sx.Args[0]), "if_is_mut_get"
+							}
+						default:
+							counts["if_is_call"]++
+						}
+					}
+					if st.Case == "Some" && mutRoot != "" && mutKey != "" && blockMutatesBeforePrint(st.Body, mutRoot, st.Binding) {
+						counts[mutKey]++
+					}
+					walkE(st.Subject)
+					walkS(st.Body, inLoop, false)
+				case *interp.IfStmt:
+					walkE(st.Cond)
+					walkS(st.Then, inLoop, false)
+					walkS(st.Else, inLoop, true)
+				case *interp.ForRangeStmt:
+					walkE(st.Start)
+					walkE(st.End)
+					walkS(st.Body, true, false)
+				case *interp.ForCondStmt:
+					walkE(st.Cond)
+					walkS(st.Body, true, false)
+				case *interp.ArenaStmt:
+					walkE(st.Capacity)
+					walkS(st.Body, inLoop, false)
+				case *interp.ReturnStmt:
+					walkE(st.Value)
+				case *interp.MatchStmt:
+					if isErrOnlyResultType(st.Subject.GetType()) {
+						counts["res1_match"]++
+					}
+					walkE(st.Subject)
+					for _, a := range st.Arms {
+						walkS(a.Body, inLoop, false)
+					}
+				case *interp.DeferStmt:
+					walkE(st.Call)
+				}
+			}
+			walkS(fn.Body, false, false)
+		}
+		if res1FieldStored && res1FieldRead {
+			counts["res1_field"]++
+		}
+	}
+	for i := 0; i < defaultRandomCount; i++ {
+		p := generateRandomResourceProgram(defaultRandomSeed, i)
+		counts["if_move_is_some"] += p.counts[rrIfMoveIsSome]
+	}
+	t.Logf("default section 37 coverage over %d programs (Result[E] sizes=%v): %v", defaultRandomCount, res1Sizes, counts)
+	for k, n := range counts {
+		if n == 0 {
+			t.Errorf("default random programs (count=%d) never emitted %s", defaultRandomCount, k)
+		}
+	}
+	if len(res1Sizes) < 4 {
+		t.Errorf("default random programs emitted Result[E] for only %d distinct sizes (%v), want >= 4", len(res1Sizes), res1Sizes)
 	}
 }
 
