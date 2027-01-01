@@ -134,8 +134,9 @@ directly followed by `(`), where `x.` is no `qual` (3.23), is error **E2002**, r
 method syntax. Write `f(x, ...)`." A `case_value` (3.6), such as
 `Shape.Circle(2.0)`, is not such a call. The same error is reported for
 `x.f(...)` after `defer`. Calling anything else that is not a name,
-such as `f()(1)` or `a[0](1)`, is E2001 (after `drop`, see 37.2).
-E2002 needs a whole `x` without a syntax error in it: `defer p[defer].f()` is E2001 at the `[`, as `defer p[0]` is.
+such as `f()(1)` or `a[0](1)`, is E2001. After `drop`, `move` and `mut`, where a rule judges the longest expression (37.2, 26.2, 3.14), this expression ends before such a `(`.
+E2002 needs a whole `x` without a syntax error in it. With an E2001 in it, the first token that `defer` cannot have counts instead: `defer p[defer].f()` is E2001 at the `[`, as `defer p[0]` is. Any other
+syntax error in `x` is reported itself: `defer p[a < b < c].f()` is E2005 at the second `<`.
 
 Accepted: `update(p)`, `let n = a.len`.
 Rejected: `p.update()` (E2002), `let n = a.len()` (E2002).
@@ -369,7 +370,7 @@ identifier followed by any number of `.field` and `[index]`, with no
 parentheses around the identifier or any prefix of the chain. Any other
 expression is error **E5008**, reported at the first token after `mut`; this is a syntax
 error (13.3). It is about the whole expression after `mut`, the longest the
-grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
+grammar allows, so `f(mut a + b)` is E5008 at `a`. What stands after this expression changes nothing: `f(mut a? b)`, whose expression is `a?`, is E5008 at `a` too, and `f(mut (a)[0](1))` at the first `(` after `mut`. Where there is no
 expression the grammar allows, or it has a syntax error in it, only that error
 is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string, or
 of the rows of a pool or map, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
