@@ -14,7 +14,7 @@ const (
 	// Expected output when screen_open returns NULL (Appendices H and I).
 	gameNoScreen = "4\nno screen\n"
 
-	// Exact line in v0.6.0 screen.c (Appendix I) that triggers going back.
+	// Exact line in screen.c (Appendix I) that triggers going back.
 	v060BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
 
 	// Program checking Appendix J refused bytes, target handles and round-trip
@@ -255,10 +255,10 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specification from Appendices H, I and J of v0.6.0.
+// Game sample specification from Appendices H, I and J of the current version.
 var gameSamples = []gameSampleSpec{
 	{
-		version: "v0.6.0",
+		version: currentVersion(),
 		files: []gameSampleFile{
 			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
@@ -267,7 +267,7 @@ var gameSamples = []gameSampleSpec{
 			{name: "saved.chi", appendix: "appendix-j-game-sample-saves.md"},
 			{name: "main.chi", appendix: "appendix-j-game-sample-saves.md"},
 		},
-		// Appendices H, I and J of v0.6.0: 1200 + 85 = 1285 screen_show calls,
+		// Appendices H, I and J: 1200 + 85 = 1285 screen_show calls,
 		// every tenth saved -> (1285-1)/10 + 1 = 129 files. Going back 60 at frame
 		// 150 makes 0150.ppm..0200.ppm equal 0090.ppm..0140.ppm; going back 25 at
 		// frame 200 shifts by 25 (not a multiple of 10), so no other files match.
@@ -343,7 +343,7 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the v0.6.0 (Appendices H, I and J) game sample, per
+// TestGameSample tests the current version's (Appendices H, I and J) game sample, per
 // rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
@@ -571,7 +571,7 @@ func TestGameSample(t *testing.T) {
 			t.Run("back_past_kept", func(t *testing.T) {
 				t.Parallel()
 				const newLine = `    if ((frame == 30 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
-				mutC := replaceOnce(t, "v0.6.0 screen.c back line", files["screen.c"], v060BackLine, newLine)
+				mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], v060BackLine, newLine)
 				gdir, _, _ := stage(t)
 				writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -615,7 +615,7 @@ func TestGameSample(t *testing.T) {
 					tc := tc
 					t.Run(tc.name, func(t *testing.T) {
 						t.Parallel()
-						mutC := replaceOnce(t, "v0.6.0 screen.c back line", files["screen.c"], v060BackLine, tc.newLine)
+						mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], v060BackLine, tc.newLine)
 						gdir, _, _ := stage(t)
 						writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 						res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -697,7 +697,7 @@ func TestOrderBookSampleInterp(t *testing.T) {
 	bin := buildInterp(t)
 	r := testRunner{kind: implInterp, bin: bin}
 
-	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.6.0", "appendix-k-order-book-sample.md"))
+	src, prose := extractSingleCodeBlock(t, filepath.Join("..", "spec", currentVersion(), "appendix-k-order-book-sample.md"))
 	if !strings.Contains(prose, "13387340002287522798") {
 		t.Fatalf("Appendix K prose does not state expected checksum")
 	}
@@ -737,12 +737,18 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading compiler conformance list: %v", err)
 	}
-	listed := req["v0.6.0/34/order_book_run.chi"]
+	listed := false
+	for _, v := range suiteVersions {
+		if req[v+"/34/order_book_run.chi"] {
+			listed = true
+			break
+		}
+	}
 	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
-		t.Skip("v0.6.0/34/order_book_run.chi not listed in compiler/conformance.txt")
+		t.Skip("34/order_book_run.chi not listed in compiler/conformance.txt")
 	}
 
-	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", "v0.6.0", "appendix-k-order-book-sample.md"))
+	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", currentVersion(), "appendix-k-order-book-sample.md"))
 	wantRun, wantShort := orderBookExpectations(t, src)
 
 	t.Run("fmt_and_run", func(t *testing.T) {
@@ -766,7 +772,7 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 }
 
 var screenSample = gameSampleSpec{
-	version: "v0.6.0",
+	version: currentVersion(),
 	files: []gameSampleFile{
 		{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 		{name: "game.chi", appendix: "appendix-h-game-sample.md"},

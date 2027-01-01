@@ -1662,6 +1662,8 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 		return errors.New(formatFailure(fmt.Sprintf("%s failed to start: %v", phase, res.startErr), res, wantOut))
 	case res.exitCode != wantCode:
 		return errors.New(formatFailure(fmt.Sprintf("%s exited with %d, want %d", phase, res.exitCode, wantCode), res, wantOut))
+	case wantOut != nil && res.stdout != *wantOut:
+		return errors.New(formatFailure("stdout mismatch", res, wantOut))
 	}
 	return nil
 }
@@ -1723,9 +1725,6 @@ func (r testRunner) checkRuntime(res execResult, baseName string, hdr testHeader
 	default:
 		return fmt.Errorf("unexpected expectation kind %q", hdr.kind)
 	}
-	if res.stdout != hdr.stdout {
-		return errors.New(formatFailure("stdout mismatch", res, &hdr.stdout))
-	}
 	return nil
 }
 
@@ -1747,7 +1746,9 @@ func splitStderrLines(stderr string) ([]string, error) {
 	trimmed := strings.TrimSuffix(stderr, "\n")
 	lines := strings.Split(trimmed, "\n")
 	for i, l := range lines {
-		lines[i] = strings.TrimSuffix(l, "\r")
+		if strings.HasSuffix(l, "\r") {
+			return nil, fmt.Errorf("stderr line %d ends with carriage return (13.1): %q", i+1, l)
+		}
 	}
 	return lines, nil
 }
