@@ -147,7 +147,7 @@ The Chidoli functions to inline of item 3 are chosen one after the other, whatev
 - No attempt calls `f`, and `f` has none in it (34.9).
 - Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
 - `f` fits into each function `g` whose C calls it. What a function adds is its `need`, less 256 if it is small. `need(g)` is `cost(g)` and what each different function to inline chosen so far that the C of `g` calls adds. With what `f` adds, `need(g)` is at most 4 × `cost(g)` if the C calls `f` in exactly one place, and at most 2 × `cost(g)` if not.
-- If the C calls `f` in more than two places, `f` does not make the C of a function `g` that calls it too long: the tokens of `f` and of the small functions to inline chosen so far, each once for each place in the C of `g` that calls it, are together at most 4,000 for each such `g`.
+- If `f` is small, it does not make the C of a function `g` that calls it too long: the tokens of `f` and of the small functions to inline chosen so far, each once for each place in the C of `g` that calls it, are together at most 4,000 for each such `g`.
 - The parts for bytes of `f` fit too. `parts(g)` is the parts of `g` itself (33.6) and, for each place in the C of `g` that calls a function to inline chosen so far, the `parts` of that function. With `parts(f)` added for each place that calls `f`, `parts(g)` is at most 128 for each such `g`. If `parts(f)` is 0, this always holds.
 
 The functions wait in a queue, and the first one in it is looked at next. At the start it holds those whose C calls no Chidoli function, in the order of the bytes of their names in C. When a function is chosen, each function whose C calls it and for which
