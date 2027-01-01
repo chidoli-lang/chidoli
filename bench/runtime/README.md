@@ -1,7 +1,7 @@
 # Run-time workloads
 
 How to run them, the flags and the exit codes: [`bench/README.md`](../README.md).
-Targets: D19 in [`docs/design/roadmap.md`](../../docs/design/roadmap.md#performance).
+Targets: D19 in [`docs/design/performance.md`](../../docs/design/performance.md).
 
 Each workload has three versions doing the same computation on the same data
 layout: `.chi`, `_checked.c` (hand-written C with `__builtin_*_overflow`,
