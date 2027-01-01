@@ -1,0 +1,18 @@
+// rule: 38.3, 8.7
+// expect: compile-error E5009 line 16 column 33
+struct Box {
+    list: List[i64]
+    data: []i64
+}
+
+fn bump_whole(b: mut Box) -> i64 {
+    append(mut b.list, 1)
+    return b.list.len
+}
+
+fn main() {
+    arena a(64) {
+        var b = Box{list: alloc_list(mut a, 4), data: alloc_filled(mut a, 2, 1)}
+        b.data[0] += bump_whole(mut b)
+    }
+}

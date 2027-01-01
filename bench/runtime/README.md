@@ -52,6 +52,12 @@ or checking work-block overlaps and full world headers; the ratio against
 unchecked C therefore measures the cost of the full FFI safety boundary and stop
 reporting while keeping identical host control flow and checksums. `picture`
 and `lane_kinds` measure the lanes of v0.5.0: see [LANES.md](LANES.md).
+`table_pool` and `table_list` measure the structs with list and slice fields of
+v0.6.1 (section 38). Both build the name table of a compiler in a per-frame
+arena: lookup by hash, length and bytes with 1 in 4 new words, two passes over
+the rows through `mut`, and a walk over the chains. They give the same checksum;
+one holds the rows in a `Pool[Name]` with slots of 12 bytes, the other in a
+`List[Name]`.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -75,6 +81,8 @@ and `lane_kinds` measure the lanes of v0.5.0: see [LANES.md](LANES.md).
 | `calls_rare` | C host exercising rarer FFI paths each step: `ref str` with non-ASCII UTF-8, >6-word parameters (slices + numbers), refused calls (`-3`, `-6`), stop (`R0201`) closing a world + closed-world refusal (`-7`), and reopening a world in the same block | 32 | 1.05x | 1.50x |
 | `picture` | Appendix N picture operations with `u32x8` and `f64x4` lanes and scalar rests in `@noalloc` functions: sprite paste (`select`), row darken (`>>`, `&`), overflow-checked `u32x8` sum, wrapping checksum, and `f64x4` mean and spread | 1,025 | 1.05x | 1.50x |
 | `lane_kinds` | Lanes that `picture` does not have (`i32x8`, `u32x4`, `f64x8`) with scalar rests in `@noalloc` functions: checked `+`/`-` move-and-clamp, `u32x4` wrapping noise mix, `f64x8` `/` and `sqrt` normalize, `f64x8` comparisons with `count_of`, and `any_of`/`all_of` block skip | 65,539 | 1.05x | 1.50x |
+| `table_pool` | Compiler name table in a per-frame arena (`Pool[Name]` + `[]i64` bucket heads): hash/byte lookup with 25% inserts, two `mut` row passes, and bucket-chain walk | 160,000 | 1.05x | 1.50x |
+| `table_list` | Same compiler name table with `List[Name]` instead of `Pool[Name]` (no 12-byte slots), identical input and checksum | 160,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
