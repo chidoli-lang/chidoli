@@ -78,8 +78,18 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 		},
 		{
 			"lost_lane_normalize8",
-			"        store8_f64_chk(dx, off, f64x8_div(x, len));\n",
-			"        chd_f64x8 nx = f64x8_div(x, len);\n        nx.e[7] = dx.p[off + 7];\n        store8_f64_chk(dx, off, nx);\n",
+			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));\n",
+			"        chd_f64x8 ox = f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny));\n        ox.e[7] = dx.p[off + 7];\n        store8_f64_chk(dx, off, ox);\n",
+		},
+		{
+			"lost_select_normalize8",
+			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));\n",
+			"        store8_f64_chk(dx, off, nx);\n",
+		},
+		{
+			"wrong_cmp_normalize8",
+			"f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny))",
+			"f64x8_select(f64x8_le(y, zero_v), nx, f64x8_neg(ny))",
 		},
 		{
 			"lost_lane_count_hits8",
@@ -93,8 +103,8 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 		},
 		{
 			"lost_lane_normalize8_dy",
-			"        store8_f64_chk(dy, off, f64x8_div(y, len));\n",
-			"        chd_f64x8 ny = f64x8_div(y, len);\n        ny.e[7] = dy.p[off + 7];\n        store8_f64_chk(dy, off, ny);\n",
+			"        store8_f64_chk(dy, off, ny);\n",
+			"        ny.e[7] = dy.p[off + 7];\n        store8_f64_chk(dy, off, ny);\n",
 		},
 		{
 			"lost_sub_filter_mixed",
@@ -175,6 +185,73 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 			mutSum := runCChecksum(t, dir, "lk_mut_"+tc.name, mut, 5)
 			if orig == mutSum {
 				t.Fatalf("lane_kinds checksum %s unchanged for mutation %s", orig, tc.name)
+			}
+		})
+	}
+
+	// Even total frames (2 + 4 = 6, so 6*19 = 114 == 2 mod 4, matching the
+	// normal 1050*19 = 19950 == 2 mod 4): deleting the scalar rest of
+	// filter_blocks8 must still change the checksum.
+	t.Run("lost_rest_filter_blocks8_even_frames", func(t *testing.T) {
+		evenBase := readPatchedWorkloadC(t, "lane_kinds_checked.c", 85, 2, 4)
+		evenOrig := runCChecksum(t, dir, "lk_even_orig", evenBase, 4)
+		const oldLoop = "    for (int64_t i = rest; i < zone.len; i++) {\n"
+		const mutLoop = "    for (int64_t i = rest; i < rest; i++) {\n"
+		if !bytes.Contains(evenBase, []byte(oldLoop)) {
+			t.Fatalf("lane_kinds_checked.c: %q not found", oldLoop)
+		}
+		evenMut := bytes.Replace(evenBase, []byte(oldLoop), []byte(mutLoop), 1)
+		evenMutSum := runCChecksum(t, dir, "lk_even_mut", evenMut, 4)
+		if evenOrig == evenMutSum {
+			t.Fatalf("lane_kinds even-frame checksum %s unchanged when filter_blocks8 scalar rest is deleted", evenOrig)
+		}
+	})
+}
+
+func TestLaneKindsRefusesZeroCount(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		isC  bool
+	}{
+		{"workloads/lane_kinds.chi", false},
+		{"workloads/lane_kinds_checked.c", true},
+		{"workloads/lane_kinds_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(tc.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, badCount := range []int{0, -1} {
+			if _, err := patchSource(raw, tc.isC, badCount, 1, 2); err == nil {
+				t.Fatalf("patchSource(%s, count=%d) succeeded, want error", tc.file, badCount)
+			}
+		}
+	}
+
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"lane_kinds_checked.c", "lane_kinds_unchecked.c"} {
+		t.Run("static_assert/"+name, func(t *testing.T) {
+			raw, err := workloadFS.ReadFile("workloads/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zeroSrc, err := patchSourceAllowZero(raw, true, 0, 1, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcPath := filepath.Join(dir, "zero_"+name)
+			binPath := filepath.Join(dir, "zero_"+strings.TrimSuffix(name, ".c"))
+			if err := os.WriteFile(srcPath, zeroSrc, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"-I", dir}, cFlags...)
+			args = append(args, "-o", binPath, srcPath)
+			out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput()
+			if err == nil || !bytes.Contains(out, []byte("COUNT must be at least 1")) {
+				t.Fatalf("compile %s with COUNT=0: err=%v, want the _Static_assert failure\n%s", name, err, out)
 			}
 		})
 	}
@@ -380,7 +457,7 @@ func TestLaneKindsStackBudget(t *testing.T) {
 		},
 		{
 			name:   "normalize8",
-			cost:   2784,
+			cost:   3593,
 			before: "            if (chd_used + COST_NORMALIZE8 > CHD_BUDGET) stop_now();\n",
 			reset:  "            chd_used -= COST_NORMALIZE8;\n",
 		},

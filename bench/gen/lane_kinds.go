@@ -77,7 +77,8 @@ fn sum_f64_8(xs: ref []f64) -> f64 {
 // mask queries and compound assignments.
 func LaneKinds(lines int) []byte {
 	preLines := Measure([]byte(laneKindsPreamble)).Lines
-	const minMainLines = 15
+	const mainFixedLines = 14
+	const minMainLines = mainFixedLines + 1
 	const minWorkerLines = 23
 	minLines := preLines + minWorkerLines + minMainLines
 	if lines < minLines {
@@ -95,7 +96,8 @@ func LaneKinds(lines int) []byte {
 		if len(roots) >= 16 && rem-24 >= 20 {
 			take := min(len(roots), 20)
 			cLines := max(take+7, 20)
-			if rem-cLines >= 20 {
+			minAfterCombine := max(20, mainFixedLines+len(roots)-take+1)
+			if rem-cLines >= minAfterCombine {
 				name := fmt.Sprintf("lane_kind_combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
@@ -105,9 +107,10 @@ func LaneKinds(lines int) []byte {
 				continue
 			}
 		}
-		reserve := 24
+		minReserve := mainFixedLines + len(roots) + 1
+		reserve := max(24, minReserve)
 		if rem-reserve < minWorkerLines {
-			reserve = minMainLines
+			reserve = minReserve
 		}
 		avail := rem - reserve
 		if avail < minWorkerLines {

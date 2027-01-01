@@ -236,11 +236,18 @@ static void body_open(void *storage, int64_t storage_len_, int64_t cap, int64_t 
         CHD_STOP(501, "stop[R0501] calls_rare.chi:17:18: negative allocation count\n");
     }
     int64_t rem = storage_len_ - WORLD_MIN_BLOCK;
-    if (cap > (int64_t)CHD_MAX_BLOCK / 28) {
-        stop_r0503(INT64_MAX, rem);
+    if (cap > (INT64_MAX - 7) / (int64_t)sizeof(chd_slot)) {
+        CHD_STOP(503, "stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64\n");
     }
     int64_t r = (cap * (int64_t)sizeof(chd_slot) + 7) & ~((int64_t)7);
-    int64_t need = r + cap * (int64_t)sizeof(Entry);
+    if (cap > INT64_MAX / (int64_t)sizeof(Entry)) {
+        CHD_STOP(503, "stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64\n");
+    }
+    int64_t rows = cap * (int64_t)sizeof(Entry);
+    if (rows > INT64_MAX - r) {
+        CHD_STOP(503, "stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64\n");
+    }
+    int64_t need = r + rows;
     if (need > rem) {
         stop_r0503(need, rem);
     }

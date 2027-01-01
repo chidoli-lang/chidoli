@@ -129,6 +129,20 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
+	for _, tc := range []struct {
+		name string
+		w    *workload
+		want []byte
+	}{
+		{"Lanes 1,000", lanes1k, gen.Lanes(1000)},
+		{"LaneKinds 1,000", laneKinds1k, gen.LaneKinds(1000)},
+		{"AllocFilled 200", alloc200, gen.AllocFilled(200)},
+	} {
+		if len(tc.w.files) != 1 || !bytes.Equal(tc.w.files[0].Src, tc.want) {
+			t.Fatalf("%s: registered source does not match its generator", tc.name)
+		}
+	}
+
 	// Appendix F, Appendices H to J, Appendix L, and Modules 10,000 sum source bytes across all module files.
 	for _, tc := range []struct {
 		name  string

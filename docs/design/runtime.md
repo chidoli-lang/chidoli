@@ -120,12 +120,13 @@ reference.
 ```text
 var enemy = ok_or(get(enemies, h), GameError.EnemyNotFound)?
 enemy.hp -= 10
-let old = ok_or(set(mut enemies, h, enemy), GameError.EnemyNotFound)?
+drop ok_or(set(mut enemies, h, enemy), GameError.EnemyNotFound)?
 ```
 
 `get` counts as an explicit copy, so it works for elements containing
 fixed-size arrays. `set` gives the element it replaced as `Option[T]`, `None`
-for a stale handle (the syntax of v0.0.4).
+for a stale handle (the syntax of v0.0.4); here `?` returns the
+error for one, and otherwise `drop` discards the enemy that was replaced (v0.6.0).
 
 A stale handle is a normal event, not a rule violation, and does not stop
 the program. This approach has two costs: changing one field copies the whole

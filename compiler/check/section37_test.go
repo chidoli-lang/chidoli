@@ -79,6 +79,45 @@ func TestSection37Types(t *testing.T) {
 	}
 }
 
+func TestSection37NestedTry(t *testing.T) {
+	genericError(t, "fn a(n: i64) -> Result[bool] {\n    a(a(1)@?)?\n    return Ok\n}\n\nfn main() {}\n", "E4017")
+}
+
+func TestSection37ResultFields(t *testing.T) {
+	genericError(t, "struct H {\n    n: i64\n}\n\nfn f(l: mut List[u8], h: Result[Handle[H]]) {\n    @append_bytes(mut l, h)\n}\n\nfn main() {}\n", "E4020")
+	genericError(t, "fn t[T](h: ref Result[[2]T]) {\n    let x = @h\n}\n\nfn main() {}\n", "E6001")
+}
+
+func TestSection37ResultSubstitution(t *testing.T) {
+	checkedV003(t, `struct S[T] {
+    r: Result[T]
+}
+
+fn main() {
+    let a: S[u8] = S{r: Err(1)}
+    let b: S[bool] = S{r: Err(true)}
+}
+`)
+}
+
+func TestSection37ResultSize(t *testing.T) {
+	genericError(t, "struct S[T] {\n    r: Result[[16777213]T]\n}\n\nfn f(s: ref @S[u8]) {}\n\nfn main() {}\n", "E4012")
+}
+
+func TestSection37NoAlloc(t *testing.T) {
+	for _, tc := range []struct{ result, value, stmt string }{
+		{" -> Result[Stop]", " Ok", "^f(x)?"},
+		{"", "", "^attempt(mut a, f(x))?"},
+		{" -> i64", " x", "drop ^f(x)"},
+		{" -> Option[i64]", " None", "if ^f(x) is None {}"},
+	} {
+		t.Run(tc.stmt, func(t *testing.T) {
+			frontCase(t, "fn f(x: i64)"+tc.result+" {\n    arena mem(8) {}\n    return"+tc.value+"\n}\n\n"+
+				"@noalloc\nfn g(a: mut Arena, x: i64) -> Result[Stop] {\n    "+tc.stmt+"\n    return Ok\n}\n\nfn main() {}\n", "E5018", "")
+		})
+	}
+}
+
 func TestSection37Attempts(t *testing.T) {
 	for _, tc := range []struct{ stmt, code string }{
 		{"drop @attempt(mut a, add(mut total, 1))", "E4039"},

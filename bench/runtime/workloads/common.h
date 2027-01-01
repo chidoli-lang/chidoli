@@ -16,11 +16,15 @@ static _Noreturn void stop_now(void) {
 }
 #endif
 
+#ifdef CHD_CUSTOM_CLOCK
+static int64_t clock_ns(void);
+#else
 static int64_t clock_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) stop_now();
     return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
 }
+#endif
 
 static inline int64_t chk_add_i64(int64_t a, int64_t b) {
     int64_t r;

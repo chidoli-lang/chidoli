@@ -13,8 +13,8 @@ fn second[T](v: ref T) {
 }
 
 fn outer[T](v: ref T) {
-    first(v)
     second(v)
+    first(v)
 }
 
 fn main() {

@@ -1,6 +1,6 @@
 # Syntax of v0.6.1: lists and slices as fields of a struct
 
-A proposal for #1355 and #1354. Nothing here is confirmed or in a specification yet; the questions are at the end.
+The design for #1355 and #1354, confirmed in #1364 (D39): `A` for all four questions at the end. Nothing here is in a specification yet.
 Error codes and exact rules belong to the specification.
 
 ## What the programs showed
@@ -115,7 +115,7 @@ The struct has the member that a variable of the type has: 24 bytes for a list, 
 
 ## #1354: pools whose handles are never used
 
-**The slots stay, and #1354 is closed**, if this comes (question 1). The programs that it was made for want no handles, and with a list they say so. To leave the slots out behind the scenes, the compiler would have to prove for the whole program that no handle is used, with `remove`, saves, attempts, recording and calls from C. The capacity of an arena would still have to count them, since R0503 must not depend on the proof, so arenas would not get smaller. And one new `get` far away could double the memory of a program without a word.
+**The slots stay, and #1354 is closed** (question 1). The programs that it was made for want no handles, and with a list they say so. To leave the slots out behind the scenes, the compiler would have to prove for the whole program that no handle is used, with `remove`, saves, attempts, recording and calls from C. The capacity of an arena would still have to count them, since R0503 must not depend on the proof, so arenas would not get smaller. And one new `get` far away could double the memory of a program without a word.
 
 ## What changes for programs of today
 
@@ -139,13 +139,13 @@ Nothing. A list or a slice in a field is E4020 today, so no valid program change
 
 ## Not in v0.6.1
 
-- **A world as a field of another world.** The compiler written in Chidoli has two hash tables that each belong into a larger struct (its log of step 6 names this as what it misses most). It is a rule of its own, for literals in literals and for 8.8 with longer paths. It gets its own issue if this page is confirmed.
+- **A world as a field of another world.** The compiler written in Chidoli has two hash tables that each belong in a larger struct (its log of step 6 names this as what it misses most). It is a rule of its own, for literals in literals and for 8.8 with longer paths. Its issue is #1401.
 - **Strings in fields**, and tables of strings: a string can come from a literal or an arena, so other rules decide how long it lives.
 - **Leaving out the check of an index into a field** (30.2), until a measurement asks for it.
 
 ## Questions
 
-The recommended answer is `A` for each. Questions 2 to 4 need an answer only after `A` or `B` in the first.
+The maintainer chose `A` for all four (#1364, D39). The other answers stay here as a record.
 
 1. **What comes.** `A`: `List[T]` and perhaps others as fields, no new type; the slots of pools stay, and #1354 is closed. `B`: the same fields, and #1354 stays open: the compiler also leaves slots out where it can prove that no handle is used. `C`: only that proof, no such fields. `D`: a new type for tables; it then gets a page of its own.
 2. **Which types may be fields.** `A`: `List[T]` and `[]T`; the 5 tables of a fixed size need the second. `B`: only `List[T]`. `C`: also `Map[K, V]` and `soa []T`; the same idea holds, but the room of a map and the layout of columns need rules of their own, and no program needs them yet (D14).
