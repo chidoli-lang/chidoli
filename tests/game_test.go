@@ -255,10 +255,11 @@ type gameSampleSpec struct {
 	dupShift int
 }
 
-// Game sample specification from Appendices H, I and J of the current version.
+// Game sample specification from Appendices H, I and J; TestGameSample sets
+// version to the newest version whose 27/ section compiler/conformance.txt
+// names (or the current version under CHIDOLI_ALL=1).
 var gameSamples = []gameSampleSpec{
 	{
-		version: currentVersion(),
 		files: []gameSampleFile{
 			{name: "level.chi", appendix: "appendix-h-game-sample.md"},
 			{name: "game.chi", appendix: "appendix-h-game-sample.md"},
@@ -865,10 +866,26 @@ func TestScreenSampleInterp(t *testing.T) {
 // the interpreter, and build --library linked with test.c at -O0, -O2 and -O3
 // with stop R0301 at play.chi:107:5 and world reopening (15.5, 35.5, Appendix L).
 func TestScreenSampleCompiler(t *testing.T) {
-	r, listed := setupLayoutSectionTest(t, "35")
+	r, _ := setupLayoutSectionTest(t, "35")
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	req, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
+	if err != nil {
+		t.Fatalf("reading compiler conformance list: %v", err)
+	}
+	ver, listed := sampleVersion(os.Getenv("CHIDOLI_ALL") == "1", func(v string) bool {
+		return anySectionTestListed(allTests, req, []string{v}, "35")
+	})
+	if ver == "" {
+		t.Skip("no test of a 35/ section listed in ../compiler/conformance.txt; set CHIDOLI_ALL=1 to run")
+	}
 	ccs := requireCCompilers(t)
 
-	files, _ := loadGameSample(t, screenSample)
+	sample := screenSample
+	sample.version = ver
+	files, _ := loadGameSample(t, sample)
 
 	t.Run("fmt_header_and_program", func(t *testing.T) {
 		t.Parallel()
