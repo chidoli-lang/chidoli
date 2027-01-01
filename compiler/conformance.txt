@@ -5406,6 +5406,7 @@ v0.6.0/37/result_one_type_layout_over_r0503.chi
 v0.6.0/37/result_one_type_values_run.chi
 v0.6.0/37/result_resource_err_e4020.chi
 v0.6.0/37/try_nested_e4017.chi
+v0.6.1/05/type_pos_field_list.chi
 v0.6.1/38/array_of_managed_e4020.chi
 v0.6.1/38/attempt_nested_run.chi
 v0.6.1/38/attempt_no_pool_exact_run.chi

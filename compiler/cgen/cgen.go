@@ -1041,7 +1041,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			if t.IsWorld() && n.Value != nil {
 				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
 				if !ok {
-					panic("expected a struct literal initializer for a binding whose type contains a pool")
+					panic("expected a struct literal initializer for a binding of a managed struct")
 				}
 				g.emit(at, "%s %s;", g.cType(t), name)
 				g.structFields(literal, name)

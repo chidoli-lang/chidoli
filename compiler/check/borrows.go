@@ -6,7 +6,7 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
-// Maps and managed places have either a local root alone or one direct pool field.
+// Maps and managed places have either a local root alone or one direct managed field.
 func (f *flowCheck) rowsPath(node ast.Expr) placeStep {
 	node = ungroup(node)
 	if field, ok := node.(*ast.Field); ok {
