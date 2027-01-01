@@ -70,7 +70,7 @@ func (t Type) Size() int64      { return t.t.size }
 func (t Type) Align() int64     { return t.t.align }
 func (t Type) Depth() int       { return t.t.depth }
 func (t Type) VectorWidth() int { return t.t.vectorWidth }
-func (t Type) IsWorld() bool    { return t.t.world }
+func (t Type) IsWorld() bool    { return t.t.managedStruct }
 func (t Type) HasPools() bool   { return t.t.hasPools() }
 func (t Type) Columns() bool    { return t.t.columns }
 func (t Type) UseNumber() int {

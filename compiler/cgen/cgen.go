@@ -256,7 +256,8 @@ type generator struct {
 	library       bool
 	byteDepth     int                 // -1 means no byte operation.
 	hasAttempts   bool                // At least one emitted function uses attempt.
-	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
+	attemptWorlds map[check.Type]bool // Managed types that need snapshot descriptors.
+	savedViews    bool
 	worlds        map[check.Type]bool
 	owner         string
 	attempts      map[attemptPair]*attemptHelper
@@ -548,6 +549,7 @@ func (g *generator) nameType(t check.Type) string {
 		g.poolCount++
 	case check.SavesKind:
 		g.hasSaves = true
+		g.registerWorldViews(t.Elem())
 		name = "chd_saves"
 	case check.MapKind:
 		if g.code != nil {
@@ -1039,7 +1041,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			if t.IsWorld() && n.Value != nil {
 				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
 				if !ok {
-					panic("expected a struct literal initializer for a binding whose type contains a pool")
+					panic("expected a struct literal initializer for a binding of a managed struct")
 				}
 				g.emit(at, "%s %s;", g.cType(t), name)
 				g.structFields(literal, name)

@@ -99,13 +99,13 @@ func (c *checker) mayOpenWorld(fn *ast.Function) bool {
 	return c.opening(fn) || c.exported(fn) && c.bodies[fn].types[fn.Result] == unknown
 }
 
-// opening requires a known pool struct result to enforce the opener rules (35.3).
+// opening requires a known managed struct result to enforce the opener rules (35.3, 38.7).
 func (c *checker) opening(fn *ast.Function) bool {
 	if !c.exported(fn) {
 		return false
 	}
 	result := c.bodies[fn].types[fn.Result]
-	return result != nil && result.world
+	return result != nil && result.managedStruct
 }
 
 // An unknown result suppresses the discarded-result diagnostic only if

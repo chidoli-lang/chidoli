@@ -4,7 +4,7 @@ import "github.com/chidoli-lang/chidoli/compiler/ast"
 
 func (c *checker) mapType(n *ast.AppliedType, position typePosition) *checkedType {
 	if position == valueTypeOnly || position == fieldType {
-		c.error(n.Position(), "E4020", "type is not allowed here", "")
+		c.error(n.Position(), "E4020", "type is not allowed here", fieldTypeHelp(position))
 		if !c.deferViewElements(func() { c.mapArguments(n) }) {
 			c.mapArguments(n)
 		}
