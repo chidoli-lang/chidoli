@@ -140,9 +140,9 @@ depend on the machine and are outside the agreement of 12.5.
 
 The Chidoli functions to inline of item 3 are chosen one after the other, whatever functions for bytes there are, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main`, and in a library other than an exported one, is one if all of these hold:
 
-- The C calls `f` in exactly one place. Or `f` is small, and each of the places comes from a different call in the program. Two places come from one call in the two copies of a loop, and in two uses of a generic function (24.9) that has the call in its body.
-  **Small** is a function with at most 100 tokens in its
-  declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way. These together are the **tokens** of the function.
+- The C calls `f` in exactly one place. Or it does so in two or more, `f` is small, and each of these places comes from a different call in the program. Two places come from one call in the two copies of a loop, and in two uses of a generic function (24.9) that has the call in its body.
+  The **tokens** of a function are those of its
+  declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and the tokens of the functions to inline that it calls, once for each place in its C that calls one. A function is **small** if it has at most 100 tokens.
 - No attempt calls `f`, and `f` has none in it (34.9).
 - Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
 - `f` fits into each function `g` whose C calls it. What a function adds is its `need`, less 256 if it is small. `need(g)` is `cost(g)` and what each different function to inline chosen so far that the C of `g` calls adds. With what `f` adds, `need(g)` is at most 2 × `cost(g)`.
