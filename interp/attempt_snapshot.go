@@ -390,8 +390,11 @@ func (s *mapSnap) finishKept() {}
 
 type savedPlaceSnapshot struct {
 	pools       []savedPoolMeta
+	listLens    []int64
 	structBytes []byte
 	poolRows    [][]byte
+	listBytes   [][]byte
+	sliceBytes  [][]byte
 }
 
 type savesSnap struct {
@@ -436,10 +439,38 @@ func snapshotSavesArg(slot localSlot) attemptSnapshot {
 					poolRows[j] = copyBytes(sv.mem.buf[off : off+rowBytes])
 				}
 			}
+			var listLens []int64
+			var listBytes [][]byte
+			if len(sp.listLens) > 0 {
+				listLens = append([]int64(nil), sp.listLens...)
+				for j, n := range sp.listLens {
+					nBytes := n * sv.listElemSize(j)
+					if nBytes > 0 {
+						if listBytes == nil {
+							listBytes = make([][]byte, len(sp.listLens))
+						}
+						off := base + sv.layout.listOff[j]
+						listBytes[j] = copyBytes(sv.mem.buf[off : off+nBytes])
+					}
+				}
+			}
+			var sliceBytes [][]byte
+			for j, nBytes := range sv.layout.sliceSize {
+				if nBytes > 0 {
+					if sliceBytes == nil {
+						sliceBytes = make([][]byte, len(sv.layout.sliceSize))
+					}
+					off := base + sv.layout.sliceOff[j]
+					sliceBytes[j] = copyBytes(sv.mem.buf[off : off+nBytes])
+				}
+			}
 			places[idx] = savedPlaceSnapshot{
 				pools:       meta,
+				listLens:    listLens,
 				structBytes: structBytes,
 				poolRows:    poolRows,
+				listBytes:   listBytes,
+				sliceBytes:  sliceBytes,
 			}
 		}
 	}
@@ -466,7 +497,22 @@ func (s *savesSnap) restore() {
 					copy(sv.mem.buf[off:off+int64(len(rowBytes))], rowBytes)
 				}
 			}
-			sv.places[idx] = &savedPlace{pools: sp.pools}
+			for j, b := range sp.listBytes {
+				if len(b) > 0 {
+					off := base + sv.layout.listOff[j]
+					copy(sv.mem.buf[off:off+int64(len(b))], b)
+				}
+			}
+			for j, b := range sp.sliceBytes {
+				if len(b) > 0 {
+					off := base + sv.layout.sliceOff[j]
+					copy(sv.mem.buf[off:off+int64(len(b))], b)
+				}
+			}
+			sv.places[idx] = &savedPlace{
+				pools:    sp.pools,
+				listLens: sp.listLens,
+			}
 		}
 	}
 }

@@ -5,7 +5,7 @@ import "fmt"
 type borrowRec struct {
 	isMut       bool
 	obj         any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, *strView, *soaSliceView, or soaColKey
-	poolStruct  *poolStructObj // expands to all pools in poolStruct.pools
+	poolStruct  *poolStructObj // expands to all pools, lists and slices in poolStruct
 	mapObj      *mapObj        // expands to keys and values tags and spans
 	soaEmpty    *soaSliceView  // non-nil for a whole 0-length column slice; conflicts with soaColKey{sv, -1}
 	soaEmptyCol *soaSliceView  // non-nil for a column of a 0-length column slice; counts soaColKey{sv, -1} and conflicts with objs[sv]
@@ -346,7 +346,7 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 }
 
 // pushPoolStructBorrow checks arenas and borrow conflicts while recording each
-// pool in a single pass, rolling back what it recorded if a check stops.
+// pool, list and slice field in a single pass, rolling back what it recorded if a check stops.
 func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	ps := rec.poolStruct
 	dst := &ev.refBorrows

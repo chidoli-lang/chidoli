@@ -7,6 +7,12 @@
 // 1
 // 5
 // 7
+// 1
+// 10
+// 1
+// 5
+// 7
+// 1
 // 10
 // end
 struct Enemy {
@@ -27,9 +33,17 @@ fn step_keep(w: mut World) -> i64 {
     return w.frame
 }
 
-fn step_discard(w: mut World, h: Handle[Enemy]) -> Option[i64] {
+fn step_discard_overwrite(w: mut World) -> Result[i64, i64] {
+    w.log[0] = 88
+    w.marks[1] = 88
+    w.frame = 88
+    return Err(1)
+}
+
+fn step_discard_clear(w: mut World, h: Handle[Enemy]) -> Option[i64] {
     let dead = remove(mut w.enemies, h)
     clear(mut w.log)
+    append(mut w.log, 99)
     w.marks[1] = 99
     w.frame = 99
     if dead is Some(e) {
@@ -63,7 +77,18 @@ fn main() {
             print(w.log[0])
             print(w.marks[1])
 
-            match attempt(mut att, step_discard(mut w, h)) {
+            // Discarded by Err (overwrites existing element).
+            let r1 = attempt(mut att, step_discard_overwrite(mut w))
+            print(w.log.len)
+            print(w.log[0])
+            print(w.marks[1])
+            print(w.frame)
+            if get(w.enemies, h) is Some(e) {
+                print(e.health)
+            }
+
+            // Discarded by None (clear followed by append).
+            match attempt(mut att, step_discard_clear(mut w, h)) {
                 Ok(opt) {
                     if opt is Some(v) {
                         print(v)
@@ -76,6 +101,7 @@ fn main() {
             print(w.log.len)
             print(w.log[0])
             print(w.marks[1])
+            print(w.frame)
             if get(w.enemies, h) is Some(e) {
                 print(e.health)
             }

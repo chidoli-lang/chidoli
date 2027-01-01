@@ -1,0 +1,164 @@
+// rule: 38.1, 38.2, 38.3
+// expect: run
+// stdout:
+// 7
+// 9
+// 11
+// 12
+// true
+// true
+// 2.5
+// 3.5
+// true
+// false
+// 41
+// 52
+// end
+union Shape {
+    Empty
+    Circle(i32)
+}
+
+struct Dot {
+    x: i32
+    y: u8
+}
+
+struct UnionListAlone {
+    shapes: List[Shape]
+}
+
+struct UnionSliceFirst {
+    shapes: []Shape
+    tag: u8
+}
+
+struct ResultListLast {
+    tag: u8
+    results: List[Result[i32, i32]]
+}
+
+struct ResultSliceAlone {
+    results: []Result[i32, i32]
+}
+
+struct BoolListFirst {
+    flags: List[bool]
+    tag: i32
+}
+
+struct BoolSliceLast {
+    tag: i32
+    flags: []bool
+}
+
+struct LanesListAlone {
+    vecs: List[f32x4]
+}
+
+struct LanesSliceLast {
+    tag: u8
+    vecs: []f32x4
+}
+
+struct MaskListFirst {
+    masks: List[boolx4]
+    tag: u8
+}
+
+struct MaskSliceAlone {
+    masks: []boolx4
+}
+
+struct SoaListFirst {
+    groups: List[soa [2]Dot]
+    tag: u8
+}
+
+struct SoaSliceLast {
+    tag: u8
+    groups: []soa [2]Dot
+}
+
+fn main() {
+    // UnionListAlone: Shape size=8 align=4, cap 2 -> 0..15 (16)
+    // UnionSliceFirst: Shape size=8 align=4, len 1 -> 16..23 (8)
+    // ResultListLast: Result[i32, i32] size=8 align=4, cap 2 -> 24..39 (16)
+    // ResultSliceAlone: len 1 -> 40..47 (8)
+    // BoolListFirst: bool size=1 align=1, cap 2 -> 48..49 (2)
+    // BoolSliceLast: len 2 -> 50..51 (2)
+    // LanesListAlone: f32x4 size=16 align=4 -> start 52, cap 2 -> 52..83 (32)
+    // LanesSliceLast: f32x4 size=16 align=4 -> start 84, len 1 -> 84..99 (16)
+    // MaskListFirst: boolx4 size=16 align=4 -> start 100, cap 1 -> 100..115 (16)
+    // MaskSliceAlone: boolx4 size=16 align=4 -> start 116, len 1 -> 116..131 (16)
+    // SoaListFirst: soa [2]Dot size=12 align=4 -> start 132, cap 1 -> 132..143 (12)
+    // SoaSliceLast: soa [2]Dot size=12 align=4 -> start 144, len 1 -> 144..155 (12)
+    // total = 156.
+    arena a(156) {
+        var u1 = UnionListAlone{shapes: alloc_list(mut a, 2)}
+        var u2 = UnionSliceFirst{shapes: alloc_filled(mut a, 1, Shape.Circle(9)), tag: 1}
+        var r1 = ResultListLast{tag: 2, results: alloc_list(mut a, 2)}
+        var r2 = ResultSliceAlone{results: alloc_filled(mut a, 1, Err(12))}
+        var b1 = BoolListFirst{flags: alloc_list(mut a, 2), tag: 3}
+        var b2 = BoolSliceLast{tag: 4, flags: alloc_filled(mut a, 2, true)}
+        var l1 = LanesListAlone{vecs: alloc_list(mut a, 2)}
+        var l2 = LanesSliceLast{tag: 5, vecs: alloc_filled(mut a, 1, filled(3.5))}
+        var m1 = MaskListFirst{masks: alloc_list(mut a, 1), tag: 6}
+        var m2 = MaskSliceAlone{masks: alloc_zeroed(mut a, 1)}
+        var s1 = SoaListFirst{groups: alloc_list(mut a, 1), tag: 7}
+        var s2 = SoaSliceLast{tag: 8, groups: alloc_zeroed(mut a, 1)}
+
+        append(mut u1.shapes, Shape.Circle(7))
+        match u1.shapes[0] {
+            Empty {}
+            Circle(rad) {
+                print(rad)
+            }
+        }
+        match u2.shapes[0] {
+            Empty {}
+            Circle(rad) {
+                print(rad)
+            }
+        }
+
+        append(mut r1.results, Ok(11))
+        match r1.results[0] {
+            Ok(v) {
+                print(v)
+            }
+            Err(e) {
+                print(e)
+            }
+        }
+        match r2.results[0] {
+            Ok(v) {
+                print(v)
+            }
+            Err(e) {
+                print(e)
+            }
+        }
+
+        append(mut b1.flags, true)
+        print(b1.flags[0])
+        print(b2.flags[1])
+
+        append(mut l1.vecs, filled(2.5))
+        print(l1.vecs[0][0])
+        print(l2.vecs[0][3])
+
+        let all_true: boolx4 = filled(true)
+        append(mut m1.masks, all_true)
+        print(m1.masks[0][0])
+        print(m2.masks[0][3])
+
+        var g1: soa [2]Dot = zeroed()
+        g1[0].x = 41
+        g1[1].y = 1
+        append(mut s1.groups, copy(g1))
+        s2.groups[0][1].x = 52
+        print(s1.groups[0][0].x)
+        print(s2.groups[0][1].x)
+    }
+}

@@ -5,13 +5,22 @@
 // 0
 // 0
 // 1
+// 11
+// 21
 // 2
 // 10
 // 20
-// 2
+// 1
 // 30
+// 2
+// 12
+// 22
 // 0
+// 1
+// 35
 // 3
+// 13
+// 23
 // end
 struct World {
     p: Pool[i64]
@@ -37,39 +46,76 @@ fn main() {
         }
         var saves: Saves[World] = alloc_saves(mut work, w, 3)
 
-        // Place 0: empty lists.
+        // Place 0: empty lists, s=[1, 11, 21].
+        w.s[1] = 11
+        w.s[2] = 21
         save(mut saves, 0, w)
 
-        // Place 1: full list a, partial list b, mutated slice s.
+        // Place 1: full list a=[10, 20], partial list b=[30], s=[2, 12, 22].
         append(mut w.a, 10)
         append(mut w.a, 20)
         append(mut w.b, 30)
         w.s[0] = 2
+        w.s[1] = 12
+        w.s[2] = 22
         save(mut saves, 1, w)
 
-        // Place 2: cleared list a, mutated s.
+        // Place 2: cleared list a=[], different b[0]=35, s=[3, 13, 23].
         clear(mut w.a)
+        w.b[0] = 35
         w.s[0] = 3
+        w.s[1] = 13
+        w.s[2] = 23
         save(mut saves, 2, w)
 
-        // Restore place 0 (empty lists).
+        // Overwrite every element before restoring place 0.
+        append(mut w.a, 90)
+        append(mut w.a, 91)
+        w.b[0] = 92
+        append(mut w.b, 93)
+        w.s[0] = 9
+        w.s[1] = 9
+        w.s[2] = 9
         restore(mut w, saves, 0)
         print(w.a.len)
         print(w.b.len)
         print(w.empty_slice.len)
         print(w.s[0])
+        print(w.s[1])
+        print(w.s[2])
 
-        // Restore place 1 (full list a).
+        // Overwrite every element (including last slot of full list a) before restoring place 1.
+        append(mut w.a, 80)
+        append(mut w.a, 81)
+        append(mut w.b, 82)
+        append(mut w.b, 83)
+        w.s[0] = 8
+        w.s[1] = 8
+        w.s[2] = 8
         restore(mut w, saves, 1)
         print(w.a.len)
         print(w.a[0])
         print(w.a[1])
-        print(w.s[0])
+        print(w.b.len)
         print(w.b[0])
+        print(w.s[0])
+        print(w.s[1])
+        print(w.s[2])
 
-        // Restore place 2 (cleared list a).
+        // Overwrite every element before restoring place 2.
+        w.a[0] = 70
+        w.a[1] = 71
+        w.b[0] = 72
+        append(mut w.b, 73)
+        w.s[0] = 7
+        w.s[1] = 7
+        w.s[2] = 7
         restore(mut w, saves, 2)
         print(w.a.len)
+        print(w.b.len)
+        print(w.b[0])
         print(w.s[0])
+        print(w.s[1])
+        print(w.s[2])
     }
 }

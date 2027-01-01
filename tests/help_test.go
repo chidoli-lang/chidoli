@@ -2631,10 +2631,13 @@ var helpContentCases = []helpContentCase{
 	// Rule 38.9: Lists and slices as fields of a struct
 	{"38.9", "managed_no_pool_copy_e6003", "E6003", "38/use_copy_managed_struct_e6003.chi", "", []string{"ref", "mut", "fields"}, nil, nil, nil},
 	{"38.9", "list_field_copy_e6003", "E6003", "38/use_copy_list_field_e6003.chi", "", []string{"ref", "mut", "element"}, []string{"fields"}, nil, nil},
+	{"38.9", "list_field_copy_pool_struct_e6003", "E6003", "38/use_copy_list_field_pool_struct_e6003.chi", "", []string{"ref", "mut", "element"}, []string{"fields"}, nil, nil},
 	{"38.9", "slice_field_copy_e6003", "E6003", "38/use_copy_slice_field_e6003.chi", "", []string{"ref", "mut", "element"}, []string{"fields"}, nil, nil},
 	{"38.9", "managed_no_pool_uninit_e4022", "E4022", "38/var_uninit_e4022.chi", "", []string{"alloc_"}, nil, nil, nil},
 	{"38.9", "field_view_str_e4020", "E4020", "38/field_str_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
 	{"38.9", "field_view_map_e4020", "E4020", "38/field_map_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "field_view_soa_slice_e4020", "E4020", "38/field_soa_slice_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "field_view_saves_e4020", "E4020", "38/field_saves_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
 	{"38.9", "field_arena_e4020", "E4020", "38/field_arena_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
 	{"38.9", "field_managed_struct_e4020", "E4020", "38/field_managed_struct_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
 	{"38.9", "saves_no_pool_e4020", "E4020", "38/saves_no_pool_type_e4020.chi", "", []string{"pool", "list"}, []string{"[]T", "world"}, nil, nil},
@@ -3086,9 +3089,9 @@ func TestHelp38_9PairwiseDistinct(t *testing.T) {
 	}
 	rows := []rowSpec{
 		{[]string{"managed_no_pool_copy_e6003"}, "Pass it with `ref` or `mut`. Read its other fields, and the elements of its lists and slices, one at a time."},
-		{[]string{"list_field_copy_e6003", "slice_field_copy_e6003"}, "It cannot be copied. Pass it with `ref` or `mut`, or read one element."},
+		{[]string{"list_field_copy_e6003", "list_field_copy_pool_struct_e6003", "slice_field_copy_e6003"}, "It cannot be copied. Pass it with `ref` or `mut`, or read one element."},
 		{[]string{"managed_no_pool_uninit_e4022"}, "Write its literal in the declaration, with an `alloc_` call for each list and slice."},
-		{[]string{"field_view_str_e4020", "field_view_map_e4020", "field_arena_e4020", "field_managed_struct_e4020"}, "A field is a value, a pool, a list or a slice `[]T`. Keep this one beside the struct, and pass both."},
+		{[]string{"field_view_str_e4020", "field_view_map_e4020", "field_view_soa_slice_e4020", "field_view_saves_e4020", "field_arena_e4020", "field_managed_struct_e4020"}, "A field is a value, a pool, a list or a slice `[]T`. Keep this one beside the struct, and pass both."},
 		{[]string{"saves_no_pool_e4020"}, "Saves need a struct with a pool. Write a function that copies the elements into a second list."},
 		{[]string{"export_param_list_e4020", "export_result_list_e4020"}, "Put it into a struct, and let C open it as a world. Pass elements as a slice."},
 	}

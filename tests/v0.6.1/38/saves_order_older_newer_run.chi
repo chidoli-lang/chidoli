@@ -5,6 +5,7 @@
 // 10
 // 100
 // 2
+// 15
 // 20
 // 200
 // end
@@ -26,24 +27,32 @@ fn main() {
         }
         var saves: Saves[World] = alloc_saves(mut work, w, 2)
 
-        // Older state in place 0.
+        // Older state in place 0: log=[10], marks=[100].
         append(mut w.log, 10)
         save(mut saves, 0, w)
 
-        // Newer state in place 1.
+        // Newer state in place 1: different value at index 0 (15), full list [15, 20], marks=[200].
+        w.log[0] = 15
         append(mut w.log, 20)
         w.marks[0] = 200
         save(mut saves, 1, w)
 
-        // Restore older after newer.
+        // Overwrite every element in the world before restoring place 0.
+        w.log[0] = 91
+        w.log[1] = 92
+        w.marks[0] = 99
         restore(mut w, saves, 0)
         print(w.log.len)
         print(w.log[0])
         print(w.marks[0])
 
-        // Restore newer after older.
+        // Overwrite every element (including last slot of full list) before restoring place 1.
+        w.log[0] = 81
+        append(mut w.log, 82)
+        w.marks[0] = 88
         restore(mut w, saves, 1)
         print(w.log.len)
+        print(w.log[0])
         print(w.log[1])
         print(w.marks[0])
     }

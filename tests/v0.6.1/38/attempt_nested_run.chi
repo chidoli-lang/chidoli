@@ -1,13 +1,15 @@
 // rule: 38.6, 34.4, 34.5
 // expect: run
-// caught: stop R0201 line 27 column 23
-// caught: stop R0101 line 53 column 26
+// caught: stop R0201 line 31 column 23
+// caught: stop R0101 line 63 column 26
 // stdout:
 // 201
+// 1
 // 2
 // 101
 // 1
 // 10
+// 1
 // 1
 // end
 struct Name {
@@ -22,14 +24,18 @@ struct Names {
 }
 
 fn inner_fail(names: mut Names) -> i64 {
+    names.list[0].start = 99
     append(mut names.list, Name{start: 99, length: 9})
     names.heads[0] = 99
+    names.lookups += 50
     return names.heads[99]
 }
 
 fn inner_keep(names: mut Names) -> i64 {
+    names.list[0].start = 22
     append(mut names.list, Name{start: 20, length: 2})
     names.heads[0] = 2
+    names.lookups += 10
     return names.list.len
 }
 
@@ -42,6 +48,7 @@ fn outer_run(inner_a: mut Arena, names: mut Names, boom: i64) -> i64 {
             print(stop.code)
         }
     }
+    print(names.lookups)
     match attempt(mut inner_a, inner_keep(mut names)) {
         Ok(n) {
             print(n)
@@ -50,6 +57,9 @@ fn outer_run(inner_a: mut Arena, names: mut Names, boom: i64) -> i64 {
             print(stop.code)
         }
     }
+    clear(mut names.list)
+    append(mut names.list, Name{start: 77, length: 7})
+    names.lookups += 100
     return names.lookups + boom
 }
 
@@ -72,9 +82,10 @@ fn main() {
                 }
             }
         }
-        // Outer discard rolled back what inner_keep had committed.
+        // Outer discard rolled back what inner_keep and clear+append had done.
         print(names.list.len)
         print(names.list[0].start)
         print(names.heads[0])
+        print(names.lookups)
     }
 }

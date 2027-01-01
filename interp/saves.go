@@ -11,10 +11,7 @@ type savesPlaceLayout struct {
 	rowsOff   []int64 // offset of each pool's rows within a place
 	listOff   []int64 // offset of each list field's elements within a place
 	sliceOff  []int64 // offset of each slice field's elements within a place
-}
-
-func computeSavesPlaceLayout(typ *Type, pools []*poolObj) savesPlaceLayout {
-	return computeManagedPlaceLayout(typ, pools, nil, nil)
+	sliceSize []int64 // byte size of each slice field's elements
 }
 
 func computeManagedPlaceLayout(typ *Type, pools []*poolObj, lists []*listHeader, slices []*sliceView) savesPlaceLayout {
@@ -31,15 +28,19 @@ func computeManagedPlaceLayout(typ *Type, pools []*poolObj, lists []*listHeader,
 		cur += roundUp(lh.capacity*lh.elemType.Size, 8)
 	}
 	sliceOff := make([]int64, len(slices))
+	sliceSize := make([]int64, len(slices))
 	for i, sv := range slices {
 		sliceOff[i] = cur
-		cur += roundUp(sv.length*sv.elemType.Size, 8)
+		nBytes := sv.length * sv.elemType.Size
+		sliceSize[i] = nBytes
+		cur += roundUp(nBytes, 8)
 	}
 	return savesPlaceLayout{
 		placeSize: cur,
 		rowsOff:   rowsOff,
 		listOff:   listOff,
 		sliceOff:  sliceOff,
+		sliceSize: sliceSize,
 	}
 }
 
@@ -142,6 +143,10 @@ func (s *savesObj) poolElemSize(i int) int64 {
 		return s.elemType.Elem.Size
 	}
 	return s.elemType.Fields[s.elemType.poolFieldIdx[i]].Type.Elem.Size
+}
+
+func (s *savesObj) listElemSize(i int) int64 {
+	return s.elemType.Fields[s.elemType.listFieldIdx[i]].Type.Elem.Size
 }
 
 func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos Pos) {

@@ -323,14 +323,14 @@ func TestSavesPlaceLayoutAndTypeSize(t *testing.T) {
 	ev := &evaluator{}
 	pos := Pos{Line: 1, Col: 1}
 	pU8 := ev.allocPool(ar, 3, TypeU8, pos)
-	layoutU8 := computeSavesPlaceLayout(NewPoolType(TypeU8), []*poolObj{pU8})
+	layoutU8 := computeManagedPlaceLayout(NewPoolType(TypeU8), []*poolObj{pU8}, nil, nil)
 	if layoutU8.placeSize != 88 || len(layoutU8.rowsOff) != 1 || layoutU8.rowsOff[0] != 80 {
 		t.Fatalf("Saves[Pool[u8](3)] layout = (place=%d, rowsOff=%v), want (88, [80])", layoutU8.placeSize, layoutU8.rowsOff)
 	}
 
 	// 32.3: Pool[i64] cap 0 -> place size 40 + 0 + 0 = 40.
 	pZero := ev.allocPool(ar, 0, TypeI64, pos)
-	layoutZero := computeSavesPlaceLayout(NewPoolType(TypeI64), []*poolObj{pZero})
+	layoutZero := computeManagedPlaceLayout(NewPoolType(TypeI64), []*poolObj{pZero}, nil, nil)
 	if layoutZero.placeSize != 40 || len(layoutZero.rowsOff) != 1 || layoutZero.rowsOff[0] != 40 {
 		t.Fatalf("Saves[Pool[i64](0)] layout = (place=%d, rowsOff=%v), want (40, [40])", layoutZero.placeSize, layoutZero.rowsOff)
 	}

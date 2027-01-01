@@ -1,0 +1,30 @@
+// rule: 38.3, 38.5, 30.2
+// expect: stop R0201 line 27 column 26
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+}
+
+fn main() {
+    // World size = 40 + 24 = 64.
+    // work: p(1)=24 (0..23), log(3)=24 (24..47).
+    // saves(1): starts at 48, place = 64 + 16 + 8 + 24 = 112 -> 48 + 112 = 160.
+    arena work(160) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 3),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 1)
+        append(mut w.log, 10)
+        save(mut saves, 0, w)
+
+        append(mut w.log, 20)
+        append(mut w.log, 30)
+        for i in 0..w.log.len {
+            if i == 1 {
+                restore(mut w, saves, 0)
+            }
+            let x = w.log[i]
+        }
+    }
+}
