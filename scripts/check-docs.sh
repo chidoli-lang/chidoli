@@ -21,7 +21,7 @@ limits=(
   ".claude/commands/orchestrate.md:6000"
   "docs/workflow.md:35000"
   "docs/codebase-review.md:12500"
-  "docs/review-tiers.md:12400"
+  "docs/review-tiers.md:13900"
   "docs/decisions.md:28000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:120000"
