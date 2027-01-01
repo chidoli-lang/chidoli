@@ -228,6 +228,9 @@ static uint64_t fnv_float(uint64_t h, float v) {
     return (h ^ (uint64_t)bits) * UINT64_C(1099511628211);
 }
 
+/* An int count times the size of a double always fits in size_t. */
+_Static_assert(SIZE_MAX / sizeof(double) >= INT_MAX, "64-bit targets only");
+
 static int parse_i64(const char *s, int64_t lo, int64_t hi, int64_t *out) {
     if (s == NULL || s[0] == '\0') return -1;
     errno = 0;
