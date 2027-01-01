@@ -125,7 +125,7 @@ Two things become impossible with this trade-off:
 - Splitting one array into disjoint parts and passing them as `mut` at the
   same time. In [parallel execution](parallel.md) a piece
   `mut x[part]` is only an argument of the call for its part, and overlaps any
-  other argument from `x` there.
+  other argument from `x`.
 - Passing two elements of the same array as `mut` to another function. Write
   a function that takes the array and two indices, or copy both out, compute,
   and write them back.
