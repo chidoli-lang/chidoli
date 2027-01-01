@@ -289,7 +289,10 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			for i, f := range fields {
 				values[i] = inferenceArgument{n.Fields[i].Value, c.types[f.Type]}
 			}
+			outer := c.stmt.inferredStruct
+			c.stmt.inferredStruct = n
 			t, args := c.inferType(g, n.Name, values)
+			c.stmt.inferredStruct = outer
 			return composite(t, args)
 		}
 	}

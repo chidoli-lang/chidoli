@@ -147,14 +147,21 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	if c.genericLimits.bodyLimited {
 		return invalid()
 	}
+	incomplete := false
 	for _, arg := range settled {
 		if arg == nil {
 			return invalid()
 		}
-		if arg == unknown || !arg.hasIdentity() {
-			c.countBodyTokens(g, n.Callee.Position)
-			return invalid()
+		incomplete = incomplete || arg == unknown || !arg.hasIdentity()
+	}
+	if incomplete {
+		if c.countBodyTokens(g, n.Callee.Position) {
+			layouts := c.genericCallLayouts(head.types[fn.Result], values, settled)
+			if message := c.layoutGivenTypes(layouts); message != "" {
+				c.error(n.Callee.Position, "E4012", message, "")
+			}
 		}
+		return invalid()
 	}
 	use := g.countedCall(settled)
 	if use == nil {
@@ -163,21 +170,18 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		use = c.instance(g, settled)
 	}
-	if c.expressionTypeErrors() != before {
-		return invalid()
-	}
 	if use.generic.call == nil {
-		memo := make(map[*checkedType]*checkedType)
-		layouts := make([]*checkedType, 0, len(values)+1)
-		layouts = append(layouts, c.substitute(head.types[fn.Result], settled, memo))
-		for _, value := range values {
-			layouts = append(layouts, c.substitute(value.param, settled, memo))
-		}
+		layouts := c.genericCallLayouts(head.types[fn.Result], values, settled)
 		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGivenTypes(layouts)}
 	}
 	shape := use.generic.call
 	if shape.layoutError != "" {
 		c.error(n.Callee.Position, "E4012", shape.layoutError, "")
+		return invalid()
+	}
+	// The layouts depend on the settled types, even when another argument
+	// has an error. Only a valid call records a use or supplies a result.
+	if c.expressionTypeErrors() != before {
 		return invalid()
 	}
 	c.nameGeneric(use, n.Callee.Position)
@@ -188,6 +192,16 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		return expression{typ: unknown, noValue: true}
 	}
 	return expression{typ: result}
+}
+
+func (c *checker) genericCallLayouts(result *checkedType, values []inferenceArgument, settled []*checkedType) []*checkedType {
+	memo := make(map[*checkedType]*checkedType)
+	layouts := make([]*checkedType, 0, len(values)+1)
+	layouts = append(layouts, c.substitute(result, settled, memo))
+	for _, value := range values {
+		layouts = append(layouts, c.substitute(value.param, settled, memo))
+	}
+	return layouts
 }
 
 // Keep the actual expression facts for C. Only the type compared by inference

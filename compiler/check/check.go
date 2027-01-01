@@ -246,12 +246,13 @@ type functionContext struct {
 // statementState holds transfers for one statement and context for its
 // subexpressions. Each flag follows the lifetime of the expression it guards.
 type statementState struct {
-	callStmt     *ast.CallStmt
-	transfers    transfers
-	shortCircuit bool
-	inDefer      bool
-	initializer  *ast.Binding // Whole local initializer (20.2).
-	worldReturn  ast.Expr     // Whole return expression of an opener (35.3).
+	callStmt       *ast.CallStmt
+	transfers      transfers
+	shortCircuit   bool
+	inDefer        bool
+	initializer    *ast.Binding       // Whole local initializer (20.2).
+	worldReturn    ast.Expr           // Whole return expression of an opener (35.3).
+	inferredStruct *ast.StructLiteral // Literal whose type arguments are being inferred.
 }
 
 // proofState holds range facts for one function and the current loop.

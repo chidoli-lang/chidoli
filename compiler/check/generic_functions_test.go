@@ -203,6 +203,47 @@ fn main() {}
 	}
 }
 
+func TestGenericCallLayoutWithDoubtfulArgument(t *testing.T) {
+	checkDiagnostics(t, `let bad: i64 = 1 / 0
+
+fn pair[T](v: ref T, n: i64) -> [2]T {
+    return [copy(v), copy(v)]
+}
+
+fn use(big: ref [9000000]u8) {
+    let two = pair(big, bad)
+}
+
+fn use_small(small: ref u8) {
+    let two: bool = pair(small, bad)
+}
+
+fn main() {}
+`, "E7001@1:18 E4012@8:15")
+
+	const source = `let bad: i64 = 1 / 0
+
+fn two[A, B](%s) -> [2]A {
+    return [copy(v), copy(v)]
+}
+
+fn use(big: ref %s) {
+    let r = two(%s)
+}
+
+fn main() {}
+`
+	for _, tc := range []struct{ name, params, typ, args, diagnostics string }{
+		{"unknown last", "v: ref A, w: B", "[9000000]u8", "big, bad", "E7001@1:18 E4012@8:13"},
+		{"unknown first", "w: B, v: ref A", "[9000000]u8", "bad, big", "E7001@1:18 E4012@8:13"},
+		{"small settled type", "v: ref A, w: B", "u8", "big, bad", "E7001@1:18"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkDiagnostics(t, fmt.Sprintf(source, tc.params, tc.typ, tc.args), tc.diagnostics)
+		})
+	}
+}
+
 func TestUnusedGenericCallsDoNotLeadToBodies(t *testing.T) {
 	var source strings.Builder
 	source.WriteString("struct Two[A, B] {\n    value: u8\n}\n\n")
