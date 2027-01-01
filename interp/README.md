@@ -25,7 +25,7 @@ Section and rule numbers below refer to the
 | `internal/cli/cli.go` | CLI options, path checks, exit codes, stop messages, signals, and stdout writes (§§11.1, 11.7, 12.2, 12.3, 12.4, 12.5, 13.2, 18.1, 18.4, 27.4, 34) |
 | `lexer.go` | Lexical scanning, keywords, operators, literals, and newlines (§§2, 29, 31, 35) |
 | `load.go` | Module discovery, file loading, and import-cycle checks (§§12.3, 23.2, 23.3, 23.7) |
-| `lower.go` | Lowering checked AST to bytecode instructions (§§6, 7, 8, 10, 20.1, 21, 22.6, 25.2, 26.2, 28.3) |
+| `lower.go` | Lowering checked AST to bytecode instructions (§§6, 7, 8, 10, 20.1, 21, 22.6, 25.2, 26.2, 28.3, 37.2) |
 | `maps.go` | Map allocation, lookups, updates, and full-map stops (§§11, 25) |
 | `memory.go` | Frame/heap memory, init and move states, views, and place checks (§§5.8, 8, 20.1, 21, 25.2, 26) |
 | `parser.go` | Recursive-descent parser for declarations, types, statements, and expressions (§§3, 6.3, 23, 24, 26, 29, 35) |

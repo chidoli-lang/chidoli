@@ -229,9 +229,9 @@ fn main() {
 				code           int
 				stdout, stderr string
 			}{"a.chi --replay secret.rec", 2, "", usage},
-			// 18.1: a mode-0000 FIFO makes any open (blocking or O_NONBLOCK)
-			// fail with permission denied instead of "not a regular file",
-			// without depending on time.
+			// 18.1: a FIFO is refused as "not a regular file" before it is
+			// opened. Nobody may open this one, so an interpreter that tried
+			// would say "permission denied", at once and every time.
 			struct {
 				args           string
 				code           int
