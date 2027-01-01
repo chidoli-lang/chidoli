@@ -1981,9 +1981,9 @@ func genTypeDepthV4HandleZeroTail() string {
 	return buf.String()
 }
 
-// generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
-// Handle, Pool, a pool struct, the Option that get, set and
-// remove give, and that an element's depth does not count through a handle (5.6, 5.17).
+// generateTypeDepthV4LimitCases returns the rule 5.6, 5.17 and 38.1 depth cases for
+// Handle, Pool, list and slice struct fields, a pool struct, the Option that get, set and
+// remove give, and that an element's depth does not count through a handle (5.6, 5.17, 38.1).
 func generateTypeDepthV4LimitCases() []limitCase {
 	const code = "E4012"
 	src, anchor := genTypeDepthV3(typeDepthV4ValidTail, "")
