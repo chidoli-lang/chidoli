@@ -3691,7 +3691,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"drop_res2_try_err":    0,
 		"try_res1_stmt":        0,
 		"rand_drop_call":       0,
-		"rand_drop_try":        0,
+		"rand_drop_opt_try":    0,
+		"rand_drop_res_try":    0,
 		"rand_is_call":         0,
 		"rand_is_place":        0,
 		"rand_is_none":         0,
@@ -3841,7 +3842,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		counts["try_res2_user"] += st.cov[covTryResultUser]
 		counts["try_res1_stmt"] += st.cov[covTryResultStmt]
 		counts["rand_drop_call"] += st.cov[covDropCall]
-		counts["rand_drop_try"] += st.cov[covDropTry]
+		counts["rand_drop_opt_try"] += st.cov[covDropOptionTry]
+		counts["rand_drop_res_try"] += st.cov[covDropResultTry]
 		counts["rand_is_call"] += st.cov[covIsCall]
 		counts["rand_is_place"] += st.cov[covIsPlace]
 		counts["rand_is_none"] += st.cov[covIsNone]
@@ -3865,6 +3867,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				return nil
 			},
 		})
+		if err := checkStopNotSpecial(runErr); err != nil {
+			t.Fatalf("index %d run: %v", i, err)
+		}
 		origOut := out.String()
 		var dropRes2Lines []int
 		for _, line := range strings.Split(out.String(), "\n") {
@@ -4179,6 +4184,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				probe := append([]string(nil), srcLines...)
 				probe[ln-1] = ind + "print(\"__S37_DROP_RES2_ENTER__\")\n" + line + "\n" + ind + "print(\"__S37_DROP_RES2_OK__\")"
 				pOut, pErr := runSrc(strings.Join(probe, "\n"))
+				if err := checkStopNotSpecial(pErr); err != nil {
+					t.Fatalf("index %d line %d probe run: %v", i, ln, err)
+				}
 				entered, okHit := 0, 0
 				for _, pl := range strings.Split(pOut, "\n") {
 					switch pl {
@@ -4194,6 +4202,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				omit := append([]string(nil), srcLines...)
 				omit[ln-1] = ""
 				oOut, oErr := runSrc(strings.Join(omit, "\n"))
+				if err := checkStopNotSpecial(oErr); err != nil {
+					t.Fatalf("index %d line %d omit run: %v", i, ln, err)
+				}
 				visibleEffect := oOut != origOut || (oErr == nil) != (runErr == nil)
 				if !visibleEffect {
 					continue
