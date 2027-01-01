@@ -249,8 +249,9 @@ func TestLaneKindsRefusesZeroCount(t *testing.T) {
 			}
 			args := append([]string{"-I", dir}, cFlags...)
 			args = append(args, "-o", binPath, srcPath)
-			if out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput(); err == nil {
-				t.Fatalf("compile %s with COUNT=0 succeeded, want _Static_assert failure\n%s", name, out)
+			out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput()
+			if err == nil || !bytes.Contains(out, []byte("COUNT must be at least 1")) {
+				t.Fatalf("compile %s with COUNT=0: err=%v, want the _Static_assert failure\n%s", name, err, out)
 			}
 		})
 	}

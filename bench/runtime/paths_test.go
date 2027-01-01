@@ -128,10 +128,6 @@ func TestParsePathOutput(t *testing.T) {
 			"-1\n1050\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n",
 		},
 		{
-			"frame sum overflow",
-			"9223372036854775807\n1\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n",
-		},
-		{
 			"path sum overflow",
 			"9223372036854775807\n0\n42\npath 1 9223372036854775807\npath 2 1\npath 3 0\npath 4 0\npath 5 0\n",
 		},

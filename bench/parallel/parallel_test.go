@@ -304,6 +304,7 @@ func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 		{"part_overflow", []string{"1", "9223372036854775808", "10", "1", "1", "1", "1", "1"}},
 		{"trailing_rest", []string{"1", "16", "10x", "1", "1", "1", "1", "1"}},
 		{"spin_out_of_range", []string{"1", "16", "10", "1", "2", "1", "1", "1"}},
+		{"seed_space_minus", []string{"1", "16", "10", "1", "1", "1", "1", " -1"}},
 		{"seed_trailing_rest", []string{"1", "16", "10", "1", "1", "1", "1", "1x"}},
 	}
 	for _, tc := range badArgs {

@@ -252,6 +252,9 @@ int main(void) {
     /* Pool over 1 GiB (fits in i64) and pool whose size overflows i64 both stop with 503. */
     if (calls_rare_open(other, 4096, 50000000, 1, &saved) != 503 || saved != w) return 104;
     if (calls_rare_open(other, 4096, INT64_MAX / 2, 1, &saved) != 503 || saved != w) return 105;
+    /* The slots fit in i64, but the entries do not, and then only their sum does not. */
+    if (calls_rare_open(other, 4096, INT64_MAX / 14, 1, &saved) != 503 || saved != w) return 106;
+    if (calls_rare_open(other, 4096, INT64_MAX / 20, 1, &saved) != 503 || saved != w) return 107;
 
     /* 4. calls_rare_text checks: -4, -3, -5 (UTF-8), result_, -6, and valid UTF-8. */
     const uint8_t ok_utf8[] = "caf\xc3\xa9 \xce\xb1 \xe1\xb8\x80 \xf0\x9f\x98\x80";
@@ -466,6 +469,8 @@ int main(void) {
 		"stop[R0503] calls_rare.chi:17:18: allocation needs 448 bytes, 0 bytes remain",
 		"stop[R0503] calls_rare.chi:17:18: allocation needs 4008 bytes, 3992 bytes remain",
 		"stop[R0503] calls_rare.chi:17:18: allocation needs 1400000000 bytes, 3992 bytes remain",
+		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
+		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
 		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
 		"stop[R0201] calls_rare.chi:55:19: index out of bounds",
 		"",

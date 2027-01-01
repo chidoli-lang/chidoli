@@ -261,7 +261,7 @@ int main(int argc, char **argv) {
     int idle_iters = (int)idle_v;
     uint64_t seed = UINT64_C(1);
     if (argc > 8) {
-        if (argv[8][0] == '\0' || argv[8][0] == '-') {
+        if (argv[8][0] < '0' || argv[8][0] > '9') {
             fprintf(stderr, "invalid arguments\n");
             return 2;
         }

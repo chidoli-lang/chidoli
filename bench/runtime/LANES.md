@@ -34,7 +34,7 @@ a band with `f64x8` `>=`, `<=`, mask `&`, and `count_of` (13 passes/frame),
 and (5) block-level early skip and fast-path updates on `i32x8` with `any_of`
 and `all_of` (19 passes/frame; one third of blocks are cold so `any_of` is
 `false`, one third are all-hot so `all_of` is `true`, and one third are mixed,
-with one hot lane of eight, so `any_of` is `true` and `all_of` is `false`). Before each pass of every part,
+with at most one hot lane of eight, so `any_of` is `true` and `all_of` is `false`). Before each pass of every part,
 one element whose index depends on `frame`, the pass, and `bias` is changed so
 no pass can be elided or hoisted. The per-frame repetitions (14, 24, 6, 13, 19)
 balance the five parts so each takes about 19%–22% (at least a tenth) of
