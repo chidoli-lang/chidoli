@@ -13,11 +13,12 @@
 #   since a check result belongs to the commit. Every pull request of the
 #   repository is listed for this: the pull requests of a commit that GitHub
 #   lists leave out closed ones that did not merge.
-# The workflow takes this script from the default branch, so a pull request
-# cannot change the script it is judged by. It can change the workflow file
-# itself, since GitHub runs that with the pull request's changes: there only
-# the maintainer's approval as code owner stops it, and "Changes to workflow
-# files" in docs/review-tiers.md says what the review must answer (#1393).
+# The workflow, as it is, takes this script from the default branch, so a
+# change of the script does not judge its own pull request. A pull request
+# can change the workflow file itself, since GitHub runs that with the pull
+# request's changes: only the rule that the maintainer must approve it as
+# code owner prevents this, and "Changes to workflow files" in
+# docs/review-tiers.md says what the review must answer (#1393).
 # The rules on the default branch apply to admins too: a human/ pull request
 # that the maintainer opens cannot pass, since GitHub does not let them
 # approve their own pull request. Such changes go through pull requests that
