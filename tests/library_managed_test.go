@@ -145,8 +145,8 @@ int main(void) {
 		"0 1\n",
 	stopBase: "names.chi",
 	wantStops: []expectedError{
-		{code: "R0503", line: 15, column: 62},
-		{code: "R0504", line: 21, column: 5},
+		{code: "R0503", line: 22, column: 62},
+		{code: "R0504", line: 28, column: 5},
 	},
 }
 
