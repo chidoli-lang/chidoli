@@ -1596,7 +1596,8 @@ func TestReplayExternByteSliceLengths(t *testing.T) {
 		}
 	}
 
-	// checkArena must still be called for length 0 when write is true.
+	// checkArena must still be called for length 0, when writing and when
+	// comparing.
 	closedMem := &memObj{arena: &arenaObj{closed: true}}
 	slot := localSlot{ref: &sliceView{mem: closedMem, off: 0, elemType: TypeU8, length: 0}}
 	rec := &Record{lines: bufio.NewReader(strings.NewReader("x\n"))}
@@ -1607,6 +1608,16 @@ func TestReplayExternByteSliceLengths(t *testing.T) {
 	}()
 	if panicked == nil {
 		t.Fatal("readSlotHex on closed arena with length 0 did not panic via checkArena")
+	}
+
+	rec = &Record{lines: bufio.NewReader(strings.NewReader("x =\n"))}
+	panicked = nil
+	func() {
+		defer func() { panicked = recover() }()
+		rec.matchSlotHex(NewSliceType(TypeU8), slot)
+	}()
+	if panicked == nil {
+		t.Fatal("matchSlotHex on closed arena with length 0 did not panic via checkArena")
 	}
 }
 
@@ -1771,6 +1782,86 @@ func BenchmarkReplayBytes(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		copy(buf, in)
+		rec.line = 2
+		rec.seekTo(startOff)
+		rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)
+	}
+}
+
+// TestMatchBytesPieces compares a []u8 that comes in with its record, for
+// every way in which the pieces of the reader can split the digits: lengths
+// around the reader's size, one wrong digit at each place, and a line that
+// ends too early. What follows the bytes must be left to read.
+func TestMatchBytesPieces(t *testing.T) {
+	sliceU8 := NewSliceType(TypeU8)
+	match := func(input string, data []byte, skip int) (bool, *Record) {
+		r := strings.NewReader(input)
+		rec := &Record{rs: r, lines: bufio.NewReaderSize(r, 16)}
+		for range skip {
+			rec.readByte()
+		}
+		// The view begins behind a byte that is no part of it.
+		buf := append([]byte{0xee}, data...)
+		slot := localSlot{ref: &sliceView{mem: &memObj{buf: buf}, off: 1, elemType: TypeU8, length: int64(len(data))}}
+		return rec.matchSlotHex(sliceU8, slot), rec
+	}
+	for _, n := range []int{0, 1, 2, 6, 7, 8, 9, 15, 16, 17, 40} {
+		data := make([]byte, n)
+		for i := range data {
+			data[i] = byte(i*29 + 0x2b)
+		}
+		digits := hex.EncodeToString(data)
+		for skip := range 17 {
+			head := strings.Repeat("-", skip) + "x"
+			ok, rec := match(head+digits+" =", data, skip)
+			if !ok {
+				t.Fatalf("%d bytes after %d: refused", n, skip)
+			}
+			if rest, err := io.ReadAll(rec.lines); err != nil || string(rest) != " =" {
+				t.Fatalf("%d bytes after %d: %q is left, %v", n, skip, rest, err)
+			}
+			for i := range digits {
+				wrong := byte('0')
+				if digits[i] == '0' {
+					wrong = '1'
+				}
+				if ok, _ := match(head+digits[:i]+string(wrong)+digits[i+1:]+" =", data, skip); ok {
+					t.Fatalf("%d bytes after %d: a wrong digit %d is taken", n, skip, i)
+				}
+				if ok, _ := match(head+digits[:i]+"\n", data, skip); ok {
+					t.Fatalf("%d bytes after %d: a line of %d digits is taken", n, skip, i)
+				}
+				if ok, _ := match(head+digits[:i], data, skip); ok {
+					t.Fatalf("%d bytes after %d: a record that ends after %d digits is taken", n, skip, i)
+				}
+			}
+		}
+	}
+}
+
+// BenchmarkReplayBytesIn replays a call that only takes bytes in.
+func BenchmarkReplayBytesIn(b *testing.B) {
+	const size = 1 << 20
+	in := make([]byte, size)
+	for i := range size {
+		in[i] = byte((i*13 + 0x11) & 0xff)
+	}
+	r := bytes.NewReader([]byte(testHead + "call f x" + hex.EncodeToString(in) + " =\n"))
+	rec, err := newRecord(r, testHash, DefaultRecordVersion)
+	if err != nil {
+		b.Fatal(err)
+	}
+	startOff := rec.offset()
+	ext := &ExternDecl{
+		CName:      "f",
+		Name:       "f",
+		Params:     []Param{{Name: "s", Mode: ModeRef}},
+		ParamTypes: []*Type{NewSliceType(TypeU8)},
+	}
+	slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: in}, off: 0, elemType: TypeU8, length: size}}}
+	b.SetBytes(size)
+	b.ResetTimer()
+	for range b.N {
 		rec.line = 2
 		rec.seekTo(startOff)
 		rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)

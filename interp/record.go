@@ -615,11 +615,31 @@ func (rec *Record) matchHexByte(b byte) bool {
 	return ok && lo == hexDigitsLower[b&0x0f]
 }
 
+// matchHexBytes compares the digits of b with what the reader holds already,
+// piece by piece, and two digits that no piece holds together one by one.
 func (rec *Record) matchHexBytes(b []byte) bool {
-	for _, x := range b {
-		if !rec.matchHexByte(x) {
-			return false
+	for len(b) > 0 {
+		pairs := min(rec.lines.Buffered()/2, len(b))
+		if pairs == 0 {
+			if !rec.matchHexByte(b[0]) {
+				return false
+			}
+			b = b[1:]
+			continue
 		}
+		chunk, err := rec.lines.Peek(2 * pairs)
+		if err != nil {
+			panic(&StopError{IsReadErr: true})
+		}
+		for i, x := range b[:pairs] {
+			if chunk[2*i] != hexDigitsLower[x>>4] || chunk[2*i+1] != hexDigitsLower[x&0x0f] {
+				return false
+			}
+		}
+		if _, err := rec.lines.Discard(2 * pairs); err != nil {
+			panic(&StopError{IsReadErr: true})
+		}
+		b = b[pairs:]
 	}
 	return true
 }
@@ -767,7 +787,13 @@ func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
 	case TySlice:
 		sv := slot.ref.(*sliceView)
 		checkArena(sv.mem)
-		elem := sv.elemType
+		elem := unwrapSingle(sv.elemType)
+		if sv.length == 0 {
+			return true
+		}
+		if elem.Kind == TyU8 || elem.Kind == TyI8 {
+			return rec.matchHexBytes(sv.mem.buf[sv.off : sv.off+sv.length])
+		}
 		stride := elem.Size
 		for i := int64(0); i < sv.length; i++ {
 			if !rec.matchValueHex(elem, sv.mem.buf, sv.off+i*stride) {
