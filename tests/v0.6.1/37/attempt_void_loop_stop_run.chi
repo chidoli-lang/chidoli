@@ -1,0 +1,107 @@
+// rule: 37.6, 34.4, 34.5
+// expect: run
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// caught: stop R0301 line 81 column 5
+// stdout:
+// 70
+// 0
+// end
+
+fn step_stop(n: mut i64) {
+    let a: [1048576]u8 = zeroed()
+    n += a.len
+    assert(false)
+}
+
+fn run_stop(a: mut Arena, n: mut i64) -> Result[Stop] {
+    attempt(mut a, step_stop(mut n))?
+    return Ok
+}
+
+fn main() {
+    arena a(64) {
+        var n: i64 = 0
+        var stops: i64 = 0
+        for i in 0..70 {
+            match run_stop(mut a, mut n) {
+                Ok {
+                    assert(false)
+                }
+                Err(s) {
+                    assert(s.code == 301)
+                    stops += 1
+                }
+            }
+        }
+        print(stops)
+        print(n)
+    }
+}

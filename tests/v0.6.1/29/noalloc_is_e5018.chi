@@ -1,0 +1,19 @@
+// rule: 29.2, 29.3, 37.5
+// expect: compile-error E5018 line 10 column 8
+fn maybe_grow(a: mut Arena) -> Option[i64] {
+    let xs: []i64 = alloc_zeroed(mut a, 2)
+    return Some(xs.len)
+}
+
+@noalloc
+fn f(a: mut Arena) {
+    if maybe_grow(mut a) is Some(n) {
+        print(n)
+    }
+}
+
+fn main() {
+    arena a(64) {
+        f(mut a)
+    }
+}

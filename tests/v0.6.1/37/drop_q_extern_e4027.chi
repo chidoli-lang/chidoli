@@ -1,0 +1,12 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 6 column 22
+extern "abs" fn absolute(n: i32) -> i32
+
+fn check() -> Option[i64] {
+    drop absolute(-3)?
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

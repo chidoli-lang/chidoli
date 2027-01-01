@@ -69,8 +69,8 @@ has the error of its position (E4001 for `print(now)` with a slice, E4023 after
 `match`, E4027 before `?`), and one whose expected type is unknown
 has no error. It keeps its type there, as with E6001.
 Passing it to a parameter with a mode is not such a use (6.20), nor is reading
-an element or the length, nor reading a field of a pool struct whose type is
-not a pool.
+an element or the length, nor reading a field of a managed struct whose type is
+a value type.
 
 Two names therefore never refer to the same elements, except through a borrow
 (6.20) or in string literals, which never change.

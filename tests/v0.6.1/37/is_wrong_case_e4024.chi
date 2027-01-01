@@ -1,0 +1,6 @@
+// rule: 37.5
+// expect: compile-error E4024 line 5 column 13
+fn main() {
+    let o: Option[i64] = None
+    if o is Ok {}
+}

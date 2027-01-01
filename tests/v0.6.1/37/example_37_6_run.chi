@@ -1,0 +1,36 @@
+// rule: 37.6, 37.4
+// expect: run
+// caught: stop R0101 line 10 column 11
+// stdout:
+// 3
+// 101
+// 3
+// end
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn try_add(a: mut Arena, total: mut i64, amount: i64) -> Result[i64, Stop] {
+    attempt(mut a, add(mut total, amount))?
+    return Ok(total)
+}
+
+fn show(r: Result[i64, Stop]) {
+    match r {
+        Ok(total) {
+            print(total)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+}
+
+fn main() {
+    arena room(8) {
+        var total: i64 = 1
+        show(try_add(mut room, mut total, 2))
+        show(try_add(mut room, mut total, 9223372036854775807))
+        print(total)
+    }
+}

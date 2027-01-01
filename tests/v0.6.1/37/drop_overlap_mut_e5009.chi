@@ -1,0 +1,11 @@
+// rule: 37.2, 8.7
+// expect: compile-error E5009 line 10 column 15
+fn bump(a: mut i64, b: i64) -> i64 {
+    a += b
+    return a
+}
+
+fn main() {
+    var x: i64 = 1
+    drop bump(mut x, x)
+}

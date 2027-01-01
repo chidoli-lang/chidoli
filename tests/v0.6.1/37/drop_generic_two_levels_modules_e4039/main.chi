@@ -1,0 +1,8 @@
+// rule: 37.1, 37.2, 24.6, 23.12
+// expect: compile-error E4039 line 7 column 9
+import mid
+
+fn main() {
+    let r: Result[i64] = Ok
+    mid.outer(r)
+}

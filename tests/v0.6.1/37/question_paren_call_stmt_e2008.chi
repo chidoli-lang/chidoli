@@ -1,0 +1,19 @@
+// rule: 37.4
+// expect: compile-error E2008 line 8 column 5
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn step(n: i64) -> Result[bool] {
+    (check(n))?
+    return Ok
+}
+
+fn main() {
+    match step(1) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

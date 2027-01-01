@@ -1,0 +1,16 @@
+// rule: 37.1, 37.2
+// expect: run
+// stdout:
+// ok
+// end
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn waste[T](v: ref T) {
+    drop keep(copy(v))
+}
+
+fn main() {
+    print("ok")
+}

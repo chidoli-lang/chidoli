@@ -1,0 +1,10 @@
+// rule: 37.1, 37.5, 24.6
+// expect: compile-error E4039 line 9 column 5
+fn ignore_none[T](o: ref Option[T]) {
+    if copy(o) is None {}
+}
+
+fn main() {
+    let o: Option[Result[i64]] = None
+    ignore_none(o)
+}

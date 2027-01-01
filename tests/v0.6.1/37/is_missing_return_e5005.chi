@@ -1,0 +1,11 @@
+// rule: 37.5, 8.5
+// expect: compile-error E5005 line 7 column 1
+fn pick(o: Option[i64]) -> i64 {
+    if o is Some(n) {
+        return n
+    }
+}
+
+fn main() {
+    print(pick(Some(1)))
+}

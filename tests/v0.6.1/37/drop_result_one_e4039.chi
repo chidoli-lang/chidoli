@@ -1,0 +1,9 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 8 column 10
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn main() {
+    drop check(1)
+}

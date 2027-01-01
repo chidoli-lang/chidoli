@@ -1,0 +1,13 @@
+// rule: 37.2, 11.2
+// expect: stop R0101 line 8 column 14
+// stdout:
+// before
+// end
+fn boom(n: i64) -> i64 {
+    print("before")
+    return n + 1
+}
+
+fn main() {
+    drop boom(9223372036854775807)
+}

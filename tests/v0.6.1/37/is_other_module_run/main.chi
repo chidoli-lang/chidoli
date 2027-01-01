@@ -1,0 +1,16 @@
+// rule: 37.5, 23.4
+// expect: run
+// stdout:
+// 55
+// none
+// end
+import optmod
+
+fn main() {
+    if optmod.find(true) is Some(v) {
+        print(v)
+    }
+    if optmod.find(false) is None {
+        print("none")
+    }
+}

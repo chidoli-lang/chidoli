@@ -1,0 +1,21 @@
+// rule: 37.4
+// expect: compile-error E4017 line 8 column 18
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn half(n: i64) -> Result[i64, bool] {
+    drop check(n)?
+    return Ok(n)
+}
+
+fn main() {
+    match half(2) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}

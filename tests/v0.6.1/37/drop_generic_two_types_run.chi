@@ -1,0 +1,21 @@
+// rule: 37.2, 24.1
+// expect: run
+// stdout:
+// 1
+// 2
+// end
+fn echo[T](v: T, n: mut i64) -> T {
+    n += 1
+    print(n)
+    return copy(v)
+}
+
+fn discard[T](v: ref T, n: mut i64) {
+    drop echo(copy(v), mut n)
+}
+
+fn main() {
+    var n: i64 = 0
+    discard(7, mut n)
+    discard(true, mut n)
+}

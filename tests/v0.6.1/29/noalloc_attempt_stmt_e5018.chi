@@ -1,0 +1,20 @@
+// rule: 29.2, 29.3, 34.8, 37.6
+// expect: compile-error E5018 line 7 column 5
+fn step() {}
+
+@noalloc
+fn f(a: mut Arena) -> Result[Stop] {
+    attempt(mut a, step())?
+    return Ok
+}
+
+fn main() {
+    arena a(64) {
+        match f(mut a) {
+            Ok {}
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

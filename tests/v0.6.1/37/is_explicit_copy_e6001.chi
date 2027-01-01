@@ -1,0 +1,6 @@
+// rule: 37.5, 9.3
+// expect: compile-error E6001 line 5 column 8
+fn main() {
+    let arr_opt: Option[[2]i64] = Some([1, 2])
+    if arr_opt is Some(v) {}
+}

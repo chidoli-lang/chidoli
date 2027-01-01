@@ -1,0 +1,17 @@
+// rule: 37.5, 26.5
+// expect: compile-error E5013 line 14 column 13
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+fn main() {
+    let found = open_file("a.txt")
+    if move found is Some(f) {
+        close_file(move f)
+    }
+    if move found is Some(g) {
+        close_file(move g)
+    }
+}

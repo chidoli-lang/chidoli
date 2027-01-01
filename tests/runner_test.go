@@ -362,37 +362,37 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	}{
 		{
 			"trigger_missing_help",
-			"v0.5.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.6.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
 			"missing required help line",
 		},
 		{
 			"trigger_blank_help",
-			"v0.5.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.6.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
 			"empty help line",
 		},
 		{
 			"trigger_with_help",
-			"v0.5.0/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.6.0/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
 			"",
 		},
 		{
 			"other_e1003_without_help",
-			"v0.5.0/02/disallowed_hash.chi", symbolSrc, symbolHdr,
+			"v0.6.0/02/disallowed_hash.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_hash.chi:4:13: disallowed symbol\n",
 			"",
 		},
 		{
-			"at_without_help_from_v050",
-			"v0.5.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
+			"at_without_help_from_v060",
+			"v0.6.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
 		{
-			"at_without_help_from_v060",
-			"v0.6.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
+			"at_without_help_from_v061",
+			"v0.6.1/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
@@ -407,10 +407,10 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	t.Run("missing_listed_path_fails", func(t *testing.T) {
 		t.Parallel()
 		err := checkHelpDuePathsExist(map[string]bool{
-			"v0.5.0/02/disallowed_or_or.chi": true,
-			"v0.5.0/02/does_not_exist.chi":   true,
+			"v0.6.0/02/disallowed_or_or.chi": true,
+			"v0.6.0/02/does_not_exist.chi":   true,
 		})
-		checkErrSubstr(t, err, "v0.5.0/02/does_not_exist.chi")
+		checkErrSubstr(t, err, "v0.6.0/02/does_not_exist.chi")
 	})
 }
 
@@ -765,39 +765,41 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 		}
 	}
 
-	// Verify all five tests in tests/v0.6.0/34 that catch R0401 are excluded.
-	allTests, err := discoverTests("v0.6.0")
-	if err != nil {
-		t.Fatalf("discoverTests: %v", err)
-	}
-	caughtR0401In34 := 0
-	for _, relPath := range allTests {
-		if !strings.HasPrefix(relPath, "v0.6.0/34/") {
-			continue
-		}
-		raw, err := os.ReadFile(relPath)
+	// Verify all five tests in tests/v0.6.0/34 and tests/v0.6.1/34 that catch R0401 are excluded.
+	for _, ver := range suiteVersions {
+		allTests, err := discoverTests(ver)
 		if err != nil {
-			t.Fatalf("reading %s: %v", relPath, err)
+			t.Fatalf("discoverTests(%s): %v", ver, err)
 		}
-		hdr, issues := parseTestHeader(raw)
-		if len(issues) != 0 {
-			t.Fatalf("%s: %v", relPath, issues)
-		}
-		hasCaughtR0401 := false
-		for _, c := range hdr.caught {
-			if c.code == "R0401" {
-				hasCaughtR0401 = true
+		caughtR0401In34 := 0
+		for _, relPath := range allTests {
+			if !strings.HasPrefix(relPath, ver+"/34/") {
+				continue
+			}
+			raw, err := os.ReadFile(relPath)
+			if err != nil {
+				t.Fatalf("reading %s: %v", relPath, err)
+			}
+			hdr, issues := parseTestHeader(raw)
+			if len(issues) != 0 {
+				t.Fatalf("%s: %v", relPath, issues)
+			}
+			hasCaughtR0401 := false
+			for _, c := range hdr.caught {
+				if c.code == "R0401" {
+					hasCaughtR0401 = true
+				}
+			}
+			if hasCaughtR0401 {
+				caughtR0401In34++
+				if !skipUnderASan(sanitizeAddress, hdr) {
+					t.Fatalf("%s catches R0401 but skipUnderASan returned false", relPath)
+				}
 			}
 		}
-		if hasCaughtR0401 {
-			caughtR0401In34++
-			if !skipUnderASan(sanitizeAddress, hdr) {
-				t.Fatalf("%s catches R0401 but skipUnderASan returned false", relPath)
-			}
+		if caughtR0401In34 < 5 {
+			t.Fatalf("found %d tests in %s/34 catching R0401, want at least 5", caughtR0401In34, ver)
 		}
-	}
-	if caughtR0401In34 < 5 {
-		t.Fatalf("found %d tests in v0.6.0/34 catching R0401, want at least 5", caughtR0401In34)
 	}
 }
 
@@ -1755,7 +1757,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=clang")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("gcc_kind_passes", func(t *testing.T) {
@@ -1763,7 +1765,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=gcc")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("unknown_kind_fails", func(t *testing.T) {
@@ -1771,7 +1773,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=unknown")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr), "unknown C compiler")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr), "unknown C compiler")
 	})
 
 	t.Run("version_command_failure_fails", func(t *testing.T) {
@@ -1779,7 +1781,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=fail")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
 	})
 
 	t.Run("failure_is_not_kept", func(t *testing.T) {
@@ -1788,7 +1790,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		for _, step := range []struct{ kind, want string }{{"fail", "cc-version exited with 1"}, {"gcc", ""}} {
 			env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND="+step.kind)
 			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr), step.want)
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr), step.want)
 		}
 	})
 
@@ -1872,7 +1874,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
-				errs[idx] = r.runTest(t.TempDir(), "v0.5.0/07/sample.chi", runSrc, runHdr)
+				errs[idx] = r.runTest(t.TempDir(), "v0.6.0/07/sample.chi", runSrc, runHdr)
 			}(i)
 		}
 		wg.Wait()

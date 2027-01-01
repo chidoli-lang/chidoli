@@ -1,0 +1,4 @@
+// rule: 3.3, 3.10
+// expect: compile-error E2003 line 3 column 13
+fn main() { else {}
+}

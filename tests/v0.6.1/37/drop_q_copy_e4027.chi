@@ -1,0 +1,11 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 5 column 19
+fn check() -> Option[i64] {
+    let arr: [2]i64 = [1, 2]
+    drop copy(arr)?
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

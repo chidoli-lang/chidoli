@@ -1,0 +1,23 @@
+// rule: 37.5, 26.5, 26.6
+// expect: run
+// stdout:
+// done
+// end
+resource Token
+
+// Ends a Token without C: no path leaves it (26.5).
+fn consume(tok: move Token) {
+    for {}
+}
+
+fn check_none(opt: move Option[Token]) {
+    if move opt is Some(tok) {
+        defer consume(move tok)
+    }
+}
+
+fn main() {
+    let empty: Option[Token] = None
+    check_none(move empty)
+    print("done")
+}

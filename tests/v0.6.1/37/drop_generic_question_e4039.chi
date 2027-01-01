@@ -1,0 +1,20 @@
+// rule: 37.1, 37.2, 24.6
+// expect: compile-error E4039 line 14 column 11
+fn wrap[T](v: ref T) -> Result[T, bool] {
+    return Ok(copy(v))
+}
+
+fn waste[T](v: ref T) -> Result[bool] {
+    drop wrap(v)?
+    return Ok
+}
+
+fn main() {
+    let r: Result[i64] = Ok
+    match waste(r) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}
