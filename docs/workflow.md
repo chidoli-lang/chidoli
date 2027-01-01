@@ -262,8 +262,8 @@ only if all of this holds (#1434):
 
 Before a push that changes the diff, auto-merge is turned off, and this waiver
 ends. It holds again once all four points hold for the new diff, with the new
-result recorded. The earlier confirmation counts only while script, claim and
-command stay the same, but for the new commits that the range must name.
+result recorded. The reviewer confirms the new range; the rest of the earlier
+confirmation counts only while script, claim and command stay the same.
 
 If any of them is missing, the pull request is split. If it cannot be, it gets
 `needs-human`, and `ready-for-human` without Copilot's review once all else is
@@ -291,8 +291,8 @@ mere merge of `main`.
 - **`needs-human` and `ready-for-human`.** `needs-human` is added as soon as
   an item is known to need the maintainer; `ready-for-human` when it is
   the maintainer's turn. The orchestrator adds it to a pull request when
-  the review rounds, the decision review and Copilot's review are
-  answered, the threads resolved and every check except `human-gate`
+  the review rounds, the decision review and Copilot's review (but for the
+  case that [Reviews](#reviews) names) are answered, the threads resolved and every check except `human-gate`
   passes; to an issue, an `escalated` pull request or a twice-failed or
   content-stopped run when it stops there. It removes it when it pushes again. Only `ready-for-human`
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
@@ -479,8 +479,8 @@ result (a commit on the branch, that reviewer's report for that round,
 Copilot's review or its waiver, a merge, a pull request for the follow-up)
 and skips the step if it is there. For a waiver or an acceptance because of
 size, a record is not enough: the session checks that it holds for the present
-diff, as [Reviews](#reviews) says. If not, it turns auto-merge off and takes
-the step again.
+diff, as [Reviews](#reviews) says, also before it waits for any pull request
+with auto-merge on. If not, it turns auto-merge off and takes the step again.
 
 ### The maintainer digest
 
