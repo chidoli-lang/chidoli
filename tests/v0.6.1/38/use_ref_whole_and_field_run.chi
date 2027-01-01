@@ -1,0 +1,22 @@
+// rule: 38.3, 8.7
+// expect: run
+// stdout:
+// 13
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+    lookups: i64
+}
+
+fn both_ref(names: ref Names, heads: ref []i64) -> i64 {
+    return names.lookups + heads[0] + heads.len
+}
+
+fn main() {
+    // work: list(2)=16 (0..15), heads(2)=16 (16..31) -> 32.
+    arena work(32) {
+        var names = Names{list: alloc_list(mut work, 2), heads: alloc_filled(mut work, 2, 7), lookups: 4}
+        print(both_ref(names, names.heads))
+    }
+}

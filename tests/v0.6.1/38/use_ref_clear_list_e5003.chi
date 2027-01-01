@@ -1,0 +1,12 @@
+// rule: 38.3, 8.3
+// expect: compile-error E5003 line 9 column 15
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn wipe(names: ref Names) {
+    clear(mut names.list)
+}
+
+fn main() {}

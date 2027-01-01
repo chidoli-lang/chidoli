@@ -1,0 +1,74 @@
+// rule: 38.1, 38.2, 38.3
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// end
+struct ListOnly {
+    items: List[i64]
+}
+
+struct SliceOnly {
+    items: []i64
+}
+
+struct ListFirst {
+    items: List[i64]
+    tag: u8
+}
+
+struct ListLast {
+    tag: u8
+    items: List[i64]
+}
+
+struct SliceFirst {
+    items: []i64
+    tag: u8
+}
+
+struct SliceLast {
+    tag: u8
+    items: []i64
+}
+
+struct WithPool {
+    p: Pool[i64]
+    items: List[i64]
+    marks: []i64
+}
+
+fn main() {
+    // 6 single-i64 allocations = 48 bytes; pool(1) = 12 rounded to 16 + 8 = 24 bytes;
+    // plus list(1) = 8 + slice(1) = 8 -> 48 + 24 + 16 = 88 bytes.
+    arena a(88) {
+        var s1 = ListOnly{items: alloc_list(mut a, 1)}
+        var s2 = SliceOnly{items: alloc_filled(mut a, 1, 2)}
+        var s3 = ListFirst{items: alloc_list(mut a, 1), tag: 10}
+        var s4 = ListLast{tag: 20, items: alloc_list(mut a, 1)}
+        var s5 = SliceFirst{items: alloc_filled(mut a, 1, 5), tag: 30}
+        var s6 = SliceLast{tag: 40, items: alloc_filled(mut a, 1, 6)}
+        var s7 = WithPool{p: alloc_pool(mut a, 1), items: alloc_list(mut a, 1), marks: alloc_filled(mut a, 1, 7)}
+        append(mut s1.items, 1)
+        append(mut s3.items, 3)
+        append(mut s4.items, 4)
+        let h = insert(mut s7.p, 70)
+        append(mut s7.items, 71)
+        print(s1.items[0])
+        print(s2.items[0])
+        print(s3.items[0])
+        print(s4.items[0])
+        print(s5.items[0])
+        print(s6.items[0])
+        if get(s7.p, h) is Some(v) {
+            if v == 70 and s7.items[0] == 71 and s3.tag == 10 and s4.tag == 20 and s5.tag == 30 and s6.tag == 40 {
+                print(s7.marks[0])
+            }
+        }
+    }
+}

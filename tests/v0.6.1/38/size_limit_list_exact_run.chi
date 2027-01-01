@@ -1,0 +1,21 @@
+// rule: 38.1, 5.6, 5.11
+// expect: run
+// stdout:
+// 0
+// end
+struct BigList {
+    // 16777192 + 24 (List[i64]) = 16777216 (exact 16 MiB limit)
+    pad: [16777192]u8
+    items: List[i64]
+}
+
+fn main() {
+    // items: 2 * 8 = 16 bytes.
+    arena a(16) {
+        var b = BigList{
+            pad: zeroed(),
+            items: alloc_list(mut a, 2),
+        }
+        print(b.items.len)
+    }
+}

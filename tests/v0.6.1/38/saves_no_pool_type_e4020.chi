@@ -1,0 +1,14 @@
+// rule: 38.5, 32.1
+// expect: compile-error E4020 line 12 column 22
+struct Names {
+    list: List[i64]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    arena work(256) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4), lookups: 0}
+        var s: Saves[Names] = alloc_saves(mut work, names, 1)
+    }
+}

@@ -1,0 +1,9 @@
+// rule: 38.2, 7.1
+// expect: compile-error E4022 line 8 column 9
+struct Names {
+    heads: []i64
+}
+
+fn main() {
+    let names: Names
+}

@@ -1,0 +1,49 @@
+// rule: 38.5, 32.4
+// expect: run
+// stdout:
+// 2
+// 100
+// 200
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    order: List[Handle[Enemy]]
+}
+
+fn main() {
+    // World size = Pool(40) + List(24) = 64.
+    // work: enemies(2) = 24 + 16 = 40 (0..39); order(2) = 2*12 = 24 (40..63).
+    // saves(1): starts at 64. One place = 64 + 24 + 16 + 24 = 128 -> 64 + 128 = 192.
+    arena work(192) {
+        var w = World{
+            enemies: alloc_pool(mut work, 2),
+            order: alloc_list(mut work, 2),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 1)
+
+        let h1 = insert(mut w.enemies, Enemy{hp: 100})
+        let h2 = insert(mut w.enemies, Enemy{hp: 200})
+        append(mut w.order, h1)
+        append(mut w.order, h2)
+        save(mut saves, 0, w)
+
+        let r1 = remove(mut w.enemies, h1)
+        let r2 = remove(mut w.enemies, h2)
+        let h3 = insert(mut w.enemies, Enemy{hp: 999})
+        clear(mut w.order)
+        append(mut w.order, h3)
+
+        restore(mut w, saves, 0)
+        print(w.order.len)
+        if get(w.enemies, w.order[0]) is Some(e) {
+            print(e.hp)
+        }
+        if get(w.enemies, w.order[1]) is Some(e) {
+            print(e.hp)
+        }
+    }
+}

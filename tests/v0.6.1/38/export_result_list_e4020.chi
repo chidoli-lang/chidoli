@@ -1,0 +1,9 @@
+// rule: 38.7, 35.2
+// expect: compile-error E4020 line 5 column 30
+export "l_start"
+
+export "l_make" fn make() -> List[i64] {
+    for {}
+}
+
+fn main() {}

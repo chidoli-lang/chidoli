@@ -1,0 +1,18 @@
+// rule: 38.2, 8.7
+// expect: compile-error E5009 line 15 column 33
+struct Heads {
+    heads: []i64
+}
+
+fn pick(a: mut Arena) -> i64 {
+    let tmp: []i64 = alloc_zeroed(mut a, 1)
+    return tmp.len
+}
+
+fn main() {
+    arena work(256) {
+        var h = Heads{
+            heads: alloc_filled(mut work, 8, pick(mut work)),
+        }
+    }
+}

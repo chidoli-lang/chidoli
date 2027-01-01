@@ -1,0 +1,42 @@
+// rule: 38.3
+// expect: run
+// stdout:
+// 7
+// 5
+// 8
+// 11
+// 1
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn edit(names: mut Names) {
+    names.list[0] = Name{start: 3, length: 5}
+    names.list[0].start = 5
+    names.list[0].start += 2
+    names.heads[0] = 8
+    names.heads[1] += 12
+    names.lookups += 1
+}
+
+fn main() {
+    // list: 2*16=32 (0..31); heads: 2*8=16 (32..47); total = 48.
+    arena work(48) {
+        var names = Names{list: alloc_list(mut work, 2), heads: alloc_filled(mut work, 2, -1), lookups: 0}
+        append(mut names.list, Name{start: 0, length: 0})
+        edit(mut names)
+        print(names.list[0].start)
+        print(names.list[0].length)
+        print(names.heads[0])
+        print(names.heads[1])
+        print(names.lookups)
+    }
+}

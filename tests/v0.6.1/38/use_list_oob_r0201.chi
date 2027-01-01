@@ -1,0 +1,13 @@
+// rule: 38.3, 6.12
+// expect: stop R0201 line 11 column 25
+struct Names {
+    list: List[i64]
+}
+
+fn main() {
+    // list: 2 * 8 = 16 bytes.
+    arena work(16) {
+        var names = Names{list: alloc_list(mut work, 2)}
+        print(names.list[0])
+    }
+}

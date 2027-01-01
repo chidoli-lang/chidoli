@@ -1,0 +1,63 @@
+// rule: 38.3, 8.8, 38.5
+// expect: run
+// stdout:
+// 4
+// 0
+// 2
+// 10
+// 20
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct World {
+    p: Pool[i64]
+    list: List[Name]
+    heads: []i64
+}
+
+fn main() {
+    // World layout: p(40) + list(24) + heads(16) = 80 bytes.
+    // p(1): slots 12->16 (0..15), rows 8 (16..23) -> 24 bytes
+    // list(6): 6*16=96 (24..119)
+    // heads(2): 2*8=16 (120..135)
+    // saves(1): start 136, place = 80 + 16 + 8 + 96 + 16 = 216 -> 136 + 216 = 352.
+    arena work(352) {
+        var world = World{
+            p: alloc_pool(mut work, 1),
+            list: alloc_list(mut work, 6),
+            heads: alloc_filled(mut work, 2, 1),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, world, 1)
+        append(mut world.list, Name{start: 10, length: 1})
+        append(mut world.list, Name{start: 20, length: 2})
+        save(mut saves, 0, world)
+
+        // End is evaluated once (2), so appending twice leaves len == 4.
+        for i in 0..world.list.len {
+            append(mut world.list, Name{start: i, length: 0})
+        }
+        print(world.list.len)
+
+        // Clear inside a loop over world.list.len is allowed.
+        for i in 0..world.list.len {
+            if i == 0 {
+                clear(mut world.list)
+            }
+        }
+        print(world.list.len)
+
+        // Restore inside a loop over world.list.len (not pool rows) is allowed.
+        append(mut world.list, Name{start: 99, length: 9})
+        for i in 0..world.list.len {
+            if i == 0 {
+                restore(mut world, saves, 0)
+            }
+        }
+        print(world.list.len)
+        print(world.list[0].start)
+        print(world.list[1].start)
+    }
+}

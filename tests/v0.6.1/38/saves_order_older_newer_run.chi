@@ -1,0 +1,59 @@
+// rule: 38.5, 32.4
+// expect: run
+// stdout:
+// 1
+// 10
+// 100
+// 2
+// 15
+// 20
+// 200
+// end
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+    marks: []i64
+}
+
+fn main() {
+    // World size = 40 + 24 + 16 = 80.
+    // p(1): 0..23 (16+8); log(2): 24..39 (16); marks(1): 40..47 (8).
+    // saves(2): start 48, place = 80 + 16 + 8 + 16 + 8 = 128; 48 + 2*128 = 304.
+    arena work(304) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 2),
+            marks: alloc_filled(mut work, 1, 100),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 2)
+
+        // Older state in place 0: log=[10], marks=[100].
+        append(mut w.log, 10)
+        save(mut saves, 0, w)
+
+        // Newer state in place 1: different value at index 0 (15), full list [15, 20], marks=[200].
+        w.log[0] = 15
+        append(mut w.log, 20)
+        w.marks[0] = 200
+        save(mut saves, 1, w)
+
+        // Overwrite every element in the world before restoring place 0.
+        w.log[0] = 91
+        w.log[1] = 92
+        w.marks[0] = 99
+        restore(mut w, saves, 0)
+        print(w.log.len)
+        print(w.log[0])
+        print(w.marks[0])
+
+        // Overwrite every element (including last slot of full list) before restoring place 1.
+        w.log[0] = 81
+        append(mut w.log, 82)
+        w.marks[0] = 88
+        restore(mut w, saves, 1)
+        print(w.log.len)
+        print(w.log[0])
+        print(w.log[1])
+        print(w.marks[0])
+    }
+}

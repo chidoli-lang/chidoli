@@ -1,0 +1,19 @@
+// rule: 38.3, 8.7
+// expect: compile-error E5009 line 17 column 14
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn pair(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    arena work(64) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4)}
+        append(mut names.list, 1)
+        append(mut names.list, 2)
+        pair(mut names.list[0], names.list[1])
+    }
+}

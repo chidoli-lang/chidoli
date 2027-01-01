@@ -1,0 +1,14 @@
+// rule: 38.2, 20.2
+// expect: compile-error E4030 line 12 column 17
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn inspect(names: ref Names) {}
+
+fn main() {
+    arena work(64) {
+        inspect(Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4)})
+    }
+}
