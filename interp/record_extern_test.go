@@ -1596,7 +1596,8 @@ func TestReplayExternByteSliceLengths(t *testing.T) {
 		}
 	}
 
-	// checkArena must still be called for length 0 when write is true.
+	// checkArena must still be called for length 0, when writing and when
+	// comparing.
 	closedMem := &memObj{arena: &arenaObj{closed: true}}
 	slot := localSlot{ref: &sliceView{mem: closedMem, off: 0, elemType: TypeU8, length: 0}}
 	rec := &Record{lines: bufio.NewReader(strings.NewReader("x\n"))}
@@ -1607,6 +1608,16 @@ func TestReplayExternByteSliceLengths(t *testing.T) {
 	}()
 	if panicked == nil {
 		t.Fatal("readSlotHex on closed arena with length 0 did not panic via checkArena")
+	}
+
+	rec = &Record{lines: bufio.NewReader(strings.NewReader("x =\n"))}
+	panicked = nil
+	func() {
+		defer func() { panicked = recover() }()
+		rec.matchSlotHex(NewSliceType(TypeU8), slot)
+	}()
+	if panicked == nil {
+		t.Fatal("matchSlotHex on closed arena with length 0 did not panic via checkArena")
 	}
 }
 
