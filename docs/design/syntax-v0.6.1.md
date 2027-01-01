@@ -1,6 +1,6 @@
 # Syntax of v0.6.1: lists and slices as fields of a struct
 
-A proposal for #1355 and #1354. Nothing here is confirmed or in a specification yet; the questions are at the end.
+The design for #1355 and #1354, confirmed in #1364 (D39): `A` for all four questions at the end. Nothing here is in a specification yet.
 Error codes and exact rules belong to the specification.
 
 ## What the programs showed
@@ -139,7 +139,7 @@ Nothing. A list or a slice in a field is E4020 today, so no valid program change
 
 ## Not in v0.6.1
 
-- **A world as a field of another world.** The compiler written in Chidoli has two hash tables that each belong into a larger struct (its log of step 6 names this as what it misses most). It is a rule of its own, for literals in literals and for 8.8 with longer paths. It gets its own issue if this page is confirmed.
+- **A world as a field of another world.** The compiler written in Chidoli has two hash tables that each belong into a larger struct (its log of step 6 names this as what it misses most). It is a rule of its own, for literals in literals and for 8.8 with longer paths. Its issue is #1401.
 - **Strings in fields**, and tables of strings: a string can come from a literal or an arena, so other rules decide how long it lives.
 - **Leaving out the check of an index into a field** (30.2), until a measurement asks for it.
 

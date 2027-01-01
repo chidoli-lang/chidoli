@@ -121,8 +121,9 @@ fn update(world: mut World) {
 Two things become impossible with this trade-off:
 
 - Splitting one array into disjoint parts and passing them as `mut` at the
-  same time. This does not matter for a single thread. Whether to add
-  sub-slices will be decided together with parallel execution.
+  same time. This does not matter for a single thread. [Parallel
+  execution](parallel.md) will allow it as an argument of its one call;
+  there are no other sub-slices.
 - Passing two elements of the same array as `mut` to another function. Write
   a function that takes the array and two indices, or copy both out, compute,
   and write them back.

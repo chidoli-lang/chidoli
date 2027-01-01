@@ -31,7 +31,7 @@ forms that v0.0.2 to v0.1.0 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
 [`syntax-v0.0.3.md`](syntax-v0.0.3.md), [`syntax-v0.0.4.md`](syntax-v0.0.4.md),
 [`syntax-v0.0.5.md`](syntax-v0.0.5.md), [`syntax-v0.0.6.md`](syntax-v0.0.6.md),
 [`syntax-v0.0.7.md`](syntax-v0.0.7.md) and [`syntax-v0.1.0.md`](syntax-v0.1.0.md);
-[`syntax-v0.2.0.md`](syntax-v0.2.0.md) has those of v0.2.0. [`syntax-v0.3.0.md`](syntax-v0.3.0.md) has those of v0.3.0. [`syntax-v0.4.0.md`](syntax-v0.4.0.md) has those of v0.4.0. [`syntax-v0.5.0.md`](syntax-v0.5.0.md) has those of v0.5.0.
+[`syntax-v0.2.0.md`](syntax-v0.2.0.md) has those of v0.2.0. [`syntax-v0.3.0.md`](syntax-v0.3.0.md) has those of v0.3.0. [`syntax-v0.4.0.md`](syntax-v0.4.0.md) has those of v0.4.0. [`syntax-v0.5.0.md`](syntax-v0.5.0.md) has those of v0.5.0. [`syntax-v0.6.0.md`](syntax-v0.6.0.md) has those of v0.6.0.
 
 The maintainer confirmed the syntax on this page on 2026-12-13 (decision D24). The
 priorities are: easy for AI to write, fix and review; easy for people to
@@ -56,7 +56,7 @@ not pull that feature into an earlier version.
 | Block layout | A non-empty block or struct body never fits on one line: a newline after `{`, each statement or field on its own line, `}` on its own line. Empty `{}` is allowed. Only `} else {` and `} else if c {` | Edits and diffs touch whole lines; one shape | v0.0.1 |
 | Statement ends | Newlines only. A semicolon is an error, never optional. A line that ends with an operator or `,` continues; a statement may not start with an operator; a multi-line list puts `,` after every element | One rule decides where a statement ends | v0.0.1 |
 | Loops | Only `for` (range, condition, infinite) | No separate `while` or `loop` | v0.0.1 |
-| Branches | `if`, `else if`, `else`; later `match`, which must be exhaustive. No ternary and no `if` expression. `select` evaluates every argument | One way to branch | `if` v0.0.1, `match` v0.0.3 |
+| Branches | `if`, `else if`, `else`; later `match`, which must be exhaustive, and `if e is Some(x) {` for one case of an `Option` (D38). No ternary and no `if` expression. `select` evaluates every argument | One way to branch | `if` v0.0.1, `match` v0.0.3, `is` v0.6.0 |
 | Logic | `and`, `or`, `not`, short-circuiting. `&&`, `\|\|` and `!` are errors. Bitwise operators stay symbols | More readable than symbols; no `&` versus `&&` mix-ups | v0.0.1 |
 | Struct literals | Every field named, in declaration order; no omission, duplicates or positional fields. May be written on one line | No ordering mistakes | v0.0.1 |
 | Redeclaring a name | Forbidden: a local may not reuse a visible local, parameter, top-level or predeclared name. Sibling blocks may reuse names | A name always means one variable | v0.0.1 |
@@ -145,7 +145,7 @@ operators.
 
 Paired with the list of removed features, the list of kept ones is fixed too:
 
-- Function pointers (capturing no environment). Closed sets are tagged
+- Function pointers (capturing no environment), which no version has yet. Closed sets are tagged
   unions; open extension points such as plugins are tables of function
   pointers. A function pointer always points to a valid function; wrap it in
   `Option` to allow none.
@@ -160,14 +160,12 @@ Paired with the list of removed features, the list of kept ones is fixed too:
 
 There is no hurry for dedicated read/write declarations. With global mutable
 state forbidden and phase functions receiving data through `ref` and `mut`
-parameters, argument modes already are read/write declarations. Parallel
-execution can be added later as "run phases whose `mut` sets do not overlap
-at the same time".
-
-Two phases that touch the same data run concurrently only if both use `ref`.
-Code that touches external state through FFI or function pointers is excluded
-from automatic parallelization, since argument modes cannot describe its
-effects.
+parameters, argument modes already are read/write declarations.
+[Parallel execution](parallel.md) builds on them: one call for each part of
+the data, where no part writes what another reads or writes. Code that
+touches external state through FFI is excluded, since argument modes cannot
+describe its effects. Running different calls at the same time is not part
+of that design.
 
 ## Before talking to the outside world
 
