@@ -935,7 +935,14 @@ func TestSpritesBudgetBoundaries(t *testing.T) {
 		{name: "is_wall_x", count: 1, cost: 583 + 440, before: updateCheck, leave: firstWall},
 		{name: "is_wall_y", count: 1, cost: 440, after: beforeY},
 	} {
-		base := readPatchedWorkloadC(t, "sprites_checked.c", tc.count, 0, 1)
+		raw, err := workloadFS.ReadFile("workloads/sprites_checked.c")
+		if err != nil {
+			t.Fatal(err)
+		}
+		base, err := patchSourceAllowZero(raw, true, tc.count, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, marker := range []string{tc.before, tc.after, tc.leave} {
 			if marker != "" && bytes.Count(base, []byte(marker)) != 1 {
 				t.Fatalf("sprites_checked.c: no single %q", marker)
@@ -1064,7 +1071,14 @@ func TestZeroCountColumnLaneBaselines(t *testing.T) {
 		"particles_lanes_unchecked.c",
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := readPatchedWorkloadC(t, name, 0, 1, 2)
+			raw, err := workloadFS.ReadFile("workloads/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := patchSourceAllowZero(raw, true, 0, 1, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
 			srcPath := filepath.Join(dir, name)
 			binPath := filepath.Join(dir, strings.TrimSuffix(name, ".c")+"_ubsan")
 			if err := os.WriteFile(srcPath, src, 0o644); err != nil {

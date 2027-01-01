@@ -87,6 +87,16 @@ func writeCommonHeader(tmpDir string) error {
 }
 
 func patchSource(src []byte, isC bool, count, warmup, measured int) ([]byte, error) {
+	if count < 1 {
+		return nil, fmt.Errorf("count %d must be at least 1", count)
+	}
+	return patchSourceAllowZero(src, isC, count, warmup, measured)
+}
+
+func patchSourceAllowZero(src []byte, isC bool, count, warmup, measured int) ([]byte, error) {
+	if count < 0 {
+		return nil, fmt.Errorf("count %d must be non-negative", count)
+	}
 	type repl struct{ prefix, line string }
 	var repls []repl
 	if isC {
