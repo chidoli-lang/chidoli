@@ -209,8 +209,8 @@ it.
 - From [`scripts/costs.sh report`](costs.md): count, time and tokens of all
   agent runs by agent, model and mode; findings and cost per tier, round and
   reviewer, and of trials of faults. Judge if each is worth it. Copilot
-  comments fixed; `found-in-review` issues by `Source:` and how many were
-  blocking.
+  comments fixed, and its reviews waived, by reason; `found-in-review`
+  issues by `Source:` and how many were blocking.
 - Items that reached *Needs human*, from the `ready-for-human` label events,
   with the reason from the App's comment. The App adds that
   comment, naming the decision needed, whenever it adds
@@ -221,7 +221,9 @@ it.
   computing time, what the faults not noticed led to, and whether they are
   worth their cost (#905).
 - CI time of completed, not skipped tests, first job's start to last's end,
-  against [Keeping CI fast](workflow.md#keeping-ci-fast).
+  against [Keeping CI fast](workflow.md#keeping-ci-fast). How many runs the
+  figures leave out, and the reason for each, such as skipped tests, a failure
+  or a cancelled run; one without a known reason is named as such.
 - Exceptions the maintainer granted: any use outside their scope or after
   expiry. Before applying one, every session checks its scope and end
   condition against the pull request (#923).
