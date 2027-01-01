@@ -21,7 +21,8 @@ and simulations are the first subjects.
 ## The core idea
 
 References are demoted to two things: **argument modes** and **views that
-cannot be stored in structures**. Temporary data lives in **arenas**, and
+cannot be stored in structures** (from v0.6.1, [lists and slices can be
+fields](syntax-v0.6.1.md)). Temporary data lives in **arenas**, and
 long-lived relationships are expressed as **generational handles**. With this
 three-way split, safety can be checked mechanically without lifetime
 annotations.

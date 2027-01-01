@@ -31,7 +31,8 @@ afterwards, as a pool is not. Neither is ever an element, a payload of a union,
 `Option` or `Result`, or, for such a struct, a field (`syntax-v0.0.4-rules.md`).
 
 View types cannot be placed in struct fields, nor in elements of arrays,
-lists or pools, nor in the payload of tagged unions.
+lists or pools, nor in the payload of tagged unions. From v0.6.1, lists and
+slices may be [fields](syntax-v0.6.1.md).
 
 ## Argument modes
 
@@ -69,7 +70,8 @@ range `for` whose end reads `m.keys.len` or `m.values.len` holds the rows of map
 declared in the program, are errors; passing `mut m.values` is not (25.5).
 
 Views come only from allocation, or, for the length of a call, from an argument such as an array, the
-rows of a pool or a column (21.10). They can be neither copied nor sub-sliced,
+rows of a pool or a column (21.10). They can be neither copied nor sub-sliced
+(but see [parallel execution](parallel.md)),
 so different local variables refer to different memory; two `ref` parameters
 may share it. String literals are the exception: they may
 share memory, which is safe because they are read-only. Only variable and field paths need to be
@@ -121,9 +123,8 @@ fn update(world: mut World) {
 Two things become impossible with this trade-off:
 
 - Splitting one array into disjoint parts and passing them as `mut` at the
-  same time. This does not matter for a single thread. [Parallel
-  execution](parallel.md) will allow it as an argument of its one call;
-  there are no other sub-slices.
+  same time. In [parallel execution](parallel.md) each part
+  is a call of its own with its own piece, `mut x[part]`.
 - Passing two elements of the same array as `mut` to another function. Write
   a function that takes the array and two indices, or copy both out, compute,
   and write them back.

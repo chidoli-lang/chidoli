@@ -33,8 +33,8 @@ forms that v0.0.2 to v0.1.0 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
 [`syntax-v0.0.7.md`](syntax-v0.0.7.md) and [`syntax-v0.1.0.md`](syntax-v0.1.0.md);
 [`syntax-v0.2.0.md`](syntax-v0.2.0.md) has those of v0.2.0. [`syntax-v0.3.0.md`](syntax-v0.3.0.md) has those of v0.3.0. [`syntax-v0.4.0.md`](syntax-v0.4.0.md) has those of v0.4.0. [`syntax-v0.5.0.md`](syntax-v0.5.0.md) has those of v0.5.0. [`syntax-v0.6.0.md`](syntax-v0.6.0.md) has those of v0.6.0.
 
-The maintainer confirmed the syntax on this page on 2026-12-13 (decision D24). The
-priorities are: easy for AI to write, fix and review; easy for people to
+The maintainer confirmed the syntax on this page on 2026-12-13 (decision D24);
+later forms name their own decision. The priorities are: easy for AI to write, fix and review; easy for people to
 read; one uniform way to write each thing; few implicit behaviors; mistakes
 caught early by the compiler; simple parsing; knowledge of common languages
 carries over.
@@ -162,9 +162,9 @@ There is no hurry for dedicated read/write declarations. With global mutable
 state forbidden and phase functions receiving data through `ref` and `mut`
 parameters, argument modes already are read/write declarations.
 [Parallel execution](parallel.md) builds on them: one call for each part of
-the data, where no part writes what another reads or writes. Code that
-touches external state through FFI is excluded, since argument modes cannot
-describe its effects. Running different calls at the same time is not part
+the data, where no part writes what another reads or writes. A part
+cannot reach an external function, directly or through other calls, since
+argument modes cannot describe its effects. Running different calls at the same time is not part
 of that design.
 
 ## Before talking to the outside world
