@@ -93,6 +93,7 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 	for i := 0; i < len(ready); i++ {
 		fn := ready[i]
 		small := fn.tokens <= inlineMaxTokens
+		// Marking both copies of one call in a doubled loop slowed particles_columns.
 		if fn.blocked || fn.name == mainSymbol || (fn.places > 1 && (fn.repeated || !small)) {
 			continue
 		}

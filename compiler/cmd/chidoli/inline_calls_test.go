@@ -380,12 +380,15 @@ esac
 echo rejected > "$output"
 `
 
-const inlineSource = `extern "twice" fn twice(x: i32) -> i32
+const inlineTwiceDecl = "extern \"twice\" fn twice(x: i32) -> i32\n\n"
+const inlineTwiceC = "#include <stdint.h>\nint32_t twice(int32_t x);\nint32_t twice(int32_t x) { return 2 * x; }\n"
 
-fn leaf(x: i32) -> i32 {
+const inlineLeaf = inlineTwiceDecl + `fn leaf(x: i32) -> i32 {
     return twice(x) + 1
 }
+`
 
+const inlineSource = inlineLeaf + `
 fn mid(x: i32) -> i32 {
     var s = x
     for i in 0..4 {
@@ -474,9 +477,9 @@ func TestInlineSprites(t *testing.T) {
 	}
 }
 
-// buildInline builds inlineSource, with its external function in C if link is set
+// buildInline builds source with its external function in C if link is set
 // and otherwise with one in Chidoli.
-func buildInline(t *testing.T, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+func buildInline(t *testing.T, source, inline string, link bool, flags ...string) (code int, stderr, calls string) {
 	t.Helper()
 	t.Setenv("REAL_CC", compilerName())
 	t.Chdir(t.TempDir())
@@ -485,17 +488,16 @@ func buildInline(t *testing.T, inline string, link bool, flags ...string) (code 
 	t.Setenv("INLINE", inline)
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("CC", testFile(t, "./cc", inlineCC, 0700))
-	source := inlineSource
 	args := append([]string{"build", "p.chi", "-o", "out", "--emit-c", "out.c"}, flags...)
 	if link {
 		args = append(args, "--link", "twice.c")
 	} else {
+		source = strings.TrimPrefix(source, inlineTwiceDecl)
 		source = strings.Replace(source, "twice(x) + 1", "x * 2 + 1", 1)
-		source = source[strings.Index(source, "fn leaf"):]
 	}
 	testFile(t, "p.chi", source, 0600)
 	testFile(t, "ld", "linker", 0600)
-	testFile(t, "twice.c", "#include <stdint.h>\nint32_t twice(int32_t x);\nint32_t twice(int32_t x) { return 2 * x; }\n", 0600)
+	testFile(t, "twice.c", inlineTwiceC, 0600)
 	var output bytes.Buffer
 	code = run(args, &output)
 	data, err := os.ReadFile(filepath.Join(keep, "calls"))
@@ -601,7 +603,7 @@ func TestInlinedBuilds(t *testing.T) {
 				continue
 			}
 			t.Run(tc.inline+"/"+mode.name, func(t *testing.T) {
-				code, stderr, calls := buildInline(t, tc.inline, mode.link, mode.flags...)
+				code, stderr, calls := buildInline(t, inlineSource, tc.inline, mode.link, mode.flags...)
 				if code != 0 || stderr != "" || calls != tc.calls {
 					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, nothing and %q", code, stderr, calls, tc.calls)
 				}
@@ -634,6 +636,35 @@ func TestInlinedBuilds(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Rule 11.8. The first compilation passes with a callee inlined at 30 places.
+func TestInlinedBuildManyPlaces(t *testing.T) {
+	const places = 30
+	source := inlineLeaf + "\nfn main() {\n" + strings.Repeat("    print(leaf(3))\n", places) + "}\n"
+	for _, mode := range []struct {
+		name  string
+		link  bool
+		flags []string
+	}{{"link", true, nil}, {"alone", false, nil}, {"sanitize", false, []string{"--sanitize"}}} {
+		t.Run(mode.name, func(t *testing.T) {
+			code, stderr, calls := buildInline(t, source, "good", mode.link, append([]string{"--no-cache"}, mode.flags...)...)
+			if code != 0 || stderr != "" || calls != "inline" {
+				t.Fatalf("exit %d, stderr %q, compilations %q, want 0, nothing and inline", code, stderr, calls)
+			}
+			marked, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			marks := inlineMark.FindAllStringSubmatch(string(marked), -1)
+			if len(marks) != 1 || marks[0][1] != "chdu_leaf" {
+				t.Fatalf("marked definitions: %v, want chdu_leaf", marks)
+			}
+			if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != strings.Repeat("7\n", places) {
+				t.Errorf("run: %v, %q, want 7 on %d lines", err, out, places)
+			}
+		})
 	}
 }
 
@@ -684,7 +715,7 @@ func TestBuildCompilerDiagnostics(t *testing.T) {
 		{"link-warning", "inline", "link input warning\n", true, 0},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
-			code, stderr, calls := buildInline(t, tc.mode, tc.link, "--no-cache")
+			code, stderr, calls := buildInline(t, inlineSource, tc.mode, tc.link, "--no-cache")
 			if code != tc.code || calls != tc.calls || stderr != tc.stderr {
 				t.Errorf("exit %d, stderr %q, compilations %q, want %d, %q and %q", code, stderr, calls, tc.code, tc.stderr, tc.calls)
 			}
@@ -694,7 +725,7 @@ func TestBuildCompilerDiagnostics(t *testing.T) {
 
 // Rule 11.8. After the marked compilation there are three, and no more.
 func TestInlinedBuildFails(t *testing.T) {
-	code, stderr, calls := buildInline(t, "never", false)
+	code, stderr, calls := buildInline(t, inlineSource, "never", false)
 	if want := "inline plain retry retry2"; code != 3 || calls != want || strings.Count(stderr, "internal error: C stack frames for chdu_mid exceed") != 1 {
 		t.Errorf("exit %d, stderr %q, compilations %q, want 3 after %q", code, stderr, calls, want)
 	}
@@ -703,7 +734,7 @@ func TestInlinedBuildFails(t *testing.T) {
 
 // Rule 11.8. A signal during the marked compilation ends the build.
 func TestInlinedBuildSignal(t *testing.T) {
-	if code, stderr, calls := buildInline(t, "signal", false); code != 143 || calls != "inline" {
+	if code, stderr, calls := buildInline(t, inlineSource, "signal", false); code != 143 || calls != "inline" {
 		t.Errorf("exit %d, stderr %q, compilations %q, want 143 after one", code, stderr, calls)
 	}
 	checkAbsent(t, "out")
@@ -720,7 +751,7 @@ func TestInlinedBuildStoredResult(t *testing.T) {
 			cc := compilerName()
 			cache := setupResults(t)
 			t.Setenv("CC", cc)
-			if code, stderr, _ := buildInline(t, tc.inline, false); code != 0 {
+			if code, stderr, _ := buildInline(t, inlineSource, tc.inline, false); code != 0 {
 				t.Fatalf("exit %d, %s", code, stderr)
 			}
 			resultEntries(t, cache, tc.entries)
@@ -728,8 +759,8 @@ func TestInlinedBuildStoredResult(t *testing.T) {
 	}
 }
 
-// Rules 11.4 and 11.8. An inlined function's array is in the frame of a
-// function that calls itself until the budget ends, and the budget ends first.
+// Rules 11.4 and 11.8. The recursive function inlines an array-bearing leaf
+// at three places in one statement and stops when the stack budget runs out.
 func TestInlinedStackStop(t *testing.T) {
 	const array = `    var a: [500]i32 = zeroed()
     for i in 0..500 {
@@ -740,21 +771,39 @@ func TestInlinedStackStop(t *testing.T) {
 }
 
 fn deep(x: i32) -> i32 {
-` + array + `    return leaf(x) + a[3] - deep((x + 1) % 1000)
+` + array + `    return leaf(x) + leaf(x + 1) + leaf(x + 2) + a[3] - deep((x + 1) % 1000)
 }
 
 fn main() {
     print(deep(1))
 }
 `
-	for _, flags := range [][]string{{"--no-cache"}, {"--sanitize", "--no-cache"}} {
-		t.Run(flags[0], func(t *testing.T) {
+	for _, mode := range []string{"alone", "link", "sanitize"} {
+		t.Run(mode, func(t *testing.T) {
+			source := source
+			flags := []string{"--no-cache"}
+			switch mode {
+			case "link":
+				source = inlineTwiceDecl + strings.Replace(source, "deep(1)", "deep(twice(1))", 1)
+				path := testFile(t, filepath.Join(t.TempDir(), "twice.c"), inlineTwiceC, 0600)
+				flags = append(flags, "--link", path)
+			case "sanitize":
+				flags = append(flags, "--sanitize")
+			}
 			if _, frames := translateStackSource(t, source); !frames.Inline["chdu_leaf"] || len(frames.Inline) != 1 {
 				t.Fatalf("inlines %v, want chdu_leaf", frames.Inline)
 			}
 			t.Setenv("REAL_CC", compilerName())
 			t.Setenv("CC", testFile(t, filepath.Join(t.TempDir(), "cc"), `#!/bin/sh
-case "$*" in *program.c*) case "$TMPDIR" in */inline) ;; *) echo "unexpected compilation" >&2; exit 1 ;; esac ;; esac
+for arg do
+    case "$arg" in
+        */program.c)
+            case "$TMPDIR" in
+                */inline) grep -q 'always_inline)) inline .* chdu_leaf(' "$arg" || exit 1 ;;
+                *) echo "unexpected compilation" >&2; exit 1 ;;
+            esac ;;
+    esac
+done
 exec "$REAL_CC" "$@"
 `, 0700))
 			runProgram(t, source, "", "R0401", flags...)

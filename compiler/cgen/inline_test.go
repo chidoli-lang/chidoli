@@ -133,6 +133,25 @@ func TestInlineGraphCallerTokens(t *testing.T) {
 			requireInlineMarks(t, graph, tc.want...)
 		})
 	}
+	for _, tc := range []struct {
+		name       string
+		baseTokens int
+		want       []string
+	}{
+		{"expanded-4000", 40, []string{"base", "leaf", "mid"}},
+		{"expanded-4001", 41, []string{"base", "leaf"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			graph.add("base", tc.baseTokens, 256, 0, nil)
+			graph.add("leaf", 40, 256, 0, nil)
+			graph.add("mid", 59, 256, 0, distinctInlineCalls("leaf", 1))
+			// Each of the 40 calls to mid adds 59 + 40 tokens.
+			calls := append(distinctInlineCalls("base", 1), distinctInlineCalls("mid", 40)...)
+			graph.add(mainSymbol, 6, 1024, 0, calls)
+			requireInlineMarks(t, graph, tc.want...)
+		})
+	}
 	t.Run("multiplication-cannot-overflow", func(t *testing.T) {
 		graph := make(inlineGraph)
 		graph.add("leaf", 100, 256, 0, nil)
