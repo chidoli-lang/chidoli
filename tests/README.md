@@ -7,7 +7,8 @@ this tree:
 
 - `tests/v0.6.0/`: the older conformance suite for v0.6.0 (frozen), kept while
   `compiler/conformance.txt` names programs of it.
-- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current).
+- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current, frozen), which the
+  compiler implements.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
