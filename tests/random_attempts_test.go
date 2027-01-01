@@ -55,6 +55,7 @@ const (
 	attCovNoMutValStop
 	attCovKeptHandle
 	attCovRoomExact
+	attCovRoomExactZero
 	attCovRoomShortCaught
 	attCovRoomShortUncaught
 	attCovCount
@@ -98,6 +99,7 @@ var attCovNames = [attCovCount]string{
 	attCovNoMutValStop:      "no_mut_val_stop",
 	attCovKeptHandle:        "kept_handle",
 	attCovRoomExact:         "room_exact",
+	attCovRoomExactZero:     "room_exact_zero",
 	attCovRoomShortCaught:   "room_short_caught",
 	attCovRoomShortUncaught: "room_short_uncaught",
 }
@@ -1324,7 +1326,7 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 	noMutRM := attRoomSpare
 	if r.chance(1, 2) {
 		noMutRM = attRoomExact
-		g.cov[attCovRoomExact]++
+		g.cov[attCovRoomExactZero]++
 	}
 	g.arID++
 	topCalls = append(topCalls, attCall{
@@ -1921,7 +1923,19 @@ struct World {
 				}
 				args := attCallArgs(attProfFull, prof, "scratch", handleMap)
 				fmt.Fprintf(&b, "                let r = attempt(mut ar, probe(%s))\n", args)
-				b.WriteString("            }\n        }\n    }\n}\n")
+				b.WriteString(`                match r {
+                    Ok(v) {
+                        print(v == 1)
+                    }
+                    Err(e) {
+                        print(false)
+                    }
+                }
+            }
+        }
+    }
+}
+`)
 				src := b.String()
 				toks, err := interp.Lex([]byte(src))
 				if err != nil {
@@ -1935,25 +1949,52 @@ struct World {
 				if err != nil {
 					t.Fatalf("prof=%d handleMap=%v %s: Check: %v\n%s", prof, handleMap, tc.name, err, src)
 				}
-				stop := interp.Run(cp, interp.RunOptions{VirtualClock: true})
-				got := ""
-				if stop != nil {
-					got = stop.Code
+				var out bytes.Buffer
+				stop := interp.Run(cp, interp.RunOptions{
+					VirtualClock: true,
+					WriteLine: func(line []byte) error {
+						out.Write(line)
+						return nil
+					},
+					OnStop: func(se *interp.StopError) {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): unexpected caught stop %s at %d:%d: %s\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, se.Code, se.Pos.Line, se.Pos.Col, se.Msg, src)
+					},
+				})
+				if err := checkStopNotSpecial(stop); err != nil {
+					t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): %v\n%s",
+						prof, handleMap, tc.name, tc.arCap, tc.pad, err, src)
 				}
-				if got != tc.wantStop {
-					t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %q, want %q\n%s",
-						prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+				if tc.wantStop == "" {
+					if stop != nil {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %q (%s), want nil\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, stop.Code, stop.Msg, src)
+					}
+					if out.String() != "true\n" {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got output %q, want %q\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, out.String(), "true\n", src)
+					}
+				} else {
+					if stop == nil || stop.Code != tc.wantStop {
+						got := "<nil>"
+						if stop != nil {
+							got = fmt.Sprintf("%q (%s)", stop.Code, stop.Msg)
+						}
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %s, want %q\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+					}
+					if out.String() != "" {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got output %q, want empty\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, out.String(), src)
+					}
 				}
 			}
 		}
 	}
 }
 
-func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
+func checkStopNotSpecial(stop *interp.StopError) error {
 	if stop == nil {
-		if wantUncaught {
-			return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got clean exit")
-		}
 		return nil
 	}
 	if stop.IsInternal {
@@ -1965,6 +2006,19 @@ func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
 	if stop.IsWriteErr || stop.IsReadErr || stop.IsExtern {
 		return fmt.Errorf("unexpected special stop (write=%v read=%v extern=%v): %s",
 			stop.IsWriteErr, stop.IsReadErr, stop.IsExtern, stop.Msg)
+	}
+	return nil
+}
+
+func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
+	if stop == nil {
+		if wantUncaught {
+			return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got clean exit")
+		}
+		return nil
+	}
+	if err := checkStopNotSpecial(stop); err != nil {
+		return err
 	}
 	if !wantUncaught {
 		return fmt.Errorf("unexpected uncaught stop %s at %d:%d: %s", stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg)

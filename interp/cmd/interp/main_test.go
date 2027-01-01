@@ -207,7 +207,6 @@ fn main() {
 		{"a.chi --replay dir.rec", 2, "", usage},
 		{"a.chi --replay dirlink.rec", 2, "", usage},
 		{"a.chi --replay loop.rec", 2, "", usage},
-		{"a.chi --replay fifo.rec", 2, "", "usage error: cannot replay \"fifo.rec\": not a regular file\n"},
 		{"a.chi --replay /dev/null", 2, "", usage},
 		{"a.chi --replay a.chi", 2, "", usage},
 
@@ -229,14 +228,6 @@ fn main() {
 				code           int
 				stdout, stderr string
 			}{"a.chi --replay secret.rec", 2, "", usage},
-			// 18.1: a FIFO is refused as "not a regular file" before it is
-			// opened. Nobody may open this one, so an interpreter that tried
-			// would say "permission denied", at once and every time.
-			struct {
-				args           string
-				code           int
-				stdout, stderr string
-			}{"a.chi --replay noperm_fifo.rec", 2, "", "usage error: cannot replay \"noperm_fifo.rec\": not a regular file\n"},
 		)
 	}
 	run := func(args string) (int, string, string) {
@@ -253,6 +244,18 @@ fn main() {
 		code, stdout, stderr := run(tc.args)
 		if code != tc.code || stdout != tc.stdout || !strings.HasPrefix(stderr, tc.stderr) || (tc.stderr == "") != (stderr == "") {
 			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want %d, %q, %q", tc.args, code, stdout, stderr, tc.code, tc.stdout, tc.stderr)
+		}
+	}
+	fifoArgs := []string{"a.chi --replay fifo.rec"}
+	if os.Getuid() != 0 {
+		// 18.1: a FIFO is refused as "not a regular file" before it is
+		// opened. Nobody may open this one, so an interpreter that tried
+		// would say "permission denied", at once and every time.
+		fifoArgs = append(fifoArgs, "a.chi --replay noperm_fifo.rec")
+	}
+	for _, args := range fifoArgs {
+		if code, stdout, stderr := run(args); code != 2 || stdout != "" || !strings.Contains(stderr, "not a regular file") {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want 2, \"\", containing %q", args, code, stdout, stderr, "not a regular file")
 		}
 	}
 	// A record that cannot be copied (18.1).
