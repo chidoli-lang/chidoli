@@ -35,8 +35,9 @@ func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
 	return at
 }
 
-func (p *parser) binary(minPrec, unaryRun int, header, drop bool) ast.Expr {
-	left := p.operand(minPrec, unaryRun, header, drop)
+// With judgeWholeExpr, the caller checks the shape before diagnosing trailing tokens.
+func (p *parser) binary(minPrec, unaryRun int, header, judgeWholeExpr bool) ast.Expr {
+	left := p.operand(minPrec, unaryRun, header, judgeWholeExpr)
 	compared := false
 	for {
 		op := p.peek()
@@ -51,12 +52,12 @@ func (p *parser) binary(minPrec, unaryRun int, header, drop bool) ast.Expr {
 			compared = true
 		}
 		p.take()
-		right := p.binary(prec+1, 0, header, drop)
+		right := p.binary(prec+1, 0, header, judgeWholeExpr)
 		left = &ast.Binary{ExprAt: p.exprAt(left.Position()), Left: left, Right: right, Op: op}
 	}
 }
 
-func (p *parser) operand(minPrec, unaryRun int, header, drop bool) ast.Expr {
+func (p *parser) operand(minPrec, unaryRun int, header, judgeWholeExpr bool) ast.Expr {
 	t := p.peek()
 	if hasKind(t.Kind, "-", "~") || t.Kind == "not" && minPrec <= notPrec {
 		if unaryRun == maxUnary {
@@ -70,26 +71,35 @@ func (p *parser) operand(minPrec, unaryRun int, header, drop bool) ast.Expr {
 		if t.Kind == "not" {
 			binding = notPrec
 		}
-		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, drop)}
+		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, judgeWholeExpr)}
 	}
 
-	e := p.postfix(p.primary(header), nil, drop)
+	e := p.postfix(p.primary(header), nil, judgeWholeExpr)
 	if question := p.peek(); question.Kind == "?" {
 		p.mark(p.next, TightBefore)
 		p.take()
-		next := p.peek()
-		if hasKind(next.Kind, ".", "[", "?") {
-			fail(next, "E2001", "unexpected postfix token after ?", "")
-		}
-		if startsExpr(next.Kind) && next.Kind != "-" {
-			fail(next, "E2001", "unexpected operand after ?", helpTernary)
+		if !judgeWholeExpr {
+			checkAfterQuestion(p.peek())
 		}
 		e = &ast.Propagate{ExprAt: p.exprAt(e.Position()), Value: e, Question: question.Position}
 	}
 	return e
 }
 
-func (p *parser) postfix(e ast.Expr, outerError *bool, drop bool) ast.Expr {
+func checkAfterQuestion(next lexer.Token) {
+	if hasKind(next.Kind, ".", "[", "?") {
+		fail(next, "E2001", "unexpected postfix token after ?", "")
+	}
+	if startsExpr(next.Kind) && next.Kind != "-" {
+		fail(next, "E2001", "unexpected operand after ?", helpTernary)
+	}
+}
+
+func failIndexCall(next lexer.Token) {
+	fail(next, "E2001", "unexpected ( after an index", "A call has no types in brackets; they follow from the arguments.")
+}
+
+func (p *parser) postfix(e ast.Expr, outerError *bool, judgeWholeExpr bool) ast.Expr {
 	for hasKind(p.peek().Kind, ".", "[") {
 		at := p.exprAt(e.Position())
 		switch p.peek().Kind {
@@ -114,13 +124,11 @@ func (p *parser) postfix(e ast.Expr, outerError *bool, drop bool) ast.Expr {
 			p.indexDepth++
 			index := p.delimitedExpr("]")
 			p.indexDepth--
-			// A parenthesis after an index ends the expression after drop.
-			// Inside delimiters it is still an error in the expression.
-			if !drop && p.peek().Kind == "(" {
+			if !judgeWholeExpr && p.peek().Kind == "(" {
 				if outerError != nil {
 					*outerError = true
 				}
-				fail(p.peek(), "E2001", "unexpected ( after an index", "A call has no types in brackets; they follow from the arguments.")
+				failIndexCall(p.peek())
 			}
 			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: index}
 		default:
@@ -261,7 +269,7 @@ func (p *parser) moveExpression(header bool) ast.Expr {
 	}
 	at := p.take().Position
 	start := p.peek()
-	e := p.expression(header)
+	e := p.binary(1, 0, header, true)
 	name, ok := e.(*ast.Name)
 	if !ok || name.Ref.Text == builtin.NoneCase || name.Ref.Text == builtin.OkCase || name.Ref.Qualifier != "" {
 		fail(start, "E5008", "move needs a variable name", "")
@@ -280,13 +288,16 @@ func (p *parser) argument() ast.Argument {
 		arg.Mut = p.take().Position
 	}
 	start := p.peek()
-	if arg.Mut.Line != 0 {
-		arg.Value = p.expression(false)
-	} else {
+	if arg.Mut.Line == 0 {
 		arg.Value = p.moveExpression(false)
+		return arg
 	}
-	if arg.Mut.Line != 0 && !isTarget(arg.Value) {
+	arg.Value = p.binary(1, 0, false, true)
+	if !isTarget(arg.Value) {
 		fail(start, "E5008", "invalid mut argument target", "")
+	}
+	if _, indexed := arg.Value.(*ast.Index); indexed && p.peek().Kind == "(" {
+		failIndexCall(p.peek())
 	}
 	return arg
 }

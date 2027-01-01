@@ -61,6 +61,29 @@ fn main() {}
 	}
 }
 
+func TestSaveRestoreAndHandleAtBoundsPlans(t *testing.T) {
+	tree := parse(t, `fn probe(p: mut Pool[u8], saves: mut Saves[Pool[u8]]) {
+    save(mut saves, 0, p)
+    restore(mut p, saves, 0)
+    drop handle_at(p, 0)
+}
+
+fn main() {}
+`)
+	p, d := AnalyzeForTranslation(tree)
+	if d != nil {
+		t.Fatal(d)
+	}
+	fn := tree.Decls[0].(*ast.Function)
+	body := p.Body(fn)
+	for _, stmt := range fn.Body.Stmts {
+		call := stmt.(*ast.CallStmt).Call
+		if got := body.Checks(call.Callee.Position); got != boundsCheck {
+			t.Errorf("%s has checks %v, want %v", call.Callee.Text, got, boundsCheck)
+		}
+	}
+}
+
 func TestManagedFieldSizeLimits(t *testing.T) {
 	checkedV003(t, `struct World {
     list: List[[1]Element]

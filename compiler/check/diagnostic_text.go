@@ -316,8 +316,26 @@ func (c *checker) unknownField(name lexer.Token, t *checkedType, help string) {
 }
 
 func (c *checker) allocationHelp(n *ast.Call, kind typeKind, elem *checkedType) string {
+	binding := c.stmt.initializer
+	if literal := c.stmt.inferredStruct; literal != nil {
+		for i, field := range literal.Fields {
+			if ungroup(field.Value) == n {
+				record := c.lookup(literal.Name).(*ast.Struct)
+				declared := c.types[c.fields[record][i].Type]
+				if declared.kind != listKind && declared.kind != sliceKind && declared.kind != poolKind {
+					return ""
+				}
+				variable, keyword := "t", "var"
+				if binding != nil && ungroup(binding.Value) == literal {
+					variable, keyword = binding.Name.Text, string(binding.Keyword)
+				}
+				name := literal.Name.Spelling()
+				return fmt.Sprintf("Write the type: `%s %s: %s[...] = %s{...}`.", keyword, variable, name, name)
+			}
+		}
+	}
 	variable, keyword := "x", "var"
-	if binding := c.stmt.initializer; binding != nil && ungroup(binding.Value) == n {
+	if binding != nil && ungroup(binding.Value) == n {
 		variable, keyword = binding.Name.Text, string(binding.Keyword)
 	}
 	return fmt.Sprintf("Write the type: `%s %s: %s = %s(...)`.", keyword, variable, allocationTypeText(kind, elem), n.Callee.Spelling())

@@ -113,8 +113,10 @@ fn leaf(x: i64) -> i64 {
 		{"4000-caller-tokens", callerTokens(50, ""), "chdu_a chdu_b chdu_leaf"},
 		{"4001-caller-tokens", callerTokens(51, ""), "chdu_a chdu_b"},
 		{"4001-tokens-in-one-caller", callerTokens(51, "fn roomy() {\n    var room: [8192]u8\n    leaf()\n}\n\n"), "chdu_a chdu_b"},
-		{"caller-limit-skipped-with-two-places", functionOfSize("a", 89) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
+		{"4000-caller-tokens-with-two-places", functionOfSize("a", 88) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
 			mainWithRoom("    a()\n"+strings.Repeat("    leaf()\n", 39)+"    z()\n    z()\n"), "chdu_a chdu_leaf chdu_z"},
+		{"4001-caller-tokens-with-two-places", functionOfSize("a", 89) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
+			mainWithRoom("    a()\n"+strings.Repeat("    leaf()\n", 39)+"    z()\n    z()\n"), "chdu_a chdu_leaf"},
 		{"caller-limit-applies-with-three-places-total", functionOfSize("leaf", 100) + "fn z() {}\n\n" +
 			"fn other() {\n    z()\n    z()\n}\n\n" + mainWithRoom(strings.Repeat("    leaf()\n", 40)+"    z()\n"), "chdu_leaf"},
 		{"caller-limit-excludes-large-callee", functionOfSize("a", 101) + functionOfSize("leaf", 100) +

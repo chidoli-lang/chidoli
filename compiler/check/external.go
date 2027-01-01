@@ -169,9 +169,6 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 	case export && badBits:
 		return "C could have left a byte that is no `bool`. Pass numbers and compare them."
 	case export && result && t.managedStruct && t.generic != nil:
-		if t.hasPools() {
-			return "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter."
-		}
 		return "Return a non-generic managed struct, allocating its fields in the `mut Arena` parameter."
 	case export && mode == "" && t.kind == structKind && c.externalShape(t) == (cValueShape{}):
 		return "Pass it with `ref`, or let C give a place as `mut`."
