@@ -196,7 +196,7 @@ func (a cABI) exportSignature(fn *ast.Function, paramName func(int, ast.Member) 
 	if fn.Result != nil {
 		t := body.Resolve(fn.Result)
 		name := resultName
-		if t.IsPoolStruct() {
+		if t.IsWorld() {
 			name = "*" + name
 		}
 		params = append(params, a.declaration(t, name, true, false))
@@ -220,7 +220,7 @@ func (a cABI) collect(t check.Type, emit func(check.Type)) {
 	case check.ResourceKind:
 		emit(t)
 	case check.StructKind:
-		if !t.IsPoolStruct() {
+		if !t.IsWorld() {
 			for i := range a.program.FieldCount(t) {
 				_, field := a.program.Field(t, i)
 				a.collect(field, emit)
@@ -235,7 +235,7 @@ func (a cABI) collect(t check.Type, emit func(check.Type)) {
 
 func (a cABI) emitType(out io.Writer, t check.Type) {
 	tag := a.tag(t)
-	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
+	if t.Kind() == check.ResourceKind || t.IsWorld() {
 		fmt.Fprintf(out, "struct %s;\n", tag)
 		return
 	}
@@ -253,7 +253,7 @@ func (g *generator) emitABIType(t check.Type) {
 	if g.library && t.Kind() == check.StructKind {
 		fmt.Fprintf(out, "typedef struct %s %s;\n", g.abi.tag(t), g.abi.structAlias(t))
 	}
-	if t.Kind() == check.ResourceKind || t.IsPoolStruct() {
+	if t.Kind() == check.ResourceKind || t.IsWorld() {
 		return
 	}
 	tag := g.abi.tag(t)

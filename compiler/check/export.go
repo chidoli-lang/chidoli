@@ -105,7 +105,7 @@ func (c *checker) opening(fn *ast.Function) bool {
 		return false
 	}
 	result := c.bodies[fn].types[fn.Result]
-	return result != nil && result.poolStruct
+	return result != nil && result.world
 }
 
 // An unknown result suppresses the discarded-result diagnostic only if

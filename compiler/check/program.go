@@ -59,19 +59,20 @@ func (t Type) PrimitiveName() string {
 	return t.t.declaredName
 }
 
-func (t Type) Kind() TypeKind     { return t.t.kind }
-func (t Type) Bits() int          { return t.t.bits }
-func (t Type) Unsigned() bool     { return t.t.unsigned }
-func (t Type) Elem() Type         { return Type{t.t.elem} }
-func (t Type) Key() Type          { return Type{t.t.keyType} }
-func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
-func (t Type) Length() int64      { return t.t.length }
-func (t Type) Size() int64        { return t.t.size }
-func (t Type) Align() int64       { return t.t.align }
-func (t Type) Depth() int         { return t.t.depth }
-func (t Type) VectorWidth() int   { return t.t.vectorWidth }
-func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
-func (t Type) Columns() bool      { return t.t.columns }
+func (t Type) Kind() TypeKind   { return t.t.kind }
+func (t Type) Bits() int        { return t.t.bits }
+func (t Type) Unsigned() bool   { return t.t.unsigned }
+func (t Type) Elem() Type       { return Type{t.t.elem} }
+func (t Type) Key() Type        { return Type{t.t.keyType} }
+func (t Type) Underlying() Type { return Type{t.t.underlying()} }
+func (t Type) Length() int64    { return t.t.length }
+func (t Type) Size() int64      { return t.t.size }
+func (t Type) Align() int64     { return t.t.align }
+func (t Type) Depth() int       { return t.t.depth }
+func (t Type) VectorWidth() int { return t.t.vectorWidth }
+func (t Type) IsWorld() bool    { return t.t.world }
+func (t Type) HasPools() bool   { return t.t.hasPools() }
+func (t Type) Columns() bool    { return t.t.columns }
 func (t Type) UseNumber() int {
 	if t.t.generic != nil {
 		return t.t.generic.number

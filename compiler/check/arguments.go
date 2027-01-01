@@ -249,7 +249,7 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, hel
 		return invalid()
 	}
 	if want == anyWorld || want == anySaves {
-		if want == anyWorld && e.typ.managed() || want == anySaves && e.typ.kind == savesKind {
+		if want == anyWorld && e.typ.hasPools() || want == anySaves && e.typ.kind == savesKind {
 			return e
 		}
 		message := "Pool[T] or a pool struct"

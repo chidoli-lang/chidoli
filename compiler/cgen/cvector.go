@@ -8,7 +8,7 @@ import (
 )
 
 func (g *generator) fieldName(t check.Type, name string) string {
-	if g.abi.seen[t] && !t.IsPoolStruct() {
+	if g.abi.seen[t] && !t.IsWorld() {
 		return abiName(name)
 	}
 	return user(name)

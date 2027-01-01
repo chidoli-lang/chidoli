@@ -432,7 +432,7 @@ func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	if t.kind == arenaKind {
 		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
 	}
-	if t.managed() {
+	if t.poolOrWorld() {
 		help = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
 	}
 	if t.kind == mapKind || t.kind == savesKind {
