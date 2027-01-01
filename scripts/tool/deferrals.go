@@ -280,6 +280,11 @@ func (g *gate) offeredRows(n int) {
 // The line below the head of a table, which needs no bar at its ends.
 var tableRule = regexp.MustCompile(`^\s*(?:\|(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?|:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|(?:\s*:?-+:?)?)\s*$`)
 
+// offeredItem is the start of a line that lists something, also numbered like
+// "1)", quoted, or only an issue: wider than itemStart, with which a version is
+// checked.
+var offeredItem = regexp.MustCompile(`^[ \t>]*(?:[|*+-]|[0-9]+[.)]|#[1-9])`)
+
 // strayRows fails for a row or an item of the section that names no issue in
 // the way that the check of a version reads, which would pass over it: its
 // deferral would be lost. Only the head of a table and its rule may stand there.
@@ -304,7 +309,7 @@ func (g *gate) strayRows(p gatePull) {
 			rows++
 		case !table && i+1 < len(lines) && tableRule.MatchString(lines[i+1]):
 			head = true
-		case table || itemStart.MatchString(line):
+		case table || offeredItem.MatchString(line):
 			g.fail("#%d: this row of the deferrals names no issue at its start: %s", p.Number, line)
 		}
 	}
