@@ -598,6 +598,14 @@ var helpDueEntries = map[string]bool{
 	"38/return_managed_struct_e4020.chi":         true,
 	"38/saves_no_pool_type_e4020.chi":            true,
 	"38/var_uninit_e4022.chi":                    true,
+
+	// Rule 38.9: a field of a type that is a view, Arena or a managed struct.
+	// v0.6.0 has no row for it, so these hold for v0.6.1 only.
+	"v0.6.1/05/type_pos_field_str.chi":                   true,
+	"v0.6.1/17/doubtful_struct_extern_export_option.chi": true,
+	"v0.6.1/21/soa_slice_escape_field_e4020.chi":         true,
+	"v0.6.1/25/map_in_struct_field_e4020.chi":            true,
+	"v0.6.1/32/type_struct_field_e4020.chi":              true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1230,7 +1238,6 @@ var helpNotDueEntries = map[string]bool{
 	"23/anchor_pair_wrong_arg_count_e4007/main.chi":                 true,
 	"23/doubtful_predeclared_other_module_e4007_e3002/main.chi:7:5": true,
 
-	// Rule 34: no row in 13.5, 27.7 or 34.10
 	// v0.6.0: E4007 with Ok that is not a bare Ok / Result[E] mismatch, and E4017 void-as-value (no 37.8 row)
 	"05/ok_no_argument_e4007.chi":                    true,
 	"06/call_void_as_value.chi":                      true,
@@ -1247,7 +1254,8 @@ var helpNotDueEntries = map[string]bool{
 	"32/restore_as_value_e4017.chi":                  true,
 	"32/save_as_value_e4017.chi":                     true,
 	"33/append_as_value_e4017.chi":                   true,
-	"34/stop_extern_e4020.chi":                       true,
+	// Rule 34: no row in 13.5, 27.7 or 34.10
+	"34/stop_extern_e4020.chi": true,
 
 	// Rule 35: no row in 13.5, 27.7 or 35.11
 	"35/export_no_string_e2001.chi":                           true,
@@ -2360,7 +2368,7 @@ type helpContentCase struct {
 	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
-	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.6.0/...") when the help is new in that version; mutually exclusive with src
+	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.6.1/...") when the help is new in that version; mutually exclusive with src
 	src      string             // inline program when no corpus file exists for the row
 	contains []string           // definite tokens required in the help: text
 	absent   []string           // tokens that must not appear in the help: text
