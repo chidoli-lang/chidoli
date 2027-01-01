@@ -59,7 +59,7 @@ errors.
 | An arm of `match` for all other cases, conditions in arms, patterns inside patterns | not scheduled |
 | `is` for a `Result` or a union, an `else` after it, `is` with a second condition; `drop` after `defer` | not scheduled |
 | Parts of a slice (`a[1..3]`), removing one element of a list | not scheduled |
-| Returning a slice, list, map, saves, string, pool or pool struct from a function (but see 35.3); slices by column, maps, saves, strings and managed structs (38.1) in struct fields; any of these and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
+| Returning a slice, list, map, saves, string, pool or managed struct (38.1) from a function (but see 35.3); slices by column, maps, saves, strings and managed structs in struct fields; any of these, slices, lists and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
 | Comparing or joining strings, a type for characters | not scheduled |
 | Function values and function pointer types | not scheduled |
 | Equality on structs, arrays and unions, multiple return values | not scheduled |

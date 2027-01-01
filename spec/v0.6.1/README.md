@@ -17,8 +17,8 @@ code a conforming compiler reports. The rules of
 
 [Section 38](38-lists-and-slices-in-structs.md) is new: lists and slices as fields of a struct
 ([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)). Its syntax is confirmed
-([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)); why it is as it is, says
-[`docs/design/syntax-v0.6.1.md`](../../docs/design/syntax-v0.6.1.md).
+([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)), and
+[`docs/design/syntax-v0.6.1.md`](../../docs/design/syntax-v0.6.1.md) explains the choices.
 Until v0.6.1 has a quick reference, [that of v0.6.0](../v0.6.0-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements

@@ -182,7 +182,7 @@ statement (7.9) or as the block of 35.3, and is passed on as `mut`.
 | --- | --- |
 | Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
 | Struct field | Value types, pools, and lists and slices `[]T` (38) |
-| `T` in `Saves[T]` | Managed types |
+| `T` in `Saves[T]` | Managed types with a pool (38.5) |
 | After `distinct` | Primitive types |
 | Parameter or result of an external function | See 27.1 |
 | Parameter or result of an exported function | See 35.2 |
