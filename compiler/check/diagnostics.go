@@ -114,6 +114,39 @@ func (c *checker) hidden(name ast.Reference) bool {
 	return c.doubtful[key] && c.declared[c.current] != key && c.function.locals[name.Text] == nil
 }
 
+func (c *checker) hiddenUse(name ast.Reference) bool {
+	if !c.hidden(name) {
+		return false
+	}
+	c.diagnostic.hiddenUses++
+	c.noteExpressionError()
+	return true
+}
+
+func (c *checker) noteExpressionError() {
+	if c.diagnostic.typeErrors == nil {
+		c.diagnostic.typeErrors = make(map[ast.Decl]int)
+	}
+	c.diagnostic.typeErrors[c.current]++
+}
+
+// Count errors and doubtful uses in this declaration. Checking an expression
+// can also trigger layout checks owned by a different declaration.
+func (c *checker) expressionTypeErrors() int {
+	return c.diagnostic.typeErrors[c.current]
+}
+
+// Exclude a just-reported error that preserves the expression's type (13.3).
+func (c *checker) keepExpressionType() {
+	c.diagnostic.typeErrors[c.current]--
+}
+
+func (c *checker) expressionErrors() int {
+	// A doubtful reference is an error in the expression even when
+	// it does not add a diagnostic to the report (17.2).
+	return c.diagnostic.errorCount + c.diagnostic.hiddenUses
+}
+
 // Values needed for lengths are computed before the size limit is known.
 // Propagate that need backwards and the cutoff forwards, so speculative
 // evaluation cannot introduce an E7001 after the cutoff (13.3).

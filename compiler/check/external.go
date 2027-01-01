@@ -8,7 +8,7 @@ import (
 func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	fn, export := c.current.(*ast.Function)
 	facts := c.typeFacts(node)
-	t := c.resolveIn(node, externalType)
+	t := c.resolveIn(node, externalType).valueContext()
 	if t == unknown {
 		if export && mode == "move" {
 			// No type is allowed after move in an export (35.2).
