@@ -65,6 +65,10 @@ const (
 	sbCovSoaZero
 	sbCovOption
 	sbCovResult
+	sbCovResultErrU8
+	sbCovResultErrI16
+	sbCovResultErrI32
+	sbCovResultErrI64
 	sbCovVec2
 	sbCovVec3
 	sbCovVec4
@@ -99,7 +103,7 @@ var sbCovNames = [sbCovCount]string{
 	"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
-	"soa", "soa_zero", "option", "result", "vec2", "vec3", "vec4",
+	"soa", "soa_zero", "option", "result", "result_err_u8", "result_err_i16", "result_err_i32", "result_err_i64", "vec2", "vec3", "vec4",
 	"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
@@ -310,6 +314,9 @@ func (g *sbGen) needsCopy(t sbType) bool {
 	case sbTyOption:
 		return g.needsCopy(*t.elem)
 	case sbTyResult:
+		if t.elem == nil {
+			return g.needsCopy(*t.errElem)
+		}
 		return g.needsCopy(*t.elem) || g.needsCopy(*t.errElem)
 	default:
 		return false
@@ -779,6 +786,9 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		bs := append([]byte{1, 0, 0, 0}, iv.bytes...)
 		return sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
 	case sbTyResult:
+		if t.elem == nil {
+			panic("Result[E] values must be generated via genResultErrOnlyVal")
+		}
 		g.cov[sbCovResult]++
 		vName := g.nextVar("res")
 		if g.rng.intn(2) == 0 {
@@ -794,6 +804,35 @@ func (g *sbGen) genVal(t sbType) sbVal {
 	default:
 		panic(fmt.Sprintf("unhandled sbTypeKind %d", t.kind))
 	}
+}
+
+func (g *sbGen) genResultErrOnlyVal(t sbType, isErr bool) sbVal {
+	g.cov[sbCovResult]++
+	switch t.errElem.name {
+	case "u8":
+		g.cov[sbCovResultErrU8]++
+	case "i16":
+		g.cov[sbCovResultErrI16]++
+	case "i32":
+		g.cov[sbCovResultErrI32]++
+	case "i64":
+		g.cov[sbCovResultErrI64]++
+	default:
+		panic(fmt.Sprintf("unexpected Result[E] error type %q", t.errElem.name))
+	}
+	vName := g.nextVar("res")
+	if !isErr {
+		return sbVal{
+			typ:   t,
+			setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
+			expr:  vName,
+			bytes: []byte{0, 0, 0, 0},
+		}
+	}
+	ev := g.genVal(*t.errElem)
+	setup := append(ev.setup, fmt.Sprintf("let %s: %s = Err(%s)", vName, t.name, ev.expr))
+	bs := append([]byte{1, 0, 0, 0}, ev.bytes...)
+	return sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
 }
 
 func (g *sbGen) buildByteDecls() (decls []string, soaStructIdx int, bStructIdx int, bUnionIdx int, dIntT, dFloatT, dBoolT sbType) {
@@ -1042,6 +1081,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	optElem := []sbType{u8T, i32T, vecT, {kind: sbTyStruct, name: "BStruct", structIdx: bStructIdx}}[g.rng.intn(4)]
 	resOk := []sbType{i16T, f32T, boolT}[g.rng.intn(3)]
 	resErr := []sbType{u8T, dIntT}[g.rng.intn(2)]
+	res1Errs := []sbType{u8T, i16T, i32T, g.primInt(64, true)}
+	res1Err := res1Errs[g.index%len(res1Errs)]
+	res1T := sbType{kind: sbTyResult, name: fmt.Sprintf("Result[%s]", res1Err.name), errElem: &res1Err}
 
 	types := []sbType{
 		intA,
@@ -1059,16 +1101,25 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		vecT,
 		lanesT,
 		maskT,
+		res1T,
+		res1T,
 	}
 
+	res1OkIdx := len(types) - 2
+	res1ErrIdx := len(types) - 1
 	vals := make([]sbVal, len(types))
 	for i, t := range types {
-		if i == 2 {
+		switch i {
+		case 2:
 			// Force special float values in rotation so NaN, +Inf, -Inf, -0.0 are guaranteed.
 			vals[i] = g.genFloatVal(f32T, g.index%5)
-		} else if i == 3 {
+		case 3:
 			vals[i] = g.genFloatVal(f64T, (g.index%5+2)%5)
-		} else {
+		case res1OkIdx:
+			vals[i] = g.genResultErrOnlyVal(t, false)
+		case res1ErrIdx:
+			vals[i] = g.genResultErrOnlyVal(t, true)
+		default:
 			vals[i] = g.genVal(t)
 		}
 	}
@@ -1284,6 +1335,28 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 	)
 	g.emitLine("short_none")
 	g.emitLine(strconv.Itoa(sStart))
+
+	// Cut-off input for Result[E] at this program's alignment (37.3, 33.1).
+	r1Start, r1End := offsets[res1ErrIdx][0], offsets[res1ErrIdx][1]
+	lines = append(lines,
+		fmt.Sprintf("var r1_short: List[u8] = alloc_list(mut ar, %d)", r1End),
+		fmt.Sprintf("for si in 0..%d {", r1End-1),
+		"    append(mut r1_short, out[si])",
+		"}",
+		fmt.Sprintf("var r1_sp: i64 = %d", r1Start),
+		fmt.Sprintf("let r1_cut: Option[%s] = read_bytes(r1_short, mut r1_sp)", res1T.name),
+		fmt.Sprintf("match %s {", g.matchTarget(res1T, "r1_cut")),
+		"    Some(u) {",
+		"        print(\"r1_short_some\")",
+		"    }",
+		"    None {",
+		"        print(\"r1_short_none\")",
+		"    }",
+		"}",
+		"print(r1_sp)",
+	)
+	g.emitLine("r1_short_none")
+	g.emitLine(strconv.Itoa(r1Start))
 
 	// Out-of-range positions (negative and past end), plus exact end for 0-byte type.
 	g.cov[sbCovReadOOBPos]++
@@ -1993,6 +2066,7 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	}
 	for _, k := range []sbCovKind{
 		sbCovVec2, sbCovVec3, sbCovVec4,
+		sbCovResultErrU8, sbCovResultErrI16, sbCovResultErrI32, sbCovResultErrI64,
 		sbCovDInt, sbCovDFloat, sbCovDBool,
 		sbCovF32x4, sbCovF32x8, sbCovI32x4, sbCovI32x8, sbCovU32x4, sbCovU32x8, sbCovF64x4, sbCovF64x8, sbCovBoolx4, sbCovBoolx8,
 		sbCovI8, sbCovI16, sbCovI32, sbCovI64,

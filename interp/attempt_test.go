@@ -1517,3 +1517,102 @@ func TestRoomSumOverflow(t *testing.T) {
 		})
 	}
 }
+
+// 37.6, 34.4, 34.5: an attempt of a function without a result finishes its
+// bookkeeping after both success (kept) and a caught stop (restored): arena
+// attemptDepth, memory parent chain, and attempt arena used return to zero
+// after 1,000 attempts of each kind.
+func TestAttemptVoidBookkeeping(t *testing.T) {
+	t.Parallel()
+	const src = `fn void_ok(a: mut Arena) {
+    let s: []i64 = alloc_zeroed(mut a, 1)
+    let n = s.len
+    if n < 0 {
+        print(n)
+    }
+}
+
+fn void_stop(a: mut Arena) {
+    let s: []i64 = alloc_zeroed(mut a, 1)
+    var z: i64 = s.len - 1
+    let q = 1 / z
+    print(q)
+}
+
+fn main() {
+    arena att(128) {
+        arena work(16384) {
+            for i in 0..1000 {
+                match attempt(mut att, void_ok(mut work)) {
+                    Ok {}
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+            }
+            print(1)
+            for i in 0..1000 {
+                match attempt(mut att, void_stop(mut work)) {
+                    Ok {}
+                    Err(stop) {
+                        if stop.code != 102 {
+                            print(stop.code)
+                        }
+                    }
+                }
+            }
+            print(2)
+        }
+    }
+}
+`
+	cp := mustCheck(t, src)
+	step := 0
+	caughtStops := 0
+	ev := &evaluator{
+		globals:       make([]localSlot, len(cp.Globals)),
+		stackUsed:     cp.Main.FrameCost,
+		allocArenaMem: func(n int64) ([]byte, error) { return make([]byte, n), nil },
+		freeArenaMem:  func([]byte) {},
+	}
+	parentLen := func(m *memObj) int {
+		n := 0
+		for cur := m; cur != nil && cur.parent != nil; cur = cur.parent {
+			n++
+		}
+		return n
+	}
+	ev.writeLine = func(b []byte) error {
+		step++
+		att := ev.openArenas[0]
+		work := ev.openArenas[1]
+		switch step {
+		case 1:
+			if work.used != 8000 || work.attemptDepth != 0 || parentLen(work.mem) != 0 || att.used != 0 || len(ev.attempts) != 0 {
+				t.Errorf("37.6 after 1000 kept void attempts: work.used=%d depth=%d parentLen=%d att.used=%d active=%d, want 8000, 0, 0, 0, 0",
+					work.used, work.attemptDepth, parentLen(work.mem), att.used, len(ev.attempts))
+			}
+		case 2:
+			if work.used != 8000 || work.attemptDepth != 0 || parentLen(work.mem) != 0 || att.used != 0 || len(ev.attempts) != 0 {
+				t.Errorf("37.6 after 1000 stopping void attempts: work.used=%d depth=%d parentLen=%d att.used=%d active=%d, want 8000, 0, 0, 0, 0",
+					work.used, work.attemptDepth, parentLen(work.mem), att.used, len(ev.attempts))
+			}
+		default:
+			t.Errorf("unexpected output line %q", string(b))
+		}
+		return nil
+	}
+	ev.onStop = func(se *StopError) {
+		if se.Code != "R0102" {
+			t.Errorf("unexpected caught stop: %v", se)
+		}
+		caughtStops++
+	}
+	ev.pushFrame(cp.Main, cp.Main.code)
+	if uncaught := catchStop(func() { ev.exec() }); uncaught != nil {
+		t.Fatalf("unexpected uncaught stop: %v", uncaught)
+	}
+	if step != 2 || caughtStops != 1000 {
+		t.Fatalf("reached %d checkpoints and %d caught stops, want 2 and 1000", step, caughtStops)
+	}
+}

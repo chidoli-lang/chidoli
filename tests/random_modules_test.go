@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 // Two-module random program generator for v0.0.6 sections 23 (modules),
@@ -177,6 +179,9 @@ func (t mType) depth() int {
 	case mkArray, mkOption:
 		return 1 + t.elem.depth()
 	case mkResult:
+		if t.elem == nil {
+			return 1 + t.errTyp.depth()
+		}
 		return 1 + max(t.elem.depth(), t.errTyp.depth())
 	case mkGenStruct, mkGenUnion:
 		mx := 0
@@ -201,6 +206,9 @@ func (t mType) subst(params []string, args []mType) mType {
 	case mkOption:
 		return mType{kind: mkOption, elem: mPtr(t.elem.subst(params, args))}
 	case mkResult:
+		if t.elem == nil {
+			return mType{kind: mkResult, errTyp: mPtr(t.errTyp.subst(params, args))}
+		}
 		return mType{kind: mkResult, elem: mPtr(t.elem.subst(params, args)), errTyp: mPtr(t.errTyp.subst(params, args))}
 	case mkGenStruct, mkGenUnion:
 		na := make([]mType, len(t.typeArgs))
@@ -245,6 +253,9 @@ func (t mType) name(g *modGen, fromMain bool) string {
 	case mkOption:
 		return "Option[" + t.elem.name(g, fromMain) + "]"
 	case mkResult:
+		if t.elem == nil {
+			return "Result[" + t.errTyp.name(g, fromMain) + "]"
+		}
 		return fmt.Sprintf("Result[%s, %s]", t.elem.name(g, fromMain), t.errTyp.name(g, fromMain))
 	case mkGenStruct, mkGenUnion:
 		inMod, n := false, ""
@@ -270,6 +281,9 @@ func (t mType) explicitCopy(g *modGen) bool {
 	case mkOption:
 		return t.elem.explicitCopy(g)
 	case mkResult:
+		if t.elem == nil {
+			return t.errTyp.explicitCopy(g)
+		}
 		return t.elem.explicitCopy(g) || t.errTyp.explicitCopy(g)
 	case mkStruct, mkGenStruct:
 		s := g.structDecl(t)
@@ -330,8 +344,11 @@ func (t mType) layout(g *modGen) (size, align int64) {
 		s, a := t.elem.layout(g)
 		return taggedLayout(typeLayout{s, a})
 	case mkResult:
-		s1, a1 := t.elem.layout(g)
 		s2, a2 := t.errTyp.layout(g)
+		if t.elem == nil {
+			return taggedLayout(typeLayout{s2, a2})
+		}
+		s1, a1 := t.elem.layout(g)
 		return taggedLayout(typeLayout{s1, a1}, typeLayout{s2, a2})
 	}
 	return 8, 8
@@ -404,6 +421,9 @@ func (g *modGen) wrapOneLevel(primary, secondary []mType, fromMain bool) mType {
 	case 1:
 		return mType{kind: mkOption, elem: mPtr(pick(primary))}
 	case 2:
+		if r.chance(1, 2) {
+			return mType{kind: mkResult, errTyp: mPtr(pick(primary))}
+		}
 		return mType{kind: mkResult, elem: mPtr(pick(primary)), errTyp: mPtr(pick(secondary))}
 	case 3, 4:
 		idx := gS[r.intn(len(gS))]
@@ -477,6 +497,9 @@ func (g *modGen) emitValue(t mType, fromMain bool) string {
 		return "Some(" + g.emitValue(*t.elem, fromMain) + ")"
 	case mkResult:
 		if g.rng.chance(1, 2) {
+			if t.elem == nil {
+				return "Ok"
+			}
 			return "Ok(" + g.emitValue(*t.elem, fromMain) + ")"
 		}
 		return "Err(" + g.emitValue(*t.errTyp, fromMain) + ")"
@@ -522,7 +545,11 @@ func (g *modGen) emitPrintBody(t mType, expr string, fromMain bool) []string {
 		v := g.fresh("ov")
 		return []string{fmt.Sprintf("    match %s {", t.place(g, expr)), fmt.Sprintf("        Some(%s) {", v), "            print(1)", "            " + g.emitPrintCall(*t.elem, v, fromMain), "        }", "        None {", "            print(0)", "        }", "    }"}
 	case mkResult:
-		v, e := g.fresh("okv"), g.fresh("erv")
+		e := g.fresh("erv")
+		if t.elem == nil {
+			return []string{fmt.Sprintf("    match %s {", t.place(g, expr)), "        Ok {", "            print(1)", "        }", fmt.Sprintf("        Err(%s) {", e), "            print(2)", "            " + g.emitPrintCall(*t.errTyp, e, fromMain), "        }", "    }"}
+		}
+		v := g.fresh("okv")
 		return []string{fmt.Sprintf("    match %s {", t.place(g, expr)), fmt.Sprintf("        Ok(%s) {", v), "            print(1)", "            " + g.emitPrintCall(*t.elem, v, fromMain), "        }", fmt.Sprintf("        Err(%s) {", e), "            print(2)", "            " + g.emitPrintCall(*t.errTyp, e, fromMain), "        }", "    }"}
 	case mkUnion, mkGenUnion:
 		u := g.unionDecl(t)
@@ -640,6 +667,9 @@ func (g *modGen) wrapTP(tp string, tps []string, inMod bool) mType {
 	case 3:
 		return mType{kind: mkOption, elem: mPtr(base)}
 	case 4:
+		if r.chance(1, 2) {
+			return mType{kind: mkResult, errTyp: mPtr(base)}
+		}
 		other := mType{kind: mkPrim, prim: g.randPrim()}
 		if len(tps) > 1 && r.chance(1, 2) {
 			other = mType{kind: mkTypeParam, tpName: tps[r.intn(len(tps))]}
@@ -695,9 +725,17 @@ func (g *modGen) extractToTP(t mType, expr, tp, outVar, ind string, fromMain boo
 			return append(append([]string{fmt.Sprintf("%smatch copy(%s) {", ind, expr)}, arm("Some("+iv+")", inner, true)...), ind+"    None {}", ind+"}"), true
 		}
 	case mkResult:
-		iv, ev := g.fresh("iv"), g.fresh("ev")
-		okL, ok1 := g.extractToTP(*t.elem, iv, tp, outVar, ind+"        ", fromMain)
+		ev := g.fresh("ev")
 		erL, ok2 := g.extractToTP(*t.errTyp, ev, tp, outVar, ind+"        ", fromMain)
+		if t.elem == nil {
+			if ok2 {
+				lines := append([]string{fmt.Sprintf("%smatch copy(%s) {", ind, expr), ind + "    Ok {}"}, arm("Err("+ev+")", erL, ok2)...)
+				return append(lines, ind+"}"), true
+			}
+			return nil, false
+		}
+		iv := g.fresh("iv")
+		okL, ok1 := g.extractToTP(*t.elem, iv, tp, outVar, ind+"        ", fromMain)
 		if ok1 || ok2 {
 			lines := append([]string{fmt.Sprintf("%smatch copy(%s) {", ind, expr)}, arm("Ok("+iv+")", okL, ok1)...)
 			return append(append(lines, arm("Err("+ev+")", erL, ok2)...), ind+"}"), true
@@ -1068,6 +1106,9 @@ func (g *modGen) exprForGenType(t mType, tpExprs map[string]string, fromMain boo
 	case mkOption:
 		return fmt.Sprintf("Some(%s)", g.exprForGenType(*t.elem, tpExprs, fromMain))
 	case mkResult:
+		if t.elem == nil {
+			return fmt.Sprintf("Err(%s)", g.exprForGenType(*t.errTyp, tpExprs, fromMain))
+		}
 		return fmt.Sprintf("Ok(%s)", g.exprForGenType(*t.elem, tpExprs, fromMain))
 	case mkGenStruct:
 		return g.buildGenStructExpr(t.declIdx, t.typeArgs, tpExprs, fromMain)
@@ -1312,6 +1353,8 @@ func (g *modGen) emitModule() string {
 		fmt.Sprintf("fn priv_op(n: i64) -> i64 {\n    let pb = PrivBox{x: i32(PrivId(i32(n + priv_k))), y: n + %d}\n    match PrivState.On(pb.x) {\n        PrivState.Off {\n            return pb.y\n        }\n        PrivState.On(v) {\n            return i64(v) + pb.y\n        }\n    }\n}", 2+r.intn(11)),
 		fmt.Sprintf("pub fn b(n: i64) -> i64 {\n    return priv_op(n) + c + %d\n}", 1+r.intn(9)),
 		"pub fn mod_div(x: i64, y: i64) -> i64 {\n    return x / y\n}",
+		"pub fn mod_check(n: i64) -> Result[i64] {\n    if n < 0 {\n        return Err(n)\n    }\n    return Ok\n}",
+		"pub fn mod_check_g[E](ok: bool, e: E) -> Result[E] {\n    if not ok {\n        return Err(copy(e))\n    }\n    return Ok\n}",
 		"pub fn slice_at[T](xs: ref []T, i: i64) -> T {\n    return copy(xs[i])\n}",
 	)
 	decls = append(decls, g.mapHelperDecls(true, "mod", "ModKey")...)
@@ -1642,6 +1685,7 @@ func (g *modGen) emitMain() string {
 	decls = append(decls,
 		fmt.Sprintf("%sfn priv_op(n: i64) -> i64 {\n    let pb = PrivBox{x: i64(PrivId(n + priv_k)), y: u8((n + %d) & 127)}\n    match PrivState.On(u16(pb.y)) {\n        PrivState.Off {\n            return pb.x\n        }\n        PrivState.On(v) {\n            return pb.x + i64(v)\n        }\n    }\n}", expPriv, 10+r.intn(15)),
 		fmt.Sprintf("%sfn %s_b(n: i64) -> i64 {\n    return priv_op(n) + %s_c + %d\n}", expB, mn, mn, 30+r.intn(20)),
+		fmt.Sprintf("fn use_mod_check(n: i64) -> Result[i64] {\n    %s.mod_check(n)?\n    return Ok\n}", mn),
 	)
 	for _, fn := range g.genFuncs {
 		if !fn.inMod {
@@ -1650,11 +1694,18 @@ func (g *modGen) emitMain() string {
 	}
 
 	n0 := 2 + r.intn(7)
+	res1I64 := mType{kind: mkResult, errTyp: mPtr(mType{kind: mkPrim, prim: intPrims[3]})}
+	res1Pal := mType{kind: mkResult, errTyp: mPtr(palette[0])}
 	blocks := [][]string{{
 		fmt.Sprintf("print(%s.b(%d))", mn, n0), fmt.Sprintf("print(%s_b(%d))", mn, n0),
 		fmt.Sprintf("print(%s.c)", mn), fmt.Sprintf("print(%s_c)", mn), fmt.Sprintf("print(priv_op(%d))", n0+1),
 		fmt.Sprintf("let lim_arr: [%s.k_lim]i32 = filled(%d)", mn, 5+r.intn(9)),
 		"print(lim_arr.len)", "print(lim_arr[0])", fmt.Sprintf("%s.run_mod()", mn),
+		g.emitPrintCall(res1I64, fmt.Sprintf("use_mod_check(%d)", n0), true),
+		g.emitPrintCall(res1I64, fmt.Sprintf("use_mod_check(-%d)", n0), true),
+		fmt.Sprintf("let r1_err: %s = %s", palette[0].name(g, true), g.emitValue(palette[0], true)),
+		g.emitPrintCall(res1Pal, fmt.Sprintf("%s.mod_check_g(true, %s)", mn, palette[0].place(g, "r1_err")), true),
+		g.emitPrintCall(res1Pal, fmt.Sprintf("%s.mod_check_g(false, %s)", mn, palette[0].place(g, "r1_err")), true),
 	}}
 	for fi, fn := range g.genFuncs {
 		for ci := 0; ci < 2; ci++ {
@@ -1879,6 +1930,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 
 	counts, progs, typeArgSets := make([]int, len(checks)), make([]modProgram, sampleN), map[string]bool{}
 	var maxLines, totLines int
+	var defRes1Fields, defRes1Elems, defRes1ModArgs int
 	var first50Kinds [7]int
 	var first50K5R0501, first50K5Tiny, first50K5ExactBad int
 	for i := 0; i < sampleN; i++ {
@@ -1892,6 +1944,12 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 			if c.match(progs[i]) {
 				counts[j]++
 			}
+		}
+		if i < 5 {
+			f, e, a := countModRes1Uses(t, progs[i])
+			defRes1Fields += f
+			defRes1Elems += e
+			defRes1ModArgs += a
 		}
 		if i < 50 {
 			p := progs[i]
@@ -1926,9 +1984,12 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	if len(typeArgSets) < 90 {
 		t.Errorf("distinct type-argument sets over %d programs = %d (want >= 90)", sampleN, len(typeArgSets))
 	}
-	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), %s",
+	if defRes1Fields == 0 || defRes1Elems == 0 || defRes1ModArgs == 0 {
+		t.Errorf("default run (indices 0,4,8,12,16) used Result[E] as %d fields, %d elements and %d cross-module arguments, want each", defRes1Fields, defRes1Elems, defRes1ModArgs)
+	}
+	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), defRes1=(fields=%d,elems=%d,modArgs=%d), %s",
 		sampleN, len(typeArgSets), float64(totLines)/float64(sampleN), maxLines,
-		first50K5R0501, first50K5Tiny, first50K5ExactBad, strings.Join(summary, ", "))
+		first50K5R0501, first50K5Tiny, first50K5ExactBad, defRes1Fields, defRes1Elems, defRes1ModArgs, strings.Join(summary, ", "))
 	if testing.Short() {
 		return
 	}
@@ -2065,4 +2126,181 @@ func hasChangedMapRowWrite(stdout string) bool {
 		}
 		s = "\n" + rest
 	}
+}
+
+func containsRes1TypeExpr(te interp.TypeExpr) bool {
+	if te == nil {
+		return false
+	}
+	switch x := te.(type) {
+	case *interp.ResultTypeExpr:
+		return (x.Ok == nil && x.Err != nil) || containsRes1TypeExpr(x.Ok) || containsRes1TypeExpr(x.Err)
+	case *interp.NamedTypeExpr:
+		for _, a := range x.TypeArgs {
+			if containsRes1TypeExpr(a) {
+				return true
+			}
+		}
+	case *interp.ArrayTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SliceTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SoaArrayTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SoaSliceTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.ListTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.OptionTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.PoolTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SavesTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.MapTypeExpr:
+		return containsRes1TypeExpr(x.Key) || containsRes1TypeExpr(x.Val)
+	case *interp.HandleTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	}
+	return false
+}
+
+// countModRes1Uses parses a generated two-module program and counts Result[E]
+// uses as a struct field or union payload, as an element of a container type,
+// or as a type argument to an imported module type.
+func countModRes1Uses(t *testing.T, p modProgram) (fields, elems, modArgs int) {
+	t.Helper()
+	var walkType func(te interp.TypeExpr, inMain bool)
+	walkType = func(te interp.TypeExpr, inMain bool) {
+		if te == nil {
+			return
+		}
+		switch x := te.(type) {
+		case *interp.NamedTypeExpr:
+			for _, a := range x.TypeArgs {
+				if inMain && x.Module == p.modName && containsRes1TypeExpr(a) {
+					modArgs++
+				}
+				walkType(a, inMain)
+			}
+		case *interp.ArrayTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SliceTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SoaArrayTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SoaSliceTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.ListTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.OptionTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.PoolTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SavesTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.MapTypeExpr:
+			if containsRes1TypeExpr(x.Key) || containsRes1TypeExpr(x.Val) {
+				elems++
+			}
+			walkType(x.Key, inMain)
+			walkType(x.Val, inMain)
+		case *interp.ResultTypeExpr:
+			if containsRes1TypeExpr(x.Ok) || containsRes1TypeExpr(x.Err) {
+				elems++
+			}
+			walkType(x.Ok, inMain)
+			walkType(x.Err, inMain)
+		}
+	}
+	var walkStmt func(s interp.Stmt, inMain bool)
+	walkStmt = func(s interp.Stmt, inMain bool) {
+		if s == nil {
+			return
+		}
+		switch st := s.(type) {
+		case *interp.Block:
+			for _, sub := range st.Stmts {
+				walkStmt(sub, inMain)
+			}
+		case *interp.LetDecl:
+			walkType(st.Type, inMain)
+		case *interp.IfStmt:
+			walkStmt(st.Then, inMain)
+			walkStmt(st.Else, inMain)
+		case *interp.IfIsStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ForRangeStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ForCondStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ArenaStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.MatchStmt:
+			for _, a := range st.Arms {
+				walkStmt(a.Body, inMain)
+			}
+		}
+	}
+	for _, f := range []struct {
+		src    string
+		inMain bool
+	}{{p.modSrc, false}, {p.mainSrc, true}} {
+		toks, err := interp.Lex([]byte(f.src))
+		if err != nil {
+			t.Fatalf("lex module program: %v", err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("parse module program: %v", err)
+		}
+		for _, s := range prog.Structs {
+			for _, fl := range s.Fields {
+				if containsRes1TypeExpr(fl.Type) {
+					fields++
+				}
+				walkType(fl.Type, f.inMain)
+			}
+		}
+		for _, u := range prog.Unions {
+			for _, c := range u.Cases {
+				if containsRes1TypeExpr(c.Payload) {
+					fields++
+				}
+				walkType(c.Payload, f.inMain)
+			}
+		}
+		for _, fn := range prog.Funcs {
+			for _, pr := range fn.Params {
+				walkType(pr.Type, f.inMain)
+			}
+			walkType(fn.RetType, f.inMain)
+			walkStmt(fn.Body, f.inMain)
+		}
+	}
+	return fields, elems, modArgs
 }

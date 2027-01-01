@@ -204,8 +204,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.emit(instr{op: opPopN, arg: 1})
 		}
 	case *DropStmt:
-		l.lowerExpr(s.Expr)
-		l.emit(instr{op: opPopN, arg: 1})
+		l.lowerDiscard(s.Expr)
 	case *QuestionStmt:
 		l.lowerExpr(s.Expr)
 	case *IfIsStmt:

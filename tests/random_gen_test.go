@@ -84,6 +84,7 @@ const (
 	covDropCall
 	covDropTry
 	covDropResultTry
+	covForcedDropResultTry
 	covIsCall
 	covIsPlace
 	covIsNone
@@ -144,6 +145,7 @@ var covNames = [covCount]string{
 	"? on Option", "? on Result",
 	"? statement on Result[E]", "let = f()? on user Result[T, E]",
 	"random drop f()", "random drop f()?", "random drop f()? on Result[T, E]",
+	"forced drop f()? on Result[T, E]",
 	"random is on call", "random is on place", "random is None",
 	"defer in function", "defer in nested block", "defer in loop",
 	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
@@ -672,6 +674,7 @@ type structGen struct {
 	lanesStopSlice         string
 	rng37                  *splitMix64
 	s37ErrTyp              genType
+	s37ErrSeed2            int
 	s37Loop1N              int
 	s37Loop2N              int
 }
@@ -1272,7 +1275,17 @@ func (g *structGen) emitTopLevel() {
 			g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
 		}
 		scope := append(append([]rVar{}, g.globals...), fn.params...)
-		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 {
+		if g.hasTagged && i == 3 {
+			g.wf("    print(%d)\n", 3730+g.rng37.intn(10))
+		}
+		if g.hasTagged && i == 5 && !g.funcs[3].retTyp.elem.isKept() {
+			saved := g.rng
+			g.rng = g.rng37
+			g.emitDropResTry(scope, "    ", 3, true)
+			g.wf("    print(%d)\n", 3750+g.rng37.intn(10))
+			g.rng = saved
+		}
+		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 && !(i == 3 && g.index%4 == 2) {
 			if g.rng.chance(1, 2) {
 				g.wf("    defer print(%s)\n", g.genExpr(scope, g.randPrimType(), 1, false).code)
 				g.cov[covDeferFn]++
@@ -1281,7 +1294,14 @@ func (g *structGen) emitTopLevel() {
 		}
 		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
 		if fn.hasRet {
-			g.wf("    return %s\n", g.genExpr(scope, fn.retTyp, 2, true).code)
+			cov := g.cov
+			retCode := g.genExpr(scope, fn.retTyp, 2, true).code
+			if g.hasTagged && i == 3 && g.index%4 == 2 {
+				g.cov = cov
+				g.wf("    return Ok(zeroed())\n")
+			} else {
+				g.wf("    return %s\n", retCode)
+			}
 		}
 		g.wf("}\n\n")
 	}
@@ -2118,9 +2138,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 			case len(dropResTry) > 0 && g.rng.chance(2, 3):
 				fi := dropResTry[g.rng.intn(len(dropResTry))]
-				g.cov[covDropTry]++
-				g.cov[covDropResultTry]++
-				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
+				g.emitDropResTry(scope, ind, fi, false)
 			case len(dropFns) > 0:
 				fi := dropFns[g.rng.intn(len(dropFns))]
 				g.cov[covDropCall]++
@@ -2314,6 +2332,16 @@ func (g *structGen) emitMatchStmt(scope []rVar, target genType, scrutinee, ind s
 		}
 	}
 	g.wf("%s}\n", ind)
+}
+
+func (g *structGen) emitDropResTry(scope []rVar, ind string, fi int, forced bool) {
+	if forced {
+		g.cov[covForcedDropResultTry]++
+	} else {
+		g.cov[covDropTry]++
+		g.cov[covDropResultTry]++
+	}
+	g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 }
 
 func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar {
@@ -4863,6 +4891,27 @@ func (g *structGen) emitS37PrintErr(expr, ind string) {
 	}
 }
 
+func (g *structGen) s37ErrEq(expr string, seed int) string {
+	switch g.s37ErrTyp.kind {
+	case gkPrim:
+		switch g.s37ErrTyp.prim.name {
+		case "u8":
+			return fmt.Sprintf("%s == u8(%d)", expr, seed&127)
+		case "u16":
+			return fmt.Sprintf("%s == u16(%d)", expr, seed&255)
+		default:
+			return fmt.Sprintf("%s == %d", expr, seed)
+		}
+	case gkVec:
+		return fmt.Sprintf("%s.x == %d.0", expr, seed&63)
+	case gkArray:
+		return fmt.Sprintf("%s[0] == %d", expr, seed)
+	default:
+		unhandledKind("s37ErrEq", g.s37ErrTyp.kind)
+		return ""
+	}
+}
+
 func (g *structGen) emitSec37Helpers() {
 	errT := g.s37ErrTyp
 	resT := genType{kind: gkResult, errTyp: &errT}
@@ -4870,7 +4919,8 @@ func (g *structGen) emitSec37Helpers() {
 	rName := g.typeName(resT)
 	rPlace := resT.placeAsValue("r", g.structs, g.unions...)
 	errLit1 := g.s37ErrLit(11 + g.rng37.intn(30))
-	errLit2 := g.s37ErrLit(41 + g.rng37.intn(30))
+	g.s37ErrSeed2 = 41 + g.rng37.intn(30)
+	errLit2 := g.s37ErrLit(g.s37ErrSeed2)
 	optStep := 1 + g.rng37.intn(7)
 	dropStep := 5 + g.rng37.intn(15)
 	g.s37Loop1N = 2 + g.rng37.intn(3)
@@ -5099,9 +5149,7 @@ func (g *structGen) emitSec37Main() {
         Err(e) {
             print(3702)
 `, lim2Err, loop2SecondOk)
-	if !loop2SecondOk {
-		g.wf("            print(\"S37_DROP_RES_ERR\")\n")
-	}
+	g.wf("            if %s {\n                print(\"S37_DROP_RES_ERR\")\n            }\n", g.s37ErrEq("e", g.s37ErrSeed2))
 	g.emitS37PrintErr("e", "            ")
 	g.wf(`        }
     }
