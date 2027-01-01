@@ -210,7 +210,7 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 
 // TestLaneKindsNormalizeMidFrameFault checks that a small fault injected into
 // dx after normalize8 in a single middle frame changes the checksum, for both
-// dy < 0 and dy >= 0 elements in a vector lane.
+// dy < 0 and dy >= 0 elements, in a vector lane and in the scalar rest.
 func TestLaneKindsNormalizeMidFrameFault(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
@@ -224,16 +224,17 @@ func TestLaneKindsNormalizeMidFrameFault(t *testing.T) {
 		t.Fatalf("lane_kinds_checked.c: %q not found", anchor)
 	}
 	for _, tc := range []struct {
-		name string
-		cond string
+		name, from, to, cond string
 	}{
-		{"dy_neg", "dy.p[i] < 0.0"},
-		{"dy_nonneg", "dy.p[i] >= 0.0"},
+		{"dy_neg", "0", "dx.len / 8 * 8", "dy.p[i] < 0.0"},
+		{"dy_nonneg", "0", "dx.len / 8 * 8", "dy.p[i] >= 0.0"},
+		{"rest_dy_neg", "dx.len / 8 * 8", "dx.len", "dy.p[i] < 0.0"},
+		{"rest_dy_nonneg", "dx.len / 8 * 8", "dx.len", "dy.p[i] >= 0.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inject := fmt.Sprintf(`        if (frame == (WARMUP_FRAMES + MEASURED_FRAMES) / 2) {
             int found = 0;
-            for (int64_t i = 0; i < (dx.len / 8) * 8; i++) {
+            for (int64_t i = %s; i < %s; i++) {
                 if (%s) {
                     dx.p[i] += 1e-6;
                     found = 1;
@@ -242,7 +243,7 @@ func TestLaneKindsNormalizeMidFrameFault(t *testing.T) {
             }
             if (!found) _Exit(4);
         }
-`, tc.cond)
+`, tc.from, tc.to, tc.cond)
 			mut := bytes.Replace(base, []byte(anchor), []byte(inject+anchor), 1)
 			mutSum := runCChecksum(t, dir, "lk_mid_"+tc.name, mut, 5)
 			if orig == mutSum {
