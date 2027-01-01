@@ -38,6 +38,18 @@ type matchExit struct {
 // Zero means normal completion of just the current block.
 var destinations = [...]lexer.Kind{"", "return", "break", "continue"}
 
+// Each ? stores into the result slot of its function and returns it. Clang's
+// time grows much faster than the number of such returns, clearly so from
+// about 500. From this many on they share one return. An explicit return has
+// a temporary of its own and stays as it is.
+const minSharedReturnSites = 256
+
+// Capital letters keep these local names apart from numbered temporaries.
+const (
+	sharedReturnLabel = "chdt_R"
+	returnBodyLabel   = "chdt_B"
+)
+
 // leave stops at the first block with registered calls (14.15). Until then
 // the outermost arena mark restores both counters for all arenas crossed.
 func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
@@ -73,9 +85,18 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 		}
 	}
 	g.restore(at, mark)
-	if kind == "return" && g.worldResult != "" {
-		g.emit(at, "*%s = %s;", g.worldResult, value)
-		value = ""
+	if kind == "return" {
+		switch {
+		case g.worldResult != "":
+			g.emit(at, "*%s = %s;", g.worldResult, value)
+			value = ""
+		case value == "" || value != g.returnValue:
+		case g.sharedReturn:
+			g.emit(at, "goto %s;", sharedReturnLabel)
+			return
+		default:
+			g.returnSites++
+		}
 	}
 	if kind != "" {
 		if value != "" {
