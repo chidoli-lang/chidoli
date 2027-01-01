@@ -3,6 +3,9 @@
 // stdout:
 // ok1
 // err
+// true
+// err
+// false
 // some
 // none
 // end
@@ -27,9 +30,9 @@ fn make_opt(some: bool) -> Option[i64] {
     return None
 }
 
-fn run_res(ok: bool) -> Result[i64, bool] {
-    drop make_res(ok)?
-    drop make_opt_res(ok)?
+fn run_res(ok1: bool, ok2: bool) -> Result[i64, bool] {
+    drop make_res(ok1)?
+    drop make_opt_res(ok2)?
     return Ok(1)
 }
 
@@ -39,20 +42,31 @@ fn run_opt(some: bool) -> Option[i64] {
 }
 
 fn main() {
-    match run_res(true) {
+    match run_res(true, true) {
         Ok(v) {
             print("ok1")
         }
         Err(e) {
             print("err")
+            print(e)
         }
     }
-    match run_res(false) {
+    match run_res(false, false) {
         Ok(v) {
             print("ok1")
         }
         Err(e) {
             print("err")
+            print(e)
+        }
+    }
+    match run_res(true, false) {
+        Ok(v) {
+            print("ok1")
+        }
+        Err(e) {
+            print("err")
+            print(e)
         }
     }
     match run_opt(true) {

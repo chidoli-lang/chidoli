@@ -6,6 +6,7 @@
 // pool err 7
 // restored ok
 // map err 9
+// list err 7
 // union err 11
 // soa err 13
 // end
@@ -64,12 +65,17 @@ fn main() {
         var saves: Saves[World] = alloc_saves(mut a, w, 2)
         save(mut saves, 0, w)
 
-        if set(mut w.items, h, Err(7)) is Some(old) {
-            match old {
-                Ok {}
-                Err(e) {
-                    assert(false)
+        match set(mut w.items, h, Err(7)) {
+            Some(old) {
+                match old {
+                    Ok {}
+                    Err(e) {
+                        assert(false)
+                    }
                 }
+            }
+            None {
+                assert(false)
             }
         }
         if get(w.items, h) is Some(r) {
@@ -110,6 +116,26 @@ fn main() {
                     assert(e == 9)
                     print("map err 9")
                 }
+            }
+        }
+
+        // List
+        var xs: List[Result[i64]] = alloc_list(mut a, 2)
+        append(mut xs, Ok)
+        append(mut xs, Err(7))
+        match xs[0] {
+            Ok {}
+            Err(e) {
+                assert(false)
+            }
+        }
+        match xs[1] {
+            Ok {
+                assert(false)
+            }
+            Err(e) {
+                assert(e == 7)
+                print("list err 7")
             }
         }
 
