@@ -60,6 +60,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "lane_kinds", count: 65539, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "table_pool", count: 160000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "table_list", count: 160000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "transfers", count: 16384, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 }
 
 type versionStats struct {
