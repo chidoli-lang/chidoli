@@ -71,11 +71,11 @@ declared in the program, are errors; passing `mut m.values` is not (25.5).
 
 Views come only from allocation, or, for the length of a call, from an argument such as an array, the
 rows of a pool or a column (21.10). They can be neither copied nor sub-sliced
-(but for [parts](parallel.md)),
+(a [part](parallel.md) is only passed),
 so different local variables refer to different memory; two `ref` parameters
 may share it. String literals may share
-memory, which is safe: they are read-only. Only variable and field paths need
-comparing.
+memory, which is safe: they are read-only. Only variable and field paths
+are compared.
 
 - The path of a `mut` argument must not overlap the path of any other
   argument in the same call. `ref` arguments may overlap each other.
@@ -120,10 +120,10 @@ fn update(world: mut World) {
 }
 ```
 
-Two things become impossible with this trade-off:
+Two things become impossible with this:
 
 - Splitting one array into disjoint parts and passing them as `mut` at the
-  same time. In [parallel execution](parallel.md) a piece
+  same time. In [parallel execution](parallel.md), a piece
   `mut x[part]` is only an argument of the call for its part, and overlaps any
   other argument from `x`.
 - Passing two elements of the same array as `mut` to another function. Write

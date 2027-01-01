@@ -164,8 +164,8 @@ parameters, argument modes already are read/write declarations.
 [Parallel execution](parallel.md) builds on them: one call for each part of
 the data, where no part writes what another reads or writes. A part
 cannot reach an external function, directly or through other calls, since
-argument modes cannot describe its effects. Running different calls at the same time is not part
-of that design.
+argument modes cannot describe its effects. Running calls of different statements at the same
+time is not part of that design.
 
 ## Before talking to the outside world
 
