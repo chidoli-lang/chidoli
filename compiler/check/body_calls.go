@@ -479,7 +479,7 @@ func (c *checker) untypedAllocation(n *ast.Call, b builtin.Function, kind typeKi
 		if !reported {
 			continue
 		}
-		if b.Op == builtin.AllocateSaves && i == 1 && e.known() && e.typ.managed() {
+		if b.Op == builtin.AllocateSaves && i == 1 && e.known() && e.typ.hasPools() {
 			elem = e.typ
 		}
 	}

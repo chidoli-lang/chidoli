@@ -36,7 +36,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 		return
 	}
 	var allowed, badBits bool
-	world := export && t.poolStruct && t.generic == nil
+	world := export && t.world && t.generic == nil
 	switch mode {
 	case "":
 		allowed = t.numeric() || t.kind == boolKind || result && (world || !export && t.kind == optionKind && t.elem.kind == resourceKind)
@@ -168,7 +168,7 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 		return "Use an `arena` statement: its memory comes from the work block."
 	case export && badBits:
 		return "C could have left a byte that is no `bool`. Pass numbers and compare them."
-	case export && result && t.poolStruct && t.generic != nil:
+	case export && result && t.world && t.generic != nil:
 		return "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter."
 	case export && mode == "" && t.kind == structKind && c.externalShape(t) == (cValueShape{}):
 		return "Pass it with `ref`, or let C give a place as `mut`."
@@ -176,7 +176,7 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 		return "Put pools into a struct, and let C open it as a world. Pass elements as a slice."
 	case !export && result && t.kind == resourceKind:
 		return "Opening can fail: write `Option[R]`. A null pointer of C is `None`."
-	case !export && (t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.managed() || t.kind == arenaKind):
+	case !export && (t.kind == listKind || t.kind == mapKind || t.kind == savesKind || t.poolOrWorld() || t.kind == arenaKind):
 		return "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
 	case mode == "mut" && badBits:
 		return "C could write bytes that are no value. Pass numbers and convert them."
@@ -184,11 +184,11 @@ func (c *checker) externalHelp(t *checkedType, mode lexer.Kind, result, badBits 
 		return "Pass it with `ref`: C gets a pointer."
 	case !result && mode == "" && t.kind == stringKind:
 		return "Write `ref` before the type: `p: ref str`."
-	case !result && mode == "" && (t.kind == sliceKind || t.managed()):
+	case !result && mode == "" && (t.kind == sliceKind || t.poolOrWorld()):
 		return "Write `ref` or `mut` before the type, for example `p: ref []T`."
 	case result && t.kind == stringKind:
 		return "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
-	case result && (t.kind == sliceKind || t.managed()):
+	case result && (t.kind == sliceKind || t.poolOrWorld()):
 		return "Let the caller make it, and pass it as `mut`."
 	case mode == "" && !t.owns():
 		return primitive

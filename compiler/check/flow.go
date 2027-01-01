@@ -485,7 +485,7 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 				f.restoreMut = arg.Mut
 			}
 			isMap := info.typ.kind == mapKind
-			if (info.typ.managed() || isMap) && !b.PreservesRows && f.held[f.rowsPath(arg.Value)] > 0 {
+			if (info.typ.hasPools() || isMap) && !b.PreservesRows && f.held[f.rowsPath(arg.Value)] > 0 {
 				help := ""
 				if b.Op == builtin.Restore {
 					help = "Restore before or after the loop."
@@ -571,7 +571,7 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 				f.expr(elem, path, true, true)
 			}
 		case *ast.StructLiteral:
-			if info.typ.poolStruct {
+			if info.typ.world {
 				f.shareAllocations(n)
 			}
 			for _, field := range n.Fields {
