@@ -243,29 +243,34 @@ finding and resolves the thread.
 A design question goes to `needs-human` or a `found-in-review` issue, not to
 a third round. [Its instructions](../.github/copilot-instructions.md).
 
-**A waived review.** If Copilot refuses for lack of quota, its review is
-waived (#1034). If it answers that every changed file is too large to review,
-its review is waived only if all of this holds (#1434):
+**A waived review.** A waiver is no review. It takes effect with the App's
+comment on it, and then stands in where an answered review of Copilot is asked
+for. If Copilot refuses for lack of quota, its review is waived (#1034). If it
+answers that every changed file is too large to review, its review is waived
+only if all of this holds (#1434):
 
-- A script can prove the whole change right: it compares every changed line
-  with what the change claims, such as "only these lines were removed".
+- A script proves the whole change right: it compares every changed line with
+  what the change claims, such as "only these lines were removed", and passes.
 - The change affects no specification, no logic of an implementation, no
   safety, no determinism and nothing of that kind. In doubt, it does.
 - A reviewer who wrote neither the change nor the script reads the script and
   confirms in its report that it proves the claim and fails on any other
   change. This reading is no review round.
-- The pull request records the script or command in full, its result and the
-  commits it compared. If the diff changes, the script runs again and the new
-  result is recorded; if the script changes, a reviewer confirms it again.
+- The pull request records the script, the full command, its result and the
+  commits it compared.
 
-If any of this is missing, the pull request is split, or gets `needs-human`
-and waits for the maintainer. Every other review, CI and every approval of the
-maintainer stay as they are.
+Before a push that changes the diff, auto-merge is turned off and the waiver
+ends. It holds again once the script passes on the new diff and that is
+recorded; if the script changed, a reviewer confirms it again first.
 
-A waiver is no review. It only stands in where an answered review of Copilot
-is asked for. The App's comment says which it was: it starts with
-`Copilot: reviewed`, `Copilot: waived (quota)` or `Copilot: waived (too large)`,
-and quotes the answer of a waived one, which gets no `Tally:` line.
+If any of this is missing, the pull request is split. If it cannot be, it gets
+`needs-human`, and `ready-for-human` without Copilot's review once all else is
+ready; the decision comment asks the maintainer to accept it without that review.
+Every other review, CI and every approval of the maintainer stay as they are.
+
+The App's comment says which it was: it starts with `Copilot: reviewed`,
+`Copilot: waived (quota)` or `Copilot: waived (too large)`, and quotes the
+answer of a waived one, which gets no `Tally:` line.
 
 ## Status on GitHub
 
@@ -462,8 +467,8 @@ App's latest `Checkpoint:` comment on each item (filtered by author, like
 digest replies). The comment is a hint; the state on GitHub decides.
 Before each step the comment names, the session looks for its
 result (a commit on the branch, that reviewer's report for that round,
-Copilot's review, a merge, a pull request for the follow-up) and skips the
-step if it is there.
+Copilot's review or its waiver, a merge, a pull request for the follow-up)
+and skips the step if it is there.
 
 ### The maintainer digest
 
