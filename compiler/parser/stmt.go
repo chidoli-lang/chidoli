@@ -131,7 +131,10 @@ func (p *parser) closeBody(allowElse bool) lexer.Token {
 }
 
 func (p *parser) block(allowElse bool) *ast.Block {
-	open := p.openBody(blockBody)
+	return p.blockAfterOpen(p.openBody(blockBody), allowElse)
+}
+
+func (p *parser) blockAfterOpen(open lexer.Token, allowElse bool) *ast.Block {
 	b := &ast.Block{At: ast.At(open.Position)}
 	p.firstInBody(open, blockBody)
 	for p.peek().Kind != "}" {
@@ -174,14 +177,12 @@ func (p *parser) ifStmt() *ast.If {
 		move := p.peek().Kind == "move"
 		branch := &ast.If{At: at, Cond: p.moveExpression(true)}
 		if p.peek().Kind == lexer.NL && p.afterNL().Kind == "is" {
-			p.misplacedIs(p.afterNL())
+			p.misplacedIs()
 		}
-		start := p.conditionStart
-		p.conditionStart = 0
 		if move || p.peek().Kind == "is" {
 			is := p.expect("is")
 			if b, ok := branch.Cond.(*ast.Binary); ok && binaryPrecedence[b.Op.Kind] <= comparePrec {
-				fail(is, "E2012", "expected one operand before is", p.conditionHelp(start))
+				fail(is, "E2012", "expected one operand before is", p.conditionHelp(p.next-1))
 			}
 			if u, ok := branch.Cond.(*ast.Unary); ok && u.Op.Kind == "not" {
 				fail(is, "E2012", "unexpected not before is", helpLogic)
@@ -192,7 +193,9 @@ func (p *parser) ifStmt() *ast.If {
 				fail(p.peek(), "E2012", "unexpected condition after pattern", helpLogic)
 			}
 		}
-		branch.Then = p.block(true)
+		open := p.openBody(blockBody)
+		p.conditionStart = 0
+		branch.Then = p.blockAfterOpen(open, true)
 		if branch.Is != nil && p.peek().Kind == "else" {
 			fail(p.peek(), "E2012", "unexpected else after is", "Write `match`, with one arm for each case.")
 		}
@@ -232,7 +235,7 @@ func (p *parser) forStmt() *ast.For {
 		p.conditionStart = p.next
 		f.Cond = p.expression(true)
 		if p.afterNL().Kind == "is" {
-			p.misplacedIs(p.afterNL())
+			p.misplacedIs()
 		}
 		p.conditionStart = 0
 	}
@@ -287,12 +290,18 @@ const helpIs = "`is` stands only in an `if`: `if e is Some(x) {`."
 const helpLogic = "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."
 
 // A misplaced is inside parentheses may fail before the condition is built.
-func (p *parser) misplacedIs(at lexer.Token) {
-	fail(at, "E2012", "misplaced is", p.conditionHelp(p.conditionStart))
+func (p *parser) misplacedIs() {
+	index := p.next
+	if p.peek().Kind == lexer.NL {
+		index++
+	}
+	fail(p.tokens[index], "E2012", "misplaced is", p.conditionHelp(index))
 }
 
-// Scan once on failure. An NL ends the search even inside broken brackets.
-func (p *parser) conditionHelp(start int) string {
+// Scan once on failure. Only the NL directly before the reported is can
+// continue the search, even when there are unclosed brackets.
+func (p *parser) conditionHelp(isIndex int) string {
+	start := p.conditionStart
 	if p.tokens[start-1].Kind == "for" {
 		return "Write `for {` with a `match` in it, and `break` in one arm."
 	}
@@ -302,7 +311,9 @@ func (p *parser) conditionHelp(start int) string {
 		case "and", "or", "not":
 			return helpLogic
 		case lexer.NL:
-			return helpIs
+			if i+1 != isIndex {
+				return helpIs
+			}
 		case "(":
 			closes = append(closes, ")")
 		case "[":
