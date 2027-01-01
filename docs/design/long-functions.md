@@ -1,8 +1,8 @@
 # Very long functions
 
 Programs whose C takes the C compiler much longer than their size suggests.
-None of the targets of [D26](../decisions.md) has such a shape, and for most of
-them splitting the function helps. How the targets are measured is in
+None of the targets of [D26](../decisions.md) has such a shape. For most of the
+programs here, splitting the function helps. How the targets are measured is in
 [`compile-time.md`](compile-time.md).
 
 ## Many loops and long expressions
@@ -91,10 +91,10 @@ calls in turn with the same array, the build takes 0.88 s.
 ## Many exits from inner blocks
 
 A function that leaves many inner blocks with a `?` wrote one C `return` of
-the whole result for each. With Clang the build time grew about ten times for
-each doubling. Since #1452, from 256 such returns on, they jump backward to one
-`return` before the body. `chidoli build --no-cache`, best of three, elapsed
-time, a busy machine, before and after:
+the whole result for each. With Clang the build time grew 4 to 11 times
+for each doubling. Since #1452, from 256 such returns on, they jump backward to one
+`return` before the body. `chidoli build --no-cache`, Clang 21 on arm64,
+best of three, elapsed time, a busy machine, before and after:
 
 | Block, repeated in one function | 500 | 1,000 | 2,000 |
 | --- | --- | --- | --- |
@@ -104,8 +104,9 @@ time, a busy machine, before and after:
 
 Above about 3,200 the time grows faster than the number again. Making the
 shared result `volatile` avoids most of that, but a call that returns 512 bytes
-then took three times as long, so it is not used. GCC 15.2 never had the
-problem; it takes 13 to 37% less time for the new C.
+then took three times as long, so it is not used. GCC 15.2 on
+x86-64 did not have the problem with 500 to 2,000 blocks; it takes 13 to 37%
+less time for the new C.
 
 Two more shapes stay as they are (codebase review of v0.6.0, #1406):
 
@@ -121,7 +122,7 @@ memory leaves out the C compiler. In this program `f0` returns 1, each of
 `f1` to `f13` adds the results of two calls of the function before it, with
 an array of one and an array of two copies of its argument, and `main`
 prints `f13(1)`. Its 1 kB of source becomes 21 MB of C. `check` takes 0.06 s,
-the build 49 s of processor time (one run, with the same machine, Clang and
-options), and its largest process has a maximum resident set of 0.7 GB. Up
+the build 49 s of processor time (one run, with the machine, Clang and
+options of the loops at the top of this file), and its largest process has a maximum resident set of 0.7 GB. Up
 to `f12` the build takes 9.7 s, up to `f11` 2.8 s. `check` still accepts
 `f14`, and `f15` exceeds a limit of 24.6 (E9001) (#1018).
