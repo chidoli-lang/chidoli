@@ -1,0 +1,30 @@
+// rule: 37.3, 24.1
+// expect: run
+// stdout:
+// 5
+// true
+// end
+struct W[T] {
+    r: Result[T]
+}
+
+fn mk[T](v: ref T) -> W[T] {
+    return W{r: Err(copy(v))}
+}
+
+fn main() {
+    let a = mk(5)
+    match a.r {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+    let b = mk(true)
+    match b.r {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

@@ -3064,6 +3064,7 @@ v0.6.0/21/soa_loop_break_continue_defer_try_run.chi
 v0.6.0/21/soa_loop_break_past_end_run.chi
 v0.6.0/21/soa_loop_carried_dep_run.chi
 v0.6.0/21/soa_loop_first_copy_plus_one_r0201.chi
+v0.6.0/21/soa_loop_list_in_loop_run.chi
 v0.6.0/21/soa_loop_nested_outer_index_r0201.chi
 v0.6.0/21/soa_loop_nonassoc_sum_run.chi
 v0.6.0/21/soa_loop_other_index_read_r0201.chi
@@ -3493,6 +3494,7 @@ v0.6.0/28/select_cross_mask_u32x8_run.chi
 v0.6.0/28/select_eval_both_r0201.chi
 v0.6.0/28/select_exprs_f32x4_run.chi
 v0.6.0/28/select_exprs_f32x8_run.chi
+v0.6.0/28/select_f64_mask_f64x4_run.chi
 v0.6.0/28/select_mask_eval_both_r0201.chi
 v0.6.0/28/select_mask_f32x4_run.chi
 v0.6.0/28/select_mask_f32x8_eval_both_r0201.chi
@@ -3621,6 +3623,7 @@ v0.6.0/29/marked_extern_frexp_run.chi
 v0.6.0/29/marked_generic_run.chi
 v0.6.0/29/marked_stop_r0201.chi
 v0.6.0/29/marked_stop_r0504.chi
+v0.6.0/29/noalloc_drop_run.chi
 v0.6.0/29/noalloc_lanes_columns_run.chi
 v0.6.0/29/noalloc_ordinary_name_run.chi
 v0.6.0/29/recursion_and_cycle_run.chi
@@ -4046,16 +4049,21 @@ v0.6.0/36/sum_table_ending_run.chi
 v0.6.0/36/sum_wrapping_order_run.chi
 v0.6.0/37/attempt_result_one_type_run.chi
 v0.6.0/37/attempt_void_arena_run.chi
+v0.6.0/37/attempt_void_loop_ok_run.chi
+v0.6.0/37/attempt_void_loop_stop_run.chi
 v0.6.0/37/attempt_void_nested_no_mut_run.chi
 v0.6.0/37/attempt_void_run.chi
 v0.6.0/37/drop_builtins_run.chi
 v0.6.0/37/drop_eval_order_side_effects_run.chi
 v0.6.0/37/drop_extern_run.chi
 v0.6.0/37/drop_generic_run.chi
+v0.6.0/37/drop_generic_two_types_run.chi
 v0.6.0/37/drop_generic_unused_run.chi
+v0.6.0/37/drop_loop_run.chi
 v0.6.0/37/drop_other_module_run/main.chi
 v0.6.0/37/drop_question_run.chi
 v0.6.0/37/drop_some_run.chi
+v0.6.0/37/drop_some_side_effect_run.chi
 v0.6.0/37/drop_stop_r0101.chi
 v0.6.0/37/drop_values_run.chi
 v0.6.0/37/example_37_4_run.chi
@@ -4069,6 +4077,8 @@ v0.6.0/37/frame_cost_is_payload_fit_run.chi
 v0.6.0/37/frame_cost_is_payload_over_r0401.chi
 v0.6.0/37/frame_cost_question_void_fit_run.chi
 v0.6.0/37/frame_cost_question_void_over_r0401.chi
+v0.6.0/37/frame_cost_two_attempts_fit_run.chi
+v0.6.0/37/frame_cost_two_attempts_over_r0401.chi
 v0.6.0/37/is_linebreak_after_run.chi
 v0.6.0/37/is_none_generic_run.chi
 v0.6.0/37/is_operand_index_and_copy_run.chi
@@ -4080,6 +4090,8 @@ v0.6.0/37/question_all_pairs_run.chi
 v0.6.0/37/question_stmt_other_module_run/main.chi
 v0.6.0/37/question_stmt_run.chi
 v0.6.0/37/result_one_type_containers_run.chi
+v0.6.0/37/result_one_type_generic_run.chi
+v0.6.0/37/result_one_type_generic_struct_run.chi
 v0.6.0/37/result_one_type_layout_and_bytes_run.chi
 v0.6.0/37/result_one_type_layout_over_align1_r0503.chi
 v0.6.0/37/result_one_type_layout_over_align2_r0503.chi

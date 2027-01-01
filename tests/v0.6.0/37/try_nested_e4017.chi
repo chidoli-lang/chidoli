@@ -1,0 +1,18 @@
+// rule: 37.4
+// expect: compile-error E4017 line 12 column 13
+fn chk(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn g(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn f(n: i64) -> Result[bool] {
+    g(chk(n)?)?
+    return Ok
+}
+
+fn main() {
+    let r = f(1)
+}

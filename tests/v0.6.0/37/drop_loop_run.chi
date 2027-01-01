@@ -1,0 +1,18 @@
+// rule: 37.2
+// expect: run
+// stdout:
+// 3
+// end
+fn zero() -> i64 {
+    return 0
+}
+
+fn main() {
+    var n: i64 = 0
+    for i in 0..3 {
+        n += 1
+        assert(n <= 3)
+        drop zero()
+    }
+    print(n)
+}

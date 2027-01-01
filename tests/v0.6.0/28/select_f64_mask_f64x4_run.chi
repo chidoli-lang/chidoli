@@ -1,0 +1,50 @@
+// rule: 28.5, 36.2, 10.1
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// -3.25
+// 4.5
+// 1.5
+// 2.5
+// 30.5
+// 4.5
+// end
+fn main() {
+    let fz: f64x4 = zeroed()
+    let a_arr: [4]f64 = [1.5, 2.5, 3.5, 4.5]
+    let b_arr: [4]f64 = [-1.25, -2.25, -3.25, -4.25]
+    let c_arr: [4]f64 = [10.5, 20.5, 30.5, 40.5]
+    let a = load4(a_arr, 0)
+    let b = load4(b_arr, 0)
+    let c = load4(c_arr, 0)
+
+    for k in 0..4 {
+        var one_src: [4]f64 = [-1.0, -1.0, -1.0, -1.0]
+        one_src[k] = 1.0
+        let mk = load4(one_src, 0) > fz
+        let rk = select(mk, a, b)
+        for j in 0..4 {
+            if j == k {
+                assert(rk[j] == a[j])
+            } else {
+                assert(rk[j] == b[j])
+            }
+        }
+    }
+
+    let m1_src: [4]f64 = [1.0, 2.0, -1.0, 3.0]
+    let m2_src: [4]f64 = [-1.0, 1.0, -2.0, -3.0]
+    let m1 = load4(m1_src, 0) > fz
+    let m2 = load4(m2_src, 0) > fz
+
+    let r = select(m1, a, b)
+    for k in 0..4 {
+        print(r[k])
+    }
+
+    let nested = select(m1, a, select(m2, b, c))
+    for k in 0..4 {
+        print(nested[k])
+    }
+}

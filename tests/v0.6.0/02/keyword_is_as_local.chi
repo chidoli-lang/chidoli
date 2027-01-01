@@ -1,0 +1,5 @@
+// rule: 2.4, 37.5
+// expect: compile-error E2012 line 4 column 9
+fn main() {
+    let is = 1
+}

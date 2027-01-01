@@ -1,0 +1,35 @@
+// rule: 37.7, 11.3, 34.3
+// expect: stop R0401 line 28 column 12
+
+// Frame costs by 11.3 and 34.9:
+//   cost(leaf) = 256 + 8 (result i64) + 8 (1) = 272
+//   cost(down) = 256 + 16 (mut Arena) + 8 (n) + 8 (result i64)
+//              + 16 (r: Result[i64, Stop]) + 16 (s: Result[i64, Stop])
+//              + 2 * (16 (mut a) + 16 (attempt expr) + 8 (leaf()) + 512 (attempt))
+//              + 8 (n) + 8 (0) + 1 (n == 0) + 8 (0)
+//              + 8 (down(...)) + 16 (mut a) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 1497
+//   cost(main) = 256 + 24 (arena) + 8 (0)
+//              + 8 (down(...)) + 16 (mut a) + 8 (44828)
+//              = 320
+// For N = 44828: 44828 frames of down use 320 + 44828 * 1497 = 67,107,836 (fits);
+// the 44829th call needs 67,107,836 + 1497 = 67,109,333 > 67,108,864 -> R0401.
+
+fn leaf() -> i64 {
+    return 1
+}
+
+fn down(a: mut Arena, n: i64) -> i64 {
+    let r = attempt(mut a, leaf())
+    let s = attempt(mut a, leaf())
+    if n == 0 {
+        return 0
+    }
+    return down(mut a, n - 1)
+}
+
+fn main() {
+    arena a(0) {
+        print(down(mut a, 44828))
+    }
+}
