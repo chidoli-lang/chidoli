@@ -62,3 +62,5 @@ agent run with no judgment; `judgment` means a decision.
 | 2027-01-01 | v0.6.1 | judgment | Added #1396 to #1400 to v0.6.1 |
 | 2027-01-01 | v0.6.1 | judgment | Approved the row D39 on the syntax of v0.6.1 (#1390) |
 | 2027-01-01 | — | judgment | Answered the workflow review #1378: the workflow stays; asked for records of what reviews and trials of faults cost, and approved them (#1391) |
+| 2027-01-01 | — | judgment | Answered the workflow review #1422: the workflow stays |
+| 2027-01-01 | v0.8.0 | judgment | Decided #1400 (A): three ideas around an `Option` get a trial on real code and one design in v0.8.0, then a second decision (#1427); the other four get a no |

@@ -31,7 +31,7 @@ E4001 at `2.0`.
 An integer literal can only take an integer type and a float literal only
 `f32` or `f64`, or a distinct type of one (5.15); otherwise error **E4001**. Already-typed values are never
 converted. A literal expression that is E4001 still has the type it had to take
-(so `let x = 1 + 2.0` makes `x` an `f64` for later uses), and like any error
+(so `let x = 1 + 2.0` makes `x` an `f64` for later uses), and its type
 causes no further error in what contains it (13.3): `a[1.0]` and
 `x << 1.0` are E4001 at `1.0`, not E4006 or E4015; `let x: u8 = -(1.0)` is
 E4001 at `1.0`, not E4002; `if 2.0 + 1 {` is E4001 at `1`, not E4003.
