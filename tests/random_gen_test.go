@@ -84,6 +84,7 @@ const (
 	covDropCall
 	covDropTry
 	covDropResultTry
+	covForcedDropResultTry
 	covIsCall
 	covIsPlace
 	covIsNone
@@ -144,6 +145,7 @@ var covNames = [covCount]string{
 	"? on Option", "? on Result",
 	"? statement on Result[E]", "let = f()? on user Result[T, E]",
 	"random drop f()", "random drop f()?", "random drop f()? on Result[T, E]",
+	"forced drop f()? on Result[T, E]",
 	"random is on call", "random is on place", "random is None",
 	"defer in function", "defer in nested block", "defer in loop",
 	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
@@ -1275,17 +1277,15 @@ func (g *structGen) emitTopLevel() {
 		scope := append(append([]rVar{}, g.globals...), fn.params...)
 		if g.hasTagged && i == 3 {
 			g.wf("    print(%d)\n", 3730+g.rng37.intn(10))
-			if g.index%4 == 0 {
-				g.wf("    if g_len >= 0 {\n        return Ok(zeroed())\n    }\n")
-			}
 		}
 		if g.hasTagged && i == 5 && !g.funcs[3].retTyp.elem.isKept() {
 			saved := g.rng
 			g.rng = g.rng37
-			g.emitDropResTry(scope, "    ", 3)
+			g.emitDropResTry(scope, "    ", 3, true)
+			g.wf("    print(%d)\n", 3750+g.rng37.intn(10))
 			g.rng = saved
 		}
-		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 {
+		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 && !(i == 3 && g.index%4 == 2) {
 			if g.rng.chance(1, 2) {
 				g.wf("    defer print(%s)\n", g.genExpr(scope, g.randPrimType(), 1, false).code)
 				g.cov[covDeferFn]++
@@ -1294,7 +1294,12 @@ func (g *structGen) emitTopLevel() {
 		}
 		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
 		if fn.hasRet {
-			g.wf("    return %s\n", g.genExpr(scope, fn.retTyp, 2, true).code)
+			retCode := g.genExpr(scope, fn.retTyp, 2, true).code
+			if g.hasTagged && i == 3 && g.index%4 == 2 {
+				g.wf("    return Ok(zeroed())\n")
+			} else {
+				g.wf("    return %s\n", retCode)
+			}
 		}
 		g.wf("}\n\n")
 	}
@@ -2131,7 +2136,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 			case len(dropResTry) > 0 && g.rng.chance(2, 3):
 				fi := dropResTry[g.rng.intn(len(dropResTry))]
-				g.emitDropResTry(scope, ind, fi)
+				g.emitDropResTry(scope, ind, fi, false)
 			case len(dropFns) > 0:
 				fi := dropFns[g.rng.intn(len(dropFns))]
 				g.cov[covDropCall]++
@@ -2327,9 +2332,13 @@ func (g *structGen) emitMatchStmt(scope []rVar, target genType, scrutinee, ind s
 	g.wf("%s}\n", ind)
 }
 
-func (g *structGen) emitDropResTry(scope []rVar, ind string, fi int) {
-	g.cov[covDropTry]++
-	g.cov[covDropResultTry]++
+func (g *structGen) emitDropResTry(scope []rVar, ind string, fi int, forced bool) {
+	if forced {
+		g.cov[covForcedDropResultTry]++
+	} else {
+		g.cov[covDropTry]++
+		g.cov[covDropResultTry]++
+	}
 	g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 }
 

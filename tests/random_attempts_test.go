@@ -776,7 +776,11 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 	switch c.fn.ret {
 	case attRetI64:
 		fmt.Fprintf(b, "%s    Ok(v) {\n", ind)
-		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+		if c.fn.prof == attProfNoMut {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VAL_KEEP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+		}
 		fmt.Fprintf(b, "%s        print(v)\n", ind)
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetOption:
@@ -872,8 +876,12 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetVoid:
 		fmt.Fprintf(b, "%s    Ok {\n", ind)
-		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
-		fmt.Fprintf(b, "%s        print(\"VOID_KEEP\")\n", ind)
+		if c.fn.prof == attProfNoMut {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VOID_KEEP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+			fmt.Fprintf(b, "%s        print(\"VOID_KEEP\")\n", ind)
+		}
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetResultStop:
 		fmt.Fprintf(b, "%s    Ok(rv) {\n", ind)
@@ -894,10 +902,19 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%s    }\n", ind)
 	}
 	fmt.Fprintf(b, "%s    Err(stop) {\n", ind)
-	fmt.Fprintf(b, "%s        print(\"DISC_STOP\")\n", ind)
-	fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
-	if c.fn.ret == attRetVoid {
-		fmt.Fprintf(b, "%s        print(\"VOID_STOP\")\n", ind)
+	if c.fn.prof == attProfNoMut {
+		if c.fn.ret == attRetVoid {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VOID_STOP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VAL_STOP\")\n", ind)
+		}
+		fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
+	} else {
+		fmt.Fprintf(b, "%s        print(\"DISC_STOP\")\n", ind)
+		fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
+		if c.fn.ret == attRetVoid {
+			fmt.Fprintf(b, "%s        print(\"VOID_STOP\")\n", ind)
+		}
 	}
 	if openScratch {
 		emitScratchFill(b, ind+"        ", scratchName, tag+"s")
@@ -1290,18 +1307,14 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 	switch ord % 4 {
 	case 0:
 		noMutRet = attRetVoid
-		g.cov[attCovNoMutVoidKeep]++
 	case 1:
 		noMutRet = attRetVoid
 		noMutStop = g.pickStopKind(attProfNoMut)
-		g.cov[attCovNoMutVoidStop]++
 	case 2:
 		noMutRet = attRetI64
-		g.cov[attCovNoMutValKeep]++
 	case 3:
 		noMutRet = attRetI64
 		noMutStop = g.pickStopKind(attProfNoMut)
-		g.cov[attCovNoMutValStop]++
 	}
 	noMutFn := g.buildFn(attProfNoMut, 3, &noMutRet, &noMutDisc, noMutStop)
 	if noMutStop == 0 {
@@ -1678,6 +1691,26 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				if inDefault {
 					defCov[attCovVoidStop]++
 				}
+			case "NOMUT_VOID_KEEP":
+				tot[attCovNoMutVoidKeep]++
+				if inDefault {
+					defCov[attCovNoMutVoidKeep]++
+				}
+			case "NOMUT_VOID_STOP":
+				tot[attCovNoMutVoidStop]++
+				if inDefault {
+					defCov[attCovNoMutVoidStop]++
+				}
+			case "NOMUT_VAL_KEEP":
+				tot[attCovNoMutValKeep]++
+				if inDefault {
+					defCov[attCovNoMutValKeep]++
+				}
+			case "NOMUT_VAL_STOP":
+				tot[attCovNoMutValStop]++
+				if inDefault {
+					defCov[attCovNoMutValStop]++
+				}
 			case "PROP_DIRECT":
 				tot[attCovPropDirect]++
 				if inDefault {
@@ -1838,22 +1871,15 @@ func checkAttProfileRooms(t *testing.T) {
 			}{
 				{"exact", room, false, ""},
 				{"exact_padded", room + 8, true, ""},
+				{"short_padded", room + 7, true, "R0503"},
 			}
 			if room > 0 {
-				cases = append(cases,
-					struct {
-						name     string
-						arCap    int
-						pad      bool
-						wantStop string
-					}{"short", room - 1, false, "R0503"},
-					struct {
-						name     string
-						arCap    int
-						pad      bool
-						wantStop string
-					}{"short_padded", room + 7, true, "R0503"},
-				)
+				cases = append(cases, struct {
+					name     string
+					arCap    int
+					pad      bool
+					wantStop string
+				}{"short", room - 1, false, "R0503"})
 			}
 			for _, tc := range cases {
 				var b strings.Builder

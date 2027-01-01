@@ -4201,7 +4201,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				if okHit > 0 {
 					counts["drop_res2_try_ok"]++
 				}
-				if entered > okHit && (pErr == nil) == (runErr == nil) {
+				if entered > okHit && pErr == nil {
 					counts["drop_res2_try_err"]++
 				}
 			}

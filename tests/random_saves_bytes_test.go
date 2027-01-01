@@ -65,7 +65,10 @@ const (
 	sbCovSoaZero
 	sbCovOption
 	sbCovResult
-	sbCovResultErrOnly
+	sbCovResultErrU8
+	sbCovResultErrI16
+	sbCovResultErrI32
+	sbCovResultErrI64
 	sbCovVec2
 	sbCovVec3
 	sbCovVec4
@@ -100,7 +103,7 @@ var sbCovNames = [sbCovCount]string{
 	"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
-	"soa", "soa_zero", "option", "result", "result_err_only", "vec2", "vec3", "vec4",
+	"soa", "soa_zero", "option", "result", "result_err_u8", "result_err_i16", "result_err_i32", "result_err_i64", "vec2", "vec3", "vec4",
 	"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
@@ -783,23 +786,11 @@ func (g *sbGen) genVal(t sbType) sbVal {
 		bs := append([]byte{1, 0, 0, 0}, iv.bytes...)
 		return sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
 	case sbTyResult:
+		if t.elem == nil {
+			panic("Result[E] values must be generated via genResultErrOnlyVal")
+		}
 		g.cov[sbCovResult]++
 		vName := g.nextVar("res")
-		if t.elem == nil {
-			g.cov[sbCovResultErrOnly]++
-			if g.rng.intn(2) == 0 {
-				return sbVal{
-					typ:   t,
-					setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
-					expr:  vName,
-					bytes: []byte{0, 0, 0, 0},
-				}
-			}
-			ev := g.genVal(*t.errElem)
-			setup := append(ev.setup, fmt.Sprintf("let %s: %s = Err(%s)", vName, t.name, ev.expr))
-			bs := append([]byte{1, 0, 0, 0}, ev.bytes...)
-			return sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
-		}
 		if g.rng.intn(2) == 0 {
 			iv := g.genVal(*t.elem)
 			setup := append(iv.setup, fmt.Sprintf("let %s: %s = Ok(%s)", vName, t.name, iv.expr))
@@ -813,6 +804,35 @@ func (g *sbGen) genVal(t sbType) sbVal {
 	default:
 		panic(fmt.Sprintf("unhandled sbTypeKind %d", t.kind))
 	}
+}
+
+func (g *sbGen) genResultErrOnlyVal(t sbType, isErr bool) sbVal {
+	g.cov[sbCovResult]++
+	switch t.errElem.name {
+	case "u8":
+		g.cov[sbCovResultErrU8]++
+	case "i16":
+		g.cov[sbCovResultErrI16]++
+	case "i32":
+		g.cov[sbCovResultErrI32]++
+	case "i64":
+		g.cov[sbCovResultErrI64]++
+	default:
+		panic(fmt.Sprintf("unexpected Result[E] error type %q", t.errElem.name))
+	}
+	vName := g.nextVar("res")
+	if !isErr {
+		return sbVal{
+			typ:   t,
+			setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
+			expr:  vName,
+			bytes: []byte{0, 0, 0, 0},
+		}
+	}
+	ev := g.genVal(*t.errElem)
+	setup := append(ev.setup, fmt.Sprintf("let %s: %s = Err(%s)", vName, t.name, ev.expr))
+	bs := append([]byte{1, 0, 0, 0}, ev.bytes...)
+	return sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
 }
 
 func (g *sbGen) buildByteDecls() (decls []string, soaStructIdx int, bStructIdx int, bUnionIdx int, dIntT, dFloatT, dBoolT sbType) {
@@ -1096,23 +1116,9 @@ func (g *sbGen) emitBytesSection(soaStructIdx, bStructIdx, bUnionIdx int, dIntT,
 		case 3:
 			vals[i] = g.genFloatVal(f64T, (g.index%5+2)%5)
 		case res1OkIdx:
-			g.cov[sbCovResult]++
-			g.cov[sbCovResultErrOnly]++
-			vName := g.nextVar("res")
-			vals[i] = sbVal{
-				typ:   t,
-				setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
-				expr:  vName,
-				bytes: []byte{0, 0, 0, 0},
-			}
+			vals[i] = g.genResultErrOnlyVal(t, false)
 		case res1ErrIdx:
-			g.cov[sbCovResult]++
-			g.cov[sbCovResultErrOnly]++
-			vName := g.nextVar("res")
-			ev := g.genVal(*t.errElem)
-			setup := append(ev.setup, fmt.Sprintf("let %s: %s = Err(%s)", vName, t.name, ev.expr))
-			bs := append([]byte{1, 0, 0, 0}, ev.bytes...)
-			vals[i] = sbVal{typ: t, setup: setup, expr: vName, bytes: bs}
+			vals[i] = g.genResultErrOnlyVal(t, true)
 		default:
 			vals[i] = g.genVal(t)
 		}
@@ -2060,7 +2066,7 @@ func TestRandomSavesBytesGenerator(t *testing.T) {
 	}
 	for _, k := range []sbCovKind{
 		sbCovVec2, sbCovVec3, sbCovVec4,
-		sbCovResultErrOnly,
+		sbCovResultErrU8, sbCovResultErrI16, sbCovResultErrI32, sbCovResultErrI64,
 		sbCovDInt, sbCovDFloat, sbCovDBool,
 		sbCovF32x4, sbCovF32x8, sbCovI32x4, sbCovI32x8, sbCovU32x4, sbCovU32x8, sbCovF64x4, sbCovF64x8, sbCovBoolx4, sbCovBoolx8,
 		sbCovI8, sbCovI16, sbCovI32, sbCovI64,

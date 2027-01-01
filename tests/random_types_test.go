@@ -159,7 +159,7 @@ const (
 	gkSoaSlice
 	gkLanes
 	gkMask
-	gkResource
+	gkResource // no generator builds gkResource; it is here for the table of 37.1
 )
 
 var genKindNames = [...]string{

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/chidoli-lang/chidoli/interp"
 )
 
 // Two-module random program generator for v0.0.6 sections 23 (modules),
@@ -419,6 +421,9 @@ func (g *modGen) wrapOneLevel(primary, secondary []mType, fromMain bool) mType {
 	case 1:
 		return mType{kind: mkOption, elem: mPtr(pick(primary))}
 	case 2:
+		if r.chance(1, 2) {
+			return mType{kind: mkResult, errTyp: mPtr(pick(primary))}
+		}
 		return mType{kind: mkResult, elem: mPtr(pick(primary)), errTyp: mPtr(pick(secondary))}
 	case 3, 4:
 		idx := gS[r.intn(len(gS))]
@@ -662,6 +667,9 @@ func (g *modGen) wrapTP(tp string, tps []string, inMod bool) mType {
 	case 3:
 		return mType{kind: mkOption, elem: mPtr(base)}
 	case 4:
+		if r.chance(1, 2) {
+			return mType{kind: mkResult, errTyp: mPtr(base)}
+		}
 		other := mType{kind: mkPrim, prim: g.randPrim()}
 		if len(tps) > 1 && r.chance(1, 2) {
 			other = mType{kind: mkTypeParam, tpName: tps[r.intn(len(tps))]}
@@ -1922,6 +1930,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 
 	counts, progs, typeArgSets := make([]int, len(checks)), make([]modProgram, sampleN), map[string]bool{}
 	var maxLines, totLines int
+	var defRes1Fields, defRes1Elems, defRes1ModArgs int
 	var first50Kinds [7]int
 	var first50K5R0501, first50K5Tiny, first50K5ExactBad int
 	for i := 0; i < sampleN; i++ {
@@ -1935,6 +1944,12 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 			if c.match(progs[i]) {
 				counts[j]++
 			}
+		}
+		if i < 5 {
+			f, e, a := countModRes1Uses(t, progs[i])
+			defRes1Fields += f
+			defRes1Elems += e
+			defRes1ModArgs += a
 		}
 		if i < 50 {
 			p := progs[i]
@@ -1969,9 +1984,12 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	if len(typeArgSets) < 90 {
 		t.Errorf("distinct type-argument sets over %d programs = %d (want >= 90)", sampleN, len(typeArgSets))
 	}
-	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), %s",
+	if defRes1Fields+defRes1Elems+defRes1ModArgs == 0 {
+		t.Errorf("default run (indices 0,4,8,12,16) never used Result[E] as a field, element, or cross-module argument")
+	}
+	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), defRes1=(fields=%d,elems=%d,modArgs=%d), %s",
 		sampleN, len(typeArgSets), float64(totLines)/float64(sampleN), maxLines,
-		first50K5R0501, first50K5Tiny, first50K5ExactBad, strings.Join(summary, ", "))
+		first50K5R0501, first50K5Tiny, first50K5ExactBad, defRes1Fields, defRes1Elems, defRes1ModArgs, strings.Join(summary, ", "))
 	if testing.Short() {
 		return
 	}
@@ -2108,4 +2126,181 @@ func hasChangedMapRowWrite(stdout string) bool {
 		}
 		s = "\n" + rest
 	}
+}
+
+func containsRes1TypeExpr(te interp.TypeExpr) bool {
+	if te == nil {
+		return false
+	}
+	switch x := te.(type) {
+	case *interp.ResultTypeExpr:
+		return (x.Ok == nil && x.Err != nil) || containsRes1TypeExpr(x.Ok) || containsRes1TypeExpr(x.Err)
+	case *interp.NamedTypeExpr:
+		for _, a := range x.TypeArgs {
+			if containsRes1TypeExpr(a) {
+				return true
+			}
+		}
+	case *interp.ArrayTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SliceTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SoaArrayTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SoaSliceTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.ListTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.OptionTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.PoolTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.SavesTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	case *interp.MapTypeExpr:
+		return containsRes1TypeExpr(x.Key) || containsRes1TypeExpr(x.Val)
+	case *interp.HandleTypeExpr:
+		return containsRes1TypeExpr(x.Elem)
+	}
+	return false
+}
+
+// countModRes1Uses parses a generated two-module program and counts Result[E]
+// uses as a struct field or union payload, as an element of a container type,
+// or as a type argument to an imported module type.
+func countModRes1Uses(t *testing.T, p modProgram) (fields, elems, modArgs int) {
+	t.Helper()
+	var walkType func(te interp.TypeExpr, inMain bool)
+	walkType = func(te interp.TypeExpr, inMain bool) {
+		if te == nil {
+			return
+		}
+		switch x := te.(type) {
+		case *interp.NamedTypeExpr:
+			for _, a := range x.TypeArgs {
+				if inMain && x.Module == p.modName && containsRes1TypeExpr(a) {
+					modArgs++
+				}
+				walkType(a, inMain)
+			}
+		case *interp.ArrayTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SliceTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SoaArrayTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SoaSliceTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.ListTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.OptionTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.PoolTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.SavesTypeExpr:
+			if containsRes1TypeExpr(x.Elem) {
+				elems++
+			}
+			walkType(x.Elem, inMain)
+		case *interp.MapTypeExpr:
+			if containsRes1TypeExpr(x.Key) || containsRes1TypeExpr(x.Val) {
+				elems++
+			}
+			walkType(x.Key, inMain)
+			walkType(x.Val, inMain)
+		case *interp.ResultTypeExpr:
+			if containsRes1TypeExpr(x.Ok) || containsRes1TypeExpr(x.Err) {
+				elems++
+			}
+			walkType(x.Ok, inMain)
+			walkType(x.Err, inMain)
+		}
+	}
+	var walkStmt func(s interp.Stmt, inMain bool)
+	walkStmt = func(s interp.Stmt, inMain bool) {
+		if s == nil {
+			return
+		}
+		switch st := s.(type) {
+		case *interp.Block:
+			for _, sub := range st.Stmts {
+				walkStmt(sub, inMain)
+			}
+		case *interp.LetDecl:
+			walkType(st.Type, inMain)
+		case *interp.IfStmt:
+			walkStmt(st.Then, inMain)
+			walkStmt(st.Else, inMain)
+		case *interp.IfIsStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ForRangeStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ForCondStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.ArenaStmt:
+			walkStmt(st.Body, inMain)
+		case *interp.MatchStmt:
+			for _, a := range st.Arms {
+				walkStmt(a.Body, inMain)
+			}
+		}
+	}
+	for _, f := range []struct {
+		src    string
+		inMain bool
+	}{{p.modSrc, false}, {p.mainSrc, true}} {
+		toks, err := interp.Lex([]byte(f.src))
+		if err != nil {
+			t.Fatalf("lex module program: %v", err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("parse module program: %v", err)
+		}
+		for _, s := range prog.Structs {
+			for _, fl := range s.Fields {
+				if containsRes1TypeExpr(fl.Type) {
+					fields++
+				}
+				walkType(fl.Type, f.inMain)
+			}
+		}
+		for _, u := range prog.Unions {
+			for _, c := range u.Cases {
+				if containsRes1TypeExpr(c.Payload) {
+					fields++
+				}
+				walkType(c.Payload, f.inMain)
+			}
+		}
+		for _, fn := range prog.Funcs {
+			for _, pr := range fn.Params {
+				walkType(pr.Type, f.inMain)
+			}
+			walkType(fn.RetType, f.inMain)
+			walkStmt(fn.Body, f.inMain)
+		}
+	}
+	return fields, elems, modArgs
 }
