@@ -14,7 +14,9 @@ import (
 // Random program generator and independent specification model for section 38
 // (lists and slices as fields of a struct), exercising worlds with and without
 // a pool, different field positions, append, clear, element writes, a list lent
-// as a slice, insert and remove in the pool beside them, save and restore, and kept and discarded attempts (including mut Saves[World]).
+// as a slice, a soa slice beside the struct in 0..n loops with list-field reads
+// and mutations, insert and remove in the pool beside them, save and restore,
+// and kept and discarded attempts (including mut Saves[World]).
 
 type rmRNG uint64
 
@@ -51,7 +53,7 @@ func (s rmState) clone() rmState {
 	}
 }
 
-func (s rmState) printTo(out *strings.Builder, hasPool bool) {
+func (s rmState) printTo(out *strings.Builder, hasPool bool, soaX, soaY []int64) {
 	sum := int64(0)
 	for _, v := range s.listA {
 		sum += v
@@ -78,6 +80,9 @@ func (s rmState) printTo(out *strings.Builder, hasPool bool) {
 		fmt.Fprintf(out, "%d\n", v)
 	}
 	fmt.Fprintf(out, "%d\n", s.tag)
+	for i := range soaX {
+		fmt.Fprintf(out, "%d\n%d\n", soaX[i], soaY[i])
+	}
 }
 
 func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
@@ -89,12 +94,15 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 	capB := 1 + rng.intn(3) // 1..3
 	lenC := 1 + rng.intn(3) // 1..3
 	lenD := rng.intn(3)     // 0..2
+	lenS := 2 + rng.intn(3) // 2..4
 
 	st := rmState{
 		sliceC: make([]int32, lenC),
 		sliceD: make([]uint8, lenD),
 		tag:    int64(10 + rng.intn(20)),
 	}
+	soaX := make([]int64, lenS)
+	soaY := make([]int64, lenS)
 	var saves [2]*rmState
 
 	var b strings.Builder
@@ -133,15 +141,16 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 		}
 	}
 
+	b.WriteString("struct Point {\n    x: i64\n    y: i64\n}\n\n")
 	b.WriteString("struct World {\n")
 	for _, f := range fields {
 		fmt.Fprintf(&b, "    %s\n", f.decl)
 	}
 	b.WriteString("}\n\n")
 
-	ops := 7
+	ops := 8
 	if hasPool {
-		ops = 9
+		ops = 10
 	}
 
 	// Helper to emit a deterministic mutation step on `w` and mirror it on `s`.
@@ -155,13 +164,43 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 			for i := range s.listA {
 				s.listA[i] += d
 			}
-		case 7: // insert into the pool
+		case 7: // soa loop reading and mutating w.la
+			n := min(lenS, len(s.listA))
+			if n > 0 {
+				mode := rng.intn(4)
+				if mode == 3 && n > 2 {
+					n = 2
+				}
+				val := int64(1 + rng.intn(20))
+				fmt.Fprintf(buf, "%ssoa_step(mut ps, mut w, %d, %d, %d)\n", indent, n, mode, val)
+				for i := range n {
+					soaX[i] = soaY[i] + s.listA[i]
+					soaY[i] = soaX[i] + int64(len(s.listA))
+					switch mode {
+					case 0:
+						s.listA[i] += val
+					case 1:
+						if len(s.listA) < capA {
+							s.listA = append(s.listA, val+int64(i))
+						}
+					case 2:
+						if i == n-1 {
+							s.listA = []int64{val}
+						}
+					case 3:
+						if i == 0 {
+							s.listA = []int64{val, val + 1}
+						}
+					}
+				}
+			}
+		case 8: // insert into the pool
 			if len(s.pool) < 2 {
 				v := int64(400 + rng.intn(90))
 				fmt.Fprintf(buf, "%slet h%d = insert(mut w.p, %d)\n", indent, emitted, v)
 				s.pool = append(s.pool, v)
 			}
-		case 8: // remove from the pool; the last row moves into its place
+		case 9: // remove from the pool; the last row moves into its place
 			if n := len(s.pool); n > 0 {
 				i := rng.intn(n)
 				fmt.Fprintf(buf, "%slet h%d = handle_at(w.p, %d)\n%slet v%d = remove(mut w.p, h%d)\n", indent, emitted, i, indent, emitted, emitted)
@@ -219,7 +258,31 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 	// Emit attempt helper functions (one kept, one discarded).
 	b.WriteString("fn sum(xs: ref []i64) -> i64 {\n    var s: i64 = 0\n    for i in 0..xs.len {\n        s += xs[i]\n    }\n    return s\n}\n\n")
 	b.WriteString("fn bump(xs: mut []i64, d: i64) {\n    for i in 0..xs.len {\n        xs[i] += d\n    }\n}\n\n")
-	b.WriteString("fn dump(w: ref World) {\n    print(sum(w.la))\n")
+	fmt.Fprintf(&b, "fn soa_step(ps: mut soa []Point, w: mut World, n: i64, mode: i64, val: i64) {\n"+
+		"    for i in 0..n {\n"+
+		"        ps[i].x = ps[i].y + w.la[i]\n"+
+		"        ps[i].y = ps[i].x + w.la.len\n"+
+		"        if mode == 0 {\n"+
+		"            w.la[i] = w.la[i] + val\n"+
+		"        } else if mode == 1 {\n"+
+		"            if w.la.len < %d {\n"+
+		"                append(mut w.la, val + i)\n"+
+		"            }\n"+
+		"        } else if mode == 2 {\n"+
+		"            if i == n - 1 {\n"+
+		"                clear(mut w.la)\n"+
+		"                append(mut w.la, val)\n"+
+		"            }\n"+
+		"        } else if mode == 3 {\n"+
+		"            if i == 0 {\n"+
+		"                clear(mut w.la)\n"+
+		"                append(mut w.la, val)\n"+
+		"                append(mut w.la, val + 1)\n"+
+		"            }\n"+
+		"        }\n"+
+		"    }\n"+
+		"}\n\n", capA)
+	b.WriteString("fn dump(w: ref World, ps: ref soa []Point) {\n    print(sum(w.la))\n")
 	if hasPool {
 		b.WriteString("    print(w.p.rows.len)\n    for i in 0..w.p.rows.len {\n        print(w.p.rows[i])\n    }\n")
 	}
@@ -227,10 +290,13 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 	b.WriteString("    print(w.lb.len)\n    for i in 0..w.lb.len {\n        print(w.lb[i])\n    }\n")
 	b.WriteString("    for i in 0..w.sc.len {\n        print(w.sc[i])\n    }\n")
 	b.WriteString("    for i in 0..w.sd.len {\n        print(w.sd[i])\n    }\n")
-	b.WriteString("    print(w.tag)\n}\n\n")
+	b.WriteString("    print(w.tag)\n")
+	b.WriteString("    for i in 0..ps.len {\n        print(ps[i].x)\n        print(ps[i].y)\n    }\n}\n\n")
 
-	b.WriteString("fn try_step(w: mut World, keep: bool, v: i64) -> Result[i64, i64] {\n")
+	b.WriteString("fn try_step(w: mut World, ps: mut soa []Point, keep: bool, v: i64) -> Result[i64, i64] {\n")
 	b.WriteString("    if w.la.len > 0 {\n        w.la[0] = v\n    } else {\n        append(mut w.la, v)\n    }\n")
+	b.WriteString("    let n = select(w.la.len < ps.len, w.la.len, ps.len)\n")
+	b.WriteString("    for i in 0..n {\n        ps[i].x = ps[i].y + w.la[i]\n        ps[i].y = ps[i].x + 1\n        w.la[i] = w.la[i] + 1\n    }\n")
 	b.WriteString("    w.sc[0] = i32(v)\n")
 	b.WriteString("    w.tag += 1\n")
 	if hasPool {
@@ -257,6 +323,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 		fmt.Fprintf(&b, "            %s,\n", f.init)
 	}
 	b.WriteString("        }\n")
+	fmt.Fprintf(&b, "        var ps: soa []Point = alloc_zeroed(mut work, %d)\n", lenS)
 	if hasPool {
 		b.WriteString("        var saves: Saves[World] = alloc_saves(mut work, w, 2)\n")
 	}
@@ -264,11 +331,13 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 
 	// Initial mutations so lists have elements.
 	emitMut(&b, "            ", &st, 0)
+	emitMut(&b, "            ", &st, 0)
 	emitMut(&b, "            ", &st, 1)
 	emitMut(&b, "            ", &st, 4)
+	emitMut(&b, "            ", &st, 7)
 
 	if hasPool {
-		emitMut(&b, "            ", &st, 7)
+		emitMut(&b, "            ", &st, 8)
 		b.WriteString("            save(mut saves, 0, w)\n")
 		c0 := st.clone()
 		saves[0] = &c0
@@ -279,15 +348,21 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 		switch {
 		case action < 3:
 			emitMut(&b, "            ", &st, rng.intn(ops))
-		case action == 3: // attempt on mut World (kept or discarded)
+		case action == 3: // attempt on mut World and mut soa []Point (kept or discarded)
 			keep := rng.intn(2) == 0
 			v := int64(300 + step*7)
-			fmt.Fprintf(&b, "            let r%d = attempt(mut att, try_step(mut w, %t, %d))\n", step, keep, v)
+			fmt.Fprintf(&b, "            let r%d = attempt(mut att, try_step(mut w, mut ps, %t, %d))\n", step, keep, v)
 			if keep {
 				if len(st.listA) > 0 {
 					st.listA[0] = v
 				} else {
 					st.listA = append(st.listA, v)
+				}
+				n := min(len(st.listA), lenS)
+				for i := range n {
+					soaX[i] = soaY[i] + st.listA[i]
+					soaY[i] = soaX[i] + 1
+					st.listA[i]++
 				}
 				st.sliceC[0] = int32(v)
 				st.tag++
@@ -313,8 +388,8 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 		default:
 			emitMut(&b, "            ", &st, rng.intn(ops))
 		}
-		b.WriteString("            dump(w)\n")
-		st.printTo(&want, hasPool)
+		b.WriteString("            dump(w, ps)\n")
+		st.printTo(&want, hasPool, soaX, soaY)
 	}
 
 	b.WriteString("        }\n    }\n}\n")

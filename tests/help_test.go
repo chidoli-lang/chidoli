@@ -126,6 +126,7 @@ var helpDueEntries = map[string]bool{
 	"03/question_identifier_same_line_match_e2001.chi":         true,
 	"03/question_ternary_literals.chi":                         true,
 	"03/question_ternary_names.chi":                            true,
+	"37/drop_call_question_trailing_ident_e2001.chi":           true,
 	// E2001: type without distinct
 	"03/distinct_without_distinct.chi": true,
 	"17/syntax_error_alone.chi":        true,
@@ -161,8 +162,9 @@ var helpDueEntries = map[string]bool{
 	"03/soa_struct_decl_e2001.chi":     true,
 	"03/soa_type_double_soa_e2001.chi": true,
 	// E2001: ( directly after ] of an index (24.10)
-	"03/index_call_rejected.chi":  true,
-	"24/call_type_args_e2001.chi": true,
+	"03/index_call_rejected.chi":      true,
+	"03/mut_arg_index_call_e2001.chi": true,
+	"24/call_type_args_e2001.chi":     true,
 
 	// E3005: Vec2(...), Vec3(...), Vec4(...) (22.7)
 	"22/vec2_call_e3005.chi": true,
@@ -171,8 +173,9 @@ var helpDueEntries = map[string]bool{
 	// E2006: , after a struct field declaration
 	"03/struct_field_trailing_comma.chi": true,
 	// E2006: if x { return } (statement on same line as {)
-	"03/block_stmt_same_line_as_brace.chi": true,
-	"03/match_arm_body_on_brace_line.chi":  true,
+	"03/block_stmt_same_line_as_brace.chi":  true,
+	"03/if_header_and_struct_lit_e2006.chi": true,
+	"03/match_arm_body_on_brace_line.chi":   true,
 	// E2006: { on its own line
 	"03/arena_block_brace_own_line.chi": true,
 	"03/block_brace_own_line.chi":       true,
@@ -615,6 +618,9 @@ var helpDueEntries = map[string]bool{
 var helpNotDueEntries = map[string]bool{
 	// E4020: a struct with a pool as a payload: no row in 13.5
 	"17/union_payload_pool_struct_unknown_len.chi:5:8": true,
+
+	// E2001: a second operand in an argument (3.1)
+	"26/move_arg_trailing_ident_e2001.chi": true,
 
 	// E2001: a keyword where { is expected (3.1, 3.4)
 	"03/match_brace_keyword_e2001.chi":  true,

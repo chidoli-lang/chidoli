@@ -1,0 +1,8 @@
+// rule: 26.2, 3.1
+// expect: compile-error E2001 line 7 column 14
+fn f(x: i64) {}
+
+fn main() {
+    let a = 1
+    f(move a b)
+}

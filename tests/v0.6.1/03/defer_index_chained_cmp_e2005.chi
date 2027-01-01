@@ -1,0 +1,5 @@
+// rule: 3.2, 3.5
+// expect: compile-error E2005 line 4 column 19
+fn main() {
+    defer p[a < b < c].f()
+}

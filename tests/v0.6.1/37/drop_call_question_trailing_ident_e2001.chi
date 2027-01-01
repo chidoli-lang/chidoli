@@ -1,0 +1,9 @@
+// rule: 37.2, 3.20, 3.10
+// expect: compile-error E2001 line 8 column 15
+fn f() -> Option[i64] {
+    return Some(1)
+}
+
+fn main() {
+    drop f()? x
+}
