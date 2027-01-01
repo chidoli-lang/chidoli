@@ -105,7 +105,7 @@ With `p: Pool[u8]` of the capacity 3, a place of a `Saves[Pool[u8]]` takes 40 + 
 every `save` and `restore` stops with R0201.
 
 **32.4** What is saved, and what a restore gives back. The state of a pool is its rows in their order, the slot of each, and of each of its slots the generation, whether it is free, was never used or is retired, and the order in which the free ones were
-freed (10.10). The state of a pool struct is the state of each of its pools and the value of each other field. Nothing else is saved: not a list or slice that is no field of the struct, a map, an arena, a local or another pool, and nothing that `print`, `clock_ns` or an external function did.
+freed (10.10). The state of a pool struct is the state of each of its pools and the value of each other field. Nothing else is saved: not a list or slice outside the fields of the struct, a map, an arena, a local or another pool, and nothing that `print`, `clock_ns` or an external function did.
 
 Each pool also has a **lowest generation**, 1 when it is made. It is no part of the state.
 

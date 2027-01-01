@@ -107,13 +107,13 @@ is accepted ("success" tests catch rules that are too strict).
   statement; E5001 for a `ref` and a `mut` argument without a value, whole, as a
   field or element, and as an array passed as a slice.
 - Views that would leave their arena: as a result, in a variable outside its
-  block, in a struct (see 38.10), an array, a list or an array literal without a written type; `alloc_filled` without one (10.2).
+  block, in a struct (38.10), an array, a list or an array literal without a written type; `alloc_filled` without one (10.2).
 - Requests that fill an arena exactly or by one byte too much, with every
   alignment, with counts of 0, -1 and the maximum of `i64`; a full list; the
   arena budget, also after arenas close by `break`, `continue` and `return`.
 - `copy_string` and `is_utf8` with the first and last sequence of every row of 5.12,
   and with overlong forms, surrogates, values above 10FFFF, cut-off sequences and lone
-  continuation bytes; no bytes. `print` of strings with line feeds, zero bytes and
+  continuation bytes; no bytes at all. `print` of strings with line feeds, zero bytes and
   no bytes. Later changes to the bytes a string was copied from.
 - Zero-length arrays; negative indices; `u64` indices at the type's maximum.
 - Pools (10.10, 20): which free slot `insert` takes, stale handles and handles of
