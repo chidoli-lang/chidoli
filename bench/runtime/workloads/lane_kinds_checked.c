@@ -586,7 +586,7 @@ static void normalize8(F64Slice dx, F64Slice dy, double kick_x, double kick_y) {
         chd_f64x8 len = f64x8_sqrt(f64x8_add(f64x8_add(f64x8_mul(x, x), f64x8_mul(y, y)), eps));
         chd_f64x8 nx = f64x8_div(x, len);
         chd_f64x8 ny = f64x8_div(y, len);
-        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));
+        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(nx)));
         store8_f64_chk(dy, off, ny);
     }
     for (int64_t i = rest; i < dx.len; i++) {
@@ -595,7 +595,7 @@ static void normalize8(F64Slice dx, F64Slice dy, double kick_x, double kick_y) {
         double len = sqrt(x * x + y * y + 0.000000001);
         double nx = x / len;
         double ny = y / len;
-        dx.p[i] = y >= 0.0 ? nx : -ny;
+        dx.p[i] = y >= 0.0 ? nx : -nx;
         dy.p[chk_idx(i, dy.len)] = ny;
     }
 }

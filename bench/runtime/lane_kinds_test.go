@@ -78,18 +78,18 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 		},
 		{
 			"lost_lane_normalize8",
-			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));\n",
-			"        chd_f64x8 ox = f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny));\n        ox.e[7] = dx.p[off + 7];\n        store8_f64_chk(dx, off, ox);\n",
+			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(nx)));\n",
+			"        chd_f64x8 ox = f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(nx));\n        ox.e[7] = dx.p[off + 7];\n        store8_f64_chk(dx, off, ox);\n",
 		},
 		{
 			"lost_select_normalize8",
-			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));\n",
+			"        store8_f64_chk(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(nx)));\n",
 			"        store8_f64_chk(dx, off, nx);\n",
 		},
 		{
 			"wrong_cmp_normalize8",
-			"f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny))",
-			"f64x8_select(f64x8_le(y, zero_v), nx, f64x8_neg(ny))",
+			"f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(nx))",
+			"f64x8_select(f64x8_le(y, zero_v), nx, f64x8_neg(nx))",
 		},
 		{
 			"lost_lane_count_hits8",
@@ -206,6 +206,50 @@ func TestLaneKindsFaultsChangeChecksum(t *testing.T) {
 			t.Fatalf("lane_kinds even-frame checksum %s unchanged when filter_blocks8 scalar rest is deleted", evenOrig)
 		}
 	})
+}
+
+// TestLaneKindsNormalizeMidFrameFault checks that a small fault injected into
+// dx after normalize8 in a single middle frame changes the checksum, for both
+// dy < 0 and dy >= 0 elements in a vector lane.
+func TestLaneKindsNormalizeMidFrameFault(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "lane_kinds_checked.c", 85, 2, 5)
+	orig := runCChecksum(t, dir, "lk_mid_orig", base, 5)
+
+	const anchor = "        for (int64_t n = 0; n < HITS_REPS; n++) {\n"
+	if !bytes.Contains(base, []byte(anchor)) {
+		t.Fatalf("lane_kinds_checked.c: %q not found", anchor)
+	}
+	for _, tc := range []struct {
+		name string
+		cond string
+	}{
+		{"dy_neg", "dy.p[i] < 0.0"},
+		{"dy_nonneg", "dy.p[i] >= 0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inject := fmt.Sprintf(`        if (frame == (WARMUP_FRAMES + MEASURED_FRAMES) / 2) {
+            int found = 0;
+            for (int64_t i = 0; i < (dx.len / 8) * 8; i++) {
+                if (%s) {
+                    dx.p[i] += 1e-6;
+                    found = 1;
+                    break;
+                }
+            }
+            if (!found) _Exit(4);
+        }
+`, tc.cond)
+			mut := bytes.Replace(base, []byte(anchor), []byte(inject+anchor), 1)
+			mutSum := runCChecksum(t, dir, "lk_mid_"+tc.name, mut, 5)
+			if orig == mutSum {
+				t.Fatalf("lane_kinds checksum %s unchanged after mid-frame dx fault (%s)", orig, tc.name)
+			}
+		})
+	}
 }
 
 func TestLaneKindsRefusesZeroCount(t *testing.T) {
