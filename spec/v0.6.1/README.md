@@ -15,9 +15,9 @@ code a conforming compiler reports. The rules of
 11.8 has a new rule for the functions to inline
 ([#1353](https://github.com/chidoli-lang/chidoli/issues/1353)). It changes only how fast a program and its build are.
 
-The syntax of the new part, lists and slices as fields of a struct
-([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)), is confirmed
-([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)), but no rule here has it yet. Its design is in
+[Section 38](38-lists-and-slices-in-structs.md) is new: lists and slices as fields of a struct
+([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)). Its syntax is confirmed
+([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)); why it is as it is, says
 [`docs/design/syntax-v0.6.1.md`](../../docs/design/syntax-v0.6.1.md).
 Until v0.6.1 has a quick reference, [that of v0.6.0](../v0.6.0-quick-reference.md) sums up the rest.
 
@@ -70,6 +70,7 @@ each must do and where they must agree.
 | [35. Calls from C](35-calls-from-c.md) |
 | [36. Order of operations and memory of lanes](36-order-and-memory-of-lanes.md) |
 | [37. Dropped values, results without a value, one case of an `Option`](37-dropped-values-and-one-case.md) |
+| [38. Lists and slices as fields of a struct](38-lists-and-slices-in-structs.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

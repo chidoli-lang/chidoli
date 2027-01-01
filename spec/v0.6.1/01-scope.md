@@ -29,7 +29,9 @@ bytes from values, for files and networks (33), attempts, which call a function,
 and calls from C, with which a C program calls functions of Chidoli, goes on after a stop in one, and keeps pools from one call to the next (35).
 
 New in v0.6.0 (37): `drop f(x)`, which calls a function and drops its value; `Result[E]`, a `Result` without a value on success, also for an attempt of a function
-without a result; and `if e is Some(x)`, which asks for one case of an `Option`. The words `drop` and `is` are now keywords (2.4).
+without a result; and `if e is Some(x)`, which asks for one case of an `Option`. The words `drop` and `is` are keywords (2.4).
+
+New in v0.6.1 (38): lists and slices as fields of a struct.
 
 ## 1.2 Not included
 
@@ -40,7 +42,7 @@ errors.
 | Feature | Comes in |
 | --- | --- |
 | Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
-| A second pool as a copy of a first one, saving lists and maps with a pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
+| A second pool as a copy of a first one, saving a struct without a pool, saving maps with a pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
 | An allocation that fails without a stop | reconsidered when a sample needs it |
 | An attempt around a block of statements, an attempt that holds or gets a resource other than by `ref`, the place of a stop as a value | not scheduled |
 | Bytes of handles, lists, maps and pools, bytes that say which type and version they are from | not scheduled |
@@ -57,7 +59,7 @@ errors.
 | An arm of `match` for all other cases, conditions in arms, patterns inside patterns | not scheduled |
 | `is` for a `Result` or a union, an `else` after it, `is` with a second condition; `drop` after `defer` | not scheduled |
 | Parts of a slice (`a[1..3]`), removing one element of a list | not scheduled |
-| Returning a slice, list, map, saves, string, pool or pool struct from a function (but see 35.3); slices, lists, maps, saves, strings and pool structs in struct fields; any of these and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
+| Returning a slice, list, map, saves, string, pool or pool struct from a function (but see 35.3); slices by column, maps, saves, strings and managed structs (38.1) in struct fields; any of these and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
 | Comparing or joining strings, a type for characters | not scheduled |
 | Function values and function pointer types | not scheduled |
 | Equality on structs, arrays and unions, multiple return values | not scheduled |
