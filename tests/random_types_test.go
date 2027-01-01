@@ -159,12 +159,13 @@ const (
 	gkSoaSlice
 	gkLanes
 	gkMask
+	gkResource
 )
 
 var genKindNames = [...]string{
 	"prim", "array", "struct", "slice", "list", "str", "Arena",
 	"union", "Option", "Result", "vec", "soa_array", "soa_slice",
-	"lanes", "mask",
+	"lanes", "mask", "resource",
 }
 
 func (k genKind) String() string {
@@ -220,13 +221,17 @@ func (t genType) isView() bool {
 }
 func (t genType) isErrOnlyResult() bool { return t.kind == gkResult && t.elem == nil }
 func (t genType) isKept() bool {
-	if t.kind == gkResult {
+	switch t.kind {
+	case gkResult, gkResource:
 		return true
-	}
-	if t.kind == gkOption {
+	case gkOption:
 		return t.elem.isKept()
+	case gkPrim, gkArray, gkStruct, gkSlice, gkList, gkStr, gkArena, gkUnion, gkVec, gkSoaArray, gkSoaSlice, gkLanes, gkMask:
+		return false
+	default:
+		unhandledKind("isKept", t.kind)
+		return false
 	}
-	return false
 }
 func (t genType) isVec() bool       { return t.kind == gkVec }
 func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
@@ -238,7 +243,7 @@ func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {
 	for _, k := range []genKind{t.kind, o.kind} {
-		if k < gkPrim || k > gkMask {
+		if k < gkPrim || k > gkResource {
 			unhandledKind("equal", k)
 		}
 	}
@@ -254,7 +259,7 @@ func (t genType) equal(o genType) bool {
 		return t.structIdx == o.structIdx
 	case gkSlice, gkList, gkOption, gkSoaSlice:
 		return t.elem.equal(*o.elem)
-	case gkStr, gkArena:
+	case gkStr, gkArena, gkResource:
 		return true
 	case gkUnion:
 		return t.unionIdx == o.unionIdx
@@ -313,6 +318,8 @@ func (t genType) name(structs []genStruct, unions ...genUnion) string {
 		return lanesTypes[t.lanesIdx].name
 	case gkMask:
 		return maskTypes[t.maskIdx].name
+	case gkResource:
+		return "resource"
 	}
 	unhandledKind("name", t.kind)
 	return ""
@@ -637,14 +644,59 @@ func TestRandomTypeRules(t *testing.T) {
 		}
 	}
 
-	bad := genType{kind: gkMask + 1}
-	expectKindPanic(t, "name", "genKind(15)", func() { bad.name(structs, unions...) })
-	expectKindPanic(t, "equal", "genKind(15)", func() { bad.equal(bad) })
-	expectKindPanic(t, "equal", "genKind(15)", func() { bad.equal(i32) })
-	expectKindPanic(t, "equal", "genKind(15)", func() { i32.equal(bad) })
-	expectKindPanic(t, "explicitCopy", "genKind(15)", func() { bad.explicitCopy(structs, unions...) })
-	expectKindPanic(t, "layout", "genKind(15)", func() { bad.layout(structs, unions...) })
+	bad := genType{kind: gkResource + 1}
+	expectKindPanic(t, "name", "genKind(16)", func() { bad.name(structs, unions...) })
+	expectKindPanic(t, "equal", "genKind(16)", func() { bad.equal(bad) })
+	expectKindPanic(t, "equal", "genKind(16)", func() { bad.equal(i32) })
+	expectKindPanic(t, "equal", "genKind(16)", func() { i32.equal(bad) })
+	expectKindPanic(t, "explicitCopy", "genKind(16)", func() { bad.explicitCopy(structs, unions...) })
+	expectKindPanic(t, "layout", "genKind(16)", func() { bad.layout(structs, unions...) })
+	expectKindPanic(t, "isKept", "genKind(16)", func() { bad.isKept() })
 	expectKindPanic(t, "layout", "Arena", func() { arena.layout(structs, unions...) })
+
+	// 37.1: kept types.
+	res1 := genType{kind: gkResult, errTyp: &i32}
+	res2 := genType{kind: gkResult, elem: &i64, errTyp: &i32}
+	optRes1 := genType{kind: gkOption, elem: &res1}
+	optOptRes1 := genType{kind: gkOption, elem: &optRes1}
+	optRes2 := genType{kind: gkOption, elem: &res2}
+	arrRes1 := genType{kind: gkArray, elem: &res1, arrLen: 2, arrLenStr: "2"}
+	optI64 := genType{kind: gkOption, elem: &i64}
+	optOptI64 := genType{kind: gkOption, elem: &optI64}
+	resrc := genType{kind: gkResource}
+	optResrc := genType{kind: gkOption, elem: &resrc}
+	optOptResrc := genType{kind: gkOption, elem: &optResrc}
+	for _, tc := range []struct {
+		name string
+		typ  genType
+		want bool
+	}{
+		{"Result[i32]", res1, true},
+		{"Result[i64, i32]", res2, true},
+		{"Option[Result[i32]]", optRes1, true},
+		{"Option[Option[Result[i32]]]", optOptRes1, true},
+		{"Option[Result[i64, i32]]", optRes2, true},
+		{"resource", resrc, true},
+		{"Option[resource]", optResrc, true},
+		{"Option[Option[resource]]", optOptResrc, true},
+		{"[2]Result[i32]", arrRes1, false},
+		{"Option[i64]", optI64, false},
+		{"Option[Option[i64]]", optOptI64, false},
+		{"i64", i64, false},
+		{"struct", p, false},
+		{"union", u0, false},
+		{"Arena", arena, false},
+		{"[]i32", sl, false},
+		{"List[i32]", ls, false},
+		{"str", str, false},
+		{"Vec2", v2, false},
+		{"f32x4", genType{kind: gkLanes, lanesIdx: 0}, false},
+		{"boolx4", genType{kind: gkMask, maskIdx: 0}, false},
+	} {
+		if got := tc.typ.isKept(); got != tc.want {
+			t.Errorf("37.1: isKept(%s) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
 	for li, lt := range lanesTypes {
 		lTyp := genType{kind: gkLanes, lanesIdx: li}
 		if got := lTyp.name(structs, unions...); got != lt.name {

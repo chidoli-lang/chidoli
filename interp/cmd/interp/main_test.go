@@ -144,6 +144,7 @@ fn main() {
 		os.Symlink("dir.rec", "dirlink.rec"),
 		os.Symlink("loop.rec", "loop.rec"),
 		syscall.Mkfifo("fifo.rec", 0o644),
+		syscall.Mkfifo("noperm_fifo.rec", 0o000),
 		os.Chmod("secret.rec", 0),
 	); err != nil {
 		t.Fatal(err)
@@ -206,7 +207,7 @@ fn main() {
 		{"a.chi --replay dir.rec", 2, "", usage},
 		{"a.chi --replay dirlink.rec", 2, "", usage},
 		{"a.chi --replay loop.rec", 2, "", usage},
-		{"a.chi --replay fifo.rec", 2, "", usage},
+		{"a.chi --replay fifo.rec", 2, "", "usage error: cannot replay \"fifo.rec\": not a regular file\n"},
 		{"a.chi --replay /dev/null", 2, "", usage},
 		{"a.chi --replay a.chi", 2, "", usage},
 
@@ -222,11 +223,21 @@ fn main() {
 		{"a.chi --record-version v0.5.0", 2, "", usage},
 	}
 	if os.Getuid() != 0 {
-		cases = append(cases, struct {
-			args           string
-			code           int
-			stdout, stderr string
-		}{"a.chi --replay secret.rec", 2, "", usage})
+		cases = append(cases,
+			struct {
+				args           string
+				code           int
+				stdout, stderr string
+			}{"a.chi --replay secret.rec", 2, "", usage},
+			// 18.1: a mode-0000 FIFO makes any open (blocking or O_NONBLOCK)
+			// fail with permission denied instead of "not a regular file",
+			// without depending on time.
+			struct {
+				args           string
+				code           int
+				stdout, stderr string
+			}{"a.chi --replay noperm_fifo.rec", 2, "", "usage error: cannot replay \"noperm_fifo.rec\": not a regular file\n"},
+		)
 	}
 	run := func(args string) (int, string, string) {
 		var stdout, stderr bytes.Buffer

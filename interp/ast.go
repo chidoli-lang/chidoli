@@ -258,7 +258,7 @@ type IfIsStmt struct {
 type IfStmt struct {
 	Cond Expr
 	Then *Block
-	Else Stmt // nil, *IfStmt, or *Block
+	Else Stmt // nil, *IfStmt, *IfIsStmt, or *Block
 }
 type ForRangeStmt struct {
 	VarName  string

@@ -3687,6 +3687,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"run_drop_res_err":     0,
 		"try_res2_user":        0,
 		"drop_res2_try":        0,
+		"drop_res2_try_ok":     0,
+		"drop_res2_try_err":    0,
 		"try_res1_stmt":        0,
 		"rand_drop_call":       0,
 		"rand_drop_try":        0,
@@ -3696,20 +3698,52 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 	}
 	res1Sizes := map[int64]int{}
 
-	rootVarOf := func(e interp.Expr) string {
-		for {
-			e = unwrapParen(e)
-			switch x := e.(type) {
+	var placeKeyOf func(interp.Expr) string
+	placeKeyOf = func(e interp.Expr) string {
+		e = unwrapParen(e)
+		switch x := e.(type) {
+		case *interp.IdentExpr:
+			return x.Name
+		case *interp.FieldExpr:
+			base := placeKeyOf(x.Base)
+			if base == "" {
+				return ""
+			}
+			return base + "." + x.Field
+		case *interp.IndexExpr:
+			base := placeKeyOf(x.Base)
+			if base == "" {
+				return ""
+			}
+			switch ix := unwrapParen(x.Index).(type) {
+			case *interp.IntLitExpr:
+				if ix.Neg {
+					return base + "[-" + ix.Text + "]"
+				}
+				return base + "[" + ix.Text + "]"
 			case *interp.IdentExpr:
-				return x.Name
-			case *interp.FieldExpr:
-				e = x.Base
-			case *interp.IndexExpr:
-				e = x.Base
+				return base + "[" + ix.Name + "]"
 			default:
 				return ""
 			}
+		default:
+			return ""
 		}
+	}
+	placesOverlap := func(a, b string) bool {
+		if a == "" || b == "" {
+			return false
+		}
+		if a == b {
+			return true
+		}
+		if strings.HasPrefix(a, b) && (a[len(b)] == '.' || a[len(b)] == '[') {
+			return true
+		}
+		if strings.HasPrefix(b, a) && (b[len(a)] == '.' || b[len(a)] == '[') {
+			return true
+		}
+		return false
 	}
 	exprUsesName := func(e interp.Expr, name string) bool {
 		if e == nil || name == "" {
@@ -3742,8 +3776,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		scanE(e)
 		return found
 	}
-	blockMutatesBeforePrint := func(b *interp.Block, root, name string) bool {
-		if b == nil || root == "" || name == "" {
+	blockMutatesBeforePrint := func(b *interp.Block, place, name string) bool {
+		if b == nil || place == "" || name == "" {
 			return false
 		}
 		mutated := false
@@ -3759,7 +3793,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					scanS(bs)
 				}
 			case *interp.AssignStmt:
-				if rootVarOf(st.Target) == root {
+				if placesOverlap(placeKeyOf(st.Target), place) {
 					mutated = true
 				}
 			case *interp.CallStmt:
@@ -3775,7 +3809,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					return
 				}
 				for i, a := range st.Call.Args {
-					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && rootVarOf(a) == root {
+					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
 						mutated = true
 					}
 				}
@@ -3786,7 +3820,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				}
 				if ce, ok := e.(*interp.CallExpr); ok {
 					for i, a := range ce.Args {
-						if i < len(ce.ArgMut) && ce.ArgMut[i] && rootVarOf(a) == root {
+						if i < len(ce.ArgMut) && ce.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
 							mutated = true
 						}
 					}
@@ -3805,7 +3839,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 	for i := 0; i < defaultRandomCount; i++ {
 		src, st := generateRandomProgramWithStats(defaultRandomSeed, i)
 		counts["try_res2_user"] += st.cov[covTryResultUser]
-		counts["drop_res2_try"] += st.cov[covDropResultTry]
 		counts["try_res1_stmt"] += st.cov[covTryResultStmt]
 		counts["rand_drop_call"] += st.cov[covDropCall]
 		counts["rand_drop_try"] += st.cov[covDropTry]
@@ -3825,13 +3858,15 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 			t.Fatalf("index %d check: %v", i, err)
 		}
 		var out bytes.Buffer
-		_ = interp.Run(cp, interp.RunOptions{
+		runErr := interp.Run(cp, interp.RunOptions{
 			VirtualClock: true,
 			WriteLine: func(b []byte) error {
 				out.Write(b)
 				return nil
 			},
 		})
+		origOut := out.String()
+		var dropRes2Lines []int
 		for _, line := range strings.Split(out.String(), "\n") {
 			switch line {
 			case "S37_TRY_STMT_OK":
@@ -3983,7 +4018,9 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					walkE(st.Call)
 				case *interp.DropStmt:
 					e := unwrapParen(st.Expr)
+					isQ := false
 					if q, ok := e.(*interp.QuestionExpr); ok {
+						isQ = true
 						if retT != nil {
 							if retT.Kind == interp.TyOption {
 								counts["drop_try_opt"]++
@@ -3994,6 +4031,11 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 						e = unwrapParen(q.Operand)
 					}
 					if ce, ok := e.(*interp.CallExpr); ok && ce.Kind == interp.CallUser {
+						if isQ && !strings.HasPrefix(fn.Name, "s37_") && !strings.HasPrefix(ce.Name, "s37_") &&
+							ce.Typ != nil && ce.Typ.Kind == interp.TyResult && !isErrOnlyResultType(ce.Typ) {
+							counts["drop_res2_try"]++
+							dropRes2Lines = append(dropRes2Lines, st.Pos.Line)
+						}
 						for _, m := range ce.ArgMut {
 							if m {
 								counts["drop_mut_call"]++
@@ -4037,10 +4079,10 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 						mutRoot, mutKey = sx.Name, "if_is_mut_var"
 					case *interp.IndexExpr:
 						counts["if_is_elem"]++
-						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_elem"
+						mutRoot, mutKey = placeKeyOf(sx), "if_is_mut_elem"
 					case *interp.FieldExpr:
 						counts["if_is_field"]++
-						mutRoot, mutKey = rootVarOf(sx), "if_is_mut_field"
+						mutRoot, mutKey = placeKeyOf(sx), "if_is_mut_field"
 					case *interp.CallExpr:
 						switch sx.Kind {
 						case interp.CallCopy:
@@ -4054,12 +4096,12 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 									counts["if_is_copy_field"]++
 									mutKey = "if_is_mut_copy_field"
 								}
-								mutRoot = rootVarOf(arg)
+								mutRoot = placeKeyOf(arg)
 							}
 						case interp.CallGet:
 							counts["if_is_get"]++
 							if len(sx.Args) >= 1 {
-								mutRoot, mutKey = rootVarOf(sx.Args[0]), "if_is_mut_get"
+								mutRoot, mutKey = placeKeyOf(sx.Args[0]), "if_is_mut_get"
 							}
 						default:
 							counts["if_is_call"]++
@@ -4102,6 +4144,67 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		}
 		if res1FieldStored && res1FieldRead {
 			counts["res1_field"]++
+		}
+		if len(dropRes2Lines) > 0 {
+			srcLines := strings.Split(src, "\n")
+			runSrc := func(modSrc string) (string, *interp.StopError) {
+				mtoks, err := interp.Lex([]byte(modSrc))
+				if err != nil {
+					t.Fatalf("index %d probe lex: %v", i, err)
+				}
+				mprog, err := interp.Parse(mtoks)
+				if err != nil {
+					t.Fatalf("index %d probe parse: %v", i, err)
+				}
+				mcp, err := interp.Check(mprog)
+				if err != nil {
+					t.Fatalf("index %d probe check: %v", i, err)
+				}
+				var mout bytes.Buffer
+				merr := interp.Run(mcp, interp.RunOptions{
+					VirtualClock: true,
+					WriteLine: func(b []byte) error {
+						mout.Write(b)
+						return nil
+					},
+				})
+				return mout.String(), merr
+			}
+			for _, ln := range dropRes2Lines {
+				if ln <= 0 || ln > len(srcLines) {
+					continue
+				}
+				line := srcLines[ln-1]
+				ind := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+				probe := append([]string(nil), srcLines...)
+				probe[ln-1] = ind + "print(\"__S37_DROP_RES2_ENTER__\")\n" + line + "\n" + ind + "print(\"__S37_DROP_RES2_OK__\")"
+				pOut, pErr := runSrc(strings.Join(probe, "\n"))
+				entered, okHit := 0, 0
+				for _, pl := range strings.Split(pOut, "\n") {
+					switch pl {
+					case "__S37_DROP_RES2_ENTER__":
+						entered++
+					case "__S37_DROP_RES2_OK__":
+						okHit++
+					}
+				}
+				if entered == 0 {
+					continue
+				}
+				omit := append([]string(nil), srcLines...)
+				omit[ln-1] = ""
+				oOut, oErr := runSrc(strings.Join(omit, "\n"))
+				visibleEffect := oOut != origOut || (oErr == nil) != (runErr == nil)
+				if !visibleEffect {
+					continue
+				}
+				if okHit > 0 {
+					counts["drop_res2_try_ok"]++
+				}
+				if entered > okHit && (pErr == nil) == (runErr == nil) {
+					counts["drop_res2_try_err"]++
+				}
+			}
 		}
 	}
 	for i := 0; i < defaultRandomCount; i++ {
