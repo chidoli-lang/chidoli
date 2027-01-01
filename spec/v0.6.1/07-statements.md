@@ -33,7 +33,7 @@ is exactly the name of a `let` declared without an initializer (this
 initializes it, see 8.4). `place op= e` is allowed only when the place is
 rooted in a `var` local or a `mut` parameter. A place of a view type, of type
 `Arena`, of a managed type or of a resource type (26.3) is never assigned, only the elements of a slice, list,
-pool (`b.rows[i]`) or map (`m.values[i]`) and the fields of a pool struct whose type is not a pool are; an element of a
+pool (`b.rows[i]`) or map (`m.values[i]`) and the fields of a managed struct whose type is a value type are; an element of a
 `str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
 other assignment is error **E5003** (see 8.3), except that a target, or a `mut` argument for a `mut` parameter (6.20), that is only a name in the wrong role (4.6), such as that of a function, a type or a module, is E3005 instead;
 the expected type of its `e` is then unknown (13.3), also for `op=`.
