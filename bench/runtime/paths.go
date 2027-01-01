@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,9 @@ func parsePathOutput(out string, wantFrames int) (string, [numCallsRarePaths]int
 		if err != nil || v < 0 {
 			return "", sums, fmt.Errorf("invalid frame time line %d: %q", i+1, lines[i])
 		}
+		if v > math.MaxInt64-frameSum {
+			return "", sums, fmt.Errorf("frame time sum overflows int64 on line %d", i+1)
+		}
 		frameSum += v
 	}
 	checksum := strings.TrimSpace(lines[wantFrames])
@@ -140,6 +144,9 @@ func parsePathOutput(out string, wantFrames int) (string, [numCallsRarePaths]int
 			return "", sums, fmt.Errorf("invalid path time on line %d: %q", lineIdx+1, lines[lineIdx])
 		}
 		sums[k] = v
+		if v > math.MaxInt64-pathSum {
+			return "", sums, fmt.Errorf("path time sum overflows int64 on line %d", lineIdx+1)
+		}
 		pathSum += v
 	}
 	// The five paths of a measured frame lie between its two clock reads, so

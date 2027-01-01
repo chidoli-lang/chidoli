@@ -132,7 +132,12 @@ func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w work
 		if err != nil {
 			t.Fatalf("%s: %v", f.srcName, err)
 		}
-		patched, err := patchSource(raw, f.isC, w.count, w.warmup, w.measured)
+		var patched []byte
+		if w.count == 0 {
+			patched, err = patchSourceAllowZero(raw, f.isC, w.count, w.warmup, w.measured)
+		} else {
+			patched, err = patchSource(raw, f.isC, w.count, w.warmup, w.measured)
+		}
 		if err != nil {
 			t.Fatalf("%s: %v", f.srcName, err)
 		}

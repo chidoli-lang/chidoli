@@ -249,6 +249,12 @@ int main(void) {
     /* Largest pool capacity that fits a 4096-byte block is 142; 143 stops with 503. */
     if (calls_rare_open(other, 4096, 142, 1, &v) != 0 || v != (struct World *)other) return 86;
     if (calls_rare_open(other, 4096, 143, 1, &saved) != 503 || saved != w) return 87;
+    /* Pool over 1 GiB (fits in i64) and pool whose size overflows i64 both stop with 503. */
+    if (calls_rare_open(other, 4096, 50000000, 1, &saved) != 503 || saved != w) return 104;
+    if (calls_rare_open(other, 4096, INT64_MAX / 2, 1, &saved) != 503 || saved != w) return 105;
+    /* The slots fit in i64, but the entries do not, and then only their sum does not. */
+    if (calls_rare_open(other, 4096, INT64_MAX / 14, 1, &saved) != 503 || saved != w) return 106;
+    if (calls_rare_open(other, 4096, INT64_MAX / 20, 1, &saved) != 503 || saved != w) return 107;
 
     /* 4. calls_rare_text checks: -4, -3, -5 (UTF-8), result_, -6, and valid UTF-8. */
     const uint8_t ok_utf8[] = "caf\xc3\xa9 \xce\xb1 \xe1\xb8\x80 \xf0\x9f\x98\x80";
@@ -278,7 +284,7 @@ int main(void) {
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 0, (int64_t *)((uintptr_t)&out + 4u)) != -3) return 46;
     if (calls_rare_text((const uint8_t *)work, 8, 0, &out) != -6) return 47;
     if (calls_rare_text(ok_utf8, (int64_t)(sizeof(ok_utf8) - 1), 0, (int64_t *)work) != -6) return 48;
-    uint8_t overlap_buf[16];
+    _Alignas(int64_t) uint8_t overlap_buf[16];
     memset(overlap_buf, 'a', sizeof(overlap_buf));
     if (calls_rare_text(overlap_buf, 16, 0, (int64_t *)overlap_buf) != -6) return 49;
     if (calls_rare_text(NULL, 0, 42, &out) != 0 || out != 42) return 50;
@@ -462,6 +468,10 @@ int main(void) {
 		"stop[R0501] calls_rare.chi:17:18: negative allocation count",
 		"stop[R0503] calls_rare.chi:17:18: allocation needs 448 bytes, 0 bytes remain",
 		"stop[R0503] calls_rare.chi:17:18: allocation needs 4008 bytes, 3992 bytes remain",
+		"stop[R0503] calls_rare.chi:17:18: allocation needs 1400000000 bytes, 3992 bytes remain",
+		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
+		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
+		"stop[R0503] calls_rare.chi:17:18: allocation request does not fit in i64",
 		"stop[R0201] calls_rare.chi:55:19: index out of bounds",
 		"",
 	}, "\n")

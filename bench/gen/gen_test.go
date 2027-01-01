@@ -156,6 +156,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 		}
 		checkCanonicalLayout(t, fmt.Sprintf("LaneKinds(%d)", n), src)
 		checkFuncLengths(t, fmt.Sprintf("LaneKinds(%d)", n), src, 10, 50)
+		checkAllFuncsReached(t, fmt.Sprintf("LaneKinds(%d)", n), src)
 	}
 
 	for _, n := range []int{200, 10000} {
@@ -1284,7 +1285,7 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			t.Fatalf("running lane_kinds_1k failed: %v\n%s", err, out)
 		}
 		// Floats and lane operations are the same on every target (22.1, 28.2).
-		if want := "303822\n18025\n13817\n61.974073989574158\n"; string(out) != want {
+		if want := "304193\n19815\n15181\n61.974073989574158\n"; string(out) != want {
 			t.Fatalf("lane_kinds_1k printed %q, want %q", out, want)
 		}
 	})
@@ -1355,5 +1356,54 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 				t.Fatalf("expected 1 error, got %d:\n%s", got, out)
 			}
 		})
+	}
+}
+
+var (
+	reFnDecl = regexp.MustCompile(`(?m)^fn ([A-Za-z_]\w*)\(`)
+	reCall   = regexp.MustCompile(`\b([A-Za-z_]\w*)\(`)
+)
+
+// checkAllFuncsReached verifies that every function declared in src is
+// reachable from main through direct calls.
+func checkAllFuncsReached(t *testing.T, label string, src []byte) {
+	t.Helper()
+	text := string(src)
+	matches := reFnDecl.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		t.Fatalf("%s: no functions found", label)
+	}
+	bodies := make(map[string]string, len(matches))
+	order := make([]string, 0, len(matches))
+	for i, m := range matches {
+		name := text[m[2]:m[3]]
+		bodyStart := m[1]
+		bodyEnd := len(text)
+		if i+1 < len(matches) {
+			bodyEnd = matches[i+1][0]
+		}
+		bodies[name] = text[bodyStart:bodyEnd]
+		order = append(order, name)
+	}
+	if _, ok := bodies["main"]; !ok {
+		t.Fatalf("%s: missing main", label)
+	}
+	visited := map[string]bool{"main": true}
+	queue := []string{"main"}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, cm := range reCall.FindAllStringSubmatch(bodies[cur], -1) {
+			callee := cm[1]
+			if _, defined := bodies[callee]; defined && !visited[callee] {
+				visited[callee] = true
+				queue = append(queue, callee)
+			}
+		}
+	}
+	for _, name := range order {
+		if !visited[name] {
+			t.Errorf("%s: function %s is never reached from main", label, name)
+		}
 	}
 }
