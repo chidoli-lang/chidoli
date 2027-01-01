@@ -1,0 +1,62 @@
+// rule: 38.1, 38.3, 38.8
+// expect: run
+// stdout:
+// 1111111111
+// 2222222222
+// 3333333333
+// 4444444444
+// 5555555555
+// 24
+// 34
+// 1002
+// 777
+// end
+struct Canary {
+    c0: u64
+    l1: List[u8]
+    c1: u64
+    s1: []u8
+    c2: u64
+    l2: List[i64]
+    c3: u64
+    s2: []i32
+    c4: u64
+}
+
+fn main() {
+    arena a(512) {
+        var x = Canary{
+            c0: 1111111111,
+            l1: alloc_list(mut a, 5),
+            c1: 2222222222,
+            s1: alloc_filled(mut a, 5, 0xAA),
+            c2: 3333333333,
+            l2: alloc_list(mut a, 3),
+            c3: 4444444444,
+            s2: alloc_filled(mut a, 3, 777),
+            c4: 5555555555,
+        }
+        for i in 0..5 {
+            append(mut x.l1, u8(10 + i))
+        }
+        for i in 0..3 {
+            append(mut x.l2, 1000 + i)
+        }
+        clear(mut x.l1)
+        for i in 0..5 {
+            append(mut x.l1, u8(20 + i))
+        }
+        for i in 0..x.s1.len {
+            x.s1[i] = u8(30 + i)
+        }
+        print(x.c0)
+        print(x.c1)
+        print(x.c2)
+        print(x.c3)
+        print(x.c4)
+        print(x.l1[4])
+        print(x.s1[4])
+        print(x.l2[2])
+        print(x.s2[2])
+    }
+}

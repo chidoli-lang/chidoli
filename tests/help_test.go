@@ -1321,6 +1321,7 @@ var helpNotDueEntries = map[string]bool{
 	"38/field_self_list_e4020.chi":                       true,
 	"38/field_self_slice_e4020.chi":                      true,
 	"38/generic_arg_managed_e4020.chi":                   true,
+	"38/hole_type_param_mut_managed_e4020.chi":           true,
 	"38/handle_of_managed_e4020.chi":                     true,
 	"38/list_of_managed_e4020.chi":                       true,
 	"38/literal_generic_list_first_e4009.chi":            true,

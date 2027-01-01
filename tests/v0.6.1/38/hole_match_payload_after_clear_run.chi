@@ -1,0 +1,30 @@
+// rule: 38.3, 7.10
+// expect: run
+// stdout:
+// 42
+// end
+union Item {
+    Big(i64)
+    Empty
+}
+
+struct Store {
+    rows: List[Item]
+}
+
+fn main() {
+    arena a(128) {
+        var s = Store{rows: alloc_list(mut a, 4)}
+        append(mut s.rows, Item.Big(42))
+        match s.rows[0] {
+            Item.Big(v) {
+                clear(mut s.rows)
+                append(mut s.rows, Item.Big(999))
+                print(v)
+            }
+            Item.Empty {
+                print(0)
+            }
+        }
+    }
+}

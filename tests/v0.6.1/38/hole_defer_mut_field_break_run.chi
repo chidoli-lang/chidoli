@@ -1,0 +1,39 @@
+// rule: 38.4, 38.3, 38.2
+// expect: run
+// stdout:
+// 2121
+// end
+struct Box {
+    list: List[i64]
+    data: []i64
+}
+
+fn bump_list(l: mut List[i64], out: mut i64) {
+    append(mut l, 1)
+    out = out * 10 + l.len
+}
+
+fn bump_data(d: mut []i64, out: mut i64) {
+    d[0] += 1
+    out = out * 10 + d[0]
+}
+
+fn main() {
+    var trace: i64 = 0
+    arena outer(256) {
+        for i in 0..3 {
+            arena inner(64) {
+                var b = Box{
+                    list: alloc_list(mut inner, 2),
+                    data: alloc_filled(mut outer, 2, 1),
+                }
+                defer bump_list(mut b.list, mut trace)
+                defer bump_data(mut b.data, mut trace)
+                if i == 1 {
+                    break
+                }
+            }
+        }
+    }
+    print(trace)
+}

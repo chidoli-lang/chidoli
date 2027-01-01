@@ -1,0 +1,20 @@
+// rule: 38.2, 8.7
+// expect: compile-error E5009 line 16 column 42
+struct Box {
+    list: List[i64]
+    data: []i64
+}
+
+fn pick(a: mut Arena) -> i64 {
+    let tmp: []i64 = alloc_zeroed(mut a, 1)
+    return tmp.len
+}
+
+fn main() {
+    arena a(64) {
+        arena b(64) {
+            var x = Box{list: alloc_list(mut a, 2), data: alloc_zeroed(mut b, pick(mut a))}
+            print(x.data.len)
+        }
+    }
+}

@@ -1,0 +1,58 @@
+// rule: 38.1, 38.5, 38.6, 24.2
+// expect: run
+// stdout:
+// 1
+// 1
+// 10
+// 1
+// 200
+// 10
+// 100
+// end
+struct PoolBox[T] {
+    pool: Pool[T]
+    list: List[T]
+    data: []T
+}
+
+fn step[T](b: mut PoolBox[T], v: T) -> Option[T] {
+    let h = insert(mut b.pool, copy(v))
+    append(mut b.list, copy(v))
+    b.data[0] = copy(v)
+    return None
+}
+
+fn main() {
+    arena work(1024) {
+        var b: PoolBox[i64] = PoolBox{
+            pool: alloc_pool(mut work, 2),
+            list: alloc_list(mut work, 2),
+            data: alloc_filled(mut work, 2, 10),
+        }
+        var saves: Saves[PoolBox[i64]] = alloc_saves(mut work, b, 1)
+        let h0 = insert(mut b.pool, 100)
+        append(mut b.list, 200)
+        save(mut saves, 0, b)
+        arena att(512) {
+            match attempt(mut att, step(mut b, 999)) {
+                Ok(o) {
+                    print(b.pool.rows.len)
+                    print(b.list.len)
+                    print(b.data[0])
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+        }
+        clear(mut b.list)
+        b.data[0] = 55
+        restore(mut b, saves, 0)
+        print(b.list.len)
+        print(b.list[0])
+        print(b.data[0])
+        if get(b.pool, h0) is Some(x) {
+            print(x)
+        }
+    }
+}
