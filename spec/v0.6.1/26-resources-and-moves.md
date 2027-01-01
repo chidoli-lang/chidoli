@@ -182,7 +182,8 @@ is at the first token of the argument, a `move` or `mut` included. In 13.4, E201
 | `move` in a place that 26.2 does not name | E2010 | `move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |
-| E5016 after a `move` in the statement | E5016 | Write `match` on the result of the call, or put the `?` in a statement of its own. |
+| E5016 after a `move` in the statement, at a `?` on a `Result[E]` (37.3) | E5016 | Write `match` on the result of the call. |
+| Any other E5016 after a `move` in the statement | E5016 | Write `match` on the result of the call, or put the `?` in a statement of its own. |
 | Any other E5016 | E5016 | Give the first resource a name in a statement of its own, with a `defer`. |
 | A variable of an `Option` or `Result` before `?` | E6004 | Write `match move x {`, or put the `?` directly after the call. |
 | Any other E6004 | E6004 | Write `move x` to give it away. |

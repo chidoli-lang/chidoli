@@ -68,11 +68,13 @@ E3001, `n[unknown]` with `n: i32` has E4006 and E3001, and
 lengths and sizes are **unknown**, and anything that needs an unknown one is itself
 unknown and gives no error (its other parts are still checked):
 
-- The type of an expression with an error, except a literal expression
+- The type of an expression with an error. An expression has one if it or an expression in it has one, however deep, and a doubtful name (17.2) counts as an error. What keeps its type all the same, and gives what it stands in no error in this sense, is a literal expression
   that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6) and a
-  constant expression whose only error is E7001, which keep their types. The type of a name whose declaration gives it
+  constant expression whose only error is E7001. The type of a name whose declaration gives it
   none: a declaration with a declared type keeps it, one without takes its
   initializer's type, so `x` is unknown after `let x = unknown`.
+  So after `let bad: i64 = zork`, with `fn good(a: i64) -> i64`, the types of `good(bad)` and `good(good(bad))` are unknown, and `let x: str = good(good(bad))` in a function has no error.
+  A wrong shape (below) is an error there too: with `a: i64`, `let x: str = select(bad == 1, a, a)` is E4001 at `select`.
 - The expected type of a part whose expected type would come from a wrong
   shape (below), from an unknown type, or from a callee, struct or union name with
   an error. It is passed down as 6.2 says: to the elements of an array
@@ -313,7 +315,7 @@ specific one wins, as for `a.len()`.
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
 | `,` after a struct field declaration | E2006 | Put each field on its own line, without `,`. |
 | `for x in a` with no `..` | E2001 | Loop over indices: `for i in 0..a.len {`. |
-| `else` on a new line, or `{` or `if` on a new line after `else` | E2003 | Write `} else {` or `} else if c {` on one line. |
+| `else` where a statement would start, or `{` or `if` on a new line after `else` | E2003 | Write `} else {` or `} else if c {` on one line. |
 | `if x { return }` | E2006 | Put each statement on its own line. |
 | `{` on its own line | E2006 | Put `{` at the end of the previous line. |
 | A statement or top-level declaration starting with an operator token or `.` (3.11 case 1) | E2007 | Break the line after the operator, not before it. |
