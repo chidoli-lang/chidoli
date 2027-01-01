@@ -72,7 +72,7 @@ func TestAttemptRestoreState(t *testing.T) {
 						switch r := roots[i].(type) {
 						case *poolObj:
 							pools = append(pools, r)
-						case *poolStructObj:
+						case *managedStructObj:
 							pools = append(pools, r.pools[0], r.pools[1])
 						case *arenaObj:
 							arenas = append(arenas, r)
@@ -199,10 +199,10 @@ var (
 	typeOfType      = reflect.TypeOf((*Type)(nil))
 )
 
-func makeAttemptPoolStruct(ev *evaluator, base0, base1 int64) *poolStructObj {
+func makeAttemptPoolStruct(ev *evaluator, base0, base1 int64) *managedStructObj {
 	ar := newTestArena(1024)
 	p0, p1 := populateTestPool(ev, ar, TypeI64, base0), populateTestPool(ev, ar, TypeI64, base1)
-	ps := &poolStructObj{
+	ps := &managedStructObj{
 		typ:   attemptWorldTyp,
 		mem:   &memObj{buf: make([]byte, attemptWorldTyp.Size)},
 		pools: []*poolObj{p0, p1, nil},
@@ -338,7 +338,7 @@ func mutateAttemptObj(ev *evaluator, pt *Type, slot localSlot, root any, ops boo
 		}
 	case *poolObj:
 		mutatePool(o, ops, s)
-	case *poolStructObj:
+	case *managedStructObj:
 		mutatePool(o.pools[0], ops, s)
 		mutatePool(o.pools[1], ops, s+1)
 		if !ops {
@@ -518,7 +518,7 @@ func ignoreFor(root any) map[uintptr][][2]int64 {
 		m[ptrAddr(o.mem)] = [][2]int64{{o.off + o.length*o.elemType.Size, o.off + o.capacity*o.elemType.Size}}
 	case *poolObj:
 		addPool(o)
-	case *poolStructObj:
+	case *managedStructObj:
 		addPool(o.pools[0])
 		addPool(o.pools[1])
 	case *mapObj:

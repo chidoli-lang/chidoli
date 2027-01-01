@@ -550,7 +550,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 }
 
 // lowerCompositePart lowers e directly into the composite value on top of the
-// operand stack at byte offset off. Nested array literals, non-pool struct
+// operand stack at byte offset off. Nested array literals, value struct
 // literals, and case values write their parts straight into the outer buffer
 // instead of allocating a copy per level.
 func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {

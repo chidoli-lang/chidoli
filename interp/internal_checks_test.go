@@ -26,7 +26,7 @@ func runVMCode(ev *evaluator, code []instr) {
 	ev.exec()
 }
 
-func makeValidPoolAndStruct() (*Type, *poolObj, *Type, *poolStructObj) {
+func makeValidPoolAndStruct() (*Type, *poolObj, *Type, *managedStructObj) {
 	poolTyp := NewPoolType(TypeI64)
 	pool := &poolObj{mem: &memObj{buf: make([]byte, 8)}, elemSize: 8, elemType: TypeI64}
 	psTyp, ps := newTestPoolStruct("PS", []*poolObj{pool})
@@ -410,7 +410,7 @@ func TestPlaceFieldAndPoolRowsNilRef(t *testing.T) {
 		})
 		ev := &evaluator{}
 		ev.pushPlace(placeRef{typ: psTyp, ref: nil})
-		expectInternal(t, "opPlaceField/nil_pool_struct", "access through uninitialized pool struct", func() {
+		expectInternal(t, "opPlaceField/nil_pool_struct", "access through uninitialized managed struct", func() {
 			runVMCode(ev, []instr{
 				{op: opPlaceField, arg: 0},
 				{op: opReturnVoid},
@@ -603,7 +603,7 @@ fn main() {
 		lhU8 := &listHeader{mem: mem, elemType: TypeU8, length: 2, capacity: 2}
 		pU8 := &poolObj{mem: mem, elemSize: 1, elemType: TypeU8, length: 1}
 		pI64 := &poolObj{mem: mem, elemSize: 8, elemType: TypeI64, length: 1}
-		psU8Obj := &poolStructObj{typ: psU8, mem: mem, pools: []*poolObj{pU8}}
+		psU8Obj := &managedStructObj{typ: psU8, mem: mem, pools: []*poolObj{pU8}}
 		strObj := &strView{mem: &memObj{buf: []byte("hi")}, length: 2}
 		ar := &arenaObj{}
 		ar.mem = &memObj{arena: ar}
@@ -784,7 +784,7 @@ fn main() {
     }
 }
 `,
-			wantMsg: "pool struct type mismatch",
+			wantMsg: "managed struct type mismatch",
 		},
 		// Parameter bindings (ref, mut and value).
 		{
@@ -980,7 +980,7 @@ fn main() {
     }
 }
 `,
-			wantMsg: "pool struct type mismatch",
+			wantMsg: "managed struct type mismatch",
 		},
 		// Result bindings (must fail on return before any access by caller).
 		{

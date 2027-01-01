@@ -14,34 +14,72 @@ type savesPlaceLayout struct {
 	sliceSize []int64 // byte size of each slice field's elements
 }
 
-func computeManagedPlaceLayout(typ *Type, pools []*poolObj, lists []*listHeader, slices []*sliceView) savesPlaceLayout {
-	cur := roundUp(typ.Size, 8)
-	rowsOff := make([]int64, len(pools))
-	for i, p := range pools {
-		cur += roundUp(p.capacity*12, 8)
-		rowsOff[i] = cur
-		cur += roundUp(p.capacity*p.elemSize, 8)
+// managedPlaceSize computes the exact byte size of one Saves place (32.3,
+// 38.5) without allocating offset tables. When layout is non-nil, it also
+// records the offsets and slice byte sizes in layout.
+func managedPlaceSize(typ *Type, ms *managedStructObj, single *poolObj, layout *savesPlaceLayout) roomSum {
+	var r roomSum
+	r.addPart(uint64(typ.Size))
+	if ms == nil {
+		if single != nil {
+			r.addMul(single.capacity, 12)
+			if layout != nil {
+				layout.rowsOff[0] = int64(r.total)
+			}
+			r.addMul(single.capacity, single.elemSize)
+		}
+	} else {
+		for i := range ms.poolCount() {
+			p := ms.poolAt(i)
+			if p == nil {
+				continue
+			}
+			r.addMul(p.capacity, 12)
+			if layout != nil {
+				layout.rowsOff[i] = int64(r.total)
+			}
+			r.addMul(p.capacity, p.elemSize)
+		}
+		for i := range ms.listCount() {
+			lh := ms.listAt(i)
+			if lh == nil {
+				continue
+			}
+			if layout != nil {
+				layout.listOff[i] = int64(r.total)
+			}
+			r.addMul(lh.capacity, lh.elemType.Size)
+		}
+		for i := range ms.sliceCount() {
+			sv := ms.sliceAt(i)
+			if sv == nil {
+				continue
+			}
+			if layout != nil {
+				layout.sliceOff[i] = int64(r.total)
+				layout.sliceSize[i] = sv.length * sv.elemType.Size
+			}
+			r.addMul(sv.length, sv.elemType.Size)
+		}
 	}
-	listOff := make([]int64, len(lists))
-	for i, lh := range lists {
-		listOff[i] = cur
-		cur += roundUp(lh.capacity*lh.elemType.Size, 8)
+	if layout != nil {
+		layout.placeSize = int64(r.total)
 	}
-	sliceOff := make([]int64, len(slices))
-	sliceSize := make([]int64, len(slices))
-	for i, sv := range slices {
-		sliceOff[i] = cur
-		nBytes := sv.length * sv.elemType.Size
-		sliceSize[i] = nBytes
-		cur += roundUp(nBytes, 8)
+	return r
+}
+
+func computeManagedPlaceLayout(typ *Type, ms *managedStructObj, single *poolObj) savesPlaceLayout {
+	var layout savesPlaceLayout
+	if ms == nil {
+		layout.rowsOff = make([]int64, 1)
+	} else {
+		layout.rowsOff = make([]int64, ms.poolCount())
+		layout.listOff = make([]int64, ms.listCount())
+		layout.sliceOff = make([]int64, ms.sliceCount())
+		layout.sliceSize = make([]int64, ms.sliceCount())
 	}
-	return savesPlaceLayout{
-		placeSize: cur,
-		rowsOff:   rowsOff,
-		listOff:   listOff,
-		sliceOff:  sliceOff,
-		sliceSize: sliceSize,
-	}
+	managedPlaceSize(typ, ms, single, &layout)
+	return layout
 }
 
 type savedPlace struct {
@@ -66,39 +104,19 @@ func checkSaves(s *savesObj) {
 	checkArena(s.mem)
 }
 
-func (ev *evaluator) unpackWorld(typ *Type, ref any) (ps *poolStructObj, single *poolObj, n int) {
+func (ev *evaluator) unpackWorld(typ *Type, ref any) (ms *managedStructObj, single *poolObj, n int) {
 	switch typ.Kind {
 	case TyPool:
 		p, _ := ref.(*poolObj)
 		checkPool(p)
 		return nil, p, 1
 	case TyStruct:
-		ps, _ := ref.(*poolStructObj)
-		checkPoolStruct(ps, &ev.poolFieldVisits)
-		return ps, nil, ps.poolCount()
+		ms, _ := ref.(*managedStructObj)
+		checkManagedStruct(ms, &ev.managedFieldVisits)
+		return ms, nil, ms.poolCount()
 	default:
 		panic(fmt.Sprintf("unexpected saves target type kind %d", typ.Kind))
 	}
-}
-
-func (ev *evaluator) extractWorldParts(typ *Type, ref any) ([]*poolObj, []*listHeader, []*sliceView) {
-	ps, single, n := ev.unpackWorld(typ, ref)
-	if ps == nil {
-		return []*poolObj{single}, nil, nil
-	}
-	pools := make([]*poolObj, n)
-	for i := range n {
-		pools[i] = ps.poolAt(i)
-	}
-	lists := make([]*listHeader, ps.listCount())
-	for i := range lists {
-		lists[i] = ps.listAt(i)
-	}
-	slices := make([]*sliceView, ps.sliceCount())
-	for i := range slices {
-		slices[i] = ps.sliceAt(i)
-	}
-	return pools, lists, slices
 }
 
 func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int64, pos Pos) *savesObj {
@@ -113,13 +131,17 @@ func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int
 			elemType: elemTyp,
 		}
 	}
-	pools, lists, slices := ev.extractWorldParts(elemTyp, worldRef)
-	layout := computeManagedPlaceLayout(elemTyp, pools, lists, slices)
+	ps, single, nPools := ev.unpackWorld(elemTyp, worldRef)
+	layout := computeManagedPlaceLayout(elemTyp, ps, single)
 	starts := ev.reserveArena(ar, n, "negative saves count", pos,
 		arenaRange{align: 8, elem: layout.placeSize},
 	)
-	ids := make([]uint32, len(pools))
-	for i, p := range pools {
+	ids := make([]uint32, nPools)
+	for i := range nPools {
+		p := single
+		if ps != nil {
+			p = ps.poolAt(i)
+		}
 		ids[i] = p.id
 	}
 	s := &savesObj{
@@ -149,14 +171,14 @@ func (s *savesObj) listElemSize(i int) int64 {
 	return s.elemType.Fields[s.elemType.listFieldIdx[i]].Type.Elem.Size
 }
 
-func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos Pos) {
+func (s *savesObj) checkWorldIDs(ms *managedStructObj, single *poolObj, n int, pos Pos) {
 	if n != len(s.poolIDs) {
 		stopf("R0510", pos, "world does not match saves")
 	}
 	for i := range n {
 		p := single
-		if ps != nil {
-			p = ps.poolAt(i)
+		if ms != nil {
+			p = ms.poolAt(i)
 		}
 		if p.id != s.poolIDs[i] {
 			stopf("R0510", pos, "world does not match saves")

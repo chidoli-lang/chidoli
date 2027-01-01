@@ -26,7 +26,7 @@ type poolObj struct {
 	rowToSlot []uint32
 }
 
-type poolStructObj struct {
+type managedStructObj struct {
 	typ    *Type
 	mem    *memObj
 	pools  []*poolObj    // indexed by field index; nil for non-pool fields
@@ -41,55 +41,55 @@ func checkPool(p *poolObj) {
 	checkArena(p.mem)
 }
 
-func (ps *poolStructObj) poolCount() int {
-	return len(ps.typ.poolFieldIdx)
+func (ms *managedStructObj) poolCount() int {
+	return len(ms.typ.poolFieldIdx)
 }
 
-func (ps *poolStructObj) poolAt(i int) *poolObj {
-	return ps.pools[ps.typ.poolFieldIdx[i]]
+func (ms *managedStructObj) poolAt(i int) *poolObj {
+	return ms.pools[ms.typ.poolFieldIdx[i]]
 }
 
-func (ps *poolStructObj) listCount() int {
-	return len(ps.typ.listFieldIdx)
+func (ms *managedStructObj) listCount() int {
+	return len(ms.typ.listFieldIdx)
 }
 
-func (ps *poolStructObj) listAt(i int) *listHeader {
-	return ps.lists[ps.typ.listFieldIdx[i]]
+func (ms *managedStructObj) listAt(i int) *listHeader {
+	return ms.lists[ms.typ.listFieldIdx[i]]
 }
 
-func (ps *poolStructObj) sliceCount() int {
-	return len(ps.typ.sliceFieldIdx)
+func (ms *managedStructObj) sliceCount() int {
+	return len(ms.typ.sliceFieldIdx)
 }
 
-func (ps *poolStructObj) sliceAt(i int) *sliceView {
-	return ps.slices[ps.typ.sliceFieldIdx[i]]
+func (ms *managedStructObj) sliceAt(i int) *sliceView {
+	return ms.slices[ms.typ.sliceFieldIdx[i]]
 }
 
-func checkPoolStruct(ps *poolStructObj, visits *uint64) {
-	if ps == nil {
-		internalf("access through uninitialized pool struct")
+func checkManagedStruct(ms *managedStructObj, visits *uint64) {
+	if ms == nil {
+		internalf("access through uninitialized managed struct")
 	}
-	for i := range ps.poolCount() {
+	for i := range ms.poolCount() {
 		if visits != nil {
 			*visits++
 		}
-		if p := ps.poolAt(i); p != nil {
+		if p := ms.poolAt(i); p != nil {
 			checkArena(p.mem)
 		}
 	}
-	for i := range ps.listCount() {
+	for i := range ms.listCount() {
 		if visits != nil {
 			*visits++
 		}
-		if lh := ps.listAt(i); lh != nil {
+		if lh := ms.listAt(i); lh != nil {
 			checkArena(lh.mem)
 		}
 	}
-	for i := range ps.sliceCount() {
+	for i := range ms.sliceCount() {
 		if visits != nil {
 			*visits++
 		}
-		if sv := ps.sliceAt(i); sv != nil {
+		if sv := ms.sliceAt(i); sv != nil {
 			checkArena(sv.mem)
 		}
 	}

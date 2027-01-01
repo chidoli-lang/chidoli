@@ -1203,3 +1203,148 @@ fn main() {
 		})
 	}
 }
+
+// TestManagedStructListSliceBorrowConflicts checks that borrowing a whole
+// managed struct conflicts with borrowing its list or slice fields when either
+// borrow is mut, while shared ref borrows are allowed (8.7, 38.3).
+func TestManagedStructListSliceBorrowConflicts(t *testing.T) {
+	t.Parallel()
+
+	const head = `struct W {
+    p: Pool[i64]
+    l: List[i64]
+    s: []i64
+}
+`
+	conflicts := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "mut_w_then_ref_list",
+			src: head + `
+fn f(w: mut W, l: ref List[i64]) {
+    print(l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(mut w, w.l)
+    }
+}
+`,
+		},
+		{
+			name: "mut_w_then_ref_slice",
+			src: head + `
+fn f(w: mut W, s: ref []i64) {
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(mut w, w.s)
+    }
+}
+`,
+		},
+		{
+			name: "mut_list_then_ref_w",
+			src: head + `
+fn f(l: mut List[i64], w: ref W) {
+    print(w.l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(mut w.l, w)
+    }
+}
+`,
+		},
+		{
+			name: "mut_slice_then_ref_w",
+			src: head + `
+fn f(s: mut []i64, w: ref W) {
+    print(w.s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(mut w.s, w)
+    }
+}
+`,
+		},
+		{
+			name: "ref_list_then_mut_w",
+			src: head + `
+fn f(l: ref List[i64], w: mut W) {
+    print(l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(w.l, mut w)
+    }
+}
+`,
+		},
+		{
+			name: "ref_slice_then_mut_w",
+			src: head + `
+fn f(s: ref []i64, w: mut W) {
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        f(w.s, mut w)
+    }
+}
+`,
+		},
+	}
+
+	const wantConflict = "conflicting borrows in call to f"
+	for _, tc := range conflicts {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || stop.Msg != wantConflict {
+				t.Fatalf("stop = %+v, want internal %q", stop, wantConflict)
+			}
+		})
+	}
+
+	t.Run("all_ref", func(t *testing.T) {
+		t.Parallel()
+		src := head + `
+fn f(l: ref List[i64], w: ref W, s: ref []i64) {
+    print(l.len)
+    print(w.p.rows.len)
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        append(mut w.l, 7)
+        let h = insert(mut w.p, 9)
+        f(w.l, w, w.s)
+    }
+}
+`
+		out, stop, _ := runCollect(t, src)
+		const wantOut = "1\n1\n4\n"
+		if stop != nil || out != wantOut {
+			t.Fatalf("out = %q, stop = %+v; want %q, nil", out, stop, wantOut)
+		}
+	})
+}

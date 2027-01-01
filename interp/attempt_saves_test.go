@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -117,7 +119,7 @@ func TestAttemptSavesSnapshotByteBound(t *testing.T) {
 		})
 		pUnits := ev.allocPool(ar, capacity, unitTyp, pos)
 		pItems := ev.allocPool(ar, capacity, TypeI64, pos)
-		ps := &poolStructObj{
+		ps := &managedStructObj{
 			typ:   worldTyp,
 			mem:   &memObj{buf: make([]byte, worldTyp.Size)},
 			pools: []*poolObj{pUnits, nil, pItems, nil},
@@ -541,4 +543,91 @@ func BenchmarkSnapshotSaves(b *testing.B) {
 			snap.restore()
 		}
 	})
+}
+
+// TestManagedArgRoomUsesPlaceSize checks that managedArgRoom matches
+// computeManagedPlaceLayout.placeSize with zero allocations, preserves
+// overflow detection, stops on a closed arena, and handles a managed struct
+// with no list field or a nil list slot (34.3, 38.5, 38.6).
+func TestManagedArgRoomUsesPlaceSize(t *testing.T) {
+	openMem := &memObj{buf: make([]byte, 256)}
+	typ := ComputeStructLayout("W", []StructField{
+		{Name: "p", Type: NewPoolType(TypeI64)},
+		{Name: "l", Type: NewListType(TypeI64)},
+		{Name: "s", Type: NewSliceType(TypeI32)},
+		{Name: "n", Type: TypeI64},
+	})
+	p := &poolObj{id: 1, mem: openMem, elemSize: 8, elemType: TypeI64, capacity: 2}
+	lh := &listHeader{mem: openMem, elemType: TypeI64, capacity: 3}
+	sv := &sliceView{mem: openMem, elemType: TypeI32, length: 3}
+	ms := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, lh, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+
+	ev := &evaluator{}
+	slot := localSlot{ref: ms}
+	room := ev.managedArgRoom(typ, slot)
+	layout := computeManagedPlaceLayout(typ, ms, nil)
+	if room.overflow || room.total != uint64(layout.placeSize) {
+		t.Fatalf("managedArgRoom = (%d, overflow=%v), want (%d, false)", room.total, room.overflow, layout.placeSize)
+	}
+
+	// Zero allocations on the attempt room path.
+	if allocs := testing.AllocsPerRun(100, func() {
+		r := ev.managedArgRoom(typ, slot)
+		if r.overflow || r.total != uint64(layout.placeSize) {
+			t.Fatalf("unexpected room: %+v", r)
+		}
+	}); allocs != 0 {
+		t.Fatalf("managedArgRoom allocated %.1f times per run, want 0", allocs)
+	}
+
+	// Struct with a nil list slot (no list initialized yet).
+	msNoList := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, nil, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	roomNoList := ev.managedArgRoom(typ, localSlot{ref: msNoList})
+	layoutNoList := computeManagedPlaceLayout(typ, msNoList, nil)
+	if roomNoList.overflow || roomNoList.total != uint64(layoutNoList.placeSize) {
+		t.Fatalf("nil list managedArgRoom = (%d, overflow=%v), want (%d, false)",
+			roomNoList.total, roomNoList.overflow, layoutNoList.placeSize)
+	}
+
+	// Overflow on huge list capacity never wraps.
+	msOverflow := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, {mem: openMem, elemType: TypeI64, capacity: math.MaxInt64}, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	if r := ev.managedArgRoom(typ, localSlot{ref: msOverflow}); !r.overflow {
+		t.Fatalf("overflow managedArgRoom = %+v, want overflow=true", r)
+	}
+
+	// Closed arena on list field stops.
+	msClosed := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, {mem: &memObj{arena: &arenaObj{closed: true}}, elemType: TypeI64, capacity: 1}, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	func() {
+		defer func() {
+			se, ok := recover().(*StopError)
+			if !ok || !se.IsInternal || !strings.Contains(se.Msg, "closed arena") {
+				t.Fatalf("closed arena managedArgRoom: want closed arena stop, got %v", se)
+			}
+		}()
+		ev.managedArgRoom(typ, localSlot{ref: msClosed})
+	}()
 }
