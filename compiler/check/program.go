@@ -70,7 +70,6 @@ func (t Type) Size() int64      { return t.t.size }
 func (t Type) Align() int64     { return t.t.align }
 func (t Type) Depth() int       { return t.t.depth }
 func (t Type) VectorWidth() int { return t.t.vectorWidth }
-func (t Type) HasPools() bool   { return t.t.hasPools() }
 func (t Type) Columns() bool    { return t.t.columns }
 
 // IsManagedStruct reports whether t is a managed struct (38.1).

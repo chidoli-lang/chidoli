@@ -24,14 +24,15 @@ func (g *generator) registerDescriptorViews(t check.Type) {
 }
 
 // Describe the backing storage in field order for saves and attempts (32.7, 38.8).
+// In C it is named chd_world_T, also for a pool and for a struct without pools.
 func (g *generator) emitManagedDescriptor(t check.Type) {
-	if g.managedDescriptors == nil {
-		g.managedDescriptors = make(map[check.Type]bool)
+	if g.emittedDescriptors == nil {
+		g.emittedDescriptors = make(map[check.Type]bool)
 	}
-	if g.managedDescriptors[t] {
+	if g.emittedDescriptors[t] {
 		return
 	}
-	g.managedDescriptors[t] = true
+	g.emittedDescriptors[t] = true
 	name := "chd_world_" + g.typeNames[t]
 	count := 0
 	pool := func(offset int64, p check.Type) {

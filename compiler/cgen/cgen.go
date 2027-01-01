@@ -268,7 +268,7 @@ type generator struct {
 	hasAttempts        bool                // At least one emitted function uses attempt.
 	attemptDescriptors map[check.Type]bool // Managed types that need snapshot descriptors.
 	savedViews         bool
-	managedDescriptors map[check.Type]bool
+	emittedDescriptors map[check.Type]bool // Managed types whose descriptor is already written.
 	owner              string
 	attempts           map[attemptPair]*attemptHelper
 	sharedSites        bool
