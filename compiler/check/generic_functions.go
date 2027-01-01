@@ -117,7 +117,8 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	for i, p := range fn.Params {
 		values[i] = inferenceArgument{n.Args[i].Value, head.types[p.Type].valueContext()}
 	}
-	settled, typed := c.inferArguments(g, values, func(i int, want *checkedType) expression {
+	before := c.expressionTypeErrors()
+	settled, _ := c.inferArguments(g, values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
 		if param.Mode.Kind == "" {
 			return c.unmarkedArgument(arg, want, false)
@@ -162,10 +163,8 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		use = c.instance(g, settled)
 	}
-	for _, e := range typed {
-		if !e.known() {
-			return invalid()
-		}
+	if c.expressionTypeErrors() != before {
+		return invalid()
 	}
 	if use.generic.call == nil {
 		memo := make(map[*checkedType]*checkedType)

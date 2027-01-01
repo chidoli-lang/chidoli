@@ -627,6 +627,7 @@ func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
 }
 
 func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
+	before := c.expressionTypeErrors()
 	// Right operands nest by precedence or delimiters. Only the left
 	// spine can grow with the token limit.
 	type frame struct {
@@ -682,6 +683,10 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 	}
 
 	for len(stack) != 0 {
+		// Match exprType at each node along the iterative left spine.
+		if result.known() && c.expressionTypeErrors() != before {
+			result = invalid()
+		}
 		left := c.requireOperatorFirst(n, result, want)
 		i := len(stack) - 1
 		n, want = stack[i].node, stack[i].want
