@@ -1,5 +1,5 @@
 // rule: 38.3, 8.7
-// expect: compile-error E5009 line 17 column 14
+// expect: compile-error E5009 line 15 column 14
 struct Names {
     list: List[i64]
     heads: []i64

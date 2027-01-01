@@ -20,7 +20,7 @@ struct Buffers {
 
 fn main() {
     // work: buf(16)=16 (0..15), raw(4)=4 (16..19) -> 20.
-    // text: "hi" (2) + "ok" (2) -> 4.
+    // text: "hi" (2) + "ok!!" (4) -> 6.
     arena work(20) {
         var b = Buffers{
             buf: alloc_list(mut work, 16),

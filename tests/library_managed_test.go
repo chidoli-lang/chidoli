@@ -171,6 +171,11 @@ func TestCompilerLibraryManagedNoPool(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "38")
 	ccs := requireCCompilers(t)
 
+	t.Run("compiles", func(t *testing.T) {
+		t.Parallel()
+		checkLibraryCallCaseCompiles(t, runner, listed, ccs, libraryManagedNoPoolCase)
+	})
+
 	t.Run("header", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -195,6 +200,14 @@ func TestCompilerLibraryManagedNoPool(t *testing.T) {
 		t.Run(cc.name, func(t *testing.T) {
 			t.Parallel()
 			runLibraryCallCase(t, runner, listed, cc, libraryManagedNoPoolCase)
+		})
+		t.Run(cc.name+"_ubsan", func(t *testing.T) {
+			t.Parallel()
+			runLibraryCallCaseSanitized(t, runner, listed, cc, libSanUBSan, libraryManagedNoPoolCase)
+		})
+		t.Run(cc.name+"_asan", func(t *testing.T) {
+			t.Parallel()
+			runLibraryCallCaseSanitized(t, runner, listed, cc, libSanASan, libraryManagedNoPoolCase)
 		})
 	}
 }

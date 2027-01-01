@@ -110,14 +110,14 @@ fn main() {
 
         append(mut u1.shapes, Shape.Circle(7))
         match u1.shapes[0] {
-            Empty {}
-            Circle(rad) {
+            Shape.Empty {}
+            Shape.Circle(rad) {
                 print(rad)
             }
         }
         match u2.shapes[0] {
-            Empty {}
-            Circle(rad) {
+            Shape.Empty {}
+            Shape.Circle(rad) {
                 print(rad)
             }
         }
