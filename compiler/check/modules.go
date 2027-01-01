@@ -143,7 +143,7 @@ func (c *checker) lookup(name ast.Reference) ast.Decl {
 
 // available checks a pair before its role or the parts that depend on it.
 func (c *checker) available(name ast.Reference, role nameRole, arity ...int) bool {
-	if c.hidden(name) {
+	if c.hiddenUse(name) {
 		return false
 	}
 	if name.Qualifier != "" {
