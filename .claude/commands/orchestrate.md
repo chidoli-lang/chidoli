@@ -58,9 +58,10 @@ For every pass:
    step of the loop" first freezes the current version's specification
    ("Freezing a specification") before any test or implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree in the
-   session's scratchpad, with a prompt file written for the task.
+   session's scratchpad, with a prompt file and
+   `CHIDOLI_RUN_FOR` (`docs/costs.md`).
    Run agents in the background; wait for their notifications, never
-   poll. Name in the prompt the files and specification sections to read
+   poll. Name in the prompt the files and sections to read
    ("Budgets" in `docs/workflow.md`).
 4. Verify every result yourself before you commit, push or apply it: the
    diff stays inside the role's paths,

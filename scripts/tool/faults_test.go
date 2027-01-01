@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -241,6 +244,12 @@ func TestFaults(t *testing.T) {
 	if status != 0 || err != nil {
 		t.Fatalf("%d, %v\n%s", status, err, out)
 	}
+	// The line for the answer to a review: only faults with a result count, and
+	// the tests that ran for 3 seconds without computing show in the time alone.
+	m := regexp.MustCompile(`(?m)^Faults: 4 tried, 2 noticed, 2 not; cost ([0-9]+) s, ([0-9]+) s of computing$`).FindStringSubmatch(out)
+	if m == nil || checkTrials(m[0]) != nil || len(m[1]) == 1 && m[1] < "3" || m[2] == "0" {
+		t.Errorf("no line with the cost in\n%s", out)
+	}
 	for _, want := range []string{
 		"noticed   p/p.go:6: condition turned round: n > 3 -> !(n > 3)\n          TestCheck: p_test.go:22: check(4) = \"small\"\n",
 		"noticed   p/p.go:6: limit moved by one: > -> >=\n          TestCheck: p_test.go:25: check(3) = \"big\"\n",
@@ -463,7 +472,13 @@ func TestF(t *testing.T) {
 }
 
 func TestFaultsStopped(t *testing.T) {
-	faultyRepository(t, "package p\n\nfunc f(n int) bool { return n > 1 }\n", "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.WriteFile(os.Getenv(\"STARTED\"), nil, 0o600)\n\tf(1)\n\ttime.Sleep(time.Hour)\n}\n")
+	t.Run("before the first", func(t *testing.T) { stopFaults(t, 1, 0) })
+	t.Run("after two", func(t *testing.T) { stopFaults(t, 4, 2) }) // the first run has no fault
+}
+
+// stopFaults stops the trials in their nth run.
+func stopFaults(t *testing.T, nth, done int) {
+	faultyRepository(t, "package p\n\nfunc f(n int) bool { return n > 1 && n < 9 }\n", "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestF(t *testing.T) {\n\tf(1)\n\truns := os.Getenv(\"STARTED\") + \".runs\"\n\tn, _ := os.ReadFile(runs)\n\tn = append(n, 'x')\n\tos.WriteFile(runs, n, 0o600)\n\tif len(n) == "+strconv.Itoa(nth)+" {\n\t\tos.WriteFile(os.Getenv(\"STARTED\"), nil, 0o600)\n\t\ttime.Sleep(time.Hour)\n\t}\n}\n")
 	scratch, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	t.Setenv("TMPDIR", scratch)
 	t.Setenv("STARTED", started)
@@ -476,11 +491,40 @@ func TestFaultsStopped(t *testing.T) {
 		}
 		syscall.Kill(os.Getpid(), syscall.SIGTERM)
 	}()
-	status, out, err := runFaults(t, "-seconds", "3600", "p", "p/p.go")
-	if status != 1 || err == nil || !strings.Contains(err.Error(), "canceled") || out != "" {
-		t.Errorf("%d, %v\n%s", status, err, out)
+	status, out, err := runFaults(t, "-seconds", "3600", "-jobs", "1", "p", "p/p.go")
+	last := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
+	want := fmt.Sprintf("Faults: %d tried, 0 noticed, %d not (stopped, %d of ", done, done, done)
+	if status != 1 || !errors.Is(err, context.Canceled) || !strings.HasPrefix(last, want) || checkTrials(last) != nil || strings.Count(out, "\n") != done+1 {
+		t.Errorf("%d, %v, want %q in\n%s", status, err, want, out)
 	}
 	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
 		t.Errorf("left behind: %v, %v", left, err)
+	}
+}
+
+// Time in the system counts like the program's own, and that of this process
+// like that of its children.
+func TestComputingTime(t *testing.T) {
+	read := func(who int) (user, system time.Duration) {
+		var u syscall.Rusage
+		if err := syscall.Getrusage(who, &u); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(u.Utime.Nano()), time.Duration(u.Stime.Nano())
+	}
+	start := computingTime()
+	user, system := read(syscall.RUSAGE_SELF)
+	childUser, childSystem := read(syscall.RUSAGE_CHILDREN)
+	if err := exec.Command(os.Args[0], "-test.run", "^$").Run(); err != nil {
+		t.Fatal(err)
+	}
+	u, s := read(syscall.RUSAGE_SELF)
+	for ; u-user < 20*time.Millisecond || s-system < 20*time.Millisecond; u, s = read(syscall.RUSAGE_SELF) {
+		os.Lstat(".")
+	}
+	cu, cs := read(syscall.RUSAGE_CHILDREN)
+	least := u - user + s - system + cu - childUser + cs - childSystem
+	if got := computingTime() - start; got < least || got > least+time.Second {
+		t.Errorf("%v, want %v or a little more", got, least)
 	}
 }

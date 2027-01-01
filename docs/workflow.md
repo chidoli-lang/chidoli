@@ -601,7 +601,8 @@ specification".
   order of execution or the machine. A test that fails only sometimes is
   fixed or removed first, before any other work on its role.
 - **Cost record.** `scripts/run-agent.sh` appends one line per run to
-  `~/.local/state/chidoli/runs.tsv`.
+  `~/.local/state/chidoli/runs.tsv`; each review and trial says
+  its [cost](costs.md).
 
 ## Interventions
 

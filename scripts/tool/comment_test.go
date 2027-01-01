@@ -9,20 +9,21 @@ import (
 	"testing"
 )
 
-const goodTally = "Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1"
+const goodTally = "Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1; cost 312 s, 45123 tokens"
 
 func TestTallyForms(t *testing.T) {
 	const sums = ": 1 blocking, 2 non-blocking, 3 nit; fixed 4, issue 1, won't fix 1"
+	const cost = "; cost missing s, 0 tokens"
 	for _, line := range []string{
 		goodTally,
-		"Tally: tier D, round 2, antigravity gemini-4-carbon-medium" + sums,
-		"Tally: tier H, round 1, claude-code session opus-5.5" + sums,
-		"Tally: tier H, extra review, claude-code subagent opus-5.5 high" + sums + "; alone 0",
-		"Tally: tier H, round 2, claude-code subagent opus-5.5 high" + sums + "; alone 6",
-		"Tally: decision review, round 3, codex gpt-6.3-astra" + sums,
+		"Tally: tier D, round 2, antigravity gemini-4-carbon-medium" + sums + cost,
+		"Tally: tier H, round 1, claude-code session opus-5.5" + sums + "; cost 7 s, missing tokens",
+		"Tally: tier H, extra review, claude-code subagent opus-5.5 high" + sums + "; alone 0" + cost,
+		"Tally: tier H, round 2, claude-code subagent opus-5.5 high" + sums + "; alone 6" + cost,
+		"Tally: decision review, round 3, codex gpt-6.3-astra" + sums + cost,
 		"Tally: tier M, copilot: 12 comments; fixed 10, issue 2, won't fix 0",
 		"Tally: tier M, copilot: 0 comments; fixed 0, issue 0, won't fix 0",
-		"Tally: decision review, round 100, codex m: 10000 blocking, 0 non-blocking, 0 nit; fixed 10000, issue 0, won't fix 0",
+		"Tally: decision review, round 100, codex m: 10000 blocking, 0 non-blocking, 0 nit; fixed 10000, issue 0, won't fix 0" + cost,
 	} {
 		first := strings.Replace(goodTally, "tier M", "decision review", 1)
 		body := "Answers.\n\n```text\n" + first + "\n```\n" + line
@@ -36,16 +37,16 @@ func TestTallyForms(t *testing.T) {
 }
 
 func TestTallyRefused(t *testing.T) {
-	const codex = "Tally: tier M, round 1, codex gpt-6.3-astra: "
+	const codex, cost = "Tally: tier M, round 1, codex gpt-6.3-astra: ", "; cost 1 s, 2 tokens"
 	for _, c := range []struct{ line, reason string }{
 		// The answers do not add up, by one in each place.
-		{codex + "2 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1", "4 findings but 3"},
-		{codex + "1 blocking, 1 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1", "2 findings but 3"},
-		{codex + "1 blocking, 2 non-blocking, 1 nit; fixed 1, issue 1, won't fix 1", "4 findings but 3"},
-		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 2, issue 1, won't fix 1", "3 findings but 4"},
-		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 0, won't fix 1", "3 findings but 2"},
-		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 2", "3 findings but 4"},
-		{"Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0", "1 findings but 0"},
+		{codex + "2 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1" + cost, "4 findings but 3"},
+		{codex + "1 blocking, 1 non-blocking, 0 nit; fixed 1, issue 1, won't fix 1" + cost, "2 findings but 3"},
+		{codex + "1 blocking, 2 non-blocking, 1 nit; fixed 1, issue 1, won't fix 1" + cost, "4 findings but 3"},
+		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 2, issue 1, won't fix 1" + cost, "3 findings but 4"},
+		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 0, won't fix 1" + cost, "3 findings but 2"},
+		{codex + "1 blocking, 2 non-blocking, 0 nit; fixed 1, issue 1, won't fix 2" + cost, "3 findings but 4"},
+		{"Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0" + cost, "1 findings but 0"},
 		{"Tally: tier M, copilot: 2 comments; fixed 1, issue 0, won't fix 0", "2 findings but 1"},
 		{"Tally: tier M, copilot: 1 comments; fixed 1, issue 1, won't fix 0", "1 findings but 2"},
 		// Other forms.
@@ -54,7 +55,7 @@ func TestTallyRefused(t *testing.T) {
 		{strings.Replace(goodTally, "round 1", "round 3", 1), "forms"},
 		{strings.Replace(goodTally, "round 1, ", "", 1), "forms"},
 		{strings.Replace(goodTally, "tier M", "decision review", 1) + ".", "forms"},
-		{"Tally: decision review, round 0, codex m: 0 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0", "forms"},
+		{"Tally: decision review, round 0, codex m: 0 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0" + cost, "forms"},
 		{strings.Replace(goodTally, "codex", "claude", 1), "forms"},
 		{strings.Replace(goodTally, "codex", "Codex", 1), "forms"},
 		{strings.Replace(goodTally, " gpt-6.3-astra", "", 1), "forms"},
@@ -64,9 +65,15 @@ func TestTallyRefused(t *testing.T) {
 		{strings.Replace(goodTally, "won't", "won\u2019t", 1), "forms"},
 		{strings.Split(goodTally, ";")[0], "forms"},
 		{"Tally: tier M, copilot: 4294967296 comments; fixed 4294967296, issue 0, won't fix 0", "out of range"},
-		{"Tally: decision review, round 1, codex m: 4294967295 blocking, 1 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0", "4294967296 findings but 0"},
+		{"Tally: decision review, round 1, codex m: 4294967295 blocking, 1 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0" + cost, "4294967296 findings but 0"},
 		{goodTally + "\n" + strings.Replace(goodTally, "tier M", "tier X", 1), "forms"}, // after a good one
 		{"Tally: tier M, round 1, copilot: 0 comments; fixed 0, issue 0, won't fix 0", "forms"},
+		{strings.TrimSuffix(goodTally, "; cost 312 s, 45123 tokens"), "forms"},
+		{strings.Replace(goodTally, "312", "0312", 1), "forms"},
+		{strings.Replace(goodTally, "312 s, ", "", 1), "forms"},
+		{strings.Replace(goodTally, "45123", "unknown", 1), "forms"},
+		{goodTally + "; alone 1", "forms"},
+		{"Tally: tier M, copilot: 0 comments; fixed 0, issue 0, won't fix 0" + cost, "forms"},
 		{"Tally:", "forms"},
 		{goodTally + " ", "forms"},
 		{" " + goodTally, "forms"},
@@ -131,9 +138,59 @@ func TestTallyAlone(t *testing.T) {
 		{[]string{decision + "; alone 1"}, "forms"},
 		{[]string{copilot + "; alone 1"}, "forms"},
 	} {
-		err := checkBody("Answers.\n"+strings.Join(c.lines, "\n"), true)
+		var lines []string
+		for _, l := range c.lines {
+			if !strings.Contains(l, "copilot") {
+				l += "; cost 1 s, 2 tokens"
+			}
+			lines = append(lines, l)
+		}
+		err := checkBody("Answers.\n"+strings.Join(lines, "\n"), true)
 		if c.reason == "" && err != nil || c.reason != "" && (err == nil || !strings.Contains(err.Error(), c.reason)) {
 			t.Errorf("%q: %v, want %q", c.lines, err, c.reason)
+		}
+	}
+}
+
+func TestFaultsLine(t *testing.T) {
+	for line, reason := range map[string]string{
+		"Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; later: 8.7":                                                         "",
+		"Faults: 4 tried, 4 noticed, 0 not; cost missing s, missing s of computing":                                                                          "",
+		"Faults: 8 tried, 7 noticed, 1 not (run 3 times); cost 24 s, 46 s of computing":                                                                      "",
+		"Faults: 8 tried, 7 noticed, 1 not (run 52827335391); cost 2400 s, 4680 s of computing":                                                              "about a run at night",
+		"Faults of run 52827335391: 9 tried, 2 noticed, 7 not (1 missing test, 1 equivalent, 2 outside the rules, 3 open); cost 2400 s, 4680 s of computing": "",
+		"Faults of run 5: 2 tried, 2 noticed, 0 not (0 missing tests, 0 equivalent, 0 outside the rules, 0 open); cost missing s, missing s of computing":    "",
+		"Faults of run 5: 9 tried, 2 noticed, 7 not (1 missing test, 1 equivalent, 2 outside the rules, 2 open); cost 2400 s, 4680 s of computing":           "7 faults not noticed but says of 6",
+		"Faults of run 5: 9 tried, 3 noticed, 7 not (1 missing test, 1 equivalent, 2 outside the rules, 3 open); cost 2400 s, 4680 s of computing":           "9 faults but 10 results",
+		"Faults of run 5: 9 tried, 2 noticed, 7 not; cost 2400 s, 4680 s of computing":                                                                       "not the form",
+		"Faults of run 5: 9 tried, 2 noticed, 7 not (1 missing test, 1 equivalent, 2 outside the rules, 3 open)":                                             "not the form",
+		"faults of **run 5**: 9 tried":                                                "not the form",
+		"Faults of run 5 are on #905: 9 of them.":                                     "",
+		"Faults: none":                                                                "",
+		"Faults: #7, #8":                                                              "",
+		"Faults: 12 tried, 11 noticed, 1 not":                                         "not the form",
+		"Faults: 12 tried, 11 noticed; cost 95 s, 410 s of computing":                 "not the form",
+		"Faults:  12 tried, 11 noticed, 1 not":                                        "not the form",
+		" Faults: 12 tried, 11 noticed, 1 not":                                        "not the form",
+		"> **Faults:** 12 tried, 11 noticed":                                          "not the form",
+		"- faults: 9 of 11 noticed":                                                   "not the form",
+		"Faults: 12 _tried_, 11 noticed, 1 not":                                       "not the form",
+		"Faults: 12 tried":                                                            "not the form",
+		"Faults: **9** of `11` noticed":                                               "not the form",
+		"Faults: 2 of them are duplicates.":                                           "",
+		"Faults: 2 of 3 modules have them.":                                           "",
+		"The faults: 9 of 11 noticed":                                                 "",
+		"Faults: 9 of 11 noticed":                                                     "not the form",
+		"Faults: 12 tried, 11 noticed, 1 not; cost 95 s":                              "not the form",
+		"Faults: 12 tried, 11 noticed, 0 not; cost 95 s, 410 s of computing":          "12 faults but 11 results",
+		"Faults: 4294967296 tried, 0 noticed, 0 not; cost 95 s, 410 s of computing":   "out of range",
+		"Faults: 12 tried, 11 noticed, 1 not; cost 95 s, 410 s of computing; later: ": "not the form",
+	} {
+		for _, tally := range []bool{true, false} {
+			err := checkBody("Answers.\n"+line, tally)
+			if reason == "" && err != nil || reason != "" && (err == nil || !strings.Contains(err.Error(), reason)) {
+				t.Errorf("%q: %v, want %q", line, err, reason)
+			}
 		}
 	}
 }
