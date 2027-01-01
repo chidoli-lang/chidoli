@@ -70,9 +70,14 @@ func (t Type) Size() int64      { return t.t.size }
 func (t Type) Align() int64     { return t.t.align }
 func (t Type) Depth() int       { return t.t.depth }
 func (t Type) VectorWidth() int { return t.t.vectorWidth }
-func (t Type) IsWorld() bool    { return t.t.managedStruct }
-func (t Type) HasPools() bool   { return t.t.hasPools() }
 func (t Type) Columns() bool    { return t.t.columns }
+
+// IsManagedStruct reports whether t is a managed struct (38.1).
+func (t Type) IsManagedStruct() bool { return t.t.managedStruct }
+
+// Managed reports whether t is a pool or a managed struct.
+func (t Type) Managed() bool { return t.t.managed() }
+
 func (t Type) UseNumber() int {
 	if t.t.generic != nil {
 		return t.t.generic.number
@@ -322,7 +327,7 @@ func builtinParam(b builtin.Function, i int, expected *checkedType, byteSlice fu
 		return "mut", anyListOrMap
 	case builtin.MutSaves:
 		return "mut", anySaves
-	case builtin.MutWorld:
+	case builtin.MutWithPools:
 		return "mut", anyWithPools
 	case builtin.RefExpected:
 		return "ref", expected

@@ -77,7 +77,7 @@ const (
 	MutListOrMap
 	MutMap
 	MutSaves
-	MutWorld
+	MutWithPools
 	RefExpected
 	RefUTF8
 	RefLaneSlice
@@ -176,7 +176,7 @@ var functions = map[string]Function{
 	"alloc_map":      {Allocation: TakesMemory, Op: AllocateMap, Arity: 2, Params: [3]Param{MutArena}},
 	"alloc_saves":    {Allocation: TakesMemory, Op: AllocateSaves, Arity: 3, Params: [3]Param{MutArena, RefExpected}},
 	"save":           {Allocation: NoAllocation, Op: Save, Arity: 3, NoResult: true, Params: [3]Param{MutSaves, Value, RefExpected}},
-	"restore":        {Allocation: NoAllocation, Op: Restore, Arity: 3, NoResult: true, Params: [3]Param{MutWorld, RefExpected}},
+	"restore":        {Allocation: NoAllocation, Op: Restore, Arity: 3, NoResult: true, Params: [3]Param{MutWithPools, RefExpected}},
 	"insert":         {Allocation: NoAllocation, Op: PoolElement, Arity: 2, Params: [3]Param{MutPool}},
 	"get":            {Allocation: NoAllocation, Op: Get, Arity: 2, Params: [3]Param{RefPoolOrMap}},
 	"set":            {Allocation: NoAllocation, Op: PoolSet, Arity: 3, PreservesRows: true, Params: [3]Param{MutPool}},
