@@ -35,13 +35,6 @@ func immediate(t *checkedType, v *value) expression {
 }
 
 func computed(t *checkedType, args []expression, apply func([]*value) *value) expression {
-	// An unknown operand prevents evaluation, but by itself does not
-	// invalidate a result type supplied by the declaration or context.
-	for _, arg := range args {
-		if arg.bad {
-			return invalid()
-		}
-	}
 	return expression{typ: t, op: &operation{args: args, apply: apply}}
 }
 

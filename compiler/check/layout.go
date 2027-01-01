@@ -114,9 +114,12 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 }
 
 func (c *checker) sizeArray(t *checkedType, at lexer.Position) {
-	size := c.layout(t.elem)
+	var size int64
+	if t.length >= 0 {
+		size = c.layout(t.elem)
+	}
 	t.layoutLimited = t.elem.layoutLimited
-	if t.length < 0 || size == 0 {
+	if size == 0 {
 		return
 	}
 	depth := t.elem.depth + 1
@@ -295,7 +298,10 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	switch t.kind {
 	case structKind, unionKind:
-		if c.preparation.preparing && len(c.generics) != 0 && !t.layoutStarted {
+		// An argument of a view, pool or handle can name a record
+		// outside the containment order. Preparation checks that
+		// declaration's members in its own context.
+		if c.preparation.preparing && !t.layoutStarted {
 			return 0
 		}
 	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, savesKind, mapKind, handleKind, parameterKind, laneKind:
