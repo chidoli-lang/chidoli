@@ -218,7 +218,7 @@ func normalizeStopLines(stderr string) string {
 	}
 	lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
 	for i, line := range lines {
-		lines[i] = normalizeStopLine(strings.TrimSuffix(line, "\r"))
+		lines[i] = normalizeStopLine(line)
 	}
 	return strings.Join(lines, "\n")
 }

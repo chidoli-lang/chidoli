@@ -834,13 +834,13 @@ func TestExternHelperProcess(t *testing.T) {
 			stop = strings.Replace(stop, "13:11", "7:17", 1)
 		case is("cut_other_function"):
 			stop = strings.Replace(stop, "13:11", "14:5", 1)
-		case is("cut_later_call") || is("later_call_both"):
+		case is("cut_later_call") || is("later_call_both") || is(impl+"_cut_and_misfit_place"):
 			stop = strings.Replace(stop, "13:11", "14:11", 1)
 		case is("no_output_both"):
 			end(101, "", stop)
 		case is("cut_no_message"):
 			stop = strings.Replace(stop, " no line left", "", 1)
-		case is(impl + "_cut_stdout"):
+		case is(impl+"_cut_stdout") || is(impl+"_cut_and_misfit_stdout"):
 			end(101, "", stop)
 		case is("cut_stdout"):
 			end(101, "0\n4\n", stop)
@@ -857,10 +857,10 @@ func TestExternHelperProcess(t *testing.T) {
 		case is(impl+"_cut_extra_caught") || is("cut_extra_caught_both") || is("misfit_extra_caught"):
 			caughtPrefix = fullErr
 		}
-		if is("misfit_stdout") || is("no_output_both") {
+		if is("misfit_stdout") || is("no_output_both") || is(impl+"_cut_and_misfit_stdout") {
 			end(101, "", caughtPrefix+"stop[R0601] sample.chi:"+callPlace+": does not fit\n")
 		}
-		if is("later_call_both") {
+		if is("later_call_both") || is(impl+"_cut_and_misfit_place") {
 			end(101, "0\n", caughtPrefix+"stop[R0601] sample.chi:14:11: does not fit\n")
 		}
 		end(101, "0\n", caughtPrefix+"stop[R0601] sample.chi:"+callPlace+": does not fit\n")
@@ -979,8 +979,10 @@ func TestRunnerExternal(t *testing.T) {
 		{"misfit_stdout", "where the first call line does not fit", onCompiler},
 		{"cut_no_message", "no space and message", onCompiler},
 		{"compiler_cut_declaration", "no call begins", onCompiler},
-		{"compiler_cut_stdout", "stdout differs", onCompiler},
-		{"interpreter_cut_stdout", "stdout differs", onCompiler},
+		{"compiler_cut_stdout", "stdout differs from that of the replay where the first call line does not fit", onCompiler},
+		{"interpreter_cut_stdout", "stdout differs from that of the replay where the first call line does not fit", onCompiler},
+		{"interpreter_cut_and_misfit_stdout", "stdout differs from the compiler's", onCompiler},
+		{"interpreter_cut_and_misfit_place", "the compiler at", onCompiler},
 		{"cut_stdout", "not a start of the expected output", onCompiler},
 		{"plain_exit", "exited with 1", onCompiler | onInterp},
 		{"plain_silent", "no message", onCompiler | onInterp},

@@ -2407,7 +2407,8 @@ func checkExclusiveRange(help string) error {
 
 // helpContentCases checks the definite tokens (program names, functions, types,
 // files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 and 31.4 without fixing the wording.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4, 32.8, 33.7,
+// 34.10, 35.11, 37.8 and 38.9 without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -3159,9 +3160,9 @@ func inOlderSuite(path string) bool {
 }
 
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
-// has the expected error code and names the definite tokens required by the
-// specification.
+// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7,
+// 28.7, 29.6, 31.4, 32.8, 33.7, 34.10, 35.11, 37.8 and 38.9) has the expected
+// error code and names the definite tokens required by the specification.
 func TestCompilerHelpContent(t *testing.T) {
 	runner := setupCLITest(t, implConfig{
 		name: "compiler", kind: implCompiler,
