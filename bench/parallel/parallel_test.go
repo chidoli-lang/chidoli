@@ -336,7 +336,7 @@ func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 }
 
 func TestParseFlockOutputValidation(t *testing.T) {
-	cfg := config{frames: 2, idleIters: 2}
+	cfg := config{birds: 129, frames: 2, idleIters: 2}
 	valid := strings.Join([]string{
 		"hash aaaa",
 		"sum 1111",
@@ -354,29 +354,43 @@ func TestParseFlockOutputValidation(t *testing.T) {
 	if res.EmptyUs != 0.5 || res.SeqMeanUs != 1.25 {
 		t.Fatalf("got empty=%v seq=%v, want 0.5, 1.25", res.EmptyUs, res.SeqMeanUs)
 	}
+	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 0", 1), 1, 64, cfg); err != nil {
+		t.Fatalf("parseFlockOutput(W=1, worker_parts=0): %v", err)
+	}
+	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 12", 1), 2, 64, cfg); err != nil {
+		t.Fatalf("parseFlockOutput(worker_parts=max): %v", err)
+	}
 
 	invalid := []struct {
-		name string
-		out  string
+		name    string
+		threads int
+		out     string
 	}{
-		{"missing_empty_us", strings.Replace(valid, "empty_us 0.5\n", "", 1)},
-		{"missing_seq_mean_us", strings.Replace(valid, "seq_mean_us 1.25\n", "", 1)},
-		{"neg_empty_us", strings.Replace(valid, "empty_us 0.5", "empty_us -0.1", 1)},
-		{"nan_empty_us", strings.Replace(valid, "empty_us 0.5", "empty_us NaN", 1)},
-		{"inf_empty_us", strings.Replace(valid, "empty_us 0.5", "empty_us +Inf", 1)},
-		{"neg_seq_mean_us", strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -1.0", 1)},
-		{"nan_seq_mean_us", strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us NaN", 1)},
-		{"inf_seq_mean_us", strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -Inf", 1)},
-		{"neg_frame_us", strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 -1.0", 1)},
-		{"nan_frame_us", strings.Replace(valid, "frames_us 10.0 12.0", "frames_us NaN 12.0", 1)},
-		{"inf_frame_us", strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 Inf", 1)},
-		{"neg_idle_us", strings.Replace(valid, "idle_us 2.0 3.0", "idle_us -0.5 3.0", 1)},
-		{"nan_idle_us", strings.Replace(valid, "idle_us 2.0 3.0", "idle_us 2.0 NaN", 1)},
-		{"inf_idle_us", strings.Replace(valid, "idle_us 2.0 3.0", "idle_us Inf 3.0", 1)},
+		{name: "missing_empty_us", out: strings.Replace(valid, "empty_us 0.5\n", "", 1)},
+		{name: "missing_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25\n", "", 1)},
+		{name: "neg_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us -0.1", 1)},
+		{name: "nan_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us NaN", 1)},
+		{name: "inf_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us +Inf", 1)},
+		{name: "neg_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -1.0", 1)},
+		{name: "nan_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us NaN", 1)},
+		{name: "inf_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -Inf", 1)},
+		{name: "neg_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 -1.0", 1)},
+		{name: "nan_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us NaN 12.0", 1)},
+		{name: "inf_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 Inf", 1)},
+		{name: "neg_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us -0.5 3.0", 1)},
+		{name: "nan_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us 2.0 NaN", 1)},
+		{name: "inf_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us Inf 3.0", 1)},
+		{name: "neg_worker_parts", out: strings.Replace(valid, "worker_parts 3", "worker_parts -1", 1)},
+		{name: "single_thread_worker_parts", threads: 1, out: strings.Replace(valid, "worker_parts 3", "worker_parts 1", 1)},
+		{name: "worker_parts_above_max", out: strings.Replace(valid, "worker_parts 3", "worker_parts 13", 1)},
 	}
 	for _, tc := range invalid {
+		threads := tc.threads
+		if threads == 0 {
+			threads = 2
+		}
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseFlockOutput(tc.out, 2, 64, cfg); err == nil {
+			if _, err := parseFlockOutput(tc.out, threads, 64, cfg); err == nil {
 				t.Fatalf("parseFlockOutput(%s) succeeded, want error", tc.name)
 			}
 		})

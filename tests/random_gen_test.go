@@ -82,7 +82,7 @@ const (
 	covTryResultStmt
 	covTryResultUser
 	covDropCall
-	covDropTry
+	covDropOptionTry
 	covDropResultTry
 	covForcedDropResultTry
 	covIsCall
@@ -144,7 +144,7 @@ var covNames = [covCount]string{
 	"match arm payload used", "match arm payload ignored",
 	"? on Option", "? on Result",
 	"? statement on Result[E]", "let = f()? on user Result[T, E]",
-	"random drop f()", "random drop f()?", "random drop f()? on Result[T, E]",
+	"random drop f()", "random drop f()? on Option", "random drop f()? on Result[T, E]",
 	"forced drop f()? on Result[T, E]",
 	"random is on call", "random is on place", "random is None",
 	"defer in function", "defer in nested block", "defer in loop",
@@ -2132,9 +2132,9 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				}
 			}
 			switch {
-			case len(dropOptTry) > 0 && g.rng.chance(1, 3):
+			case len(dropOptTry) > 0 && g.rng.chance(2, 3):
 				fi := dropOptTry[g.rng.intn(len(dropOptTry))]
-				g.cov[covDropTry]++
+				g.cov[covDropOptionTry]++
 				g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)
 			case len(dropResTry) > 0 && g.rng.chance(2, 3):
 				fi := dropResTry[g.rng.intn(len(dropResTry))]
@@ -2338,7 +2338,6 @@ func (g *structGen) emitDropResTry(scope []rVar, ind string, fi int, forced bool
 	if forced {
 		g.cov[covForcedDropResultTry]++
 	} else {
-		g.cov[covDropTry]++
 		g.cov[covDropResultTry]++
 	}
 	g.wf("%sdrop %s?\n", ind, g.genCall(scope, fi, 1).code)

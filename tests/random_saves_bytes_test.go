@@ -65,6 +65,7 @@ const (
 	sbCovSoaZero
 	sbCovOption
 	sbCovResult
+	sbCovResultErrOnly
 	sbCovResultErrU8
 	sbCovResultErrI16
 	sbCovResultErrI32
@@ -103,7 +104,7 @@ var sbCovNames = [sbCovCount]string{
 	"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
 	"f32", "f64", "nan", "pos_inf", "neg_inf", "neg_zero",
 	"bool", "distinct", "dint", "dfloat", "dbool", "struct", "union", "array", "array_zero",
-	"soa", "soa_zero", "option", "result", "result_err_u8", "result_err_i16", "result_err_i32", "result_err_i64", "vec2", "vec3", "vec4",
+	"soa", "soa_zero", "option", "result", "result_err_only", "result_err_u8", "result_err_i16", "result_err_i32", "result_err_i64", "vec2", "vec3", "vec4",
 	"f32x4", "f32x8", "i32x4", "i32x8", "u32x4", "u32x8", "f64x4", "f64x8", "boolx4", "boolx8",
 	"read_short", "read_bad_bool", "read_bad_tag", "read_bad_nan",
 	"read_bad_mask", "read_bad_lane_nan", "pool_saves", "row_handles",
@@ -807,7 +808,16 @@ func (g *sbGen) genVal(t sbType) sbVal {
 }
 
 func (g *sbGen) genResultErrOnlyVal(t sbType, isErr bool) sbVal {
-	g.cov[sbCovResult]++
+	g.cov[sbCovResultErrOnly]++
+	vName := g.nextVar("res")
+	if !isErr {
+		return sbVal{
+			typ:   t,
+			setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
+			expr:  vName,
+			bytes: []byte{0, 0, 0, 0},
+		}
+	}
 	switch t.errElem.name {
 	case "u8":
 		g.cov[sbCovResultErrU8]++
@@ -819,15 +829,6 @@ func (g *sbGen) genResultErrOnlyVal(t sbType, isErr bool) sbVal {
 		g.cov[sbCovResultErrI64]++
 	default:
 		panic(fmt.Sprintf("unexpected Result[E] error type %q", t.errElem.name))
-	}
-	vName := g.nextVar("res")
-	if !isErr {
-		return sbVal{
-			typ:   t,
-			setup: []string{fmt.Sprintf("let %s: %s = Ok", vName, t.name)},
-			expr:  vName,
-			bytes: []byte{0, 0, 0, 0},
-		}
 	}
 	ev := g.genVal(*t.errElem)
 	setup := append(ev.setup, fmt.Sprintf("let %s: %s = Err(%s)", vName, t.name, ev.expr))

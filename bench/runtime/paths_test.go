@@ -361,6 +361,16 @@ int32_t calls_rare_peek(const struct World *w, int64_t *out);
 static int64_t fake_clock_ns = 1000;
 static int64_t clock_ns(void) { return fake_clock_ns; }
 
+static int64_t cur_frame = -1;
+static int64_t text_calls = 0;
+
+/* Distinct per-frame multipliers (warm-up frame 0 -> 4, measured frames 1, 2 -> 1, 2)
+ * so every subset of frames produces a different path sum. */
+static int64_t frame_mult(void) {
+    if (cur_frame <= 0) return 4;
+    return cur_frame;
+}
+
 struct World;
 
 int32_t calls_rare_start(void *work, int64_t work_len, int64_t stack_limit) {
@@ -370,14 +380,16 @@ int32_t calls_rare_start(void *work, int64_t work_len, int64_t stack_limit) {
 
 int32_t calls_rare_open(void *block, int64_t block_len, int64_t cap, int64_t seed, struct World **out) {
     (void)block_len; (void)cap; (void)seed;
-    fake_clock_ns += 71;
+    fake_clock_ns += 71 * frame_mult();
     *out = (struct World *)block;
     return 0;
 }
 
 int32_t calls_rare_text(const uint8_t *text, int64_t text_len, int64_t salt, int64_t *out) {
     (void)text; (void)text_len;
-    fake_clock_ns += 11;
+    if (text_calls % (2 * 64) == 0) cur_frame++;
+    text_calls++;
+    fake_clock_ns += 11 * frame_mult();
     *out = salt;
     return 0;
 }
@@ -389,17 +401,17 @@ int32_t calls_rare_wide(const int64_t *a, int64_t a_len, int64_t *b, int64_t b_l
     uintptr_t bb = (uintptr_t)b;
     int refused = (a == NULL || (aa & 7u) != 0 || (aa < bb + 64u && bb < aa + 64u));
     if (refused) {
-        fake_clock_ns += 37;
+        fake_clock_ns += 37 * frame_mult();
         return -3;
     }
-    fake_clock_ns += 23;
+    fake_clock_ns += 23 * frame_mult();
     *out = 1;
     return 0;
 }
 
 int32_t calls_rare_trip(struct World *w, const int64_t *vals, int64_t vals_len, int64_t idx, int64_t *out) {
     (void)w; (void)vals; (void)vals_len; (void)idx; (void)out;
-    fake_clock_ns += 53;
+    fake_clock_ns += 53 * frame_mult();
     return 201;
 }
 
@@ -426,13 +438,15 @@ int32_t calls_rare_peek(const struct World *w, int64_t *out) {
 	if err != nil {
 		t.Fatalf("runPathBinary: %v", err)
 	}
-	const steps = int64(count * measured)
+	// Measured frames 1 and 2 have multipliers 1 and 2 (sum 3), while warm-up
+	// frame 0 has multiplier 4.
+	const weightedSteps = int64(count) * (1 + 2)
 	wantSums := [numCallsRarePaths]int64{
-		steps * 64 * 11,      // Path 1: TEXT_REPS=64, 11 ns each
-		steps * 256 * 23,     // Path 2: WIDE_REPS=256, 23 ns each
-		steps * 2 * 256 * 37, // Path 3: 2 * REFUSE_REPS=512, 37 ns each
-		steps * 1 * 53,       // Path 4: 1 trip, 53 ns
-		steps * 256 * 71,     // Path 5: REOPEN_REPS=256, 71 ns each
+		weightedSteps * 64 * 11,      // Path 1: TEXT_REPS=64, 11 ns each
+		weightedSteps * 256 * 23,     // Path 2: WIDE_REPS=256, 23 ns each
+		weightedSteps * 2 * 256 * 37, // Path 3: 2 * REFUSE_REPS=512, 37 ns each
+		weightedSteps * 1 * 53,       // Path 4: 1 trip, 53 ns
+		weightedSteps * 256 * 71,     // Path 5: REOPEN_REPS=256, 71 ns each
 	}
 	if gotSums != wantSums {
 		t.Fatalf("controlled clock path sums = %v, want %v", gotSums, wantSums)
