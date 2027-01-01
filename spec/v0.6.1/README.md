@@ -19,6 +19,10 @@ code a conforming compiler reports. The rules of
 ([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)). Its syntax is confirmed
 ([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)), and
 [`docs/design/syntax-v0.6.1.md`](../../docs/design/syntax-v0.6.1.md) explains the choices.
+3.2, 13.3, 13.5, 26.8 and 37.2 say more exactly which error and which help a wrong program gets
+([#1379](https://github.com/chidoli-lang/chidoli/issues/1379), [#1398](https://github.com/chidoli-lang/chidoli/issues/1398),
+[#1412](https://github.com/chidoli-lang/chidoli/issues/1412)). No right program changes.
+
 Until v0.6.1 has a quick reference, [that of v0.6.0](../v0.6.0-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements

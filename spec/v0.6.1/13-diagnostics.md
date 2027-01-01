@@ -25,7 +25,7 @@ The location is that of 11.2.
 within a declaration one is chosen by phase and then as below:
 
 1. Limits checked before or during lexing (12.6). The file size comes
-   first: a file over the limit is not lexed, and that is the error.
+   first: a file over the limit is not lexed.
    Otherwise the whole file is scanned for the other limits even if it has
    lexical errors.
 2. Lexical errors (sections 2 and 31).
@@ -68,11 +68,9 @@ E3001, `n[unknown]` with `n: i32` has E4006 and E3001, and
 lengths and sizes are **unknown**, and anything that needs an unknown one is itself
 unknown and gives no error (its other parts are still checked):
 
-- The type of an expression with an error, except a literal expression
-  that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6) and a
-  constant expression whose only error is E7001, which keep their types. The type of a name whose declaration gives it
-  none: a declaration with a declared type keeps it, one without takes its
-  initializer's type, so `x` is unknown after `let x = unknown`.
+- The type of an expression with an error: one with an error anywhere in it (17.2). Three keep their types and
+  do not count for what contains them: a literal expression that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6), and a constant expression whose only error is E7001.
+- The type of a name whose declaration gives it none. A declared type stays; otherwise the name takes its initializer's type.
 - The expected type of a part whose expected type would come from a wrong
   shape (below), from an unknown type, or from a callee, struct or union name with
   an error. It is passed down as 6.2 says: to the elements of an array
@@ -210,7 +208,7 @@ are not such cases.
 | E1008 | 2.14 | Malformed string literal |
 | E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19, 3.22, 3.23 | Syntax error |
 | E2002 | 3.2 | Method syntax |
-| E2003 | 3.3 | `else` or what follows it on a new line |
+| E2003 | 3.3 | `else` or what follows it misplaced |
 | E2004 | 3.4 | Missing block |
 | E2005 | 3.5 | Chained comparison |
 | E2006 | 3.10, 3.23, 35.1 | Block layout: `{`, `}`, statements or fields on the wrong line |
@@ -313,7 +311,7 @@ specific one wins, as for `a.len()`.
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
 | `,` after a struct field declaration | E2006 | Put each field on its own line, without `,`. |
 | `for x in a` with no `..` | E2001 | Loop over indices: `for i in 0..a.len {`. |
-| `else` on a new line, or `{` or `if` on a new line after `else` | E2003 | Write `} else {` or `} else if c {` on one line. |
+| `else` where a statement would start, or `{` or `if` on a new line after `else` | E2003 | Write `} else {` or `} else if c {` on one line. |
 | `if x { return }` | E2006 | Put each statement on its own line. |
 | `{` on its own line | E2006 | Put `{` at the end of the previous line. |
 | A statement or top-level declaration starting with an operator token or `.` (3.11 case 1) | E2007 | Break the line after the operator, not before it. |
