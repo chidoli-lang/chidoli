@@ -237,6 +237,22 @@ of 64 programs. `TestRandomSavesBytes` follows the same three variables below,
 is skipped with `-short`, and runs at most 20 programs for counts up to 400 and a
 twentieth of the count above that (`CHIDOLI_RANDOM_ONLY` is not affected).
 
+`TestRandomManagedStructs` (`random_managed_test.go`) and `TestRandomManagedWide`
+(`random_managed_wide_test.go`) cover section 38 (managed structs with list and
+slice fields). The first checks worlds with and without a pool, varied field
+orders, `soa` loops, saves, and attempts against an independent model; the
+second compares compiler and interpreter over varied element types (`i64`, `u8`,
+`i16`, `bool`, `f32`, `f64`, padded structs, `[3]u8`, `Option[i64]`, and
+`f64x4`), 0 to 2 pools, generic managed structs, two arenas, `defer`, saves and
+restores across places, `mut Saves[World]` in attempts, nested attempts, stops,
+and exact versus one-byte-short arenas for the saves and attempts of `World`
+(38.5, 38.6; `Box` and `mut Saves[World]` get exact-size arenas only). Both
+check `chidoli fmt --check`, run a subset under `--sanitize` and
+`-fsanitize=address` when `CHIDOLI_SANITIZE` is unset or `0`, are skipped with
+`-short`, follow the three variables and count cap of `TestRandomSavesBytes`,
+and have generator tests (`TestRandomManagedStructsGenerator`,
+`TestRandomManagedWideGenerator`).
+
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
 - `CHIDOLI_RANDOM_ONLY`: non-negative index to repeat a single program.

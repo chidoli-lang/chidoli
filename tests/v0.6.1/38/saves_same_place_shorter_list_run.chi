@@ -1,0 +1,79 @@
+// rule: 38.5, 32.2, 32.4
+// expect: run
+// stdout:
+// 1
+// 42
+// 1
+// 7
+// 3
+// 42
+// 50
+// 60
+// 4
+// 7
+// 8
+// 9
+// 10
+// end
+struct World {
+    p: Pool[i64]
+    a: List[i64]
+    b: List[u8]
+}
+
+fn main() {
+    arena work(1024) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            a: alloc_list(mut work, 4),
+            b: alloc_list(mut work, 4),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 2)
+
+        // Place 0: save with 3 elements in each list, then overwrite with 1 element.
+        append(mut w.a, 10)
+        append(mut w.a, 20)
+        append(mut w.a, 30)
+        append(mut w.b, 1)
+        append(mut w.b, 2)
+        append(mut w.b, 3)
+        save(mut saves, 0, w)
+
+        clear(mut w.a)
+        append(mut w.a, 42)
+        clear(mut w.b)
+        append(mut w.b, 7)
+        save(mut saves, 0, w)
+
+        append(mut w.a, 99)
+        append(mut w.b, 88)
+        restore(mut w, saves, 0)
+        print(w.a.len)
+        print(w.a[0])
+        print(w.b.len)
+        print(w.b[0])
+
+        // Place 1: save with 1 element in each list, then overwrite with longer lists.
+        save(mut saves, 1, w)
+
+        append(mut w.a, 50)
+        append(mut w.a, 60)
+        append(mut w.b, 8)
+        append(mut w.b, 9)
+        append(mut w.b, 10)
+        save(mut saves, 1, w)
+
+        clear(mut w.a)
+        append(mut w.a, 1)
+        clear(mut w.b)
+        restore(mut w, saves, 1)
+        print(w.a.len)
+        for i in 0..w.a.len {
+            print(w.a[i])
+        }
+        print(w.b.len)
+        for i in 0..w.b.len {
+            print(w.b[i])
+        }
+    }
+}
