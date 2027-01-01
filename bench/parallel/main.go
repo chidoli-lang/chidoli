@@ -250,6 +250,18 @@ func parseFlockOutput(out string, threads, partSize int, cfg config) (runResult,
 		len(res.FrameTimesUs) != cfg.frames || len(idleTimesUs) != cfg.idleIters {
 		return res, fmt.Errorf("incomplete output for W=%d size=%d", threads, partSize)
 	}
+	if res.WorkerParts < 0 {
+		return res, fmt.Errorf("negative worker_parts %d for W=%d size=%d", res.WorkerParts, threads, partSize)
+	}
+	if threads == 1 && res.WorkerParts != 0 {
+		return res, fmt.Errorf("non-zero worker_parts %d for W=1 size=%d", res.WorkerParts, partSize)
+	}
+	if cfg.birds > 0 && partSize > 0 {
+		maxParts := 2 * int64(cfg.frames) * (1 + (int64(cfg.birds)-1)/int64(partSize))
+		if res.WorkerParts > maxParts {
+			return res, fmt.Errorf("worker_parts %d exceeds %d total parts for W=%d size=%d", res.WorkerParts, maxParts, threads, partSize)
+		}
+	}
 	res.MedianUs, res.P99Us = medianAndP99(res.FrameTimesUs)
 	res.MaxUs = slices.Max(res.FrameTimesUs)
 	res.IdleMedianUs, res.IdleP99Us = medianAndP99(idleTimesUs)
