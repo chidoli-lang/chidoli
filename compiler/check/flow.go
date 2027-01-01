@@ -10,6 +10,9 @@ import (
 
 const stackBudget = 64 * 1024 * 1024
 
+// FixedFrameCost is the fixed part of a function's cost (11.3).
+const FixedFrameCost = 256
+
 // Body holds the facts for one check of a function body.
 type Body struct {
 	losses       []pendingLoss
@@ -169,7 +172,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 				setDepth:   bits.Len(uint(body.bindingCount)),
 				localDepth: make([]int, body.bindingCount),
 			}
-			f.frameCost = 256 + 512*int64(len(body.attempts))
+			f.frameCost = FixedFrameCost + 512*int64(len(body.attempts))
 			f.checkAttempts(c.resources, program)
 			if node := c.resources[n]; c.exported(n) && node != nil && node.distance != 0 {
 				f.errorWithHelp(n.Name.Position, "E5019", "exported function uses resources", "A stop runs no `defer`, so a resource opened here would stay open. Let C open it.")
