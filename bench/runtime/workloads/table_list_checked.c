@@ -288,7 +288,7 @@ static void *bench_main(void *arg) {
             int64_t seen = i / 4 + 1;
             id = chk_rem_i64(rng, seen);
         }
-        int64_t wlen = 6 + (chk_add_i64(chk_mul_i64(id, 7), bias) % 7);
+        int64_t wlen = 6 + (chk_add_i64(chk_mul_i64(id, 5), bias) % 7);
         starts.p[chk_idx(i, starts.len)] = pos;
         lengths.p[chk_idx(i, lengths.len)] = wlen;
         int64_t v = id;

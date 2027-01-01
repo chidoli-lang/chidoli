@@ -133,7 +133,7 @@ fn main() {
                 let seen = i / 4 + 1
                 id = rng % seen
             }
-            let wlen = 6 + ((id * 7 + bias) % 7)
+            let wlen = 6 + ((id * 5 + bias) % 7)
             starts[i] = pos
             lengths[i] = wlen
             var v = id

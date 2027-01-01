@@ -150,7 +150,7 @@ static inline chd_handle pool_insert(NamePool *p, Name v) {
     } else {
         s = p->fresh;
         p->fresh += 1;
-        p->slots[s].gen = 1;
+        p->slots[s].gen = p->low;
     }
     uint32_t r = p->len;
     p->rows[r] = v;
@@ -279,7 +279,7 @@ static void *bench_main(void *arg) {
             int64_t seen = i / 4 + 1;
             id = rng % seen;
         }
-        int64_t wlen = 6 + ((id * 7 + bias) % 7);
+        int64_t wlen = 6 + ((id * 5 + bias) % 7);
         starts.p[i] = pos;
         lengths.p[i] = wlen;
         int64_t v = id;

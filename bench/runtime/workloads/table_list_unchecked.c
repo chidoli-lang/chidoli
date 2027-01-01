@@ -235,7 +235,7 @@ static void *bench_main(void *arg) {
             int64_t seen = i / 4 + 1;
             id = rng % seen;
         }
-        int64_t wlen = 6 + ((id * 7 + bias) % 7);
+        int64_t wlen = 6 + ((id * 5 + bias) % 7);
         starts.p[i] = pos;
         lengths.p[i] = wlen;
         int64_t v = id;

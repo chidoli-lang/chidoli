@@ -51,7 +51,13 @@ standard error, using `_setjmp`, taking the atomic busy flag, validating UTF-8,
 or checking work-block overlaps and full world headers; the ratio against
 unchecked C therefore measures the cost of the full FFI safety boundary and stop
 reporting while keeping identical host control flow and checksums. `picture`
-and `lane_kinds` measure the lanes of v0.5.0: see [LANES.md](LANES.md). `table_pool` and `table_list` measure v0.6.1 managed structs with slice and pool/list fields (section 38): both build the same compiler name table in a per-frame arena (bucketed lookup by hash, length, and bytes with 1 in 4 new words, two `mut` row passes, and a bucket-chain pass) and produce the same checksum, holding rows in a `Pool[Name]` (with 12-byte slots) vs a `List[Name]`.
+and `lane_kinds` measure the lanes of v0.5.0: see [LANES.md](LANES.md).
+`table_pool` and `table_list` measure the structs with list and slice fields of
+v0.6.1 (section 38). Both build the name table of a compiler in a per-frame
+arena: lookup by hash, length and bytes with 1 in 4 new words, two passes over
+the rows through `mut`, and a walk over the chains. They give the same checksum;
+one holds the rows in a `Pool[Name]` with slots of 12 bytes, the other in a
+`List[Name]`.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
