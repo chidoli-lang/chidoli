@@ -183,6 +183,14 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		// leaving the same starting position for either body pass.
 		pass = g.functionBody(fn, buffered, pass, nil)
 		overflow := buffered.Flush() != nil
+		if g.declarations.Len() != 0 {
+			// Outlined column loops exclude array literals. Only the
+			// enclosing function needs these declarations before use.
+			g.endLine()
+			g.code.WriteString(g.declarations.String())
+			g.declarations.Reset()
+			g.sourceLine = 0
+		}
 		if pass.loopNumber != g.lastLoopNumber {
 			g.sourceLine = 0
 		}
@@ -240,6 +248,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
 		g.lastLoopNumber = pass.loopNumber
+		clear(g.literalTables)
 		body.Reset()
 	}
 	if err := g.code.Flush(); err != nil {
@@ -303,6 +312,8 @@ type generator struct {
 	fillers                               []ConstantFiller
 	globalInit                            fillerBody
 	staticBytes                           int
+	literalTables                         map[*ast.ArrayLiteral]string
+	literalTableCount                     int
 	typeOrder                             []check.Type
 	types                                 bufio.Writer
 	resources, declarations, initializers strings.Builder

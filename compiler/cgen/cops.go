@@ -145,6 +145,9 @@ func (g *generator) expression(e ast.Expr) string {
 		if len(n.Elems) == 0 {
 			return g.zeroed(at, t)
 		}
+		if table := g.localLiteralTable(t, n); table != "" {
+			return g.storage(at, t, table)
+		}
 		r := g.storage(at, t, "")
 		for i, elem := range n.Elems {
 			dest := g.elementPlace(fmt.Sprintf("%s.e[%d]", r, i), t.Elem())
