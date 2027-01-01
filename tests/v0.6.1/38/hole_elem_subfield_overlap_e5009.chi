@@ -1,0 +1,23 @@
+// rule: 38.3, 8.7
+// expect: compile-error E5009 line 21 column 24
+struct Row {
+    x: i64
+    y: i64
+}
+
+struct Store {
+    rows: List[Row]
+}
+
+fn f(a: ref i64, r: mut Row) {
+    r.y = a
+}
+
+fn main() {
+    arena a(128) {
+        var s = Store{rows: alloc_list(mut a, 4)}
+        append(mut s.rows, Row{x: 1, y: 2})
+        append(mut s.rows, Row{x: 3, y: 4})
+        f(s.rows[0].x, mut s.rows[1])
+    }
+}

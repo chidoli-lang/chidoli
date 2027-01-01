@@ -1,0 +1,16 @@
+// rule: 38.1, 24.4
+// expect: compile-error E4020 line 14 column 21
+struct Box {
+    list: List[i64]
+}
+
+fn dup[T](x: T) -> T {
+    return copy(x)
+}
+
+fn main() {
+    arena a(64) {
+        let b = Box{list: alloc_list(mut a, 2)}
+        let c = dup(b)
+    }
+}

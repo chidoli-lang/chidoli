@@ -1,0 +1,44 @@
+// rule: 38.5, 38.6, 34.5, 32.2
+// expect: stop R0509 line 42 column 9
+// caught: stop R0201 line 19 column 18
+// stdout:
+// 201
+// 0
+// 10
+// end
+struct World {
+    items: Pool[i64]
+    list: List[i64]
+    data: []i64
+}
+
+fn mutate_and_save(w: mut World, saves: mut Saves[World]) -> i64 {
+    append(mut w.list, 99)
+    w.data[0] = 88
+    save(mut saves, 0, w)
+    return w.data[9]
+}
+
+fn main() {
+    arena work(1024) {
+        var w = World{
+            items: alloc_pool(mut work, 2),
+            list: alloc_list(mut work, 2),
+            data: alloc_filled(mut work, 2, 10),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 1)
+        arena att(1024) {
+            match attempt(mut att, mutate_and_save(mut w, mut saves)) {
+                Ok(n) {
+                    print(n)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+        }
+        print(w.list.len)
+        print(w.data[0])
+        restore(mut w, saves, 0)
+    }
+}
