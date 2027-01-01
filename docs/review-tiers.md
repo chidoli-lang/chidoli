@@ -86,9 +86,11 @@ Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; 
 For a pull request, GitHub runs the workflow files with that pull request's
 changes in them. So one that changes `human-gate.yml` can make its own check
 pass, and once merged, the weaker gate judges later ones. Only the rule that
-the maintainer must approve it as code owner prevents this. When the changes that a round reviews touch a
-file below `.github/workflows/`, the reviewer answers these questions in the
-report, which the maintainer sees before approving:
+the maintainer must approve it as code owner prevents this.
+
+If a round reviews a change to a file below `.github/workflows/`, the reviewer
+answers these questions in the report. The maintainer sees the report before
+approving.
 
 1. Does `human-gate` still run on the same events, with the same types?
 2. Does it take its scripts, and the source of the tools it builds, from
