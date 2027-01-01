@@ -253,26 +253,33 @@ only if all of this holds (#1434):
   what the change claims, such as "only these lines were removed", and passes.
 - The change affects no specification, no logic of an implementation, no
   safety, no determinism and nothing of that kind. In doubt, it does.
-- A reviewer who wrote neither the change nor the script reads the script and
-  confirms in its report that it proves the claim and fails on any other
-  change. This reading is no review round.
+- A reviewer who wrote neither the change nor the script reads the script, the
+  full command with its arguments, and the range of commits it compares. The
+  report confirms that, run so, it covers the whole diff, proves the claim and
+  fails on any other change. This reading is no review round.
 - The pull request records the script, the full command, its result and the
   commits it compared.
 
 Before a push that changes the diff, auto-merge is turned off, and this waiver
 ends. It holds again once all four points hold for the new diff, with the new
-result recorded; the earlier confirmation counts while script and claim stay the same.
+result recorded. The earlier confirmation counts only while script, claim and
+command stay the same, but for the new commits that the range must name.
 
 If any of them is missing, the pull request is split. If it cannot be, it gets
 `needs-human`, and `ready-for-human` without Copilot's review once all else is
 ready; the decision comment asks the maintainer to accept it without that review.
-If they do, this stands in for it as a waiver does, for what they accepted.
+If they do, this stands in for it as a waiver does, for the diff they accepted
+only. Before a push that changes that diff, auto-merge is turned off and the
+acceptance ends: the new diff needs all four points above, or the maintainer's
+acceptance again, before auto-merge is turned on.
 Every other review, CI and every approval of the maintainer stay as they are.
 
 The App's comment says which it was: it starts with `Copilot: reviewed`,
 `Copilot: waived (quota)`, `Copilot: waived (too large)` or `Copilot: not
 reviewed (accepted by the maintainer)`. All but the first quote Copilot's answer
-and get no `Tally:` line.
+and get no `Tally:` line. The last two name the head commit they hold for. They
+hold for a later head only if its diff against `main` is the same, as after a
+mere merge of `main`.
 
 ## Status on GitHub
 
@@ -470,7 +477,10 @@ digest replies). The comment is a hint; the state on GitHub decides.
 Before each step the comment names, the session looks for its
 result (a commit on the branch, that reviewer's report for that round,
 Copilot's review or its waiver, a merge, a pull request for the follow-up)
-and skips the step if it is there.
+and skips the step if it is there. For a waiver or an acceptance because of
+size, a record is not enough: the session checks that it holds for the present
+diff, as [Reviews](#reviews) says. If not, it turns auto-merge off and takes
+the step again.
 
 ### The maintainer digest
 
