@@ -1,6 +1,6 @@
 # Chidoli v0.6.1 specification
 
-Status: Frozen for implementation on 2027-01-01, revision 3.
+Status: Frozen for implementation on 2027-01-01, revision 4.
 
 This index and the files listed below are one specification; "this document"
 and "this specification" in any of them mean all of them together. A section is a file
@@ -13,7 +13,8 @@ code a conforming compiler reports. The rules of
 [v0.6.0](../v0.6.0/README.md), revision 2, keep their numbers here.
 
 11.8 has a new rule for the functions to inline
-([#1353](https://github.com/chidoli-lang/chidoli/issues/1353)). It changes only how fast a program and its build are.
+([#1353](https://github.com/chidoli-lang/chidoli/issues/1353),
+[#1457](https://github.com/chidoli-lang/chidoli/issues/1457)). It changes only how fast a program and its build are.
 
 [Section 38](38-lists-and-slices-in-structs.md) is new: lists and slices as fields of a struct
 ([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)). Its syntax is confirmed
