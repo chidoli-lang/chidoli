@@ -134,7 +134,7 @@ directly followed by `(`), where `x.` is no `qual` (3.23), is error **E2002**, r
 method syntax. Write `f(x, ...)`." A `case_value` (3.6), such as
 `Shape.Circle(2.0)`, is not such a call. The same error is reported for
 `x.f(...)` after `defer`. Calling anything else that is not a name,
-such as `f()(1)` or `a[0](1)`, is E2001 (after `drop`, `move`, `mut`: 37.2).
+such as `f()(1)` or `a[0](1)`, is E2001 (but see 37.2).
 E2002 needs a whole `x`: with an E2001 in it, `defer p[defer].f()` is E2001 at the `[`, like `defer p[0]`. Any other stays: E2005 for `defer p[a < b < c].f()`.
 
 Accepted: `update(p)`, `let n = a.len`.
