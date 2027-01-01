@@ -7,8 +7,8 @@ import (
 )
 
 // libraryManagedNoPoolCase tests rules 38.7 and 35.12: a managed struct without
-// a pool (`Names` of 38.7) opened from C, exact and short block sizes (208,
-// 207, 79), state kept across calls, a stop (R0504) closing the world (-7 on
+// a pool (`Names` of 38.7) opened from C, exact and short block sizes (224,
+// 223, 79), state kept across calls, a stop (R0504) closing the world (-7 on
 // the next call), reopening the block, and the generated C header (`struct Names;`
 // and `names_open`).
 var libraryManagedNoPoolCase = libraryCallCase{
