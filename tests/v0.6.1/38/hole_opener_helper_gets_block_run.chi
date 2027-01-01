@@ -1,0 +1,36 @@
+// rule: 38.7, 35.3
+// expect: run
+// stdout:
+// 7
+// end
+struct World {
+    list: List[i64]
+    data: []i64
+}
+
+fn prep(a: mut Arena) -> i64 {
+    var scratch: []i64 = alloc_filled(mut a, 2, 7)
+    return scratch[0]
+}
+
+export "w_start"
+
+export "w_open" fn open(storage: mut Arena) -> World {
+    let v = prep(mut storage)
+    return World{
+        list: alloc_list(mut storage, 2),
+        data: alloc_filled(mut storage, 2, v),
+    }
+}
+
+// No program can call open (35.3). A test of libraries runs such a function from C.
+fn main() {
+    arena a(256) {
+        let v = prep(mut a)
+        var w = World{
+            list: alloc_list(mut a, 2),
+            data: alloc_filled(mut a, 2, v),
+        }
+        print(w.data[0])
+    }
+}
