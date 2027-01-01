@@ -71,9 +71,10 @@ of the name of a function, type or global constant, that of the union in a `case
 - A pair in the wrong role is **E3005** (4.6), and so is a module name without a `.` after it.
 - Module names and imported modules of another module cannot be reached: with `import a` in `score`, `score.a` is E3001.
 
-In a pattern (7.10) the pair is resolved first. If it has one of these errors or that of 23.5, only this is reported, and the pattern
+In a pattern (7.10, 37.5) the pair is resolved first, also where the pattern is not checked because of the type of `e`. If it has one of these errors or that of 23.5, only this is reported, and the pattern
 counts as one with E4024 for the other rules of 7.10, as does one whose pair is doubtful (23.11), without any error of its own. Otherwise the union is compared by its declaration (23.9): a pattern with another
-union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for.
+union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for. With no file `gone.chi` and a private
+union `P` in `m`, `if gone.x is m.P.A(q) {}` after both imports has E3010 at `P` beside the E3008 of the import, as `match gone.x {` with that pattern has.
 
 In a constant expression a call with a pair is looked at first: if the pair names a distinct type, visible or not, the rules here and in 5.15
 hold; otherwise the call is E7002 alone (6.9), at the second name, also if nothing has this name or it is private. A call with a doubtful pair (23.11) gives no error of its own, but
@@ -156,8 +157,9 @@ Rejected: `extern "abs" fn size_of(n: i64) -> i64` in `b` (E3007 at the string i
 **23.11** Several errors. In section 17 an import is a declaration. Which names are doubtful is found by 17.2 for each module by itself: if `total` in
 `score` is, `score.total` is doubtful in every file that imports `score`, and a `total` of another module is not. A predeclared name is doubtful only in the file
 that tries to declare it. Every pair with the module name of an import that has an error is doubtful too, in the file of that import. For this, each import in a circle of 23.7 that names a module of the same
-circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too: E3009 takes none of
+circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too, and through one that names a private declaration: E3009 and E3010 take none of
 their errors away, and 13.3 and 17.1 choose among those of one declaration as always. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
+So `let a: i64 = m.b` and `let b: i64 = a` after `import m` in `m` itself give E3009 at the `m` and E7003 at the `a`.
 
 Rejected. With no file `lost.chi`, the only error is E3008 at `lost`:
 
