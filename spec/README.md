@@ -22,4 +22,4 @@ its row names the specification it keeps. Rules only; reasons live in
 | [v0.3.0](v0.3.0/README.md) | Accepted (revision 3); frozen 2026-12-28; syntax confirmed ([#1112](https://github.com/tkakkie/chidoli/pull/1112)) ([quick reference](v0.3.0-quick-reference.md)) |
 | [v0.4.0](v0.4.0/README.md) | Accepted (revision 9); frozen 2026-12-29; syntax confirmed ([#1184](https://github.com/tkakkie/chidoli/pull/1184)) ([quick reference](v0.4.0-quick-reference.md)) |
 | [v0.5.0](v0.5.0/README.md) | Accepted (revision 3); frozen 2026-12-30; syntax confirmed ([#1258](https://github.com/chidoli-lang/chidoli/pull/1258)) ([quick reference](v0.5.0-quick-reference.md)) |
-| [v0.6.0](v0.6.0/README.md) | Frozen 2026-12-31 (revision 2); syntax confirmed ([#1332](https://github.com/chidoli-lang/chidoli/pull/1332)) ([quick reference](v0.6.0-quick-reference.md)) |
+| [v0.6.0](v0.6.0/README.md) | Accepted (revision 2); frozen 2026-12-31; syntax confirmed ([#1332](https://github.com/chidoli-lang/chidoli/pull/1332)) ([quick reference](v0.6.0-quick-reference.md)) |
