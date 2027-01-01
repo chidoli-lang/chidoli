@@ -95,7 +95,7 @@ jobs:
           grep -q '^v0' compiler/conformance.txt
           grep -q '^v0' interp/conformance.txt
           all='^TestRandomDifferential$'
-          plain="$all/^seed_[0-9]+\$/^idx_"
+          plain="$all/^seed_[0-9]+\$/^idx_[0-9]+\$"
           even="$all/^seed_[0-9]+\$/^idx_[0-9]*[02468]\$"
           odd="$all/^seed_[0-9]+\$/^idx_[0-9]*[13579]\$"
           conformance='^TestCompilerConformance$'
@@ -122,11 +122,11 @@ jobs:
             "even plain random programs") filter=(-run "$even") kinds="idx" step=2 ;;
             "odd plain random programs") filter=(-run "$odd") kinds="idx" first=1 step=2 ;;
             "other random programs") filter=(-run "$all" -skip "$plain") kinds="checks mod attempt" ;;
-            "random programs checks") filter=(-run "$all/^seed_[0-9]+\$/^checks_") kinds="checks" ;;
-            "random programs attempt") filter=(-run "$all/^seed_[0-9]+\$/^attempt_") kinds="attempt" ;;
+            "random programs checks") filter=(-run "$all/^seed_[0-9]+\$/^checks_[0-9]+\$") kinds="checks" ;;
+            "random programs attempt") filter=(-run "$all/^seed_[0-9]+\$/^attempt_[0-9]+\$") kinds="attempt" ;;
             # All that no other part has: a new kind runs here and then fails
             # below as unexpected, so that it is not left out unnoticed.
-            "random programs mod") filter=(-run "$all" -skip "$all/^seed_[0-9]+\$/^(idx|checks|attempt)_") kinds="mod" ;;
+            "random programs mod") filter=(-run "$all" -skip "$all/^seed_[0-9]+\$/^(idx|checks|attempt)_[0-9]+\$") kinds="mod" ;;
             *) echo "unknown part: $PART" >&2; exit 1 ;;
           esac
           set -o pipefail
