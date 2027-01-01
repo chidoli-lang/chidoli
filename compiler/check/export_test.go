@@ -205,17 +205,18 @@ func TestExportTypes(t *testing.T) {
 	const columns = "C cannot use it. Pass each column as a slice of its own, with `ref` to read it or `mut` to write it. Convert fields that C cannot take."
 	const structure = "Pass it with `ref`, or let C give a place as `mut`."
 	const pools = "Put pools into a struct, and let C open it as a world. Pass elements as a slice."
+	const list = "Put it into a struct, and let C open it as a world. Pass elements as a slice."
 	const bits = "C could have left a byte that is no `bool`. Pass numbers and compare them."
 	frontCase(t, prefix+hit, "", "")
 	for _, tc := range []struct{ typ, help string }{
 		{"^Vec2", structure}, {"ref ^[]bool", bits}, {"mut ^bool", bits}, {"ref ^soa []Vec2", columns},
-		{"mut ^List[i64]", pools}, {"ref ^Map[i64, i64]", pools}, {"ref ^Saves[World]", pools}, {"ref ^Pool[Shot]", pools},
+		{"mut ^List[i64]", list}, {"ref ^Map[i64, i64]", pools}, {"ref ^Saves[World]", pools}, {"ref ^Pool[Shot]", pools},
 		{"^Handle[Shot]", ""}, {"ref ^Font", ""}, {"move ^Font", ""}, {"ref []^Font", ""}, {"move ^i64", ""},
 		{"mut ^Arena", "Use an `arena` statement: its memory comes from the work block."},
 	} {
 		frontCase(t, prefix+strings.Replace(strings.Replace(hit, "ref Vec2", tc.typ, 1), "-> bool", "-> i64", 1), "E4020", tc.help)
 	}
-	for _, tc := range []struct{ typ, help string }{{"Option[i64]", ""}, {"Shot", structure}, {"List[i64]", pools}, {"str", "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."}} {
+	for _, tc := range []struct{ typ, help string }{{"Option[i64]", ""}, {"Shot", structure}, {"List[i64]", list}, {"str", "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."}} {
 		frontCase(t, prefix+"export \"f\" fn f() -> ^"+tc.typ+" {}", "E4020", tc.help)
 	}
 	for _, kind := range []string{"extern", "export"} {
@@ -290,7 +291,7 @@ func TestUnknownExportResultDiscarded(t *testing.T) {
 func TestExportGenericWorldResultHelp(t *testing.T) {
 	const world = "struct World[T] {\n    shots: Pool[T]\n}\n\n"
 	frontCase(t, world+gameStart+`export "open_world" fn open(a: mut Arena) -> ^World[i64] {}`,
-		"E4020", "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter.")
+		"E4020", "Return a non-generic managed struct, allocating its fields in the `mut Arena` parameter.")
 }
 
 func TestExportInvalidBorrowDoesNotGetBoolHelp(t *testing.T) {

@@ -39,6 +39,9 @@ func (c *checker) finishStatement() {
 				help := "Give the first resource a name in a statement of its own, with a `defer`."
 				if s.move.Line != 0 && s.move.Before(q.Question) {
 					help = "Write `match` on the result of the call, or put the `?` in a statement of its own."
+					if t := c.function.body.expression(ungroup(q.Value)).typ; t != nil && t.kind == resultKind && t.elem == nil {
+						help = "Write `match` on the value before the `?`."
+					}
 				}
 				c.error(q.Question, "E5016", "propagation after a resource transfer", help)
 			}

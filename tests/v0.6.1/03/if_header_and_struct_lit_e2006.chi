@@ -1,0 +1,10 @@
+// rule: 3.6, 3.10
+// expect: compile-error E2006 line 9 column 18
+struct Key {
+    id: i64
+}
+
+fn main() {
+    let b = true
+    if b and Key{id: 1} {}
+}

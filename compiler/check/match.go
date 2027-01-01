@@ -38,7 +38,7 @@ func (c *checker) match(n *ast.Match, one bool) {
 		tag := 0
 		var qualified *ast.Union
 		validName := true
-		if name := arm.Union; name.Qualifier != "" && (!one || t != unknown) {
+		if name := arm.Union; name.Qualifier != "" {
 			validName = c.available(name, unionName)
 			if validName {
 				qualified, validName = c.lookup(name).(*ast.Union)

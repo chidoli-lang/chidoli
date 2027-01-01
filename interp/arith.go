@@ -37,17 +37,39 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 	}
 }
 
+// evalIntLit reads the digits in place: every instance of a generic function
+// comes here, and a literal can be as long as a line.
 func evalIntLit(e *IntLitExpr) Value {
-	clean := strings.ReplaceAll(e.Text, "_", "")
-	base := 10
-	if strings.HasPrefix(clean, "0x") {
-		base, clean = 16, clean[2:]
-	} else if strings.HasPrefix(clean, "0b") {
-		base, clean = 2, clean[2:]
+	base, digits := uint64(10), e.Text
+	if strings.HasPrefix(digits, "0x") {
+		base, digits = 16, digits[2:]
+	} else if strings.HasPrefix(digits, "0b") {
+		base, digits = 2, digits[2:]
 	}
-	u, err := strconv.ParseUint(clean, base, 64)
-	if err != nil {
-		failf("bad int literal %q: %v", e.Text, err)
+	u, seen := uint64(0), false
+	for i := 0; i < len(digits); i++ {
+		c := digits[i]
+		if c == '_' {
+			continue
+		}
+		d := uint64(255)
+		switch {
+		case c >= '0' && c <= '9':
+			d = uint64(c - '0')
+		case c >= 'a' && c <= 'f':
+			d = uint64(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			d = uint64(c-'A') + 10
+		}
+		hi, lo := bits.Mul64(u, base)
+		sum, carry := bits.Add64(lo, d, 0)
+		if d >= base || hi != 0 || carry != 0 {
+			failf("bad int literal %q", e.Text)
+		}
+		u, seen = sum, true
+	}
+	if !seen {
+		failf("bad int literal %q", e.Text)
 	}
 	if e.Neg {
 		if u == 1<<63 {

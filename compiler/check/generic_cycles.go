@@ -60,7 +60,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 					continue
 				}
 			}
-			d := c.dependency(t.Name)
+			d := c.lookup(t.Name)
 			if typ := c.records[d]; c.generics[d] == nil && typ != nil && (typ.record != nil || typ.union != nil) {
 				edges[u.owner] = append(edges[u.owner], d)
 			}
@@ -71,7 +71,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 					todo = append(todo, use{u.owner, arg})
 				}
 			} else if info.Arity == 0 {
-				d := c.dependency(t.Name)
+				d := c.lookup(t.Name)
 				if g := c.generics[d]; g != nil && c.records[d] != nil && len(g.params) == len(t.Args) {
 					edges[u.owner] = append(edges[u.owner], d)
 					for i, p := range g.params {
@@ -154,7 +154,9 @@ func (c *checker) growingCycles(decls []ast.Decl) {
 			case *ast.SliceType:
 				add(t.Elem, 0)
 			case *ast.AppliedType:
-				target := c.generics[c.dependency(t.Name)]
+				// By 23.11, cycles of 24.7 follow only visible qualified names.
+				// Cycles of 5.4 and 6.10 also follow private names and names through imports with errors.
+				target := c.generics[c.visibleDependency(t.Name)]
 				for i, arg := range t.Args {
 					id := 0
 					if target != nil && len(t.Args) == len(target.params) {

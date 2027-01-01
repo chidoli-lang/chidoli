@@ -166,6 +166,7 @@ func TestTaggedCSize(t *testing.T) {
 // 10.8, 14.4. Exercise the same compiled operations on boundary pairs,
 // full-width random integers and small operands that often fit.
 func TestCheckedAndSaturatingBigInt(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewSource(108))
 	for _, name := range []string{"i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64"} {
 		t.Run(name, func(t *testing.T) {
@@ -296,11 +297,13 @@ fn main() {
 
 // 5.15, 6.5, 6.6. Conversions leave the base type's stops intact.
 func TestDistinctStops(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ expr, code string }{
 		{"-x", "R0101"}, {"x - 1", "R0101"}, {"x / -1", "R0101"},
 		{"x % 0", "R0102"}, {"x << 1", "R0101"}, {"wrapping_shl(x, 8)", "R0103"},
 	} {
 		t.Run(test.expr, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, fmt.Sprintf(`type Count = distinct i8
 
 fn main() {

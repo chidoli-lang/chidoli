@@ -1,0 +1,9 @@
+import m
+
+struct B[T] {
+    f: Handle[m.A[Option[T]]]
+}
+
+struct A[T] {
+    g: Handle[m.B[T]]
+}

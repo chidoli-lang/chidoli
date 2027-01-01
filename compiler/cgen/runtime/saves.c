@@ -3,7 +3,8 @@ typedef struct { uint8_t *base; int64_t stride, count; uint32_t id; } chd_saves;
 _Static_assert(sizeof(chd_saves) == 32 && _Alignof(chd_saves) == 8, "layout of chd_saves");
 
 typedef struct { int64_t offset, size; } chd_saved_pool;
-typedef struct { int64_t size, count; const chd_saved_pool *pools; } chd_world;
+/* CHD_SAVED_VIEW_TYPE */
+typedef struct { int64_t size, count; const chd_saved_pool *pools;/* CHD_WORLD_VIEW_MEMBERS */ } chd_world;
 
 static inline __attribute__((always_inline)) int64_t chd_world_room(const void *, const chd_world *);
 static chd_saves chd_alloc_saves(chd_arena *, const void *, int64_t, const chd_world *, int, int);
@@ -26,6 +27,7 @@ static int64_t chd_saved_bytes(uint32_t cap, int64_t size) {
     return chd_align_up(cap * size, 8);
 }
 
+/* CHD_SAVED_VIEW_HELPERS */
 static inline __attribute__((always_inline)) int64_t chd_world_room(const void *world, const chd_world *w) {
     const uint8_t *src = world;
     int64_t stride = chd_align_up(w->size, 8);
@@ -34,6 +36,7 @@ static inline __attribute__((always_inline)) int64_t chd_world_room(const void *
         uint32_t cap = chd_pool_word(src + w->pools[j].offset, CHD_MEMBER(cap));
         stride += chd_saved_bytes(cap, sizeof(chd_slot)) + chd_saved_bytes(cap, w->pools[j].size);
     }
+/* CHD_WORLD_VIEW_ROOM */
     return stride;
 }
 
@@ -94,6 +97,7 @@ static void chd_world_data(uint8_t *place, const uint8_t *from, bool back, const
         }
         data = elements + chd_saved_bytes(cap, size);
     }
+/* CHD_WORLD_VIEW_DATA */
 }
 
 // The header goes last: copied first, right after the program has written

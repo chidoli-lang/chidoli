@@ -263,6 +263,7 @@ fn main() {
 
 // 28.1, 28.4 and 28.5. Observe the sign of zero and every mask lane.
 func TestLaneValues(t *testing.T) {
+	t.Parallel()
 	const data = "let pairs: [2]f32x4 = [zeroed(), filled(1.0)]\n"
 	const negative = "let neg: f32x4 = filled(-0.0)\n"
 	const checks = `    for k in 0..4 {
@@ -330,6 +331,7 @@ fn main() {
 `, "0\n1\n2\n3\n3\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, tc.source, tc.output, "", "--sanitize")
 		})
 	}

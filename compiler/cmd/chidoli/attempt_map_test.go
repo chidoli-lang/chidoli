@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -42,6 +41,7 @@ fn fill_attempt(m: mut Map[i64, i64], keep: bool) -> Option[i64] {
 
 // 25.3, 34.3 and 34.5. The map takes 1536 bytes and the snapshot 1576.
 func TestAttemptDiscardEmptyMap(t *testing.T) {
+	t.Parallel()
 	const source = attemptMapFunctions + `fn main() {
     arena a(3112) {
         var m: Map[i64, i64] = alloc_map(mut a, 64)
@@ -84,15 +84,14 @@ func TestAttemptDiscardEmptyMap(t *testing.T) {
 `},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			runAttempts(t, strings.Replace(source, "%s", test.setup, 1), "64\n", 0)
 		})
 	}
 	short := strings.Replace(source, "%s\n", "", 1)
 	short = strings.Replace(short, "3112", "3111", 1)
-	runAttempts(t, short, "", 101, "R0503:36:15")
-	exe, _ := buildProgram(t, short)
-	out, _ := exec.Command(exe).CombinedOutput()
-	if !strings.HasSuffix(string(out), ": allocation needs 1576 bytes, 1575 bytes remain\n") {
+	out := runAttempts(t, short, "", 101, "R0503:36:15")
+	if !strings.HasSuffix(out, ": allocation needs 1576 bytes, 1575 bytes remain\n") {
 		t.Fatalf("got %s, want the room of the whole table", out)
 	}
 }

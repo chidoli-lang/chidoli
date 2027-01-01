@@ -73,7 +73,7 @@ fn leaf(x: i64) -> i64 {
 			functionOfSize("leaf", 100) + otherCaller +
 			mainWithRoom("    a()\n    b()\n"+strings.Repeat("    leaf()\n", 39))
 	}
-	withFrameRoom := func(bytes int, large bool) string {
+	withFrameRoom := func(bytes int, large bool, places int) string {
 		body := fmt.Sprintf("    var room: [%d]u8\n", bytes)
 		callerBytes := 1
 		if large {
@@ -83,7 +83,24 @@ fn leaf(x: i64) -> i64 {
 			}
 			callerBytes += 14
 		}
-		return "fn leaf() {\n" + body + fmt.Sprintf("}\n\nfn main() {\n    var room: [%d]u8\n    leaf()\n}\n", callerBytes)
+		return "fn leaf() {\n" + body + fmt.Sprintf("}\n\nfn main() {\n    var room: [%d]u8\n", callerBytes) +
+			strings.Repeat("    leaf()\n", places) + "}\n"
+	}
+	onceBeforeTwice := func(bytes int) string {
+		return fmt.Sprintf("fn a() {\n    var room: [%d]u8\n}\n\n", bytes) +
+			"fn leaf() {\n    var room: [1]u8\n}\n\nfn main() {\n    a()\n    leaf()\n    leaf()\n}\n"
+	}
+	equalCostChain := func(length int) string {
+		source := "fn a() {}\n\n"
+		for name := byte('b'); name < 'a'+byte(length); name++ {
+			source += fmt.Sprintf("fn %c() {\n    %c()\n}\n\n", name, name-1)
+		}
+		return source + fmt.Sprintf("fn main() {\n    %c()\n}\n", 'a'+byte(length)-1)
+	}
+	const chainMarks = "chdu_a chdu_b chdu_c chdu_d chdu_e chdu_f chdu_g chdu_h chdu_i chdu_j chdu_k chdu_l chdu_m chdu_n"
+	doubledLoop := func(bytes int) string {
+		return strings.Replace(columns, "    return", fmt.Sprintf("    var room: [%d]u8\n    return", bytes), 1) +
+			columnLoop + "fn main() {}\n"
 	}
 	for _, tc := range []struct{ name, source, want string }{
 		{"one-call", "fn leaf() {}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
@@ -96,8 +113,10 @@ fn leaf(x: i64) -> i64 {
 		{"4000-caller-tokens", callerTokens(50, ""), "chdu_a chdu_b chdu_leaf"},
 		{"4001-caller-tokens", callerTokens(51, ""), "chdu_a chdu_b"},
 		{"4001-tokens-in-one-caller", callerTokens(51, "fn roomy() {\n    var room: [8192]u8\n    leaf()\n}\n\n"), "chdu_a chdu_b"},
-		{"caller-limit-skipped-with-two-places", functionOfSize("a", 89) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
+		{"4000-caller-tokens-with-two-places", functionOfSize("a", 88) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
 			mainWithRoom("    a()\n"+strings.Repeat("    leaf()\n", 39)+"    z()\n    z()\n"), "chdu_a chdu_leaf chdu_z"},
+		{"4001-caller-tokens-with-two-places", functionOfSize("a", 89) + functionOfSize("leaf", 100) + "fn z() {}\n\n" +
+			mainWithRoom("    a()\n"+strings.Repeat("    leaf()\n", 39)+"    z()\n    z()\n"), "chdu_a chdu_leaf"},
 		{"caller-limit-applies-with-three-places-total", functionOfSize("leaf", 100) + "fn z() {}\n\n" +
 			"fn other() {\n    z()\n    z()\n}\n\n" + mainWithRoom(strings.Repeat("    leaf()\n", 40)+"    z()\n"), "chdu_leaf"},
 		{"caller-limit-excludes-large-callee", functionOfSize("a", 101) + functionOfSize("leaf", 100) +
@@ -117,8 +136,8 @@ fn leaf(x: i64) -> i64 {
 		{"expanded-N-plus-one-tokens", strings.Replace(expandedTo100, "print(0", "print(0 + 0", 1) + expandedCalls, "chdu_leaf"},
 		{"two-calls-on-one-line", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn main() {\n    var room: [64]i32 = zeroed()\n    print(leaf(leaf(1)))\n}\n", "chdu_leaf"},
 		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", "chdu_leaf chdu_other"},
-		{"competing-leaves", "fn z() {\n    var room: [129]u8\n}\n\nfn a() {\n    var room: [129]u8\n}\n\nfn main() {\n    z()\n    a()\n}\n", "chdu_a"},
-		{"competing-leaves-by-bytes", "fn b() {\n    var room: [129]u8\n}\n\nfn aa() {\n    var room: [129]u8\n}\n\nfn main() {\n    b()\n    aa()\n}\n", "chdu_aa"},
+		{"competing-leaves", "fn z() {\n    var room: [385]u8\n}\n\nfn a() {\n    var room: [384]u8\n}\n\nfn main() {\n    z()\n    a()\n}\n", "chdu_a"},
+		{"competing-leaves-by-bytes", "fn b() {\n    var room: [385]u8\n}\n\nfn aa() {\n    var room: [384]u8\n}\n\nfn main() {\n    b()\n    aa()\n}\n", "chdu_aa"},
 		{"ready-callers-join-queue-tail", `fn a() {}
 
 fn b() {}
@@ -128,7 +147,7 @@ fn left() {
 }
 
 fn right() {
-    var room: [300]u8
+    var room: [1025]u8
     b()
 }
 
@@ -146,12 +165,12 @@ fn main() {
 		{"ready-callers-use-definition-order", `fn leaf() {}
 
 fn z() {
-    var room: [200]u8
+    var room: [384]u8
     leaf()
 }
 
 fn a() {
-    var room: [200]u8
+    var room: [385]u8
     leaf()
 }
 
@@ -165,7 +184,7 @@ fn main() {
 }
 
 fn b() {
-    var room: [127]u8
+    var room: [639]u8
 }
 
 fn main() {
@@ -200,10 +219,15 @@ fn main() {
     leaf()
 }
 `, ""},
-		{"small-frame-at-limit", withFrameRoom(257, false), "chdu_leaf"},
-		{"small-frame-over-limit", withFrameRoom(258, false), ""},
-		{"large-frame-at-limit", withFrameRoom(1, true), "chdu_leaf"},
-		{"large-frame-over-limit", withFrameRoom(2, true), ""},
+		// The caller costs 257 for a small leaf and 271 for a large leaf.
+		{"small-frame-at-limit", withFrameRoom(771, false, 1), "chdu_leaf"},
+		{"small-frame-over-limit", withFrameRoom(772, false, 1), ""},
+		{"small-frame-twice-at-limit", withFrameRoom(257, false, 2), "chdu_leaf"},
+		{"small-frame-twice-over-limit", withFrameRoom(258, false, 2), ""},
+		{"large-frame-at-limit", withFrameRoom(543, true, 1), "chdu_leaf"},
+		{"large-frame-over-limit", withFrameRoom(544, true, 1), ""},
+		{"once-before-twice-at-limit", onceBeforeTwice(255), "chdu_a chdu_leaf"},
+		{"once-before-twice-over-limit", onceBeforeTwice(256), "chdu_a"},
 		{"one-caller-already-full", `fn a() {
     var room: [256]u8
 }
@@ -224,7 +248,13 @@ fn main() {
 		{"called-by-unused", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"defined-after-call", "fn main() {\n    leaf()\n}\n\nfn leaf() {}\n", "chdu_leaf"},
 		{"chain", chain, "chdu_leaf chdu_mid chdu_top"},
-		{"chain-frame-over-limit", "fn leaf() {\n    var room: [129]u8\n}\n\nfn mid() {\n    var room: [128]u8\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
+		{"chain-frame-at-limit", "fn leaf() {\n    var room: [640]u8\n}\n\nfn mid() {\n    var room: [128]u8\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf chdu_mid"},
+		{"chain-frame-over-limit", "fn leaf() {\n    var room: [641]u8\n}\n\nfn mid() {\n    var room: [128]u8\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
+		// The 12th callee exceeds 100 expanded tokens. The 14th adds
+		// the third full frame to its caller, using the last of its room.
+		{"equal-cost-chain-at-limit", equalCostChain(14), chainMarks},
+		{"equal-cost-chain-over-limit", equalCostChain(15), chainMarks},
+		{"equal-cost-chain-longer", equalCostChain(26), chainMarks},
 		{"unmarked-callee", functionOfSize("leaf", 101) + "fn mid() {\n    var room: [8192]u8\n    leaf()\n    leaf()\n    leaf()\n}\n\n" +
 			mainWithRoom("    mid()\n"), ""},
 		{"recursion", "fn f(n: i64) {\n    f(n)\n}\n\nfn main() {}\n", ""},
@@ -238,6 +268,10 @@ fn main() {
 		{"defer-at-shared-exits", "fn leaf() {}\n\nfn f(x: Option[i64]) -> i64 {\n    defer leaf()\n    match x {\n        Some(v) {\n            return v\n        }\n        None {\n            return 0\n        }\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"loop-once", columns + "fn main() {\n    var s = 0\n    for i in 0..3 {\n        s = leaf(s)\n    }\n    print(s)\n}\n", "chdu_leaf"},
 		{"loop-twice", columns + columnLoop + "fn main() {}\n", ""},
+		// f costs 328. The leaf adds 40 plus its array, but even a fit
+		// cannot make the two copies of the source call distinct.
+		{"loop-twice-frame-at-limit", doubledLoop(288), ""},
+		{"loop-twice-frame-over-limit", doubledLoop(289), ""},
 		{"loop-twice-before-another-call", columns + strings.Replace(columnLoop, "\n}\n", "\n    print(leaf(0))\n}\n", 1) + "fn main() {}\n", ""},
 		{"loop-twice-after-another-call", columns + strings.Replace(columnLoop, "    for", "    print(leaf(0))\n    for", 1) + "fn main() {}\n", ""},
 		{"loop-twice-two-interleaved-calls", columns + strings.Replace(columnLoop, "        ps[i].x", "        print(leaf(0))\n        ps[i].x", 1) + "fn main() {}\n", ""},
@@ -283,6 +317,20 @@ fn main() {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, frames := translateStackSource(t, tc.source)
+			if strings.HasPrefix(tc.name, "loop-twice-frame-") {
+				if calls := strings.Count(code, "chdu_leaf(") - 2; calls != 2 {
+					t.Errorf("leaf calls in C = %d, want 2", calls)
+				}
+				added := frames.Symbols["chdu_leaf"].Limit/4 - 256
+				cost := frames.Symbols["chdu_f"].Limit / 4
+				over := int64(0)
+				if tc.name == "loop-twice-frame-over-limit" {
+					over = 1
+				}
+				if added != cost+over {
+					t.Errorf("leaf adds %d, want %d with caller cost %d", added, cost+over, cost)
+				}
+			}
 			if got := strings.Join(slices.Sorted(maps.Keys(frames.Inline)), " "); got != tc.want {
 				t.Errorf("inlines %q, want %q", got, tc.want)
 			}
@@ -298,14 +346,23 @@ fn main() {
 			if len(markedLines) != len(originalLines) {
 				t.Fatalf("inlining changed the line count from %d to %d", len(originalLines), len(markedLines))
 			}
-			definitions := 0
+			headers := 0
 			for i, line := range markedLines {
-				if line != originalLines[i] {
-					definitions++
+				want := originalLines[i]
+				match := usedFunctionHeader.FindStringSubmatch(want)
+				if match != nil && frames.Inline[match[1]] {
+					headers++
+					want = strings.Replace(want, "__attribute__((used)) ", "", 1)
+					if strings.HasSuffix(want, " {") {
+						want = strings.Replace(want, "static ", "static __attribute__((always_inline)) inline ", 1)
+					}
+				}
+				if line != want {
+					t.Errorf("first C line %d = %q, want %q", i+1, line, want)
 				}
 			}
-			if definitions != len(frames.Inline) {
-				t.Errorf("marked %d definitions, want %d", definitions, len(frames.Inline))
+			if headers != 2*len(frames.Inline) {
+				t.Errorf("found %d headers, want a declaration and definition for each of %d functions", headers, len(frames.Inline))
 			}
 		})
 	}
@@ -347,6 +404,8 @@ cp "$source" "$KEEP/$name.c"
 case "$INLINE/$name" in
     third/retry2) fault=good ;;
     never/*|third/*) fault=large ;;
+    missing-retry/inline) fault=piece-over ;;
+    missing-retry/*) fault=missing-leaf ;;
     plain-warning/inline|plain-error/inline) fault=error ;;
     plain-warning/plain) fault=plain-warning ;;
     plain-error/plain) fault=plain-error ;;
@@ -371,7 +430,16 @@ case "$fault" in
     unbounded) printf 'p.chi:1:chdu_leaf.cold\t16\tdynamic\n' >> "$report" ;;
     unknown) printf 'p.chi:1:chd_fake\t16\tstatic\n' >> "$report" ;;
     external) printf 'p.chi:1:chdu_twice\t99999999\tstatic\n' >> "$report" ;;
-    missing) grep -v 'chdu_leaf' "$report" > "$KEEP/report"; cp "$KEEP/report" "$report" ;;
+    missing) grep -v 'chdu_main' "$report" > "$KEEP/report"; cp "$KEEP/report" "$report" ;;
+    missing-leaf|piece-at-limit|piece-over|piece-dynamic)
+        grep -v 'chdu_leaf' "$report" > "$KEEP/report"
+        cp "$KEEP/report" "$report"
+        case "$fault" in
+            missing-leaf) exit 0 ;;
+            piece-at-limit) printf 'p.chi:1:chdu_leaf.part.0\t1040\tstatic\n' >> "$report"; exit 0 ;;
+            piece-over) printf 'p.chi:1:chdu_leaf.part.0\t1041\tstatic\n' >> "$report" ;;
+            piece-dynamic) printf 'p.chi:1:chdu_leaf.part.0\t16\tdynamic\n' >> "$report" ;;
+        esac ;;
     unreadable) rm "$report"; mkdir "$report" ;;
     lost) rm "$report" ;;
     *) exit 0 ;;
@@ -477,17 +545,16 @@ func TestInlineSprites(t *testing.T) {
 	}
 }
 
-// buildInline builds source with its external function in C if link is set
-// and otherwise with one in Chidoli.
-func buildInline(t *testing.T, source, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+type inlineBuildFixture struct {
+	dir, keep, tmp string
+	env, args      []string
+}
+
+// Prepare a build with the external function in C if link is set and
+// otherwise with one in Chidoli.
+func prepareInlineBuild(t *testing.T, source, inline string, link bool, flags ...string) inlineBuildFixture {
 	t.Helper()
-	t.Setenv("REAL_CC", compilerName())
-	t.Chdir(t.TempDir())
-	keep := t.TempDir()
-	t.Setenv("KEEP", keep)
-	t.Setenv("INLINE", inline)
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("CC", testFile(t, "./cc", inlineCC, 0700))
+	dir, keep, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 	args := append([]string{"build", "p.chi", "-o", "out", "--emit-c", "out.c"}, flags...)
 	if link {
 		args = append(args, "--link", "twice.c")
@@ -495,23 +562,42 @@ func buildInline(t *testing.T, source, inline string, link bool, flags ...string
 		source = strings.TrimPrefix(source, inlineTwiceDecl)
 		source = strings.Replace(source, "twice(x) + 1", "x * 2 + 1", 1)
 	}
-	testFile(t, "p.chi", source, 0600)
-	testFile(t, "ld", "linker", 0600)
-	testFile(t, "twice.c", inlineTwiceC, 0600)
-	var output bytes.Buffer
-	code = run(args, &output)
-	data, err := os.ReadFile(filepath.Join(keep, "calls"))
+	testFile(t, filepath.Join(dir, "p.chi"), source, 0600)
+	testFile(t, filepath.Join(dir, "ld"), "linker", 0600)
+	testFile(t, filepath.Join(dir, "twice.c"), inlineTwiceC, 0600)
+	testFile(t, filepath.Join(dir, "cc"), inlineCC, 0700)
+	env := []string{"REAL_CC=" + compilerName(), "KEEP=" + keep, "INLINE=" + inline, "TMPDIR=" + tmp, "CC=./cc"}
+	return inlineBuildFixture{dir, keep, tmp, env, args}
+}
+
+func (f inlineBuildFixture) calls(t *testing.T, code int, stderr string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.keep, "calls"))
 	if err != nil {
-		t.Fatalf("no compilation: %v; exit %d, %s", err, code, &output)
+		t.Fatalf("no compilation: %v; exit %d, %s", err, code, stderr)
 	}
-	entries, err := os.ReadDir(os.Getenv("TMPDIR"))
+	entries, err := os.ReadDir(f.tmp)
 	if err != nil || len(entries) != 0 {
 		t.Errorf("temporary files after the build: %v, %v", entries, err)
 	}
-	return code, output.String(), strings.Join(strings.Fields(string(data)), " ")
+	return strings.Join(strings.Fields(string(data)), " ")
 }
 
-var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(used\)\) __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
+func buildInline(t *testing.T, source, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+	t.Helper()
+	fixture := prepareInlineBuild(t, source, inline, link, flags...)
+	t.Chdir(fixture.dir)
+	for _, entry := range fixture.env {
+		name, value, _ := strings.Cut(entry, "=")
+		t.Setenv(name, value)
+	}
+	var output bytes.Buffer
+	code = run(fixture.args, &output)
+	return code, output.String(), fixture.calls(t, code, output.String())
+}
+
+var usedFunctionHeader = regexp.MustCompile(`(?m)^(?:CHD_STACK_UNOPTIMIZED )?static __attribute__\(\(used\)\) (?:__attribute__\(\(noinline\)\) )?[^()\n]+ (\w+)\([^\n]*\)(?:;| \{)$`)
+var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
 
 // Rules 11.8 and 33.6. Fixed byte helpers alone trigger the marked attempt.
 // Force oversized frame reports to deterministically exercise all later passes.
@@ -562,7 +648,7 @@ func TestInlineFixedBytes(t *testing.T) {
 					if name == "inline" {
 						mark = "__attribute__((always_inline)) inline"
 					}
-					definition := regexp.MustCompile(regexp.QuoteMeta(mark) + ` \w+ ` + symbol + `\(`)
+					definition := regexp.MustCompile(regexp.QuoteMeta("static __attribute__((used)) "+mark) + ` \w+ ` + symbol + `\(`)
 					if !definition.Match(data) {
 						t.Errorf("%s lacks %s on %s", path, mark, symbol)
 					}
@@ -579,6 +665,7 @@ func TestInlineFixedBytes(t *testing.T) {
 // After any failure or diagnostic of it the build is that of the C without the marks, and
 // nothing of the failure is reported.
 func TestInlinedBuilds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ inline, calls string }{
 		{"good", "inline"},
 		{"warning", "inline plain"},
@@ -603,14 +690,19 @@ func TestInlinedBuilds(t *testing.T) {
 				continue
 			}
 			t.Run(tc.inline+"/"+mode.name, func(t *testing.T) {
-				code, stderr, calls := buildInline(t, inlineSource, tc.inline, mode.link, mode.flags...)
+				t.Parallel()
+				fixture := prepareInlineBuild(t, inlineSource, tc.inline, mode.link, mode.flags...)
+				code, stderr := runIsolatedBuild(t, fixture.dir, fixture.env, fixture.args)
+				calls := fixture.calls(t, code, stderr)
 				if code != 0 || stderr != "" || calls != tc.calls {
 					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, nothing and %q", code, stderr, calls, tc.calls)
 				}
-				if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "63\n" {
+				cmd := exec.Command("./out")
+				cmd.Dir = fixture.dir
+				if out, err := cmd.CombinedOutput(); err != nil || string(out) != "63\n" {
 					t.Errorf("run: %v, %q, want 63", err, out)
 				}
-				marked, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.c"))
+				marked, err := os.ReadFile(filepath.Join(fixture.keep, "inline.c"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -622,20 +714,102 @@ func TestInlinedBuilds(t *testing.T) {
 				if !slices.Equal(names, []string{"chdu_leaf", "chdu_mid"}) {
 					t.Errorf("marked %q, want chdu_leaf and chdu_mid", names)
 				}
-				unmarked := strings.ReplaceAll(string(marked), "__attribute__((used)) __attribute__((always_inline)) inline ", "__attribute__((used)) ")
-				requireFileContents(t, "out.c", unmarked)
-				if tc.calls != "inline" {
-					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), "plain.c"), unmarked)
+				unmarked, err := os.ReadFile(filepath.Join(fixture.dir, "out.c"))
+				if err != nil {
+					t.Fatal(err)
 				}
-				flags, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.flags"))
+				requireUsedHeaders(t, unmarked, "chdu_leaf", "chdu_mid", "chdu_main")
+				if tc.calls != "inline" {
+					requireFileContents(t, filepath.Join(fixture.keep, "plain.c"), string(unmarked))
+				}
+				flags, err := os.ReadFile(filepath.Join(fixture.keep, "inline.flags"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, name := range strings.Fields(tc.calls) {
-					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), name+".flags"), string(flags))
+					requireFileContents(t, filepath.Join(fixture.keep, name+".flags"), string(flags))
 				}
 			})
 		}
+	}
+}
+
+func requireUsedHeaders(t *testing.T, code []byte, symbols ...string) {
+	t.Helper()
+	counts := make(map[string]int)
+	for _, match := range usedFunctionHeader.FindAllSubmatch(code, -1) {
+		counts[string(match[1])]++
+	}
+	for _, symbol := range symbols {
+		if counts[symbol] != 2 {
+			t.Errorf("%s has %d headers marked used, want 2", symbol, counts[symbol])
+		}
+	}
+}
+
+const inlineReportSource = `fn leaf() {
+    print(7)
+}
+
+fn main() {
+    leaf()
+}
+`
+
+// Rule 11.8. A leaf report in the marked compilation is optional, but
+// every reported piece counts. The leaf costs 256 + 8, so its limit is 1056.
+func TestInlinedBuildReports(t *testing.T) {
+	for _, tc := range []struct {
+		mode, calls string
+	}{
+		{"missing-leaf", "inline"},
+		{"missing", "inline plain"},
+		{"piece-at-limit", "inline"},
+		{"piece-over", "inline plain"},
+		{"piece-dynamic", "inline plain"},
+		{"missing-retry", "inline plain retry retry2"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			code, stderr, calls := buildInline(t, inlineReportSource, tc.mode, false, "--no-cache")
+			if calls != tc.calls {
+				t.Fatalf("compilations %q, want %q (exit %d, %s)", calls, tc.calls, code, stderr)
+			}
+			if tc.mode == "missing-retry" {
+				if code != 3 || !strings.Contains(stderr, "missing C stack usage report for chdu_leaf") {
+					t.Fatalf("exit %d, stderr %q, want a missing leaf report error", code, stderr)
+				}
+				for _, name := range []string{"plain", "retry", "retry2"} {
+					data, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), name+".c"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					requireUsedHeaders(t, data, "chdu_leaf", "chdu_main")
+				}
+				checkAbsent(t, "out")
+			} else if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q, want a successful build", code, stderr)
+			}
+		})
+	}
+}
+
+// Rule 11.8. The real C compiler leaves no copy of the inlined function.
+func TestInlinedBuildNoSymbol(t *testing.T) {
+	t.Chdir(t.TempDir())
+	testFile(t, "p.chi", inlineReportSource, 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache"}, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("build = %d, %s", code, &stderr)
+	}
+	out, err := testCommand(t, "nm", "-P", "out").CombinedOutput()
+	if err != nil {
+		t.Fatalf("nm: %v, %s", err, out)
+	}
+	if !regexp.MustCompile(`(?m)^_?chdu_main[ \t]`).Match(out) {
+		t.Fatalf("missing chdu_main in symbol table:\n%s", out)
+	}
+	if regexp.MustCompile(`(?m)^_?chdu_leaf(?:[. \t])`).Match(out) {
+		t.Fatalf("found chdu_leaf in symbol table:\n%s", out)
 	}
 }
 

@@ -119,7 +119,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			if !uninitializedLocal.allowsResource(t) {
 				c.placementError(uninitializedLocal, n.Name.Position)
 			}
-		} else if t.view() || t.poolOrWorld() {
+		} else if t.view() || t.managed() {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {
@@ -133,6 +133,9 @@ func (c *checker) statement(stmt ast.Stmt) {
 				help = "Write the string in the declaration: `let x = \"...\"`."
 			default:
 				panic("unexpected view type")
+			}
+			if t.managedStruct && !t.hasPools() {
+				help = "Write its literal in the declaration, with an `alloc_` call for each list and slice."
 			}
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
@@ -371,6 +374,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 }
 
 func (c *checker) index(n *ast.Index, base expression) expression {
+	before := c.expressionTypeErrors()
 	i := c.defaultExpr(n.Index, primitives["i64"])
 	if c.constantContext() {
 		return c.forbidden(n.Open)
@@ -379,12 +383,14 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
 		return invalid()
 	}
-	if !base.known() || !i.known() {
+	if !base.known() || c.expressionTypeErrors() != before {
 		e := base.unknownAccess()
 		e.stringElement = base.known() && base.typ.kind == stringKind
 		return e
 	}
-	c.planIndex(n, base, i)
+	if i.known() {
+		c.planIndex(n, base, i)
+	}
 	if base.typ.lanes() {
 		return expression{typ: base.typ.elem}
 	}

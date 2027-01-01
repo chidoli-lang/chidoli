@@ -157,7 +157,7 @@ Rejected: `extern "abs" fn size_of(n: i64) -> i64` in `b` (E3007 at the string i
 **23.11** Several errors. In section 17 an import is a declaration. Which names are doubtful is found by 17.2 for each module by itself: if `total` in
 `score` is, `score.total` is doubtful in every file that imports `score`, and a `total` of another module is not. A predeclared name is doubtful only in the file
 that tries to declare it. Every pair with the module name of an import that has an error is doubtful too, in the file of that import. For this, each import in a circle of 23.7 that names a module of the same
-circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too, and through one that names a private declaration: E3009 and E3010 take none of
+circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too, and through one that names a private declaration; the circles of 24.7 are found through a pair only if it names a visible declaration. E3009 and E3010 take none of
 their errors away, and 13.3 and 17.1 choose among those of one declaration as always. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
 So `let a: i64 = m.b` and `let b: i64 = a` after `import m` in `m` itself give E3009 at the `m` and E7003 at the `a`.
 

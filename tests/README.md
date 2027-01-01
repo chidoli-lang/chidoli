@@ -7,7 +7,8 @@ this tree:
 
 - `tests/v0.6.0/`: the older conformance suite for v0.6.0 (frozen), kept while
   `compiler/conformance.txt` names programs of it.
-- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current).
+- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current, frozen), which the
+  compiler implements.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -92,6 +93,10 @@ build say `--no-cache` themselves.
   `build` has no `--record`, so nothing is recorded or replayed in this mode.
 - Values of `CHIDOLI_SANITIZE` other than empty, `0`, `1`, or `address` fail
   the test. Set `CC` to choose the C compiler (rule 14.9).
+- `CHIDOLI_SANITIZE=0` also switches on `TestCompilerPoolFreeSlotOrder` (rule
+  10.10), which is skipped when the variable is empty because it takes about 20 s
+  of processor time. So the nightly workflow must keep the `0` for its builds
+  without a sanitizer.
 
 ## External functions and records
 

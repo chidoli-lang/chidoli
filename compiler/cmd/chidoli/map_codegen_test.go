@@ -14,6 +14,7 @@ import (
 // Rule 25.4. Start after a one-byte allocation to exercise all the
 // rounding, including the zero-capacity case.
 func TestMapAllocationBoundaries(t *testing.T) {
+	t.Parallel()
 	const template = `fn main() {
     arena a(%d) {
         let prefix: []u8 = alloc_zeroed(mut a, 1)
@@ -37,6 +38,7 @@ func TestMapAllocationBoundaries(t *testing.T) {
 		{"u8, [0]u64", 3, 42},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", tc.pair, tc.count), func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, fmt.Sprintf(template, tc.end, tc.pair, tc.count, 0), "0\n0\n", "", "--sanitize")
 			runProgram(t, fmt.Sprintf(template, tc.end-1, tc.pair, tc.count, 0), "", "R0503", "--sanitize")
 			runProgram(t, fmt.Sprintf(template, tc.end+1, tc.pair, tc.count, 1), "0\n1\n", "", "--sanitize")
@@ -53,6 +55,7 @@ func TestMapAllocationBoundaries(t *testing.T) {
 		{1<<63 - 1, "R0503"},
 	} {
 		t.Run(fmt.Sprint(tc.count), func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, fmt.Sprintf(template, 64, "u8, u64", tc.count, 0), "", tc.stop, "--sanitize")
 		})
 	}
@@ -76,6 +79,7 @@ func TestMapAllocationBoundaries(t *testing.T) {
 		{"full_unaligned_then_zero", "", 1, 0, "full\n", "R0503"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, fmt.Sprintf(full, tc.capacity, tc.first, tc.count), tc.output, tc.stop, "--sanitize")
 		})
 	}
@@ -84,6 +88,7 @@ func TestMapAllocationBoundaries(t *testing.T) {
 // Rules 25.3, 25.4 and 11.2. Results and stops reflect the order of the
 // argument expressions, even when the destination has no table.
 func TestMapEvaluationOrder(t *testing.T) {
+	t.Parallel()
 	const helpers = `fn note(n: i64) -> i64 {
     print(n)
     return n
@@ -112,6 +117,7 @@ fn stop_after(n: i64, divisor: i64) -> i64 {
 		{"stop_after(3, 0)", "note(4)", "0\n1\n2\n0\n3\n", "R0102"},
 	} {
 		t.Run(tt.key+"/"+tt.value, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, helpers+fmt.Sprintf(empty, tt.key, tt.value), tt.out, tt.stop, "--sanitize")
 		})
 	}

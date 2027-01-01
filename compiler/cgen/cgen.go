@@ -49,6 +49,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		constants:     make(map[check.Constant]string),
 		externSymbols: make(map[string]bool),
 		staticBytes:   staticBytesPerToken * tree.TokenCount,
+		literalBytes:  literalBytesPerToken * tree.TokenCount,
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
@@ -149,8 +150,8 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.types.Reset(out)
 	for _, t := range g.typeOrder {
 		g.emitType(t)
-		if g.attemptWorlds[t] {
-			g.emitWorld(t)
+		if g.attemptDescriptors[t] {
+			g.emitManagedDescriptor(t)
 		}
 	}
 	if err := g.types.Flush(); err != nil {
@@ -178,11 +179,19 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		for _, n := range g.body.Attempts() {
 			g.emitAttempt(n)
 		}
-		// Buffer one body to learn which shared storage it needs.
+		// Buffer one body to learn which shared storage and exits it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
-		pass = g.functionBody(fn, buffered, pass, nil)
+		pass = g.functionBody(fn, buffered, pass, nil, false)
 		overflow := buffered.Flush() != nil
+		if g.declarations.Len() != 0 {
+			// Outlined column loops exclude array literals. Only the
+			// enclosing function needs these declarations before use.
+			g.endLine()
+			g.code.WriteString(g.declarations.String())
+			g.declarations.Reset()
+			g.sourceLine = 0
+		}
 		if pass.loopNumber != g.lastLoopNumber {
 			g.sourceLine = 0
 		}
@@ -224,11 +233,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			}
 		}
 		g.endLine()
-		if overflow || len(pass.matchExits) != 0 {
-			// Stream now that storage and the exits needed before match
-			// arms are known.
+		sharedReturn := pass.returnSites >= minSharedReturnSites
+		if overflow || len(pass.matchExits) != 0 || sharedReturn {
+			// Stream with the shared storage and exit plans from the first pass.
 			buffered.Reset(&body)
-			pass = g.functionBody(fn, g.code, pass, pass.matchExits)
+			pass = g.functionBody(fn, g.code, pass, pass.matchExits, sharedReturn)
 		} else {
 			g.code.Write(body.Bytes())
 		}
@@ -240,6 +249,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
 		g.lastLoopNumber = pass.loopNumber
+		clear(g.literalTables)
 		body.Reset()
 	}
 	if err := g.code.Flush(); err != nil {
@@ -253,17 +263,18 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 }
 
 type generator struct {
-	library       bool
-	byteDepth     int                 // -1 means no byte operation.
-	hasAttempts   bool                // At least one emitted function uses attempt.
-	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
-	worlds        map[check.Type]bool
-	owner         string
-	attempts      map[attemptPair]*attemptHelper
-	sharedSites   bool
-	program       check.Program
-	tree          *ast.Program
-	body          *check.Body
+	library            bool
+	byteDepth          int                 // -1 means no byte operation.
+	hasAttempts        bool                // At least one emitted function uses attempt.
+	attemptDescriptors map[check.Type]bool // Managed types that need snapshot descriptors.
+	savedViews         bool
+	emittedDescriptors map[check.Type]bool // Managed types whose descriptor is already written.
+	owner              string
+	attempts           map[attemptPair]*attemptHelper
+	sharedSites        bool
+	program            check.Program
+	tree               *ast.Program
+	body               *check.Body
 	Recording
 	bodyState
 	lastLoopNumber int
@@ -303,6 +314,9 @@ type generator struct {
 	fillers                               []ConstantFiller
 	globalInit                            fillerBody
 	staticBytes                           int
+	literalBytes                          int
+	literalTables                         map[*ast.ArrayLiteral]string
+	literalTableCount                     int
 	typeOrder                             []check.Type
 	types                                 bufio.Writer
 	resources, declarations, initializers strings.Builder
@@ -330,6 +344,8 @@ type bodyState struct {
 	nextMatchExit            int
 	destination, returnValue string
 	worldResult              string
+	returnSites              int // C returns of returnValue, counted in the first pass.
+	sharedReturn             bool
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
 	listHeaders              map[lexer.Position]listHeader
@@ -548,6 +564,7 @@ func (g *generator) nameType(t check.Type) string {
 		g.poolCount++
 	case check.SavesKind:
 		g.hasSaves = true
+		g.registerDescriptorViews(t.Elem())
 		name = "chd_saves"
 	case check.MapKind:
 		if g.code != nil {
@@ -623,7 +640,7 @@ func (g *generator) emitType(t check.Type) {
 		}
 		g.emitRuntimeMacro("CHD_DEFINE_POOL", name, g.elementType(t.Elem()), copyElement)
 	case check.SavesKind:
-		g.emitWorld(t.Elem())
+		g.emitManagedDescriptor(t.Elem())
 		return
 	case check.MapKind:
 		g.emitMapType(t, name)
@@ -637,7 +654,7 @@ func (g *generator) emitType(t check.Type) {
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 	case check.StructKind:
 		// A world's ABI declaration is opaque. Emit its internal layout here.
-		if g.abi.seen[t] && !t.IsWorld() {
+		if g.abi.seen[t] && !t.IsManagedStruct() {
 			return
 		}
 		tag := name
@@ -821,7 +838,7 @@ func (g *generator) signature(fn *ast.Function, result check.Type, names functio
 }
 
 func (g *generator) worldReturn(result check.Type) bool {
-	return g.library && result != (check.Type{}) && result.IsWorld()
+	return g.library && result != (check.Type{}) && result.IsManagedStruct()
 }
 
 func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
@@ -912,7 +929,7 @@ type parameterSlots struct {
 
 // The next pass reuses the parameter and call-slot maps and the block and
 // match stacks from prev. A second pass also takes the first pass's match exits.
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[matchCopy]matchExit) bodyState {
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[matchCopy]matchExit, sharedReturn bool) bodyState {
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
@@ -920,7 +937,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		code: code, sourceFile: fn.Position().File, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
-		loopNumber: g.lastLoopNumber,
+		loopNumber: g.lastLoopNumber, sharedReturn: sharedReturn,
 	}
 	if code != program.code {
 		// Helpers precede their enclosing function and are emitted only
@@ -937,6 +954,12 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	}
 	if fn.Result != nil && (hasDefer || propagates) {
 		g.returnValue = g.storage(fn.Position(), g.body.Resolve(fn.Result), "")
+	}
+	if sharedReturn {
+		// Keep the return before the body. The initial jump skips just the
+		// return, and exits jump backwards out of any match or local scope.
+		g.emit(fn.Position(), "goto %s; %s: return %s; %s: ;",
+			returnBodyLabel, sharedReturnLabel, g.returnValue, returnBodyLabel)
 	}
 	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
@@ -1036,10 +1059,10 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			g.matchCode(n)
 		case *ast.Binding:
 			t, name := g.body.Binding(n), user(n.Name.Text)
-			if t.IsWorld() && n.Value != nil {
+			if t.IsManagedStruct() && n.Value != nil {
 				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
 				if !ok {
-					panic("expected a struct literal initializer for a binding whose type contains a pool")
+					panic("expected a struct literal initializer for a binding of a managed struct")
 				}
 				g.emit(at, "%s %s;", g.cType(t), name)
 				g.structFields(literal, name)

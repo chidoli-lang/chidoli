@@ -1,0 +1,8 @@
+// rule: 3.14, 37.2, 3.2
+// expect: compile-error E2001 line 7 column 15
+fn f(p: mut i64) {}
+
+fn main() {
+    var a: [2]i64 = [1, 2]
+    f(mut a[0](1))
+}

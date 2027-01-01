@@ -5,14 +5,14 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.6.0 specification](../spec/v0.6.0/README.md).
+Section numbers refer to the [v0.6.1 specification](../spec/v0.6.1/README.md).
 
 | Package | Rules |
 | --- | --- |
 | `lexer` | Source text, tokens and byte literals (§§2, 31) |
 | `parser`, `ast` | Grammar and syntax tree (§3), including module syntax (§23), `drop` and `is` (§37) |
-| `check` | Static semantics and diagnostics (§§4–14, 17, 19–37) |
-| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–35, 37) |
+| `check` | Static semantics and diagnostics (§§4–14, 17, 19–38) |
+| `cgen` | C translation and run-time support (§§5–7, 10–11, 14, 18–28, 30, 32–35, 37–38) |
 | `cmd/chidoli` | Commands, diagnostic output, build and stack retry, record/replay, module loading (§§11–14, 16, 18–19, 23, 27, 35) |
 | `format` | Canonical layout (§16) |
 | `internal/builtin` | Predeclared names and built-in signatures (§§4, 10, 20–22, 25, 28–29, 32–34) |
@@ -38,7 +38,7 @@ Section numbers refer to the [v0.6.0 specification](../spec/v0.6.0/README.md).
 | `check/drop.go` | Dropped values, obligations at generic uses, and call statement diagnostics (§37) |
 | `check/eval.go` | Constant evaluation and stops (§§6.9–6.10, 11) |
 | `check/expr.go` | Expression typing, operators, constant contexts, and copy checks (§§6, 9) |
-| `check/external.go`, `check/export.go` | C-facing signatures, export names and worlds (§§19, 27, 35) |
+| `check/external.go`, `check/export.go` | C-facing signatures, export names and worlds (§§19, 27, 35, 38) |
 | `check/flow.go` | Initialization, control flow, and frame accounting (§§8, 11.3) |
 | `check/generic.go` | Generic declaration and type instance checking (§24) |
 | `check/generic_cycles.go` | Type dependencies, and growing type and function cycles (§§5.4, 24.7) |
@@ -82,7 +82,7 @@ Section numbers refer to the [v0.6.0 specification](../spec/v0.6.0/README.md).
 | `cgen/cpool.go` | Pool built-in calls (§20) |
 | `cgen/crecord.go` | External call tracing and resource values (§§18, 19.5, 27) |
 | `cgen/cruntime.go` | Embedded runtime, entry point and stop locations (§§11, 14.8, 14.12, 18, 23, 27.5) |
-| `cgen/csaves.go` | Saved pool layouts and built-in calls (§32) |
+| `cgen/csaves.go` | Saved pool layouts and built-in calls (§§32, 38) |
 | `cgen/csymbols.go` | Runtime symbol tracking for stack reports (§§11.8, 14) |
 | `cgen/ctagged.go` | Tagged types, case values and match translation (§§5.13–5.14, 7.10, 14) |
 | `cgen/cvector.go` | Vector operators, swizzles and built-ins (§22) |

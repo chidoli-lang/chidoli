@@ -134,13 +134,14 @@ func earlier(a, b ast.Node) bool {
 
 // Length dependencies and names in a global's declared type follow the
 // written syntax through forbidden views. Record containment stops at views.
+// Both graphs include private declarations (23.11).
 func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(ast.Decl)) {
 	for {
 		switch n := t.(type) {
 		case nil:
 			return
 		case *ast.NamedType:
-			d := c.dependency(n.Name)
+			d := c.lookup(n.Name)
 			if typ := c.records[d]; element != nil && typ != nil && (typ.record != nil || typ.union != nil) && c.generics[d] == nil {
 				element(d)
 			}
@@ -157,7 +158,7 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 					element = viewElement
 				}
 			} else {
-				d := c.dependency(n.Name)
+				d := c.lookup(n.Name)
 				if g := c.generics[d]; g != nil && g.fn == nil && len(g.params) == len(n.Args) && element != nil {
 					element(d)
 				}
@@ -183,18 +184,18 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 			e = n.Value
 			continue
 		case *ast.CaseValue:
-			if u, ok := c.dependency(n.Union).(*ast.Union); ok {
+			if u, ok := c.lookup(n.Union).(*ast.Union); ok {
 				add(u)
 			}
 			for _, arg := range n.Args {
 				c.references(arg, add)
 			}
 		case *ast.Name:
-			if g, ok := c.dependency(n.Ref).(*ast.Binding); ok {
+			if g, ok := c.lookup(n.Ref).(*ast.Binding); ok {
 				add(g)
 			}
 		case *ast.StructLiteral:
-			if record, ok := c.dependency(n.Name).(*ast.Struct); ok {
+			if record, ok := c.lookup(n.Name).(*ast.Struct); ok {
 				add(record)
 			}
 			for _, field := range n.Fields {

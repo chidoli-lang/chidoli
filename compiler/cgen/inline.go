@@ -15,6 +15,8 @@ import (
 const (
 	inlineMaxTokens       = 100
 	inlineMaxCallerTokens = 4000
+	inlineSingleCallBound = 4
+	inlineMultiCallBound  = 2
 )
 
 type inlineGraph map[string]*inlineFunction
@@ -101,10 +103,14 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 		if small {
 			addedNeed -= check.FixedFrameCost
 		}
+		bound := int64(inlineMultiCallBound)
+		if fn.places == 1 {
+			bound = inlineSingleCallBound
+		}
 		if slices.ContainsFunc(fn.callers, func(caller inlineCaller) bool {
 			g := caller.fn
-			return g.need+addedNeed > 2*g.cost ||
-				(fn.places > 2 && g.smallCalleeTokens+caller.addedTokens(fn.tokens) > inlineMaxCallerTokens) ||
+			return g.need+addedNeed > bound*g.cost ||
+				(small && g.smallCalleeTokens+caller.addedTokens(fn.tokens) > inlineMaxCallerTokens) ||
 				g.parts+int64(caller.places)*fn.parts > maxInlineParts
 		}) {
 			continue
@@ -136,22 +142,22 @@ func (caller inlineCaller) addedTokens(tokens int) int {
 // WriteInline copies generated C with the selected functions marked for inlining.
 func WriteInline(in io.Reader, out io.Writer, functions map[string]bool) error {
 	return rewriteC(in, out, "", func(line string) string {
-		if name, definition := inlineDefinition(line); functions[name] {
-			return definition
+		name, tail := functionHeader(line)
+		if !functions[name] {
+			return line
+		}
+		prefix := "static "
+		if strings.HasPrefix(name, "chd_bytes_") {
+			prefix = functionPrefix
+		}
+		if strings.HasSuffix(tail, ") {\n") {
+			return prefix + "__attribute__((always_inline)) inline " + tail
+		}
+		if strings.HasSuffix(tail, ");\n") {
+			return prefix + tail
 		}
 		return line
 	})
-}
-
-const inlinePrefix = functionPrefix + "__attribute__((always_inline)) inline "
-
-// inlineDefinition returns the symbol and always-inline form of a definition.
-func inlineDefinition(line string) (string, string) {
-	name, tail := functionDefinition(line)
-	if name == "" {
-		return "", line
-	}
-	return name, inlinePrefix + tail
 }
 
 // WriteStackRetry copies generated C with inlining disabled for Chidoli
@@ -202,22 +208,24 @@ func WriteStackRetry(in io.Reader, out io.Writer, frames StackFrames, marked map
 
 // stackRetryDefinition returns the symbol and non-inline form of a definition.
 func stackRetryDefinition(line string) (string, string) {
-	name, tail := functionDefinition(line)
-	if name == "" {
+	name, tail := functionHeader(line)
+	if !strings.HasSuffix(tail, ") {\n") {
 		return "", line
 	}
 	return name, noinlinePrefix + tail
 }
 
-// functionDefinition returns an empty symbol for lines other than generated
-// function definitions. Declarations end with a semicolon.
-func functionDefinition(line string) (name, tail string) {
+// functionHeader finds the symbol and strips attributes from a generated header.
+func functionHeader(line string) (name, tail string) {
 	tail, ok := strings.CutPrefix(line, functionPrefix)
-	if !ok || !strings.HasSuffix(tail, ") {\n") {
+	if !ok {
 		return "", ""
 	}
 	tail = strings.TrimPrefix(tail, noinlineAttribute)
-	head, _, _ := strings.Cut(tail, "(")
+	head, _, ok := strings.Cut(tail, "(")
+	if !ok {
+		return "", ""
+	}
 	return head[strings.LastIndexByte(head, ' ')+1:], tail
 }
 

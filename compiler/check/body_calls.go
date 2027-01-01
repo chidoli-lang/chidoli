@@ -184,11 +184,9 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		}
 	case builtin.Cross:
 		t := vectors[3]
-		a := c.unmarkedArgument(n.Args[0], t, false)
-		b := c.unmarkedArgument(n.Args[1], t, false)
-		if a.known() && b.known() {
-			return expression{typ: t}
-		}
+		c.unmarkedArgument(n.Args[0], t, false)
+		c.unmarkedArgument(n.Args[1], t, false)
+		return expression{typ: t}
 	case builtin.Sqrt:
 		arg := c.unmarkedArgument(n.Args[0], want, false)
 		if arg.known() {
@@ -209,11 +207,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.LaneLoad, builtin.LaneStore:
 		return c.laneTransfer(n, entry)
 	case builtin.MaskReduce:
-		before := c.expressionErrors()
 		arg := c.builtinArgument(n, entry, 0, nil, false)
-		if c.expressionErrors() != before {
-			return invalid()
-		}
 		if arg.known() && !arg.typ.mask() {
 			c.typeError(anchor(n.Args[0].Value), "boolx4 or boolx8", arg.typ, "")
 			return invalid()
@@ -230,7 +224,6 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		before := c.expressionErrors()
 		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && !selectType.allowsValue(a.typ) {
@@ -246,7 +239,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.typeError(anchor(first), "lanes or a mask of the same width as "+typeText(cond.typ), a.typ, "")
 			return invalid()
 		}
-		if c.expressionErrors() == before && a.known() && b.known() {
+		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:
@@ -346,15 +339,12 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.builtinArgument(n, entry, 1, elem, true)
 		}
 	case builtin.CopyString:
-		arena := c.builtinArgument(n, entry, 0, nil, false)
-		bytes := c.builtinArgument(n, entry, 1, nil, false)
-		if arena.known() && bytes.known() {
-			return expression{typ: stringType}
-		}
+		c.builtinArgument(n, entry, 0, nil, false)
+		c.builtinArgument(n, entry, 1, nil, false)
+		return expression{typ: stringType}
 	case builtin.IsUTF8:
-		if bytes := c.builtinArgument(n, entry, 0, nil, false); bytes.known() {
-			return expression{typ: primitives["bool"]}
-		}
+		c.builtinArgument(n, entry, 0, nil, false)
+		return expression{typ: primitives["bool"]}
 	default:
 		panic("unexpected builtin call: " + n.Callee.Text)
 	}
@@ -431,11 +421,11 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	valid := arena.known()
 	countIndex := 1
 	if b.Op == builtin.AllocateSaves {
-		world := unknown
+		saved := unknown
 		if want != unknown {
-			world = want.elem
+			saved = want.elem
 		}
-		valid = c.builtinArgument(n, b, 1, world, false).known() && valid
+		valid = c.builtinArgument(n, b, 1, saved, false).known() && valid
 		countIndex = 2
 	}
 	valid = c.builtinArgument(n, b, countIndex, primitives["i64"], false).known() && valid

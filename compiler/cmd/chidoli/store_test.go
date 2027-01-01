@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"hash"
 	"os"
@@ -742,7 +743,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.6.0/5 %s %q %q %q false false false false [] [\"-O2\" \"-mno-outline\"]",
+		fmt.Fprintf(h, "Chidoli v0.6.1/5 %s %q %q %q false false false false [] [\"-O2\" \"-mno-outline\"]",
 			tools.target, tools.cc, cwd, buildEnvironment())
 		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
@@ -819,6 +820,18 @@ func TestResultKey(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == isolatedBuildArgument {
+		os.Exit(recoverInternal(os.Stderr, func() int { return run(os.Args[2:], os.Stderr) }))
+	}
+	flag.Parse()
+	parallel := flag.Lookup("test.parallel").Value.(flag.Getter).Get().(int)
+	// Each parallel case can run a C compiler. Keep peak memory bounded
+	// and honor lower limits set by go test.
+	if parallel > 6 {
+		if err := flag.Set("test.parallel", "6"); err != nil {
+			panic(err)
+		}
+	}
 	// Signal helpers inherit the test cache and can die without running defers.
 	if os.Getenv("CHIDOLI_SIGNAL_HELPER") != "" {
 		m.Run()

@@ -207,6 +207,7 @@ var knownCopySizes = map[string][]int{
 	"37/result_one_type_generic_struct_run.chi":                  {8},
 	"38/fields_more_element_kinds_run.chi":                       {12},
 	"38/generic_struct_fields_run.chi":                           {8},
+	"38/hole_generic_managed_saves_attempt_run.chi":              {8, 8, 8, 8},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {
@@ -1175,6 +1176,12 @@ func TestCheckCLI(t *testing.T) {
 		want := "a.chi:3:13: copy of 16 bytes\n"
 		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
 		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		if res.stderr != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
+		}
+		if res.stdout != want {
+			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
+		}
 		got, err := os.ReadFile(filepath.Join(dir, "a"))
 		if err != nil || string(got) != sentinel {
 			t.Fatalf("existing default executable a changed (err=%v, got=%q)", err, got)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestColumnLoopBounds(t *testing.T) {
+	t.Parallel()
 	const source = `struct Row {
     pos: i64
 }
@@ -44,6 +45,7 @@ fn main() {
 		{"high unsigned end", "u64", "0", "18446744073709551615", "7\n7\n", "R0201"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, fmt.Sprintf(source, tc.typ, tc.start, tc.end), "10\n20\n"+tc.out, tc.stop, "--sanitize")
 		})
 	}

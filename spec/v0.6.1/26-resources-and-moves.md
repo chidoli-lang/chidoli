@@ -23,7 +23,7 @@ Rejected (E4020, at `File` unless said otherwise): a struct field `file: File`, 
 
 **26.2** The word `move`. Beside the mode of a parameter, there is `move x`. It gives away the resource of the variable `x`. It stands only as an argument in a call, after the `=` of a
 `let` or `var` in a function, after `return`, after `match` and before an `is` (37.5). Anywhere else, in parentheses too, a `move` at which E2001 would be reported is error **E2010** instead, as in 3.14. What follows is an expression, as long as the
-grammar allows; if it is not an identifier alone, or is `None`, that is error **E5008** at its first token, a syntax error as in 3.14.
+grammar allows; if it is not an identifier alone, or is `None`, that is error **E5008** at its first token, a syntax error as in 3.14, whatever stands after the expression: `return move a? b` and `return move a[0](1)` are E5008 at the `a`.
 
 - An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The arguments of `Some` and `Ok` and the first
   of `ok_or` may have `move`, though they have no `move` parameter; every other check applies to them, also E4034, E6004 and E6005 below. Any other place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.

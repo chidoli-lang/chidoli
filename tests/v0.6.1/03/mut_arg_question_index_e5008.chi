@@ -1,0 +1,8 @@
+// rule: 3.14, 3.20, 37.2
+// expect: compile-error E5008 line 7 column 11
+fn f(p: mut i64) {}
+
+fn main() {
+    var a: Option[i64] = None
+    f(mut a?[0])
+}

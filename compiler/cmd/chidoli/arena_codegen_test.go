@@ -12,6 +12,7 @@ import (
 )
 
 func TestImplicitByteSliceAllocation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, source, stdout string }{
 		{"is_utf8/zeroed", `fn main() {
     arena a(1024) {
@@ -62,6 +63,7 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
 `, "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, tc.source, tc.stdout, "")
 		})
 	}
@@ -69,6 +71,7 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
 
 // 14.5, 14.9, 14.13. Invalid counts and empty copies build without warnings.
 func TestAllocationCodegen(t *testing.T) {
+	t.Parallel()
 	type allocationCase struct{ name, typ, count, allocation string }
 	cases := []allocationCase{
 		{"zero_i32", "[]i32", "-2", "alloc_zeroed(mut a, n)"},
@@ -89,6 +92,7 @@ func TestAllocationCodegen(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			emptyCopy := tc.count == ""
 			var declarations, open, close, indent string
 			if tc.typ == "[]Pair" {
@@ -154,6 +158,7 @@ func TestAllocationCodegen(t *testing.T) {
 
 // Rules 10.5, 10.10, and 21.6.
 func TestArenaAllocationBoundaries(t *testing.T) {
+	t.Parallel()
 	const source = `struct Pair {
     x: u8
     y: i64
@@ -194,10 +199,12 @@ fn main() {
 			{"exact_then_one", kind.end, kind.count, 1, "first\n", "R0503"},
 		} {
 			t.Run(kind.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				runProgram(t, program(tc.capacity, tc.first, tc.second), tc.output, tc.stop, "--sanitize")
 			})
 		}
 		t.Run(kind.name+"/full_unaligned_then_zero", func(t *testing.T) {
+			t.Parallel()
 			unaligned := fmt.Sprintf(source, 1, "[]u8", "alloc_zeroed(mut a, 0)",
 				kind.typ, fmt.Sprintf(kind.alloc, 0))
 			if kind.name == "columns" {

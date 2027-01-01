@@ -29,7 +29,7 @@ type checkedType struct {
 	record        *ast.Struct
 	resource      *ast.Resource
 	distinct      *ast.Distinct
-	world         bool // A struct built in place and passed only by ref or mut.
+	managedStruct bool // A struct built in place and passed only by ref or mut.
 	poolFields    bool // A struct with pool fields whose state can be saved and restored.
 	vectorWidth   int
 	size, align   int64   // size 0 means unknown
@@ -110,12 +110,18 @@ func (t *checkedType) owns() bool {
 	return t != nil && (t.kind == resourceKind || (t.kind == optionKind || t.kind == resultKind) && t.elem != nil && t.elem.kind == resourceKind)
 }
 
-func (t *checkedType) poolOrWorld() bool { return t.kind == poolKind || t.world }
-func (t *checkedType) hasPools() bool    { return t.kind == poolKind || t.poolFields }
+func (t *checkedType) managed() bool  { return t.kind == poolKind || t.managedStruct }
+func (t *checkedType) hasPools() bool { return t.kind == poolKind || t.poolFields }
+
+func (t *checkedType) viewField() bool {
+	return t.kind == listKind || t.kind == sliceKind && !t.columns
+}
+
+const managedFieldHelp = "A field is a value, a pool, a list or a slice `[]T`. Keep this one beside the struct, and pass both."
 
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
-	return !t.view() && !t.poolOrWorld() && t.kind != arenaKind && !t.owns()
+	return !t.view() && !t.managed() && t.kind != arenaKind && !t.owns()
 }
 
 func (t *checkedType) indexable() bool {
@@ -240,12 +246,13 @@ type functionContext struct {
 // statementState holds transfers for one statement and context for its
 // subexpressions. Each flag follows the lifetime of the expression it guards.
 type statementState struct {
-	callStmt     *ast.CallStmt
-	transfers    transfers
-	shortCircuit bool
-	inDefer      bool
-	initializer  *ast.Binding // Whole local initializer (20.2).
-	worldReturn  ast.Expr     // Whole return expression of an opener (35.3).
+	callStmt       *ast.CallStmt
+	transfers      transfers
+	shortCircuit   bool
+	inDefer        bool
+	initializer    *ast.Binding       // Whole local initializer (20.2).
+	worldReturn    ast.Expr           // Whole return expression of an opener (35.3).
+	inferredStruct *ast.StructLiteral // Literal whose type arguments are being inferred.
 }
 
 // proofState holds range facts for one function and the current loop.
@@ -271,7 +278,6 @@ type diagnosticState struct {
 	report     func(lexer.Diagnostic)
 	problems   map[ast.Decl]lexer.Diagnostic
 	errorCount int
-	hiddenUses int
 	typeErrors map[ast.Decl]int
 	help       map[ast.Decl]func() string
 }
@@ -662,9 +668,19 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
 			c.fields[record] = append(c.fields[record], m)
-			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Unqualified() == ast.PoolName && !c.hidden(p.Name) {
-				c.records[record].world = true
-				c.records[record].poolFields = true
+			t := c.records[record]
+			switch field := m.Type.(type) {
+			case *ast.AppliedType:
+				if !c.hidden(field.Name) {
+					pool := field.Name.Unqualified() == ast.PoolName
+					t.managedStruct = t.managedStruct || pool || field.Name.Unqualified() == ast.ListName
+					t.poolFields = t.poolFields || pool
+				}
+			case *ast.SliceType:
+				t.managedStruct = t.managedStruct || field.SoA.Line == 0
+			case *ast.ArrayType, *ast.NamedType:
+			default:
+				panic("unexpected field type syntax")
 			}
 		}
 		if record == nil {
@@ -722,7 +738,7 @@ const (
 	payloadType
 	columnElementType
 	mapKeyType
-	savedWorldType
+	savedType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -782,9 +798,9 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 			context = elementContext(a.SoA)
 		} else if s, ok := inner.(*ast.SliceType); ok {
 			facts := c.typeFacts(inner)
-			if (context == valueTypeOnly || context == fieldType) && facts[inner] == nil {
+			if (context == valueTypeOnly || context == fieldType && s.SoA.Line != 0) && facts[inner] == nil {
 				// Report the forbidden slice before checking its element.
-				c.error(s.Position(), "E4020", "type is not allowed here", "")
+				c.error(s.Position(), "E4020", "type is not allowed here", fieldTypeHelp(context))
 				facts[inner] = unknown
 				if c.deferViewElements(func() { c.resolve(s.Elem) }) {
 					break
@@ -801,6 +817,13 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		c.resolveOne(dims[i].node, dims[i].context)
 	}
 	return c.resolveOne(node, position)
+}
+
+func fieldTypeHelp(position typePosition) string {
+	if position == fieldType {
+		return managedFieldHelp
+	}
+	return ""
 }
 
 func elementContext(soa lexer.Position) typePosition {
@@ -917,7 +940,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		elem := n.Args[0]
 		switch n.Name.Unqualified() {
 		case ast.ListName:
-			if position == valueTypeOnly || position == fieldType {
+			if position == valueTypeOnly {
 				c.error(n.Position(), "E4020", "type is not allowed here", "")
 				if !c.deferViewElements(func() { c.resolve(elem) }) {
 					c.resolve(elem)
@@ -927,7 +950,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = newListType(c.resolve(elem))
 		case ast.SavesName:
 			if position == valueTypeOnly || position == fieldType {
-				c.error(n.Position(), "E4020", "type is not allowed here", "")
+				c.error(n.Position(), "E4020", "type is not allowed here", fieldTypeHelp(position))
 				if !c.deferViewElements(func() { c.savesType(elem) }) {
 					c.savesType(elem)
 				}
@@ -956,9 +979,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	owns := t.owns()
 	composite := t.kind == poolKind || t.view() && t.kind != stringKind
-	// Map keys, saved worlds and external signatures keep their types for their own checks.
+	// Map keys, saved types and external signatures keep their types for their own checks.
 	if owns && position != mapKeyType || position == moveParam && t != unknown {
-		if position != externalType && position != savedWorldType {
+		if position != externalType && position != savedType {
 			p := c.typeResourcePosition(position)
 			if !owns || !p.allowsResource(t) {
 				c.placementError(p, node.Position())
@@ -966,17 +989,17 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			}
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := position == savedWorldType || position == externalType || (t.view() || t.poolOrWorld()) && (position == localType || position == refParam) ||
-			position == fieldType && t.kind == poolKind ||
+		allowed := position == savedType || position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
+			position == fieldType && (t.kind == poolKind || t.viewField()) ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
-			var help string
-			if (t.view() || t.poolOrWorld()) && position == plainParam {
+			help := fieldTypeHelp(position)
+			if (t.view() || t.managed()) && position == plainParam {
 				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
 				if t.kind == stringKind {
 					help = "Write `ref` before the type: `p: ref str`."
 				}
-			} else if (t.view() || t.poolOrWorld()) && position == resultType {
+			} else if (t.view() || t.managed()) && position == resultType {
 				help = "Let the caller make it, and pass it as `mut`."
 				if t.kind == stringKind {
 					help = "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
@@ -1016,7 +1039,7 @@ func (c *checker) columnElement(node ast.Type, elem *checkedType) bool {
 	if elem == unknown {
 		return false
 	}
-	if elem.kind != structKind || elem.world {
+	if elem.kind != structKind || elem.managedStruct {
 		c.error(node.Position(), "E4020", "invalid column element type",
 			"Only an array or slice of structs that are values can be stored by column.")
 		return false

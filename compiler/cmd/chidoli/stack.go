@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,7 +38,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	}()
 	// compile compiles source and checks its frames. With link inputs it makes
 	// only an object, which finish links; otherwise it makes image.
-	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
+	compile := func(frames cgen.StackFrames, source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
 		reportBase := image
 		if frames.Symbols[cgen.LibraryStart].Kind == cgen.FrameExport {
 			reportBase = strings.TrimSuffix(image, ".o")
@@ -91,7 +92,15 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 			err = writeInline(source, inlined, frames.Inline)
 		}
 		if err == nil {
-			object, failures, interrupted, err, stackErr = compile(inlined, image, &output)
+			inlineFrames := frames
+			inlineFrames.Symbols = maps.Clone(frames.Symbols)
+			for name := range frames.Inline {
+				if frame := frames.Symbols[name]; frame.Kind == cgen.FrameUser {
+					frame.Report = cgen.OptionalReport
+					inlineFrames.Symbols[name] = frame
+				}
+			}
+			object, failures, interrupted, err, stackErr = compile(inlineFrames, inlined, image, &output)
 			if interrupted != 0 {
 				return interrupted, nil, nil
 			}
@@ -113,7 +122,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	original, image := source, exe
 	for attempt := range 3 {
 		output.Reset()
-		object, failures, interrupted, err, stackErr := compile(source, image, &output)
+		object, failures, interrupted, err, stackErr := compile(frames, source, image, &output)
 		if interrupted != 0 || err != nil || stackErr != nil {
 			return interrupted, err, stackErr
 		}
@@ -221,11 +230,12 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	}
 	var failures []stackFrameFailure
 	for name, frame := range frames.Symbols {
-		if frame.Report == cgen.OptionalReport {
-			continue
+		if frame.Kind == cgen.FrameFiller {
+			continue // Checked with the startup call chain below.
 		}
 		u := usage[name]
-		missing := !u.seen || frame.Report == cgen.ExactReport && !u.exact
+		missing := frame.Report == cgen.AnyReport && !u.seen ||
+			frame.Report == cgen.ExactReport && !u.exact
 		if missing {
 			u.err = fmt.Errorf("missing C stack usage report for %s", name)
 		}

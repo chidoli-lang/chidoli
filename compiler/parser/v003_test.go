@@ -108,6 +108,8 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer @(a b)"), "E2001", ""},
 		{body("defer @(if a)"), "E2001", ""},
 		{body("defer a@[0 1]"), "E2001", ""},
+		{body("defer a@[0 1].i()"), "E2001", ""},
+		{body("let q = a[0 @1].i()"), "E2001", ""},
 		{body("defer @(a.f())"), "E2001", ""},
 		{body("defer a@[g.h()]"), "E2001", ""},
 		{body("defer a@[b[g.h()].i()]"), "E2001", ""},
@@ -150,7 +152,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("let n = find(a)?@[0]"), "E2001", ""},
 		{body("let n = find(a)? @.count"), "E2001", ""},
 		{body("let n = find(a)? @?"), "E2001", ""},
-		{body("f(mut a? @[0])"), "E2001", ""},
+		{body("f(mut @a?[0])"), "E5008", ""},
 		{body("let n = c ? @1 : 2"), "E2001", ternaryHelp},
 		{body("let n = c ? @a : b"), "E2001", ternaryHelp},
 		{body("let n = c ? @'a' : 'b'"), "E2001", ternaryHelp},
@@ -206,7 +208,6 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{"a[@if b].i()", "E2009", "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."},
 		{"a[f(\n1@)].i()", "E2007", listHelp},
 		{"a[0\n@1].i()", "E2007", listHelp},
-		{"a[0 @1].i()", "E2001", ""},
 		{"[1,\n2\n@].i()", "E2007", listHelp},
 	} {
 		for _, prefix := range []string{"let q = ", "defer "} {

@@ -90,13 +90,10 @@ func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
 		return invalid()
 	}
 	arg := c.unmarkedArgument(n.Args[0], t.base, false)
-	if !arg.known() {
-		return invalid()
-	}
-	if t.kind == distinctKind || arg.typ.base == t {
+	if t.kind == distinctKind || arg.known() && arg.typ.base == t {
 		return computed(t, []expression{arg}, func(v []*value) *value { return v[0] })
 	}
-	if !t.numeric() || !arg.typ.numeric() || arg.typ == t {
+	if arg.known() && (!t.numeric() || !arg.typ.numeric() || arg.typ == t) {
 		c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 		return invalid()
 	}
@@ -125,7 +122,13 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 		switch c.copyClass(arg.typ) {
 		case copyForbidden:
 			c.forbidCopy(n.Args[0].Value, arg.typ)
-			return invalid()
+			if arg.typ.owns() {
+				return invalid()
+			}
+			c.keepExpressionType()
+			// The copy has a type, but cannot contribute a constant value.
+			arg.bad = true
+			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
 		case copyExplicit:
 			at := n.Callee.Position
 			copies := &c.declarationCopies
@@ -186,7 +189,6 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expression {
 	length := int64(len(n.Elems))
 	var elem *checkedType
-	badShape := false
 	switch {
 	case want == unknown:
 		elem = unknown
@@ -197,11 +199,9 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 	case !want.array() || want.columns:
 		c.contextTypeError(n.Position(), want, "an array literal")
 		want, elem = unknown, unknown
-		badShape = true
 	case want.length >= 0 && want.length != length:
 		c.error(n.Position(), "E4018", "array literal length mismatch", "")
 		want, elem = unknown, unknown
-		badShape = true
 	default:
 		elem = want.elem
 	}
@@ -215,7 +215,6 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 			case !arrayLiteralElement.allowsValue(e.typ):
 				c.placementError(arrayLiteralElement, n.Position())
 				want, elem = unknown, unknown
-				badShape = true
 			case c.genericBody() && !c.givenLayouts(n.Position(), e.typ):
 				want, elem = unknown, unknown
 			default:
@@ -226,15 +225,11 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 					want = c.array(n.Position(), length, elem)
 					if want.layoutError != "" {
 						want, elem = unknown, unknown
-						badShape = true
 					}
 				}
 			}
 		}
 		args = append(args, c.checkCopy(node, e, elem))
-	}
-	if badShape {
-		return invalid()
 	}
 	return composite(want, args)
 }
@@ -244,7 +239,6 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	var inspection *checkedType
 	var fields []*ast.Member
 	var record *ast.Struct
-	before := c.expressionErrors()
 	if c.available(n.Name, structName) {
 		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared != nil && predeclared.record != nil {
 			if predeclared == stopType {
@@ -259,8 +253,8 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	}
 	if record != nil {
 		fields = c.fields[record]
-		if t.world && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
-			c.error(n.Name.Position, "E4030", "misplaced pool struct literal", "")
+		if t.managedStruct && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
+			c.error(n.Name.Position, "E4030", "misplaced managed struct literal", "")
 		}
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
@@ -271,7 +265,6 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t = unknown
 		}
 	}
-	badShape := c.expressionErrors() != before
 	// Stop has a known field type here. Check it so an invalid field
 	// leaves the literal's type unknown for the enclosing checks (13.3).
 	if c.lengthLiteral != nil && !t.vector() && t != stopType {
@@ -281,7 +274,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		for _, field := range n.Fields {
 			c.useValue(field.Value, unknown)
 		}
-		if badShape || t == unknown {
+		if t == unknown {
 			return invalid()
 		}
 		return expression{typ: t}
@@ -296,14 +289,13 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			for i, f := range fields {
 				values[i] = inferenceArgument{n.Fields[i].Value, c.types[f.Type]}
 			}
+			outer := c.stmt.inferredStruct
+			c.stmt.inferredStruct = n
 			t, args := c.inferType(g, n.Name, values)
-			if badShape {
-				return invalid()
-			}
+			c.stmt.inferredStruct = outer
 			return composite(t, args)
 		}
 	}
-	badShape = c.expressionErrors() != before
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
 		want := unknown
@@ -311,22 +303,17 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			want = c.fieldType(t, i)
 		}
 		value := c.useValue(field.Value, want)
-		if n == c.stmt.worldReturn && want.kind == poolKind && value.known() {
-			// Only direct pool allocations share the block (8.7, 35.3).
-			if call, ok := ungroup(field.Value).(*ast.Call); ok && builtin.Lookup(call.Callee.Unqualified()).Op == builtin.AllocatePool {
-				arg := call.Args[0].Value
-				b := c.function.body
+		if n == c.stmt.worldReturn && value.known() {
+			b := c.function.body
+			if arg := b.fieldAllocationArena(field.Value); arg != nil {
 				if b.blockParam != nil && b.expression(arg).token != b.blockParam {
-					c.error(arg.Position(), "E4037", "allocate world pools in the block parameter", "")
+					c.error(arg.Position(), "E4037", "allocate world fields in the block parameter", "")
 				}
 			}
 		}
 		args = append(args, value)
 	}
 	if inspection != nil && !c.lookInto(inspection, n.Name.Position) && t != unknown {
-		return invalid()
-	}
-	if badShape {
 		return invalid()
 	}
 	return composite(t, args)
@@ -337,7 +324,6 @@ func composite(t *checkedType, args []expression) expression {
 }
 
 func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression {
-	before := c.expressionErrors()
 	var u *ast.Union
 	var ok bool
 	if c.available(n.Union, unionName) {
@@ -400,15 +386,11 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 		}
 		return expression{typ: t}
 	}
-	badShape := c.expressionErrors() != before
 	var args []expression
 	for _, arg := range n.Args {
 		args = append(args, c.useValue(arg, payload))
 	}
 	if inspection != nil && !c.lookInto(inspection, n.Union.Position) && t != unknown {
-		return invalid()
-	}
-	if badShape {
 		return invalid()
 	}
 	e := taggedValue(t, tag, args...)
