@@ -256,7 +256,8 @@ type generator struct {
 	library       bool
 	byteDepth     int                 // -1 means no byte operation.
 	hasAttempts   bool                // At least one emitted function uses attempt.
-	attemptWorlds map[check.Type]bool // Pools and pool structs that need snapshot descriptors.
+	attemptWorlds map[check.Type]bool // Managed types that need snapshot descriptors.
+	savedViews    bool
 	worlds        map[check.Type]bool
 	owner         string
 	attempts      map[attemptPair]*attemptHelper
@@ -448,6 +449,7 @@ func (g *generator) cType(t check.Type) string {
 		case check.StructKind:
 			if f.next < g.program.FieldCount(f.typ) {
 				_, child = g.program.Field(f.typ, f.next)
+				g.savedViews = g.savedViews || child.Kind() == check.ListKind || child.Kind() == check.SliceKind
 			}
 		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind, check.SavesKind:
 			if f.next == 0 {

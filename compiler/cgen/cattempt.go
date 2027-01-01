@@ -65,7 +65,7 @@ typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_f
 				if t.Kind() == check.SavesKind {
 					t = t.Elem()
 				}
-				if t.HasPools() {
+				if t.HasPools() || t.IsWorld() {
 					if g.attemptWorlds == nil {
 						g.attemptWorlds = make(map[check.Type]bool)
 					}
@@ -219,7 +219,7 @@ func (g *generator) snapshot(out, sizing *strings.Builder, t check.Type, p strin
 	data := func(field string, size int64) {
 		part(p+"->"+field, fmt.Sprintf("%s->len * %d", p, size), fmt.Sprintf("%s->cap * %d", p, size))
 	}
-	if t.HasPools() {
+	if t.HasPools() || t.IsWorld() {
 		fmt.Fprintf(out, "chd_snapshot_world(&s, %s, &chd_world_%s);\n", p, g.cType(t))
 		measure(fmt.Sprintf("chd_world_room(%s, &chd_world_%s)", p, g.cType(t)))
 		return

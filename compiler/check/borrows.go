@@ -34,19 +34,29 @@ func (f *flowCheck) placeRoot(name *ast.Name) *lexer.Token {
 	return info.token
 }
 
+// Only the arena argument of a direct field allocation can be shared.
+func (b *Body) fieldAllocationArena(value ast.Expr) ast.Expr {
+	call, ok := ungroup(value).(*ast.Call)
+	if !ok || len(call.Args) == 0 {
+		return nil
+	}
+	switch b.Call(call).Builtin.Op {
+	case builtin.AllocatePool, builtin.AllocateList, builtin.AllocateZeroed, builtin.AllocateFilled:
+		return ungroup(call.Args[0].Value)
+	default:
+		return nil
+	}
+}
+
 // Count just the first direct allocation per arena. It still conflicts
 // with every other use, including uses inside capacities (8.7).
 func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
 	seen := make(map[*lexer.Token]bool)
 	for _, field := range n.Fields {
-		if f.expressionInfo(field.Value).typ.kind != poolKind {
+		arg := f.fieldAllocationArena(field.Value)
+		if arg == nil {
 			continue
 		}
-		call, ok := ungroup(field.Value).(*ast.Call)
-		if !ok || f.Call(call).Builtin.Op != builtin.AllocatePool || len(call.Args) != 2 {
-			panic("expected a checked pool allocation")
-		}
-		arg := ungroup(call.Args[0].Value)
 		root := f.managedRoot(arg)
 		if seen[root] {
 			if f.sharedArena == nil {

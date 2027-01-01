@@ -432,8 +432,14 @@ func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	if t.kind == arenaKind {
 		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
 	}
-	if t.poolOrWorld() {
+	if t.managed() {
 		help = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
+	}
+	if t.managedStruct && !t.hasPools() {
+		help = "Pass it with `ref` or `mut`. Read its other fields, and the elements of its lists and slices, one at a time."
+	}
+	if _, field := ungroup(node).(*ast.Field); field && t.viewField() {
+		help = "It cannot be copied. Pass it with `ref` or `mut`, or read one element."
 	}
 	if t.kind == mapKind || t.kind == savesKind {
 		help = "Pass it with `ref` or `mut`."

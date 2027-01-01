@@ -211,7 +211,7 @@ fn main() {}
 
 	// The forbidden view precedes the error in the length dependency.
 	checkDiagnostics(t, `struct Owner {
-    bad: [][1]Box
+    bad: soa [][1]Box
 }
 struct Box {
     data: [n]u8
