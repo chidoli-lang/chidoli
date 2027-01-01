@@ -218,7 +218,7 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		stateRuntime = cPoolRuntime
 		stateHeads = cPoolHead + cABIPool + cPoolTyped
 	}
-	if g.hasSaves || len(g.attemptWorlds) > 0 {
+	if g.hasSaves || len(g.attemptDescriptors) > 0 {
 		if g.poolCount == 0 {
 			stateHeads += cPoolHead + cPoolTyped
 		}
@@ -248,7 +248,7 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		stateHeads += head
 		stopExit = stop + stopExit
 		stateRuntime += defs
-		if len(g.attemptWorlds) > 0 {
+		if len(g.attemptDescriptors) > 0 {
 			head, defs := cutRuntimeMarker(attemptPools, "CHD_ATTEMPT_POOL_RUNTIME")
 			stateHeads += head
 			stateRuntime += optionalRuntime(defs, g.savedViews,

@@ -8,7 +8,7 @@ import (
 )
 
 func (g *generator) fieldName(t check.Type, name string) string {
-	if g.abi.seen[t] && !t.IsWorld() {
+	if g.abi.seen[t] && !t.IsManagedStruct() {
 		return abiName(name)
 	}
 	return user(name)

@@ -35,7 +35,7 @@ func (g *generator) writeExports(out io.Writer, frames *StackFrames) error {
 		body := g.program.Body(fn)
 		largest = max(largest, body.FrameCost())
 		token := func(t check.Type) {
-			if t != (check.Type{}) && t.IsWorld() && !worlds[t] {
+			if t != (check.Type{}) && t.IsManagedStruct() && !worlds[t] {
 				worlds[t] = true
 				fmt.Fprintf(code, "static const unsigned char %s_type = 0;\n", g.cType(t))
 			}
@@ -79,7 +79,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 	body := g.program.Body(fn)
 	names := g.functionNames(fn.Name, 0)
 	result := body.Resolve(fn.Result)
-	opening := result != (check.Type{}) && result.IsWorld()
+	opening := result != (check.Type{}) && result.IsManagedStruct()
 	name := "chd_export_" + names.symbol
 	const resultName = "chd_result"
 	abi := g.abi
@@ -144,7 +144,7 @@ func (g *generator) writeExport(out *bufio.Writer, frames *StackFrames, fn *ast.
 				}
 				// Match the ABI pointer in the conditional, including for C11 arrays.
 				arg = fmt.Sprintf("(%s){(%s *)(%s != NULL ? %s : (%s *)chd_empty), %s}", g.cType(t), element, param, param, fallback, length)
-			case t.IsWorld():
+			case t.IsManagedStruct():
 				slot := rangeCheck(param, "1", 32+t.Size(), 0, 16, !readOnly)
 				fmt.Fprintf(out, "    if (!chd_check_world(%s, (const struct chd_world_head *)%s, &%s_type)) return chd_unlock(-7);\n",
 					slot, param, g.cType(t))
