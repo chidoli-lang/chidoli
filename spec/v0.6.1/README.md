@@ -23,7 +23,7 @@ code a conforming compiler reports. The rules of
 ([#1379](https://github.com/chidoli-lang/chidoli/issues/1379), [#1398](https://github.com/chidoli-lang/chidoli/issues/1398),
 [#1412](https://github.com/chidoli-lang/chidoli/issues/1412)). No right program changes.
 
-Until v0.6.1 has a quick reference, [that of v0.6.0](../v0.6.0-quick-reference.md) sums up the rest.
+The [quick reference](../v0.6.1-quick-reference.md) sums it up.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
