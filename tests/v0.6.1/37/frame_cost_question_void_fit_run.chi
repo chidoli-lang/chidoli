@@ -1,0 +1,42 @@
+// rule: 37.4, 11.3
+// expect: run
+// stdout:
+// ok
+// end
+
+// Frame costs by 11.3 and 37.4:
+//   Result[[16384]u8] has size 16388.
+//   cost(leaf) = 256 + 16388 (result) + 16388 (Ok) = 33032
+//   cost(down) = 256 + 8 (n) + 16388 (result Result[[16384]u8])
+//              + 8 (n) + 8 (0) + 1 (n == 0)
+//              + 16388 (leaf()) + 0 (? leaves no value)
+//              + 16388 (Ok)
+//              + 16388 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 65857
+//   cost(main) = 256 + 16384 (e) + 16388 (down(...)) + 8 (1017) + 32 ("ok" and its ref)
+//              + 1 (e[0]) + 8 (0) = 33077
+// Peak stack for N = 1017 (1018 frames of down + leaf):
+//   33077 + 1018 * 65857 + 33032 = 67,108,535 <= 67,108,864 (fits with 329 bytes to spare).
+
+fn leaf() -> Result[[16384]u8] {
+    return Ok
+}
+
+fn down(n: i64) -> Result[[16384]u8] {
+    if n == 0 {
+        leaf()?
+        return Ok
+    }
+    return down(n - 1)
+}
+
+fn main() {
+    match down(1017) {
+        Ok {
+            print("ok")
+        }
+        Err(e) {
+            print(e[0])
+        }
+    }
+}

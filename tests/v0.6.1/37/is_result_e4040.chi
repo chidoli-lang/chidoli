@@ -1,0 +1,6 @@
+// rule: 37.5
+// expect: compile-error E4040 line 5 column 8
+fn main() {
+    let r: Result[i64] = Ok
+    if r is Ok {}
+}

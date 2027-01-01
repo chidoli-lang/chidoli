@@ -1,0 +1,52 @@
+// rule: 37.3, 37.6, 34.4
+// expect: run
+// stdout:
+// ok 15
+// err 99 15
+// end
+fn step(x: mut i64, fail: bool) -> Result[i64] {
+    x += 10
+    if fail {
+        return Err(99)
+    }
+    return Ok
+}
+
+fn main() {
+    arena a(64) {
+        var x: i64 = 5
+        match attempt(mut a, step(mut x, false)) {
+            Ok(inner) {
+                match inner {
+                    Ok {
+                        assert(x == 15)
+                        print("ok 15")
+                    }
+                    Err(e) {
+                        assert(false)
+                    }
+                }
+            }
+            Err(s) {
+                assert(false)
+            }
+        }
+        match attempt(mut a, step(mut x, true)) {
+            Ok(inner) {
+                match inner {
+                    Ok {
+                        assert(false)
+                    }
+                    Err(e) {
+                        assert(e == 99)
+                        assert(x == 15)
+                        print("err 99 15")
+                    }
+                }
+            }
+            Err(s) {
+                assert(false)
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+// rule: 37.2, 37.4, 26.1
+// expect: compile-error E4039 line 8 column 10
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+fn try_open(path: ref str) -> Option[i64] {
+    drop open_file(path)?
+    return Some(0)
+}
+
+fn main() {}

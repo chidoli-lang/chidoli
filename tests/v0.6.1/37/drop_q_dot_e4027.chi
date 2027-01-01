@@ -1,0 +1,10 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 4 column 57
+fn check() -> Option[i64] {
+    drop dot(Vec2{x: 1.0, y: 2.0}, Vec2{x: 3.0, y: 4.0})?
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

@@ -1,0 +1,12 @@
+// rule: 37.6, 7.4
+// expect: compile-error E4017 line 10 column 9
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn main() {
+    arena room(8) {
+        var total: i64 = 1
+        attempt(mut room, add(mut total, 1))
+    }
+}

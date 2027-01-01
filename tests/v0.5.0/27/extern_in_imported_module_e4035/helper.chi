@@ -1,3 +1,0 @@
-import level
-
-extern "level_drop" fn drop(file: move level.File)

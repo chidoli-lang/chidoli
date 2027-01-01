@@ -1,0 +1,6 @@
+// rule: 37.1, 37.5
+// expect: compile-error E4039 line 5 column 13
+fn main() {
+    let q: Option[Result[i64]] = None
+    if q is None {}
+}

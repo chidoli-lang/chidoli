@@ -1,0 +1,33 @@
+// rule: 37.2, 11.3
+// expect: run
+// stdout:
+// 0
+// end
+
+// Frame costs by 11.3 and 37.2:
+//   cost(leaf) = 256 + 16384 (result [16384]u8) + 16384 (zeroed()) = 33024
+//   cost(down) = 256 + 8 (n) + 8 (result i64)
+//              + 8 (n) + 8 (0) + 1 (n == 0)
+//              + 16384 (leaf() in drop; drop adds 0)
+//              + 8 (0)
+//              + 8 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 16713
+//   cost(main) = 256 + 8 (down(...)) + 8 (4012) = 272
+// Peak stack for N = 4012 (4013 frames of down + leaf):
+//   272 + 4013 * 16713 + 33024 = 67,102,565 <= 67,108,864 (fits with 6299 bytes to spare).
+
+fn leaf() -> [16384]u8 {
+    return zeroed()
+}
+
+fn down(n: i64) -> i64 {
+    if n == 0 {
+        drop leaf()
+        return 0
+    }
+    return down(n - 1)
+}
+
+fn main() {
+    print(down(4012))
+}

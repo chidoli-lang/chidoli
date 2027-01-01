@@ -1,0 +1,88 @@
+// rule: 37.2, 37.4
+// expect: run
+// stdout:
+// ok1
+// err
+// true
+// err
+// false
+// some
+// none
+// end
+fn make_res(ok: bool) -> Result[i64, bool] {
+    if ok {
+        return Ok(10)
+    }
+    return Err(true)
+}
+
+fn make_opt_res(ok: bool) -> Result[Option[i64], bool] {
+    if ok {
+        return Ok(Some(20))
+    }
+    return Err(false)
+}
+
+fn make_opt(some: bool) -> Option[i64] {
+    if some {
+        return Some(30)
+    }
+    return None
+}
+
+fn run_res(ok1: bool, ok2: bool) -> Result[i64, bool] {
+    drop make_res(ok1)?
+    drop make_opt_res(ok2)?
+    return Ok(1)
+}
+
+fn run_opt(some: bool) -> Option[i64] {
+    drop make_opt(some)?
+    return Some(2)
+}
+
+fn main() {
+    match run_res(true, true) {
+        Ok(v) {
+            print("ok1")
+        }
+        Err(e) {
+            print("err")
+            print(e)
+        }
+    }
+    match run_res(false, false) {
+        Ok(v) {
+            print("ok1")
+        }
+        Err(e) {
+            print("err")
+            print(e)
+        }
+    }
+    match run_res(true, false) {
+        Ok(v) {
+            print("ok1")
+        }
+        Err(e) {
+            print("err")
+            print(e)
+        }
+    }
+    match run_opt(true) {
+        Some(v) {
+            print("some")
+        }
+        None {
+            print("none")
+        }
+    }
+    match run_opt(false) {
+        Some(v) {
+            print("some")
+        }
+        None {
+            print("none")
+        }
+    }
+}

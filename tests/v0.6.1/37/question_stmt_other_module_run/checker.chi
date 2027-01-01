@@ -1,0 +1,6 @@
+pub fn verify(n: i64) -> Result[bool] {
+    if n < 0 {
+        return Err(true)
+    }
+    return Ok
+}

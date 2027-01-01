@@ -1,0 +1,12 @@
+// rule: 37.6, 37.1, 37.2
+// expect: compile-error E4039 line 10 column 14
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn main() {
+    arena room(8) {
+        var total: i64 = 1
+        drop attempt(mut room, add(mut total, 1))
+    }
+}

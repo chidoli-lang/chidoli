@@ -1,0 +1,16 @@
+// rule: 37.1, 24.6, 11.5
+// expect: compile-error E4039 line 15 column 5
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn over[T](v: ref T) {
+    let a = copy(v)
+    let b = copy(v)
+    drop keep(copy(v))
+}
+
+fn main() {
+    let r: Result[[16777212]u8] = Ok
+    over(r)
+}

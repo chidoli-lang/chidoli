@@ -1,0 +1,39 @@
+// rule: 37.4, 37.3, 37.2
+// expect: run
+// stdout:
+// 1
+// true
+// 7
+// end
+fn check(n: i64) -> Result[bool] {
+    if n < 0 {
+        return Err(true)
+    }
+    return Ok
+}
+
+fn half(n: i64) -> Result[i64, bool] {
+    check(n)?
+    return Ok(n / 2)
+}
+
+fn halves(n: i64) -> Result[bool] {
+    drop half(n)?
+    print(n / 2)
+    return Ok
+}
+
+fn show(r: Result[bool]) {
+    match r {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    show(halves(3))
+    show(halves(-3))
+    print(7)
+}

@@ -1,0 +1,11 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 10 column 10
+fn next(at: mut i64) -> Result[i64, bool] {
+    at += 1
+    return Ok(at)
+}
+
+fn main() {
+    var at: i64 = 0
+    drop next(mut at)
+}

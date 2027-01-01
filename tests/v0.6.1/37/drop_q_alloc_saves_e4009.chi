@@ -1,0 +1,17 @@
+// rule: 37.2, 7.11, 13.3
+// expect: compile-error E4009 line 10 column 14
+struct World {
+    items: Pool[i64]
+}
+
+fn check() -> Option[i64] {
+    arena a(1024) {
+        var w = World{items: alloc_pool(mut a, 4)}
+        drop alloc_saves(mut a, w, 2)?
+    }
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

@@ -1,0 +1,24 @@
+// rule: 37.6, 37.4
+// expect: compile-error E4017 line 8 column 43
+fn add(total: mut i64, amount: i64) {
+    total += amount
+}
+
+fn try_add(a: mut Arena, total: mut i64) -> Result[i64, Stop] {
+    drop attempt(mut a, add(mut total, 1))?
+    return Ok(total)
+}
+
+fn main() {
+    arena room(8) {
+        var total: i64 = 1
+        match try_add(mut room, mut total) {
+            Ok(v) {
+                print(v)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

@@ -1,0 +1,38 @@
+// rule: 37.5, 11.3
+// expect: run
+// stdout:
+// 0
+// end
+
+// Frame costs by 11.3 and 37.5:
+//   Option[[16384]u8] has size 16388.
+//   cost(leaf) = 256 + 16388 (result) + 16388 (None) = 33032
+//   cost(down) = 256 + 8 (n) + 8 (result i64)
+//              + 16384 (payload name buf: [16384]u8)
+//              + 8 (n) + 8 (0) + 1 (n == 0)
+//              + 16388 (leaf())
+//              + 8 (i64(...)) + 1 (buf[0]) + 8 (0)
+//              + 8 (0)
+//              + 8 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 33118
+//   cost(main) = 256 + 8 (down(...)) + 8 (2024) = 272
+// Peak stack for N = 2024 (2025 frames of down + leaf):
+//   272 + 2025 * 33118 + 33032 = 67,097,254 <= 67,108,864 (fits with 11610 bytes to spare).
+
+fn leaf() -> Option[[16384]u8] {
+    return None
+}
+
+fn down(n: i64) -> i64 {
+    if n == 0 {
+        if leaf() is Some(buf) {
+            return i64(buf[0])
+        }
+        return 0
+    }
+    return down(n - 1)
+}
+
+fn main() {
+    print(down(2024))
+}

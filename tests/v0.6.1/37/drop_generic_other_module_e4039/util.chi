@@ -1,0 +1,7 @@
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+pub fn waste[T](v: ref T) {
+    drop keep(copy(v))
+}

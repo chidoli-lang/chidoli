@@ -1,0 +1,19 @@
+// rule: 37.4
+// expect: compile-error E4017 line 8 column 5
+fn half(n: i64) -> Result[i64, bool] {
+    return Ok(n / 2)
+}
+
+fn halves(n: i64) -> Result[bool] {
+    half(n)?
+    return Ok
+}
+
+fn main() {
+    match halves(4) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

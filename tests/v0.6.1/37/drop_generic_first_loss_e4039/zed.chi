@@ -1,0 +1,11 @@
+import abc
+
+fn id[T](v: T) -> T {
+    return copy(v)
+}
+
+pub fn top[T](v: T) {
+    abc.low(copy(v))
+    drop id(copy(v))
+    drop id(copy(v))
+}

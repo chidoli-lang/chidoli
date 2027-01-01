@@ -1,0 +1,10 @@
+// rule: 37.2, 7.11
+// expect: compile-error E4027 line 4 column 28
+fn check() -> Option[i64] {
+    drop wrapping_add(1, 2)?
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}
