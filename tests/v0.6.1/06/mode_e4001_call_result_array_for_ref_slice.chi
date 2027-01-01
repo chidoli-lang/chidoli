@@ -1,0 +1,17 @@
+// rule: 6.20, 9.2
+// expect: compile-error E4001 line 16 column 15
+fn make() -> [2]i32 {
+    return [1, 2]
+}
+
+fn sum(xs: ref []i32) -> i32 {
+    var total: i32 = 0
+    for i in 0..xs.len {
+        total += xs[i]
+    }
+    return total
+}
+
+fn main() {
+    print(sum(make()))
+}
