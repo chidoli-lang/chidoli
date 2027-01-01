@@ -55,6 +55,10 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 		t.Fatalf("particles_columns checksum %q != particles_soa checksum %q",
 			checksums["particles_columns"], checksums["particles_soa"])
 	}
+	if checksums["table_pool"] != checksums["table_list"] {
+		t.Fatalf("table_pool checksum %q != table_list checksum %q",
+			checksums["table_pool"], checksums["table_list"])
+	}
 
 	// E3-8 (rule 7.6): also check sizes that are not multiples of 4 or 8
 	// (85, for which each loop of particles_columns runs five times or more,
@@ -81,6 +85,10 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 		if sizeSums["particles_columns"] != sizeSums["particles_soa"] {
 			t.Fatalf("count=%d: particles_columns checksum %q != particles_soa checksum %q",
 				count, sizeSums["particles_columns"], sizeSums["particles_soa"])
+		}
+		if sizeSums["table_pool"] != sizeSums["table_list"] {
+			t.Fatalf("count=%d: table_pool checksum %q != table_list checksum %q",
+				count, sizeSums["table_pool"], sizeSums["table_list"])
 		}
 	}
 
