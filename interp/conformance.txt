@@ -2516,6 +2516,7 @@ v0.6.1/07/defer_append_fills_list_last_first_r0504.chi
 v0.6.1/07/defer_argument_order_on_leaving_valid.chi
 v0.6.1/07/defer_arguments_evaluated_on_leaving_valid.chi
 v0.6.1/07/defer_assert_and_clear_statements_valid.chi
+v0.6.1/07/defer_break_keeps_outer_defer_valid.chi
 v0.6.1/07/defer_break_leaves_two_blocks_valid.chi
 v0.6.1/07/defer_clear_after_return_value_r0201.chi
 v0.6.1/07/defer_error_value_made_before_calls_valid.chi
@@ -2544,6 +2545,7 @@ v0.6.1/07/defer_question_leaves_arena_valid.chi
 v0.6.1/07/defer_question_leaves_two_blocks_valid.chi
 v0.6.1/07/defer_read_assigned_before_valid.chi
 v0.6.1/07/defer_ref_list_read_after_clear_r0201.chi
+v0.6.1/07/defer_return_after_inner_block_valid.chi
 v0.6.1/07/defer_return_copy_made_before_registered_call_valid.chi
 v0.6.1/07/defer_return_value_made_before_calls_valid.chi
 v0.6.1/07/defer_several_blocks_left_at_once_valid.chi
@@ -2666,6 +2668,7 @@ v0.6.1/08/match_one_arm_falls_through_statement_after_valid.chi
 v0.6.1/08/pool_loop_example_valid.chi
 v0.6.1/08/pool_loop_len_read_body_run.chi
 v0.6.1/08/pool_loop_other_field_and_nested_valid.chi
+v0.6.1/08/pool_loop_two_calls_same_pool_valid.chi
 v0.6.1/08/pool_loop_uncovered_var_bound_r0201.chi
 v0.6.1/08/pool_rows_commands_apply_run.chi
 v0.6.1/08/pool_rows_elem_disjoint_fields_valid.chi
@@ -2685,6 +2688,7 @@ v0.6.1/09/copy_filled_zero_len_run.chi
 v0.6.1/09/copy_for_filled_and_append_valid.chi
 v0.6.1/09/copy_independence_runtime_valid.chi
 v0.6.1/09/explicit_copy_array_and_struct_valid.chi
+v0.6.1/09/implicit_copy_global_const_plain_struct_valid.chi
 v0.6.1/09/implicit_copy_primitives_valid.chi
 v0.6.1/09/implicit_copy_struct_valid.chi
 v0.6.1/09/non_places_without_copy_valid.chi

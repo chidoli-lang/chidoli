@@ -1,0 +1,11 @@
+// rule: 23.12, 20.2
+// expect: compile-error E4030 line 9 column 23
+import world
+
+fn inspect(w: ref world.World) {}
+
+fn main() {
+    arena storage(256) {
+        inspect(world.World{enemies: alloc_pool(mut storage, 4), score: 0})
+    }
+}
