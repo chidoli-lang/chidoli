@@ -54,12 +54,13 @@ The list takes the bytes 0 to 255 and the slice the bytes 256 to 319. Stops with
 
 Rejected (E4020): the fields `tiles: soa []Name` at `soa`, `text: str`, `index: Map[i64, i64]` at `Map`, `inner: Names` at `Names`, `rows: [4][]i64` at the second `[`, `maybe: Option[List[i64]]` at `List`, and in `struct Node {` the field `next: List[Node]` at `Node`; `fn make() -> Names {` at `Names`, and `var all: List[Names] = alloc_list(mut work, 4)` at `Names`.
 
-**38.2** Literals. A literal of a managed struct stands only where 20.2 and 35.3 allow one (**E4030**). The value of a field of a list type is a call of `alloc_list`, and of one of a slice type a call of `alloc_zeroed` or `alloc_filled`, each possibly in parentheses, since nothing else has such a type without being a place (9.6). The call gets its expected type as any value of a field does (6.15). In a literal of a generic struct without an expected type, 24.4 and 24.5 decide: the type of the field is expected only if the fields before it have settled its type parameters.
+**38.2** Literals. A literal of a managed struct stands only where 20.2 and 35.3 allow one (**E4030**). The value of a field of a list type is a call of `alloc_list`, and of one of a slice type a call of `alloc_zeroed` or `alloc_filled`, each possibly in parentheses, since nothing else has such a type without being a place (9.6). The call gets its expected type as any value of a field does (6.15). In a literal of a generic struct without an expected type, 24.4 and 24.5 decide: the type of the field is expected only if the fields before it that are not open (24.4) have settled its type parameters.
 
 The exception of 8.7 covers every `alloc_pool`, `alloc_list`, `alloc_zeroed` and `alloc_filled` call that is the value of a field, possibly in parentheses: their arena arguments may overlap each other. The calls take space one after another, in field order. Any other place of the statement that overlaps one of these arguments is still **E5009**: in a length, in a value to fill with, in another field, or outside the literal.
 
 Accepted, in 38.1: `let empty = Names{list: alloc_list(mut work, 0), heads: alloc_zeroed(mut work, 0), lookups: 0}`, and the literal of 38.1 with `list: (alloc_list(mut work, 16))`. With `struct Table[T] {` that has the fields `first: T` and `items: List[T]`, and with `seed: i64`: `var t = Table{first: seed, items: alloc_list(mut work, 4)}`.
 Rejected, if `items` is the first field and the first value there: the same (E4009 at `alloc_list`).
+Rejected: `var t = Table{first: 1, items: alloc_list(mut work, 4)}` (E4009 at `alloc_list`), since `1` is open.
 Rejected, with `var rows: List[Name] = alloc_list(mut work, 4)`, `var numbers: [8]i64 = zeroed()` and `fn pick(a: mut Arena) -> i64`, in a literal of `Names` that is otherwise that of 38.1: `list: rows` (E6003 at `rows`), `heads: numbers` (E4001 at `numbers`), `heads: alloc_list(mut work, 8)` (E4001 at `alloc_list`), `heads: alloc_filled(mut work, 8, 0.5)` (E4001 at `0.5`), `list: alloc_list(mut work, pick(mut work))` (E5009 at the `mut` directly after `alloc_list(`).
 Rejected: `var names: Names` (E4022), and `print(Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4), lookups: 0}.lookups)` (E4030).
 
@@ -145,7 +146,7 @@ Rejected there, with `arena other(4096)` around the `return`: `heads: alloc_fill
 
 - `save`, `restore` and the copy of an attempt copy the elements of each list and slice field with `memcpy`, beside the pools. Of a list they may leave out those after its length. The addresses and capacities in the struct do not change. None of them copies only the member, which would keep an address and no elements.
 - The size of a place cannot overflow (32.7): each list or slice, like each pool, stands in an arena of at most 1 GiB.
-- The C of a program without such fields is the same as before.
+- The C of a program without such fields is the same as before, except for the functions that 11.8 marks for inlining.
 
 **38.9** Help texts, beside 13.5. A row here goes before those of 13.5, 32.8 and 35.11.
 

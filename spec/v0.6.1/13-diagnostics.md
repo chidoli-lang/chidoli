@@ -252,7 +252,7 @@ are not such cases.
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
 | E4029 | 20.1, 21.5, 25.2 | Misused rows |
-| E4030 | 20.2, 35.3 | Misplaced pool struct literal |
+| E4030 | 20.2, 35.3 | Misplaced managed struct literal |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
@@ -273,7 +273,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 37. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31 to 38. The wording may differ; the meaning may not.
 Only these triggers need a help line. When two rows match, the more
 specific one wins, as for `a.len()`.
 
