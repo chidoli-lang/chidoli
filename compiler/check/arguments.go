@@ -7,7 +7,7 @@ import (
 
 var anyList = &checkedType{kind: listKind}
 var anyPool = &checkedType{kind: poolKind}
-var anyWorld = &checkedType{kind: poolKind}
+var anyWithPools = &checkedType{kind: poolKind}
 var anySaves = &checkedType{kind: savesKind}
 var anyMap = &checkedType{kind: mapKind}
 var anyPoolOrMap = &checkedType{kind: poolKind}
@@ -248,8 +248,8 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType, hel
 		c.typeError(anchor(node), needed, e.typ, "")
 		return invalid()
 	}
-	if want == anyWorld || want == anySaves {
-		if want == anyWorld && e.typ.managed() || want == anySaves && e.typ.kind == savesKind {
+	if want == anyWithPools || want == anySaves {
+		if want == anyWithPools && e.typ.hasPools() || want == anySaves && e.typ.kind == savesKind {
 			return e
 		}
 		message := "Pool[T] or a pool struct"

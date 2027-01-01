@@ -29,7 +29,8 @@ type checkedType struct {
 	record        *ast.Struct
 	resource      *ast.Resource
 	distinct      *ast.Distinct
-	poolStruct    bool
+	world         bool // A struct built in place and passed only by ref or mut.
+	poolFields    bool // A struct with pool fields whose state can be saved and restored.
 	vectorWidth   int
 	size, align   int64   // size 0 means unknown
 	depth         int     // valid when size is known for a value type
@@ -109,11 +110,12 @@ func (t *checkedType) owns() bool {
 	return t != nil && (t.kind == resourceKind || (t.kind == optionKind || t.kind == resultKind) && t.elem != nil && t.elem.kind == resourceKind)
 }
 
-func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct }
+func (t *checkedType) poolOrWorld() bool { return t.kind == poolKind || t.world }
+func (t *checkedType) hasPools() bool    { return t.kind == poolKind || t.poolFields }
 
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
-	return !t.view() && !t.managed() && t.kind != arenaKind && !t.owns()
+	return !t.view() && !t.poolOrWorld() && t.kind != arenaKind && !t.owns()
 }
 
 func (t *checkedType) indexable() bool {
@@ -656,7 +658,8 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 			seen[name] = len(c.fields[record])
 			c.fields[record] = append(c.fields[record], m)
 			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Unqualified() == ast.PoolName && !c.hidden(p.Name) {
-				c.records[record].poolStruct = true
+				c.records[record].world = true
+				c.records[record].poolFields = true
 			}
 		}
 		if record == nil {
@@ -958,17 +961,17 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			}
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := position == savedWorldType || position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
+		allowed := position == savedWorldType || position == externalType || (t.view() || t.poolOrWorld()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
 			var help string
-			if (t.view() || t.managed()) && position == plainParam {
+			if (t.view() || t.poolOrWorld()) && position == plainParam {
 				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
 				if t.kind == stringKind {
 					help = "Write `ref` before the type: `p: ref str`."
 				}
-			} else if (t.view() || t.managed()) && position == resultType {
+			} else if (t.view() || t.poolOrWorld()) && position == resultType {
 				help = "Let the caller make it, and pass it as `mut`."
 				if t.kind == stringKind {
 					help = "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
@@ -1008,7 +1011,7 @@ func (c *checker) columnElement(node ast.Type, elem *checkedType) bool {
 	if elem == unknown {
 		return false
 	}
-	if elem.kind != structKind || elem.poolStruct {
+	if elem.kind != structKind || elem.world {
 		c.error(node.Position(), "E4020", "invalid column element type",
 			"Only an array or slice of structs that are values can be stored by column.")
 		return false

@@ -627,7 +627,7 @@ func (c *checker) savesType(node ast.Type) *checkedType {
 	if world == unknown {
 		return unknown
 	}
-	if !world.managed() {
+	if !world.hasPools() {
 		c.error(node.Position(), "E4020", "invalid saved type", "Saves hold the states of a pool or of a struct that has a pool. Copy any other value into a variable.")
 		return unknown
 	}

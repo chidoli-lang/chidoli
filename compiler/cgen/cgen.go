@@ -637,7 +637,7 @@ func (g *generator) emitType(t check.Type) {
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 	case check.StructKind:
 		// A world's ABI declaration is opaque. Emit its internal layout here.
-		if g.abi.seen[t] && !t.IsPoolStruct() {
+		if g.abi.seen[t] && !t.IsWorld() {
 			return
 		}
 		tag := name
@@ -821,7 +821,7 @@ func (g *generator) signature(fn *ast.Function, result check.Type, names functio
 }
 
 func (g *generator) worldReturn(result check.Type) bool {
-	return g.library && result != (check.Type{}) && result.IsPoolStruct()
+	return g.library && result != (check.Type{}) && result.IsWorld()
 }
 
 func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
@@ -1036,7 +1036,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			g.matchCode(n)
 		case *ast.Binding:
 			t, name := g.body.Binding(n), user(n.Name.Text)
-			if t.IsPoolStruct() && n.Value != nil {
+			if t.IsWorld() && n.Value != nil {
 				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
 				if !ok {
 					panic("expected a struct literal initializer for a binding whose type contains a pool")

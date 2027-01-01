@@ -119,7 +119,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			if !uninitializedLocal.allowsResource(t) {
 				c.placementError(uninitializedLocal, n.Name.Position)
 			}
-		} else if t.view() || t.managed() {
+		} else if t.view() || t.poolOrWorld() {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {

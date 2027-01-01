@@ -248,7 +248,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	}
 	if record != nil {
 		fields = c.fields[record]
-		if t.poolStruct && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
+		if t.world && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
 			c.error(n.Position(), "E4030", "misplaced pool struct literal", "")
 		}
 		match := len(fields) == len(n.Fields)
