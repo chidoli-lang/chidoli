@@ -4,9 +4,11 @@ name: human-gate
 # no agent can merge it, and passes only once the maintainer has let it
 # through (scripts/human-gate.sh): their own removal of the label and, for a
 # human/ branch, their approval of its head commit. Reviews rerun it.
+# It also fails while the deferrals that the pull request lists cannot be
+# read (scripts/check-deferrals.sh, #1387).
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited, milestoned, demilestoned]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -24,8 +26,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: scripts/human-gate.sh
+          sparse-checkout: |
+            /go.mod
+            /scripts/human-gate.sh
+            /scripts/check-deferrals.sh
+            /scripts/build-tool.sh
+            /scripts/tool/
           sparse-checkout-cone-mode: false
+      # Read now: a rerun has the event of its first run.
+      - name: Look for deferrals
+        id: lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ITEM: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}
+        run: |
+          answer=$(gh api "$ITEM" --jq 'if any(.labels[]; .name == "acceptance") or ((.body // "") | contains("## Deferred improvements")) then "yes" else "no" end')
+          echo "deferrals=$answer" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.lists.outputs.deferrals != 'no'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check the deferrals that the pull request lists
+        if: steps.lists.outputs.deferrals != 'no'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIDOLI_KEEP_TOKEN: 1
+          CHIDOLI_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/check-deferrals.sh "$PR"
       - name: Check that the maintainer let the pull request through
         env:
           GH_TOKEN: ${{ github.token }}
