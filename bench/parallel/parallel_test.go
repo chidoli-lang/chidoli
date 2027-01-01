@@ -336,7 +336,7 @@ func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 }
 
 func TestParseFlockOutputValidation(t *testing.T) {
-	cfg := config{birds: 128, frames: 2, idleIters: 2}
+	cfg := config{birds: 129, frames: 2, idleIters: 2}
 	valid := strings.Join([]string{
 		"hash aaaa",
 		"sum 1111",
@@ -357,7 +357,7 @@ func TestParseFlockOutputValidation(t *testing.T) {
 	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 0", 1), 1, 64, cfg); err != nil {
 		t.Fatalf("parseFlockOutput(W=1, worker_parts=0): %v", err)
 	}
-	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 8", 1), 2, 64, cfg); err != nil {
+	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 12", 1), 2, 64, cfg); err != nil {
 		t.Fatalf("parseFlockOutput(worker_parts=max): %v", err)
 	}
 
@@ -382,7 +382,7 @@ func TestParseFlockOutputValidation(t *testing.T) {
 		{name: "inf_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us Inf 3.0", 1)},
 		{name: "neg_worker_parts", out: strings.Replace(valid, "worker_parts 3", "worker_parts -1", 1)},
 		{name: "single_thread_worker_parts", threads: 1, out: strings.Replace(valid, "worker_parts 3", "worker_parts 1", 1)},
-		{name: "worker_parts_above_max", out: strings.Replace(valid, "worker_parts 3", "worker_parts 9", 1)},
+		{name: "worker_parts_above_max", out: strings.Replace(valid, "worker_parts 3", "worker_parts 13", 1)},
 	}
 	for _, tc := range invalid {
 		threads := tc.threads

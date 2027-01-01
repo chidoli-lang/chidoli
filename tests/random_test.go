@@ -3691,7 +3691,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"drop_res2_try_err":    0,
 		"try_res1_stmt":        0,
 		"rand_drop_call":       0,
-		"rand_drop_try":        0,
+		"rand_drop_opt_try":    0,
 		"rand_drop_res_try":    0,
 		"rand_is_call":         0,
 		"rand_is_place":        0,
@@ -3842,7 +3842,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		counts["try_res2_user"] += st.cov[covTryResultUser]
 		counts["try_res1_stmt"] += st.cov[covTryResultStmt]
 		counts["rand_drop_call"] += st.cov[covDropCall]
-		counts["rand_drop_try"] += st.cov[covDropTry]
+		counts["rand_drop_opt_try"] += st.cov[covDropOptionTry]
 		counts["rand_drop_res_try"] += st.cov[covDropResultTry]
 		counts["rand_is_call"] += st.cov[covIsCall]
 		counts["rand_is_place"] += st.cov[covIsPlace]
