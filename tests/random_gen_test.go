@@ -1294,8 +1294,10 @@ func (g *structGen) emitTopLevel() {
 		}
 		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
 		if fn.hasRet {
+			cov := g.cov
 			retCode := g.genExpr(scope, fn.retTyp, 2, true).code
 			if g.hasTagged && i == 3 && g.index%4 == 2 {
+				g.cov = cov
 				g.wf("    return Ok(zeroed())\n")
 			} else {
 				g.wf("    return %s\n", retCode)

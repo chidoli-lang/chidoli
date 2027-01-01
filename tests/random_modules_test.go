@@ -1107,7 +1107,7 @@ func (g *modGen) exprForGenType(t mType, tpExprs map[string]string, fromMain boo
 		return fmt.Sprintf("Some(%s)", g.exprForGenType(*t.elem, tpExprs, fromMain))
 	case mkResult:
 		if t.elem == nil {
-			return "Ok"
+			return fmt.Sprintf("Err(%s)", g.exprForGenType(*t.errTyp, tpExprs, fromMain))
 		}
 		return fmt.Sprintf("Ok(%s)", g.exprForGenType(*t.elem, tpExprs, fromMain))
 	case mkGenStruct:
@@ -1984,8 +1984,8 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	if len(typeArgSets) < 90 {
 		t.Errorf("distinct type-argument sets over %d programs = %d (want >= 90)", sampleN, len(typeArgSets))
 	}
-	if defRes1Fields+defRes1Elems+defRes1ModArgs == 0 {
-		t.Errorf("default run (indices 0,4,8,12,16) never used Result[E] as a field, element, or cross-module argument")
+	if defRes1Fields == 0 || defRes1Elems == 0 || defRes1ModArgs == 0 {
+		t.Errorf("default run (indices 0,4,8,12,16) used Result[E] as %d fields, %d elements and %d cross-module arguments, want each", defRes1Fields, defRes1Elems, defRes1ModArgs)
 	}
 	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), defRes1=(fields=%d,elems=%d,modArgs=%d), %s",
 		sampleN, len(typeArgSets), float64(totLines)/float64(sampleN), maxLines,
