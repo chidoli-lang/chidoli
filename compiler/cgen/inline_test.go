@@ -171,10 +171,12 @@ func TestInlineGraphNeed(t *testing.T) {
 		places int
 		want   []string
 	}{
-		{"small-at-limit", 100, 512, 3, []string{"leaf"}},
-		{"small-over-limit", 100, 513, 3, nil},
-		{"large-at-limit", 101, 256, 1, []string{"leaf"}},
-		{"large-over-limit", 101, 257, 1, nil},
+		{"small-once-at-limit", 100, 1024, 1, []string{"leaf"}},
+		{"small-once-over-limit", 100, 1025, 1, nil},
+		{"small-twice-at-limit", 100, 512, 2, []string{"leaf"}},
+		{"small-twice-over-limit", 100, 513, 2, nil},
+		{"large-at-limit", 101, 768, 1, []string{"leaf"}},
+		{"large-over-limit", 101, 769, 1, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			graph := make(inlineGraph)
@@ -186,6 +188,7 @@ func TestInlineGraphNeed(t *testing.T) {
 	for _, tight := range []string{"first", "second"} {
 		t.Run("full-"+tight+"-caller", func(t *testing.T) {
 			graph := make(inlineGraph)
+			// Base adds 256, taking this caller to leaf's 512-byte bound.
 			graph.add("base", 100, 512, 0, nil)
 			graph.add("leaf", 100, 257, 0, nil)
 			for _, caller := range []string{"first", "second"} {
@@ -201,8 +204,85 @@ func TestInlineGraphNeed(t *testing.T) {
 	t.Run("charge-once-to-the-next-callee", func(t *testing.T) {
 		graph := make(inlineGraph)
 		graph.add("base", 40, 511, 0, nil)
-		graph.add("leaf", 40, 257, 0, nil)
+		graph.add("leaf", 40, 769, 0, nil)
 		graph.add(mainSymbol, 6, 256, 0, append(distinctInlineCalls("base", 2), distinctInlineCalls("leaf", 1)...))
 		requireInlineMarks(t, graph, "base", "leaf")
 	})
+	for _, tc := range []struct {
+		name string
+		over int64
+	}{
+		{"at-limit", 0},
+		{"over-limit", 1},
+	} {
+		t.Run("two-callers/"+tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			graph.add("leaf", 6, 512+tc.over, 0, nil)
+			graph.add("other", 6, 256, 0, distinctInlineCalls("leaf", 1))
+			graph.add(mainSymbol, 6, 256, 0, distinctInlineCalls("leaf", 1))
+			var want []string
+			if tc.over == 0 {
+				want = []string{"leaf"}
+			}
+			requireInlineMarks(t, graph, want...)
+		})
+		t.Run("expanded-large/"+tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			// The leaf adds 257; mid grows to 101 tokens and needs 768.
+			graph.add("leaf", 6, 513+tc.over, 0, nil)
+			graph.add("mid", 95, 511, 0, distinctInlineCalls("leaf", 1))
+			graph.add(mainSymbol, 6, 256, 0, distinctInlineCalls("mid", 1))
+			want := []string{"leaf", "mid"}
+			if tc.over != 0 {
+				want = want[:1]
+			}
+			requireInlineMarks(t, graph, want...)
+		})
+		t.Run("once-before-twice/"+tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			graph.add("first", 6, 511+tc.over, 0, nil)
+			graph.add("leaf", 6, 257, 0, nil)
+			calls := append(distinctInlineCalls("first", 1), distinctInlineCalls("leaf", 2)...)
+			graph.add(mainSymbol, 6, 256, 0, calls)
+			want := []string{"first", "leaf"}
+			if tc.over != 0 {
+				want = want[:1]
+			}
+			requireInlineMarks(t, graph, want...)
+		})
+		t.Run("doubled-source/"+tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			graph.add("leaf", 6, 512+tc.over, 0, nil)
+			calls := distinctInlineCalls("leaf", 2)
+			calls[1].source = calls[0].source
+			graph.add(mainSymbol, 6, 256, 0, calls)
+			requireInlineMarks(t, graph)
+		})
+	}
+}
+
+// Equal-cost callers stop absorbing whole frames once the expanded callee is
+// large. All chain lengths beyond that point have the same set of marks.
+func TestInlineGraphChainNeed(t *testing.T) {
+	// Leaf through k have 6 to 96 tokens and add zero. l through n add
+	// 256, 512 and 768 respectively. Adding o would bring its caller to 1280.
+	want := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"}
+	for _, tc := range []struct {
+		name   string
+		length int
+	}{
+		{"at-limit", 14},
+		{"over-limit", 15},
+		{"longer", 26},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			graph := make(inlineGraph)
+			graph.add("a", 6, 256, 0, nil)
+			for name := byte('b'); name < 'a'+byte(tc.length); name++ {
+				graph.add(string(name), 9, 256, 0, distinctInlineCalls(string(name-1), 1))
+			}
+			graph.add(mainSymbol, 6, 256, 0, distinctInlineCalls(string('a'+byte(tc.length)-1), 1))
+			requireInlineMarks(t, graph, want...)
+		})
+	}
 }
