@@ -1,0 +1,16 @@
+// rule: 37.4
+// expect: compile-error E2008 line 5 column 5
+fn step() -> Result[bool] {
+    let r: Result[bool] = Ok
+    r?
+    return Ok
+}
+
+fn main() {
+    match step() {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

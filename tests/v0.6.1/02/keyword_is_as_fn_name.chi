@@ -1,0 +1,3 @@
+// rule: 2.4, 37.5
+// expect: compile-error E2012 line 3 column 4
+fn is() {}

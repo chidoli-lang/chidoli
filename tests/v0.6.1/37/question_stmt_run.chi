@@ -1,0 +1,66 @@
+// rule: 37.4, 7.12
+// expect: run
+// stdout:
+// defer ok
+// ok 10
+// defer err
+// err 1
+// defer err
+// defer back
+// back err 2
+// end
+fn note(msg: ref str) {
+    print(msg)
+}
+
+fn check(n: i64) -> Result[i64] {
+    if n < 0 {
+        return Err(-n)
+    }
+    return Ok
+}
+
+fn to_two(n: i64) -> Result[i64, i64] {
+    if n < 0 {
+        defer note("defer err")
+        check(n)?
+        return Ok(n)
+    }
+    defer note("defer ok")
+    check(n)?
+    return Ok(n * 2)
+}
+
+fn to_one(n: i64) -> Result[i64] {
+    defer note("defer back")
+    drop to_two(n)?
+    return Ok
+}
+
+fn main() {
+    match to_two(5) {
+        Ok(v) {
+            print("ok 10")
+            assert(v == 10)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+    match to_two(-1) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print("err 1")
+            assert(e == 1)
+        }
+    }
+    match to_one(-2) {
+        Ok {}
+        Err(e) {
+            print("back err 2")
+            assert(e == 2)
+        }
+    }
+}

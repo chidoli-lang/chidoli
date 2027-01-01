@@ -1,0 +1,10 @@
+// rule: 37.2, 8.1
+// expect: compile-error E5001 line 9 column 13
+fn id(x: i64) -> i64 {
+    return x
+}
+
+fn main() {
+    let x: i64
+    drop id(x)
+}

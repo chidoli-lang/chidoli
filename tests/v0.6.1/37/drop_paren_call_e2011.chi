@@ -1,0 +1,9 @@
+// rule: 37.2
+// expect: compile-error E2011 line 8 column 10
+fn make() -> i64 {
+    return 1
+}
+
+fn main() {
+    drop (make())
+}

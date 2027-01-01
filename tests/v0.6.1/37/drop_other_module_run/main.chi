@@ -1,0 +1,25 @@
+// rule: 37.2, 37.4, 23.4
+// expect: run
+// stdout:
+// 11
+// 12
+// end
+import helper
+
+fn run_both(n: mut i64) -> Result[i64, bool] {
+    drop helper.step(mut n)
+    drop helper.checked_step(mut n)?
+    return Ok(n)
+}
+
+fn main() {
+    var count: i64 = 10
+    match run_both(mut count) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}

@@ -1,0 +1,4 @@
+pub union Kind {
+    One
+    Two(i64)
+}

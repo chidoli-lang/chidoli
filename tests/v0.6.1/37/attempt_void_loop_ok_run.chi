@@ -1,0 +1,31 @@
+// rule: 37.6, 34.4, 34.5
+// expect: run
+// stdout:
+// 209715200
+// end
+
+fn step(n: mut i64) {
+    let a: [1048576]u8 = zeroed()
+    n += a.len
+}
+
+fn run(a: mut Arena, n: mut i64) -> Result[Stop] {
+    attempt(mut a, step(mut n))?
+    return Ok
+}
+
+fn main() {
+    arena a(64) {
+        var n: i64 = 0
+        for i in 0..200 {
+            match run(mut a, mut n) {
+                Ok {}
+                Err(s) {
+                    print(s.code)
+                    return
+                }
+            }
+        }
+        print(n)
+    }
+}

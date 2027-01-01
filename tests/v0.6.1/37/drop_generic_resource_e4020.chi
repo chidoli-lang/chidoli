@@ -1,0 +1,25 @@
+// rule: 37.9, 24.4, 26.1
+// expect: compile-error E4020 line 20 column 19
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn waste[T](v: ref T) {
+    drop keep(copy(v))
+}
+
+fn main() {
+    match open_file("a.txt") {
+        Some(f) {
+            waste(f)
+            close_file(move f)
+        }
+        None {}
+    }
+}

@@ -1,0 +1,10 @@
+// rule: 37.5, 26.5
+// expect: compile-error E5014 line 9 column 34
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+fn main() {
+    let found = open_file("a.txt")
+    if move found is Some(file) {}
+}

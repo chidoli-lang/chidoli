@@ -1,0 +1,23 @@
+// rule: 37.6, 37.1, 37.2
+// expect: compile-error E4039 line 8 column 10
+fn check(n: i64) -> Result[bool] {
+    return Ok
+}
+
+fn try_check(a: mut Arena, n: i64) -> Result[i64, Stop] {
+    drop attempt(mut a, check(n))?
+    return Ok(n)
+}
+
+fn main() {
+    arena room(8) {
+        match try_check(mut room, 1) {
+            Ok(v) {
+                print(v)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Chidoli v0.6.1 specification
 
-Status: Frozen for implementation on 2027-01-01, revision 2.
+Status: Frozen for implementation on 2027-01-01, revision 3.
 
 This index and the files listed below are one specification; "this document"
 and "this specification" in any of them mean all of them together. A section is a file
@@ -19,9 +19,9 @@ code a conforming compiler reports. The rules of
 ([#1355](https://github.com/chidoli-lang/chidoli/issues/1355)). Its syntax is confirmed
 ([#1364](https://github.com/chidoli-lang/chidoli/pull/1364)), and
 [`docs/design/syntax-v0.6.1.md`](../../docs/design/syntax-v0.6.1.md) explains the choices.
-3.2, 13.3, 13.5, 17.2, 26.8 and 37.2 say more exactly which error and which help a wrong program gets
+3.2, 13.3, 13.5, 17.2, 23.4, 23.11, 26.8 and 37.2 say more exactly which error and which help a wrong program gets
 ([#1379](https://github.com/chidoli-lang/chidoli/issues/1379), [#1398](https://github.com/chidoli-lang/chidoli/issues/1398),
-[#1412](https://github.com/chidoli-lang/chidoli/issues/1412)). No right program changes.
+[#1412](https://github.com/chidoli-lang/chidoli/issues/1412), [#1396](https://github.com/chidoli-lang/chidoli/issues/1396)). No right program changes.
 
 The [quick reference](../v0.6.1-quick-reference.md) sums it up.
 

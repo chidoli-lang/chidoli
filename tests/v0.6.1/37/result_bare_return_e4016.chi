@@ -1,0 +1,14 @@
+// rule: 37.3, 7.8
+// expect: compile-error E4016 line 4 column 5
+fn check() -> Result[bool] {
+    return
+}
+
+fn main() {
+    match check() {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

@@ -1,0 +1,23 @@
+// rule: 37.3, 37.4, 24.1
+// expect: run
+// stdout:
+// 7
+// end
+fn pass[T](r: ref Result[T]) -> Result[T] {
+    return copy(r)
+}
+
+fn wrap[T](r: ref Result[T]) -> Result[T] {
+    pass(r)?
+    return Ok
+}
+
+fn main() {
+    let r: Result[i64] = Err(7)
+    match wrap(r) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

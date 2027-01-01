@@ -1,0 +1,19 @@
+// rule: 37.1, 37.5
+// expect: run
+// stdout:
+// none
+// ok
+// end
+fn ignore_none[T](o: ref Option[T]) {
+    if copy(o) is None {
+        print("none")
+    }
+}
+
+fn main() {
+    let a: Option[i64] = None
+    ignore_none(a)
+    let b: Option[i64] = Some(1)
+    ignore_none(b)
+    print("ok")
+}

@@ -1,0 +1,13 @@
+// rule: 37.1, 37.2
+// expect: compile-error E4039 line 8 column 10
+fn wrap[T](v: ref T) -> Result[T, bool] {
+    return Ok(copy(v))
+}
+
+fn waste[T](v: ref T) {
+    drop wrap(v)
+}
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,56 @@
+// rule: 37.5, 37.2, 37.3, 37.4
+// expect: run
+// stdout:
+// gone
+// 900
+// end
+struct Enemy {
+    health: i64
+}
+
+fn check(enemy: Enemy) -> Result[i64] {
+    if enemy.health > 100 {
+        return Err(enemy.health)
+    }
+    return Ok
+}
+
+fn enter(enemies: mut Pool[Enemy], enemy: Enemy) -> Result[i64] {
+    check(enemy)?
+    drop insert(mut enemies, enemy)
+    return Ok
+}
+
+fn hit(enemies: mut Pool[Enemy], h: Handle[Enemy]) {
+    if get(enemies, h) is Some(enemy) {
+        if enemy.health <= 1 {
+            drop remove(mut enemies, h)
+        } else {
+            drop set(mut enemies, h, Enemy{health: enemy.health - 1})
+        }
+    }
+}
+
+fn main() {
+    arena world(4096) {
+        var enemies: Pool[Enemy] = alloc_pool(mut world, 4)
+        match enter(mut enemies, Enemy{health: 2}) {
+            Ok {}
+            Err(health) {
+                print(health)
+            }
+        }
+        let h = handle_at(enemies, 0)
+        hit(mut enemies, h)
+        hit(mut enemies, h)
+        if get(enemies, h) is None {
+            print("gone")
+        }
+        match enter(mut enemies, Enemy{health: 900}) {
+            Ok {}
+            Err(health) {
+                print(health)
+            }
+        }
+    }
+}
