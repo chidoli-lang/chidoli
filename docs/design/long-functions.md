@@ -92,8 +92,8 @@ calls in turn with the same array, the build takes 0.88 s.
 
 A function that leaves many inner blocks with a `?` wrote one C `return` of
 the whole result for each. With Clang the build time grew 4 to 11 times
-for each doubling. Since #1452, from 256 such returns on, they jump backward to one
-`return` before the body. `chidoli build --no-cache`, Clang 21 on arm64,
+for each doubling. Since #1452, a function with 256 or more such returns has one
+`return` before its body, and the others jump backward to it. `chidoli build --no-cache`, Clang 21 on arm64,
 best of three, elapsed time, a busy machine, before and after:
 
 | Block, repeated in one function | 500 | 1,000 | 2,000 |
