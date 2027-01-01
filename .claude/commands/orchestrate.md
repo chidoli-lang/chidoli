@@ -71,7 +71,7 @@ For every pass:
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready (`as-app.sh --budget`) and
    request Copilot's review (`run --budget`), wait for
-   it (`gh event listen`; if out of quota, see
+   it (`gh event listen`; if it cannot review, see
    "Reviews" in `docs/workflow.md`), read its
    review body and inline comments (`gh api repos/{owner}/{repo}/pulls/<n>/reviews`
    and `.../comments`; the `Tier:` line may be in the body),

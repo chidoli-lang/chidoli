@@ -237,12 +237,35 @@ both and the results are compared. Random programs can be compared too.
   waits for the maintainer.
 
 **GitHub Copilot** is asked once to review every pull request, when
-ready; it is no review round. If it refuses for lack of quota, an App
-comment there notes that, and its review then counts as answered (#1034). A
-pull request opens as a **draft** for the rounds and their fixes. The author
-answers each comment like any other finding and resolves the thread.
+ready; it is no review round. A pull request opens as a **draft** for the
+rounds and their fixes. The author answers each comment like any other
+finding and resolves the thread.
 A design question goes to `needs-human` or a `found-in-review` issue, not to
 a third round. [Its instructions](../.github/copilot-instructions.md).
+
+**A waived review.** If Copilot refuses for lack of quota, its review is
+waived (#1034). If it answers that every changed file is too large to review,
+its review is waived only if all of this holds (#1434):
+
+- A script can prove the whole change right: it compares every changed line
+  with what the change claims, such as "only these lines were removed".
+- The change affects no specification, no logic of an implementation, no
+  safety, no determinism and nothing of that kind. In doubt, it does.
+- A reviewer who wrote neither the change nor the script reads the script and
+  confirms in its report that it proves the claim and fails on any other
+  change. This reading is no review round.
+- The pull request records the script or command in full, its result and the
+  commits it compared. If the diff changes, the script runs again and the new
+  result is recorded; if the script changes, a reviewer confirms it again.
+
+If any of this is missing, the pull request is split, or gets `needs-human`
+and waits for the maintainer. Every other review, CI and every approval of the
+maintainer stay as they are.
+
+A waiver is no review. It only stands in where an answered review of Copilot
+is asked for. The App's comment says which it was: it starts with
+`Copilot: reviewed`, `Copilot: waived (quota)` or `Copilot: waived (too large)`,
+and quotes the answer of a waived one, which gets no `Tally:` line.
 
 ## Status on GitHub
 
