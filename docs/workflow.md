@@ -259,18 +259,20 @@ only if all of this holds (#1434):
 - The pull request records the script, the full command, its result and the
   commits it compared.
 
-Before a push that changes the diff, auto-merge is turned off and the waiver
-ends. It holds again once the script passes on the new diff and that is
-recorded; if the script changed, a reviewer confirms it again first.
+Before a push that changes the diff, auto-merge is turned off, and this waiver
+ends. It holds again once all four points hold for the new diff, with the new
+result recorded; the earlier confirmation counts while script and claim stay the same.
 
-If any of this is missing, the pull request is split. If it cannot be, it gets
+If any of them is missing, the pull request is split. If it cannot be, it gets
 `needs-human`, and `ready-for-human` without Copilot's review once all else is
 ready; the decision comment asks the maintainer to accept it without that review.
+If they do, this stands in for it as a waiver does, for what they accepted.
 Every other review, CI and every approval of the maintainer stay as they are.
 
 The App's comment says which it was: it starts with `Copilot: reviewed`,
-`Copilot: waived (quota)` or `Copilot: waived (too large)`, and quotes the
-answer of a waived one, which gets no `Tally:` line.
+`Copilot: waived (quota)`, `Copilot: waived (too large)` or `Copilot: not
+reviewed (accepted by the maintainer)`. All but the first quote Copilot's answer
+and get no `Tally:` line.
 
 ## Status on GitHub
 
