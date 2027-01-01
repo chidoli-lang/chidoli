@@ -245,7 +245,8 @@ second compares compiler and interpreter over varied element types (`i64`, `u8`,
 `i16`, `bool`, `f32`, `f64`, padded structs, `[3]u8`, `Option[i64]`, and
 `f64x4`), 0 to 2 pools, generic managed structs, two arenas, `defer`, saves and
 restores across places, `mut Saves[World]` in attempts, nested attempts, stops,
-and exact versus one-byte-short saves and attempt arenas (38.5, 38.6). Both
+and exact versus one-byte-short arenas for the saves and attempts of `World`
+(38.5, 38.6; `Box` and `mut Saves[World]` get exact-size arenas only). Both
 check `chidoli fmt --check`, run a subset under `--sanitize` and
 `-fsanitize=address` when `CHIDOLI_SANITIZE` is unset or `0`, are skipped with
 `-short`, follow the three variables and count cap of `TestRandomSavesBytes`,

@@ -209,6 +209,8 @@ type rmwProgram struct {
 	elemOps      []rmwElemOpCov // indexed by rmwElems position
 	elemAIdx     int
 	elemBIdx     int
+	capB         int
+	lenB         int
 	reachedSave  bool
 	reachedAtt   bool
 }
@@ -217,7 +219,7 @@ type rmwProgram struct {
 // UBSan and ASan when CHIDOLI_SANITIZE is unset or 0.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 0, 1, 2, 3, 4, 5, 6, 8:
+	case 1, 2, 5, 6, 8, 11, 13, 16:
 		return true
 	}
 	return false
@@ -424,6 +426,8 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 		elemOps:  make([]rmwElemOpCov, len(rmwElems)),
 		elemAIdx: c.elemAIdx,
 		elemBIdx: c.elemBIdx,
+		capB:     c.capB,
+		lenB:     c.lenB,
 	}
 	p.cov[c.elemA.cov]++
 	p.cov[c.elemB.cov]++
@@ -710,8 +714,12 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 				sanCov[k] += p.cov[k]
 			}
 			if p.reachedSave || p.reachedAtt {
-				sanElemReached[p.elemAIdx]++
-				sanElemReached[p.elemBIdx]++
+				if p.capB > 0 {
+					sanElemReached[p.elemAIdx]++
+				}
+				if p.lenB > 0 {
+					sanElemReached[p.elemBIdx]++
+				}
 			}
 		}
 		if i < 8 {
