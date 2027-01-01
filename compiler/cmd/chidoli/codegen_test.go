@@ -33,6 +33,11 @@ func buildProgram(t *testing.T, source string, flags ...string) (string, string)
 func runProgram(t *testing.T, source, stdout, stop string, flags ...string) {
 	t.Helper()
 	exe, path := buildProgram(t, source, flags...)
+	checkProgramRun(t, exe, path, stdout, stop)
+}
+
+func checkProgramRun(t *testing.T, exe, path, stdout, stop string) {
+	t.Helper()
 	cmd := exec.Command(exe)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -434,6 +439,7 @@ func TestZeroDeepComposites(t *testing.T) {
 }
 
 func TestStackCheckWithManyCopiedParameters(t *testing.T) {
+	t.Parallel()
 	var source strings.Builder
 	source.WriteString("fn check(\n")
 	const count = 4096
@@ -448,10 +454,12 @@ func TestStackCheckWithManyCopiedParameters(t *testing.T) {
 	}
 	main := "}\n\nfn main() {\n    check(\n" + strings.Repeat("        1,\n", count) + "    )\n}\n"
 	t.Run("used", func(t *testing.T) {
+		t.Parallel()
 		runProgram(t, params+body.String()+main, "", "")
 		runProgram(t, params+body.String()+main, "", "", "--sanitize")
 	})
 	t.Run("unused", func(t *testing.T) {
+		t.Parallel()
 		runProgram(t, params+main, "", "")
 		runProgram(t, params+main, "", "", "--sanitize")
 	})

@@ -129,6 +129,7 @@ fn main() {
 const dedicatedCallCount = 64
 
 func TestParameterSlotLifetimes(t *testing.T) {
+	t.Parallel()
 	// Rules 6.19, 14.6, 14.7 and 14.15.
 	const prelude = "fn warm() {}\n\n"
 	// Consume the dedicated calls in the function under test.
@@ -208,12 +209,14 @@ fn main() {
 `, "45\n33\n45\nnone\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runProgram(t, prelude+fmt.Sprintf(tc.source, warmup), tc.want, "")
 		})
 	}
 }
 
 func TestStreamedParameterSlots(t *testing.T) {
+	t.Parallel()
 	const prelude = `fn warm() {}
 
 fn f(x: i64, y: i64) -> i64 {

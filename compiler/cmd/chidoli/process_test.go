@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,32 @@ func testCLI(t *testing.T) string {
 		t.Fatalf("build chidoli: %v\n%s", err, out)
 	}
 	return bin
+}
+
+const isolatedBuildArgument = "chidoli-test-build"
+
+// Run the command in the test binary with a private working directory and
+// compiler environment. The caller can still check the command's diagnostics.
+func runIsolatedBuild(t *testing.T, dir string, env, args []string) (int, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe, append([]string{isolatedBuildArgument}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "XDG_CACHE_HOME="+filepath.Join(dir, "cache"))
+	cmd.Env = append(cmd.Env, env...)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = os.Stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() < 0 {
+			t.Fatalf("isolated build: %v: %s", err, &stderr)
+		}
+		return exit.ExitCode(), stderr.String()
+	}
+	return 0, stderr.String()
 }
 
 func testCommandContext(t *testing.T) context.Context {

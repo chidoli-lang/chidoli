@@ -14,8 +14,9 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/cgen"
 )
 
-func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string) {
+func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string) string {
 	t.Helper()
+	var plainDiagnostic string
 	for _, flags := range [][]string{nil, {"--sanitize"}} {
 		exe, path := buildProgram(t, source, flags...)
 		cmd := exec.Command(exe)
@@ -25,7 +26,11 @@ func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string)
 		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != exit || out.String() != stdout {
 			t.Fatalf("%v: %v stdout %q stderr %s", flags, err, &out, &diag)
 		}
-		lines := strings.Split(diag.String(), "\n")
+		diagnostics := diag.String()
+		if len(flags) == 0 {
+			plainDiagnostic = diagnostics
+		}
+		lines := strings.Split(diagnostics, "\n")
 		if len(lines) != len(stops)+1 || lines[len(stops)] != "" {
 			t.Fatalf("want %v, got %s", stops, &diag)
 		}
@@ -41,6 +46,7 @@ func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string)
 			}
 		}
 	}
+	return plainDiagnostic
 }
 
 const attemptExample1 = `fn pay(total: mut i32, amounts: mut List[i32], amount: i32) -> Result[i32, i32] {
@@ -187,6 +193,7 @@ fn main() {
 
 // 34.2–34.6. Exact boundaries, effects, stop order and source locations.
 func TestAttemptExamples(t *testing.T) {
+	t.Parallel()
 	runAttempts(t, attemptExample1, "40\n-110\n101\n90\n504\n90\n2\n", 0, "R0101:3:11", "R0504:2:5")
 	runAttempts(t, strings.Replace(attemptExample1, "storage(48)", "storage(47)", 1), "", 101, "R0503:32:14")
 	runAttempts(t, attemptExample2, "502\n2\n101\n0\n", 0, "R0502:3:5", "R0101:26:14")
@@ -814,6 +821,7 @@ cat "$2"*.su >> reports
 // Rules 11.8 and 34.9. The third compilation must fit many snapshots even
 // when the attempt functions are marked unoptimized.
 func TestAttemptManyMutStackRetry(t *testing.T) {
+	t.Parallel()
 	var source, params, args strings.Builder
 	for i := range 100 {
 		fmt.Fprintf(&params, "    m%d: mut Map[i64, i64],\n", i)
@@ -828,11 +836,12 @@ func TestAttemptManyMutStackRetry(t *testing.T) {
 		fmt.Fprintf(&source, "    let r%d = attempt(\n        mut s,\n        f%d(\n%s        ),\n    )\n", i, i, &args)
 	}
 	source.WriteString("}\n\nfn main() {}\n")
+	program := source.String()
 	for _, mode := range []string{"plain", "sanitize"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Chdir(t.TempDir())
-			t.Setenv("REAL_CC", compilerName())
-			t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+			t.Parallel()
+			dir := t.TempDir()
+			testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
 printf x >> calls
@@ -854,19 +863,18 @@ case "$TMPDIR" in
         } > "$2.su"
         ;;
 esac
-`, 0700))
-			path := testFile(t, "program.chi", source.String(), 0600)
-			flags := []string{"build", path, "-o", "out", "--no-cache"}
+`, 0700)
+			testFile(t, filepath.Join(dir, "program.chi"), program, 0600)
+			flags := []string{"build", "program.chi", "-o", "out", "--no-cache"}
 			if mode == "sanitize" {
 				flags = append(flags, "--sanitize")
 			}
-			var stderr bytes.Buffer
-			code := run(flags, &stderr)
-			report, err := os.ReadFile("final.su")
+			code, stderr := runIsolatedBuild(t, dir, []string{"REAL_CC=" + compilerName(), "CC=./cc"}, flags)
+			report, err := os.ReadFile(filepath.Join(dir, "final.su"))
 			if err != nil {
-				t.Fatalf("build exit %d, stderr %q, report: %v", code, &stderr, err)
+				t.Fatalf("build exit %d, stderr %q, report: %v", code, stderr, err)
 			}
-			requireFileContents(t, "calls", "xxx")
+			requireFileContents(t, filepath.Join(dir, "calls"), "xxx")
 			records := regexp.MustCompile(`(?m):(?:chdu_go|chd_attempt_[0-9]+_chdu_go)(?:\.[^\t]+)?\t([0-9]+)\t`).FindAllSubmatch(report, -1)
 			if len(records) < 9 {
 				t.Fatalf("missing stack reports for go or its attempts:\n%s", report)
@@ -885,7 +893,7 @@ esac
 			const limit = 76864 // Four times the cost of go in this fixture.
 			t.Logf("third compilation: %d bytes including report overhead, limit %d, largest attempt frame %d bytes", total, limit, largestAttempt)
 			if code != 0 || total > limit {
-				t.Fatalf("build exit %d, frame total %d, stderr %q", code, total, &stderr)
+				t.Fatalf("build exit %d, frame total %d, stderr %q", code, total, stderr)
 			}
 		})
 	}
@@ -962,6 +970,7 @@ fn main() {
 
 // 34.3–34.5. The scalar copies fit before the final slice is checked.
 func TestAttemptPartialRoom(t *testing.T) {
+	t.Parallel()
 	const source = `fn step(x: mut i64, y: mut i64, z: mut []u8) -> i64 {
     x += 1
     y += 1

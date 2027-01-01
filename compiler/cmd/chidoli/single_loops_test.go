@@ -234,6 +234,7 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 // in the third attempt however often it is there, without a count of its own.
 // Some of these loops are never there twice, since the budget excludes them.
 func TestThirdAttemptFrames(t *testing.T) {
+	t.Parallel()
 	type row struct {
 		name, params, stmt string
 		repeats            []int
@@ -264,7 +265,7 @@ func TestThirdAttemptFrames(t *testing.T) {
 			laneRows = append(laneRows, row{typ + "/" + op, "l: " + rhs + ", o: mut " + typ, "o " + op + " l", []int{4, 16, 300}})
 		}
 	}
-	measure := func(t *testing.T, target frameTarget, rows []row) {
+	prepare := func(rows []row) (string, cgen.StackFrames, []string) {
 		var source strings.Builder
 		source.WriteString("struct D {\n    a: u8\n    d: f64\n    v: Vec2\n}\n\nfn nop() {}\n\n")
 		var names []string
@@ -280,7 +281,12 @@ func TestThirdAttemptFrames(t *testing.T) {
 			}
 		}
 		source.WriteString("fn main() {}\n")
-		usage, frames := thirdAttemptUsage(t, source.String(), len(names), target)
+		path, frames := thirdAttemptSource(t, source.String(), len(names))
+		return path, frames, names
+	}
+	measure := func(t *testing.T, target frameTarget, path string, frames cgen.StackFrames, names []string) {
+		t.Helper()
+		usage := thirdAttemptUsage(t, path, frames, target)
 		for i, name := range names {
 			symbol := fmt.Sprintf("chdu_work%d", i)
 			u, limit := usage[symbol], frames.Symbols[symbol].Limit
@@ -291,10 +297,20 @@ func TestThirdAttemptFrames(t *testing.T) {
 			}
 		}
 	}
+	// The C and frame limits are independent of architecture and sanitizer.
+	existingPath, existingFrames, existingNames := prepare(rows)
+	lanePath, laneFrames, laneNames := prepare(laneRows)
 	for _, target := range thirdAttemptTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
-			t.Run("existing", func(t *testing.T) { measure(t, target, rows) })
-			t.Run("lanes", func(t *testing.T) { measure(t, target, laneRows) })
+			t.Parallel()
+			t.Run("existing", func(t *testing.T) {
+				t.Parallel()
+				measure(t, target, existingPath, existingFrames, existingNames)
+			})
+			t.Run("lanes", func(t *testing.T) {
+				t.Parallel()
+				measure(t, target, lanePath, laneFrames, laneNames)
+			})
 		})
 	}
 }
@@ -328,9 +344,9 @@ func thirdAttemptTargets(t *testing.T) []frameTarget {
 	return targets
 }
 
-// thirdAttemptUsage compiles the C of a third attempt in which work0 up to
-// the count do not pass, with the real flags and marks.
-func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarget) (map[string]stackUsage, cgen.StackFrames) {
+// Generate the marked C for a third attempt where the work functions fail
+// the earlier stack checks.
+func thirdAttemptSource(t *testing.T, source string, count int) (string, cgen.StackFrames) {
 	t.Helper()
 	loader := programLoader{}
 	program, diagnostic, err := loader.loadProgram("p.chi", []byte(source), nil)
@@ -351,15 +367,22 @@ func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarge
 	if err := writeStackRetry(single, path, frames, marked); err != nil {
 		t.Fatal(err)
 	}
+	return path, frames
+}
+
+func thirdAttemptUsage(t *testing.T, path string, frames cgen.StackFrames, target frameTarget) map[string]stackUsage {
+	t.Helper()
+	dir := t.TempDir()
 	object := filepath.Join(dir, "program.o")
-	if out, err := exec.Command(target.cc, append(target.flags, "-c", path, "-o", object)...).CombinedOutput(); err != nil {
+	args := append(slices.Clone(target.flags), "-c", path, "-o", object)
+	if out, err := exec.Command(target.cc, args...).CombinedOutput(); err != nil {
 		t.Fatalf("compile: %v: %s", err, out)
 	}
 	usage := make(map[string]stackUsage)
 	if err := checkStackReport(filepath.Join(dir, "program.su"), path, frames, usage); err != nil {
 		t.Fatal(err)
 	}
-	return usage, frames
+	return usage
 }
 
 // Rules 11.8, 21.9 and 33.6. Removing a loop copy changes which calls

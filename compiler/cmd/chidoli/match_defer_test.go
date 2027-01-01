@@ -10,12 +10,14 @@ import (
 )
 
 func TestMatchDeferExits(t *testing.T) {
+	t.Parallel()
 	for _, arms := range []int{2, 200} {
 		for _, defers := range []int{1, 2} {
 			for _, nested := range []bool{false, true} {
 				for _, exit := range []string{"return", "return value", "break", "continue", "propagate"} {
 					name := fmt.Sprintf("%d-arms/%d-outer-defers/nested=%t/%s", arms, defers, nested, exit)
 					t.Run(name, func(t *testing.T) {
+						t.Parallel()
 						source, want := matchDeferProgram(arms, defers, nested, exit)
 						path := filepath.Join(t.TempDir(), "out.c")
 						runProgram(t, source, want, "", "--no-cache", "--emit-c", path)
