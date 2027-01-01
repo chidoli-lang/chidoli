@@ -13,12 +13,16 @@
 #   since a check result belongs to the commit. Every pull request of the
 #   repository is listed for this: the pull requests of a commit that GitHub
 #   lists leave out closed ones that did not merge.
-# The workflow runs this script from the default branch, so a pull request
-# cannot change the check it is judged by. The rules on the default branch
-# apply to admins too, so nothing bypasses this check: a human/ pull
-# request that the maintainer opens cannot pass, since GitHub does not let
-# them approve their own pull request. Such changes go through pull
-# requests that the App opens.
+# The workflow, as it is, takes this script from the default branch, so a
+# change of the script does not judge its own pull request. A pull request
+# can change the workflow file itself, since GitHub runs that with the pull
+# request's changes: only the rule that the maintainer must approve it as
+# code owner prevents this, and "Changes to workflow files" in
+# docs/review-tiers.md says what the review must answer (#1393).
+# The rules on the default branch apply to admins too: a human/ pull request
+# that the maintainer opens cannot pass, since GitHub does not let them
+# approve their own pull request. Such changes go through pull requests that
+# the App opens.
 # Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
 # (the maintainer's login), DEFAULT_BRANCH, HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or
 # false) set, and gh

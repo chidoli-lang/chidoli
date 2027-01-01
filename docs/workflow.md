@@ -237,12 +237,49 @@ both and the results are compared. Random programs can be compared too.
   waits for the maintainer.
 
 **GitHub Copilot** is asked once to review every pull request, when
-ready; it is no review round. If it refuses for lack of quota, an App
-comment there notes that, and its review then counts as answered (#1034). A
-pull request opens as a **draft** for the rounds and their fixes. The author
-answers each comment like any other finding and resolves the thread.
+ready; it is no review round. A pull request opens as a **draft** for the
+rounds and their fixes. The author answers each comment like any other
+finding and resolves the thread.
 A design question goes to `needs-human` or a `found-in-review` issue, not to
 a third round. [Its instructions](../.github/copilot-instructions.md).
+
+**A waived review.** A waiver is no review. It takes effect with the App's
+comment on it, and then stands in where an answered review of Copilot is asked
+for. If Copilot refuses for lack of quota, its review is waived (#1034). If it
+answers that every changed file is too large to review, its review is waived
+only if all of this holds (#1434):
+
+- A script proves the whole change right: it compares every changed line with
+  what the change claims, such as "only these lines were removed", and passes.
+- The change affects no specification, no logic of an implementation, no
+  safety, no determinism and nothing of that kind. In doubt, it does.
+- A reviewer who wrote neither the change nor the script reads the script, the
+  full command with its arguments, and the range of commits it compares. The
+  report confirms that, run so, it covers the whole diff, proves the claim and
+  fails on any other change. This reading is no review round.
+- The pull request records the script, the full command, its result and the
+  commits it compared.
+
+Before a push that changes the diff, auto-merge is turned off, and this waiver
+ends. It holds again once all four points hold for the new diff, with the new
+result recorded. The reviewer confirms the new range; the rest of the earlier
+confirmation counts only while script, claim and command stay the same.
+
+If any of them is missing, the pull request is split. If it cannot be, it gets
+`needs-human`, and `ready-for-human` without Copilot's review once all else is
+ready; the decision comment asks the maintainer to accept it without that review.
+If they do, this stands in for it as a waiver does, for the diff they accepted
+only. Before a push that changes that diff, auto-merge is turned off and the
+acceptance ends: the new diff needs all four points above, or the maintainer's
+acceptance again, before auto-merge is turned on.
+Every other review, CI and every approval of the maintainer stay as they are.
+
+The App's comment says which it was: it starts with `Copilot: reviewed`,
+`Copilot: waived (quota)`, `Copilot: waived (too large)` or `Copilot: not
+reviewed (accepted by the maintainer)`. All but the first quote Copilot's answer
+and get no `Tally:` line. The last two name the head commit they hold for. They
+hold for a later head only if its diff against `main` is the same, as after a
+mere merge of `main`.
 
 ## Status on GitHub
 
@@ -254,8 +291,9 @@ a third round. [Its instructions](../.github/copilot-instructions.md).
 - **`needs-human` and `ready-for-human`.** `needs-human` is added as soon as
   an item is known to need the maintainer; `ready-for-human` when it is
   the maintainer's turn. The orchestrator adds it to a pull request when
-  the review rounds, the decision review and Copilot's review are
-  answered, the threads resolved and every check except `human-gate`
+  the review rounds, the decision review and Copilot's review (but for the
+  case that [Reviews](#reviews) names) are answered, the threads resolved and
+  every check except `human-gate`
   passes; to an issue, an `escalated` pull request or a twice-failed or
   content-stopped run when it stops there. It removes it when it pushes again. Only `ready-for-human`
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
@@ -439,8 +477,11 @@ App's latest `Checkpoint:` comment on each item (filtered by author, like
 digest replies). The comment is a hint; the state on GitHub decides.
 Before each step the comment names, the session looks for its
 result (a commit on the branch, that reviewer's report for that round,
-Copilot's review, a merge, a pull request for the follow-up) and skips the
-step if it is there.
+Copilot's review or its waiver, a merge, a pull request for the follow-up)
+and skips the step if it is there. For a waiver or an acceptance because of
+size, a record is not enough: the session checks that it holds for the present
+diff, as [Reviews](#reviews) says, also before it waits for any pull request
+with auto-merge on. If not, it turns auto-merge off and takes the step again.
 
 ### The maintainer digest
 
