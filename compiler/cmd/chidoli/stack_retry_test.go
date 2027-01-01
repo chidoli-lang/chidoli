@@ -36,6 +36,15 @@ func TestStackRetryReportsReadErrorBeforeMissingDefinition(t *testing.T) {
 // Rules 11.8 and 14.7. The optimizer can keep wider indices than Chidoli
 // charges for. The unoptimized retry also has to fit repeated lane shifts.
 func TestStackRetryPrograms(t *testing.T) {
+	t.Parallel()
+	realCC := compilerName()
+	if strings.ContainsRune(realCC, filepath.Separator) && !filepath.IsAbs(realCC) {
+		var err error
+		realCC, err = filepath.Abs(realCC)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		name      string
 		params    int
@@ -43,6 +52,7 @@ func TestStackRetryPrograms(t *testing.T) {
 		shifts    int
 	}{{"indices", 250, false, 0}, {"locals-and-two-slices", 300, true, 0}, {"lane-shift-assignments", 600, true, 250}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var source strings.Builder
 			typ := "u8"
 			if tc.twoSlices {
@@ -94,17 +104,24 @@ func TestStackRetryPrograms(t *testing.T) {
 			if tc.shifts == 0 {
 				builds = append(builds, []string{"--sanitize", "--no-cache"})
 			}
+			program := source.String()
 			for _, flags := range builds {
 				t.Run(flags[0], func(t *testing.T) {
-					t.Setenv("REAL_CC", compilerName())
+					t.Parallel()
 					dir := t.TempDir()
 					marker := filepath.Join(dir, "retried")
-					t.Setenv("STACK_RETRY_MARKER", marker)
-					t.Setenv("CC", testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
+					cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
 case "$TMPDIR" in */retry) touch "$STACK_RETRY_MARKER" || exit 1 ;; esac
 exec "$REAL_CC" "$@"
-`, 0700))
-					runProgram(t, source.String(), "0\n1\n", "", flags...)
+`, 0700)
+					path := testFile(t, filepath.Join(dir, "source.chi"), program, 0600)
+					exe := filepath.Join(dir, "program")
+					args := append([]string{"build", path, "-o", exe, "--virtual-clock"}, flags...)
+					env := []string{"REAL_CC=" + realCC, "STACK_RETRY_MARKER=" + marker, "CC=" + cc}
+					if code, stderr := runIsolatedBuild(t, dir, env, args); code != 0 {
+						t.Fatalf("build exited %d: %s\n%s", code, stderr, program)
+					}
+					checkProgramRun(t, exe, path, "0\n1\n", "")
 					_, err := os.Stat(marker)
 					if err != nil && !os.IsNotExist(err) {
 						t.Fatal(err)

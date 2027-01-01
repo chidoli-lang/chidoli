@@ -22,6 +22,7 @@ import (
 // With -O2 and the mark (optnone) they grew about as without the sanitizers,
 // for each form here by less than the limit.
 func TestCompoundAssignmentFrameGrowth(t *testing.T) {
+	t.Parallel()
 	const extra = 64
 	var source strings.Builder
 	type measurement struct {
@@ -117,6 +118,7 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 		}
 		seen[driver] = true
 		t.Run(cc, func(t *testing.T) {
+			t.Parallel()
 			family, _, err := interrupts(nil).cCompilerFamily(driver, dir, io.Discard)
 			if err != nil {
 				t.Fatal(err)
@@ -129,7 +131,8 @@ func TestCompoundAssignmentFrameGrowth(t *testing.T) {
 				{"sanitize", retry, generatedCFlags(cCompilerFlags(true, family, runtime.GOARCH), family)},
 			} {
 				t.Run(build.name, func(t *testing.T) {
-					stem := strings.TrimSuffix(build.source, ".c")
+					t.Parallel()
+					stem := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(build.source), ".c"))
 					if out, err := exec.Command(driver, append(build.flags, "-c", build.source, "-o", stem+".o")...).CombinedOutput(); err != nil {
 						t.Fatalf("compile: %v: %s", err, out)
 					}

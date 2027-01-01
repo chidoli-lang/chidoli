@@ -88,6 +88,7 @@ func TestVectorCompoundSelfRead(t *testing.T) {
 // 11.3 and 14.7. Each compound assignment counts only its RHS.
 // A swizzle counts its result, but its receiver is a place.
 func TestVectorCompoundStackFrame(t *testing.T) {
+	t.Parallel()
 	const assignments = 500
 	var source, main strings.Builder
 	stmts := strings.Repeat("    a *= s\n", assignments)
