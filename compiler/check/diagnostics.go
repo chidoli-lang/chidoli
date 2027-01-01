@@ -119,7 +119,26 @@ func (c *checker) hiddenUse(name ast.Reference) bool {
 		return false
 	}
 	c.diagnostic.hiddenUses++
+	c.noteExpressionError()
 	return true
+}
+
+func (c *checker) noteExpressionError() {
+	if c.diagnostic.typeErrors == nil {
+		c.diagnostic.typeErrors = make(map[ast.Decl]int)
+	}
+	c.diagnostic.typeErrors[c.current]++
+}
+
+// Count errors and doubtful uses in this declaration. Checking an expression
+// can also trigger layout checks owned by a different declaration.
+func (c *checker) expressionTypeErrors() int {
+	return c.diagnostic.typeErrors[c.current]
+}
+
+// Exclude a just-reported error that preserves the expression's type (13.3).
+func (c *checker) keepExpressionType() {
+	c.diagnostic.typeErrors[c.current]--
 }
 
 func (c *checker) expressionErrors() int {

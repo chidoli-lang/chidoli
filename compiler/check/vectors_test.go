@@ -106,26 +106,26 @@ fn main() {
 `, "E3002@1:8 E3002@4:4 E4001@15:18 E3001@18:18")
 }
 
-// 22.4, 6.2 and 17.2. A doubtful operand cannot supply the f32
-// expectation of a known vector. An expected Vec3 is not passed down.
+// 22.4, 22.5, 13.3 and 17.2. A doubtful operand leaves its partner
+// with an unknown expectation, which reaches the arguments of sqrt.
 func TestDoubtfulVectorOperatorPartners(t *testing.T) {
-	for _, tc := range []struct{ stmt, want string }{
-		{"let w = v * zeroed()", "E4009@6:17"},
-		{"let w = v / zeroed()", "E4009@6:17"},
-		{"let w = v * sqrt(zeroed())", "E4009@6:22"},
-		{"let w: Vec3 = v * zeroed()", "E4009@6:23"},
+	for _, stmt := range []string{
+		"let w = v * zeroed()",
+		"let w = v / zeroed()",
+		"let w = v * sqrt(zeroed())",
+		"let w: Vec3 = v * zeroed()",
 	} {
-		t.Run(tc.stmt, func(t *testing.T) {
+		t.Run(stmt, func(t *testing.T) {
 			checkDiagnostics(t, `struct Vec2 {
     x: f32
 }
 
 fn f(v: Vec2) {
-    `+tc.stmt+`
+    `+stmt+`
 }
 
 fn main() {}
-`, "E3002@1:8 "+tc.want)
+`, "E3002@1:8")
 		})
 	}
 }

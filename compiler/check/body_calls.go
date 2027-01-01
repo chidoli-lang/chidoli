@@ -141,21 +141,19 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 		if fn.Result != nil && !opening {
 			t = types[fn.Result].valueContext()
 		}
-		badArgument := false
+		before := c.expressionTypeErrors()
 		for i, node := range n.Args {
 			param := fn.Params[i]
 			want := types[param.Type].valueContext()
-			var arg expression
 			if param.Mode.Kind == "" {
-				arg = c.unmarkedArgument(node, want, true)
+				c.unmarkedArgument(node, want, true)
 			} else if param.Mode.Kind == "move" {
-				arg = c.moveArgument(node, want)
+				c.moveArgument(node, want)
 			} else {
-				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
+				c.borrowArgument(node, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 			}
-			badArgument = badArgument || arg.invalidatesParent()
 		}
-		if badArgument {
+		if c.expressionTypeErrors() != before {
 			return invalid()
 		}
 		if t == nil {

@@ -272,6 +272,7 @@ type diagnosticState struct {
 	problems   map[ast.Decl]lexer.Diagnostic
 	errorCount int
 	hiddenUses int
+	typeErrors map[ast.Decl]int
 	help       map[ast.Decl]func() string
 }
 
@@ -475,6 +476,9 @@ func (c *checker) prepare(order []ast.Decl) {
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
 	c.diagnostic.errorCount++
+	if code != "E7001" {
+		c.noteExpressionError()
+	}
 	if c.evaluating != nil && code == "E7001" {
 		c.evaluating.stop = &lexer.Diagnostic{Position: at, Code: code, Message: message}
 		return

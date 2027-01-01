@@ -154,29 +154,118 @@ fn main() {
 }
 
 func TestDoubtfulOperandDiagnostics(t *testing.T) {
-	// 6.2 passes a partner's type only to numeric literal expressions.
-	// These calls have no expected type, so 13.3 gives E4009.
+	// 22.4 and 13.3 leave the second operand of * and / untyped
+	// when the first is unknown. The other calls have no expectation.
 	for _, tc := range []struct {
-		expr string
-		col  int
+		expr          string
+		col           int
+		doubtfulError bool
 	}{
-		{"a / zeroed()", 15},
-		{"a / filled(1)", 15},
-		{"a == zeroed()", 16},
-		{"zeroed() / a", 11},
-		{"wrapping_add(a, zeroed())", 27},
-		{"a * zeroed()", 15},
+		{"a / zeroed()", 15, false},
+		{"a / filled(1)", 15, false},
+		{"a == zeroed()", 16, true},
+		{"zeroed() / a", 11, true},
+		{"wrapping_add(a, zeroed())", 27, true},
+		{"a * zeroed()", 15, false},
 	} {
-		for _, a := range []struct{ value, want string }{{"zork", "E3001@1:14 "}, {"1", ""}} {
-			checkDiagnostics(t, fmt.Sprintf("let a: i32 = %s\nfn main() {\n    print(%s)\n}\n", a.value, tc.expr),
-				fmt.Sprintf("%sE4009@3:%d", a.want, tc.col))
-		}
+		t.Run(tc.expr, func(t *testing.T) {
+			const source = "let a: i32 = %s\nfn main() {\n    print(%s)\n}\n"
+			contextError := fmt.Sprintf("E4009@3:%d", tc.col)
+			want := "E3001@1:14"
+			if tc.doubtfulError {
+				want += " " + contextError
+			}
+			checkDiagnostics(t, fmt.Sprintf(source, "zork", tc.expr), want)
+			checkDiagnostics(t, fmt.Sprintf(source, "1", tc.expr), contextError)
+		})
 	}
+	checkDiagnostics(t, `struct P {
+    v: Vec2
+    g: Bad
+}
+fn f(p: ref P) {
+    let w = p.v * zeroed()
+}
+fn main() {}
+`, "E3001@3:8")
+}
+
+func TestNonIntegerLengthWithUntypedLiteralParts(t *testing.T) {
+	// 5.3 and 13.3. Untyped parts leave the literal's non-integer type
+	// available for the length check.
+	const prefix = `struct S {
+    x: i64
+}
+union U {
+    Item(i64)
+}
+let a: i64 = 1
+`
+	for _, length := range []string{"S{x: 1 << 2}", "S{x: -zeroed()}", "S{x: a + zeroed()}", "U.Item(1 << 2)"} {
+		t.Run(length, func(t *testing.T) {
+			checkDiagnostics(t, prefix+fmt.Sprintf(`fn f(b: ref [%s]i32) {}
+struct Field {
+    a: [%s]i32
+}
+fn main() {
+    var a: [%s]i32
+}
+`, length, length, length), "E4010@8:14 E4010@10:9 E4010@13:13")
+		})
+	}
+	// Errors in the parts still make both literals unknown.
+	checkAllDiagnosticAnchors(t, parse(t, prefix+`fn f(b: ref [S{x: -missing}]i32) {}
+fn g(b: ref [U.Item(1 << false)]i32) {}
+fn main() {}
+`), "[E3001@0:8:20 E4015@0:9:23]")
+}
+
+func TestCallWithUntypedArgument(t *testing.T) {
+	// 13.3 and 17.2. The unknown type comes from the parameter
+	// declaration. Its local uses contain no doubtful lookup.
+	checkDiagnostics(t, `struct D {
+    x: i64
+    g: Bad
+}
+fn good(a: i64) -> i64 {
+    return a
+}
+fn field(d: ref D) {
+    let s: str = good(d.x)
+}
+fn whole(d: ref D) {
+    let s: str = good(d)
+}
+fn main() {}
+`, "E3001@3:8 E4001@9:18 E4001@12:18")
+}
+
+func TestCompositeWithUntypedOperand(t *testing.T) {
+	// 13.3. A fixed composite type remains available when only its
+	// operand's type is unknown.
+	checkDiagnostics(t, `struct D {
+    x: i64
+    g: Bad
+}
+struct S {
+    x: i64
+}
+union U {
+    Item(i64)
+}
+fn record(d: ref D) {
+    let s: str = S{x: -d.x}
+}
+fn tagged(d: ref D) {
+    let s: str = U.Item(-d.x)
+}
+fn main() {}
+`, "E3001@3:8 E4001@12:18 E4001@15:18")
 }
 
 func TestDoubtfulSubexpressionDiagnostics(t *testing.T) {
 	// 13.3 and 17.2. The unknown type must survive both call levels.
-	// The bad numeric literal keeps its type and does not poison good.
+	// The bad numeric literal and implicit copy keep their types.
 	checkDiagnostics(t, `let bad: i64 = zork
 fn good(x: i64) -> i64 {
     return 1
@@ -205,6 +294,15 @@ fn main() {
     let x: str = good(1 + 2.0)
 }
 `), "[E4001@0:5:23 E4001@0:5:18]")
+
+	checkAllDiagnosticAnchors(t, parse(t, `fn good(x: [1]i64) -> i64 {
+    return x[0]
+}
+fn main() {
+    let a: [1]i64 = zeroed()
+    let x: str = good(a)
+}
+`), "[E6001@0:6:23 E4001@0:6:18]")
 }
 
 func TestLiteralSubexpressionDiagnostics(t *testing.T) {
@@ -285,4 +383,29 @@ func checkAllDiagnosticAnchors(t *testing.T, p *ast.Program, want string) {
 	if fmt.Sprint(got) != want {
 		t.Errorf("got %v, want %s", got, want)
 	}
+}
+
+func TestDoubtfulNoneAsCallee(t *testing.T) {
+	// 13.3 and 17.2. The doubtful name makes the literals around it unknown.
+	checkDiagnostics(t, `struct None {
+    x: i64
+}
+struct S {
+    x: i64
+}
+let g: i64 = S{x: None(1)}
+fn f(a: ref [S{x: None(1)}]i32) {}
+fn main() {}
+`, "E3002@1:8")
+}
+
+func TestErrorsThatKeepTheType(t *testing.T) {
+	// 13.3. An argument with such an error leaves the call its type.
+	checkAllDiagnosticAnchors(t, parse(t, `fn g(b: bool) -> i64 {
+    return 1
+}
+fn main() {
+    let x: str = g(1)
+}
+`), "[E4001@0:5:20 E4001@0:5:18]")
 }

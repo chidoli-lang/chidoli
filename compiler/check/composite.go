@@ -18,7 +18,9 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		return e
 	}
 	if name == builtin.NoneCase {
-		c.wrongName(n.Callee, callName)
+		if !c.hiddenUse(n.Callee) {
+			c.wrongName(n.Callee, callName)
+		}
 		return invalid()
 	}
 	if n.Callee.Qualifier != "" {
@@ -277,9 +279,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		// Keep its type for the enclosing checks without sizing it or its fields.
 		*c.lengthLiteral = true
 		for _, field := range n.Fields {
-			if c.useValue(field.Value, unknown).invalidatesParent() {
-				t = unknown
-			}
+			c.useValue(field.Value, unknown)
 		}
 		if badShape || t == unknown {
 			return invalid()
@@ -393,9 +393,7 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 	if c.lengthLiteral != nil {
 		*c.lengthLiteral = true
 		for _, arg := range n.Args {
-			if c.useValue(arg, unknown).invalidatesParent() {
-				t = unknown
-			}
+			c.useValue(arg, unknown)
 		}
 		if t == unknown {
 			return invalid()
@@ -449,11 +447,9 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 	if b.Option {
 		kind = optionKind
 	}
-	badShape := false
 	if want == nil && !(b.Option && len(args) != 0 || b.Op == builtin.OptionOr) {
 		c.error(name.Position, "E4009", "cannot determine constructor type", "")
 		want = unknown
-		badShape = true
 	} else if want != nil && want != unknown && (want.kind != kind || b.Op == builtin.OptionOr && want.elem == nil) {
 		actual := "an Option"
 		if kind == resultKind {
@@ -461,14 +457,12 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		}
 		c.contextTypeError(name.Position, want, actual+" from "+name.Spelling())
 		want = unknown
-		badShape = true
 	}
 	if want == unknown {
-		bad := badShape
 		for _, a := range args {
-			bad = c.uncheckedArgument(a).invalidatesParent() || bad
+			c.uncheckedArgument(a)
 		}
-		return expression{typ: unknown, bad: bad}
+		return expression{typ: unknown}
 	}
 	first := func(t *checkedType, copyValue bool) expression {
 		if b.ForwardsResource() && moving(args[0].Value) {
