@@ -18,7 +18,7 @@ func (f *flowCheck) rowsPath(node ast.Expr) placeStep {
 func (f *flowCheck) managedRoot(node ast.Expr) *lexer.Token {
 	name, ok := ungroup(node).(*ast.Name)
 	if !ok {
-		panic("expected a checked pool, pool struct or arena name")
+		panic("expected a checked pool, managed struct or arena name")
 	}
 	return f.placeRoot(name)
 }
