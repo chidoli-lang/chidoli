@@ -1,0 +1,40 @@
+// rule: 38.5, 32.2, 32.3, 32.4
+// expect: run
+// stdout:
+// 1
+// 5
+// 0
+// end
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn main() {
+    // enemies(2): 0..39 (24 + 16); log(3): 40..63 (24); marks(3): 64..75 (12).
+    // saves(1): start 80, place = 88 + 24 + 16 + 24 + 16 = 168; end = 248.
+    arena storage(248) {
+        var world = World{
+            enemies: alloc_pool(mut storage, 2),
+            log: alloc_list(mut storage, 3),
+            marks: alloc_zeroed(mut storage, 3),
+            frame: 0,
+        }
+        var saves: Saves[World] = alloc_saves(mut storage, world, 1)
+        append(mut world.log, 5)
+        save(mut saves, 0, world)
+        append(mut world.log, 6)
+        world.log[0] = 9
+        world.marks[2] = 7
+        restore(mut world, saves, 0)
+        print(world.log.len)
+        print(world.log[0])
+        print(world.marks[2])
+    }
+}

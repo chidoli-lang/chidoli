@@ -27,9 +27,11 @@ type poolObj struct {
 }
 
 type poolStructObj struct {
-	typ   *Type
-	mem   *memObj
-	pools []*poolObj // indexed by field index; nil for non-pool fields
+	typ    *Type
+	mem    *memObj
+	pools  []*poolObj    // indexed by field index; nil for non-pool fields
+	lists  []*listHeader // indexed by field index; nil for non-list fields
+	slices []*sliceView  // indexed by field index; nil for non-slice fields
 }
 
 func checkPool(p *poolObj) {
@@ -47,6 +49,22 @@ func (ps *poolStructObj) poolAt(i int) *poolObj {
 	return ps.pools[ps.typ.poolFieldIdx[i]]
 }
 
+func (ps *poolStructObj) listCount() int {
+	return len(ps.typ.listFieldIdx)
+}
+
+func (ps *poolStructObj) listAt(i int) *listHeader {
+	return ps.lists[ps.typ.listFieldIdx[i]]
+}
+
+func (ps *poolStructObj) sliceCount() int {
+	return len(ps.typ.sliceFieldIdx)
+}
+
+func (ps *poolStructObj) sliceAt(i int) *sliceView {
+	return ps.slices[ps.typ.sliceFieldIdx[i]]
+}
+
 func checkPoolStruct(ps *poolStructObj, visits *uint64) {
 	if ps == nil {
 		internalf("access through uninitialized pool struct")
@@ -57,6 +75,22 @@ func checkPoolStruct(ps *poolStructObj, visits *uint64) {
 		}
 		if p := ps.poolAt(i); p != nil {
 			checkArena(p.mem)
+		}
+	}
+	for i := range ps.listCount() {
+		if visits != nil {
+			*visits++
+		}
+		if lh := ps.listAt(i); lh != nil {
+			checkArena(lh.mem)
+		}
+	}
+	for i := range ps.sliceCount() {
+		if visits != nil {
+			*visits++
+		}
+		if sv := ps.sliceAt(i); sv != nil {
+			checkArena(sv.mem)
 		}
 	}
 }

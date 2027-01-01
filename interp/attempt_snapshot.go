@@ -230,16 +230,28 @@ func (s *listSnap) finishKept() {}
 // Pool[E] and pool struct snapshots.
 
 type poolSnap struct {
-	ps        *poolStructObj
-	pools     []*poolObj
-	poolSnaps []savedPoolMeta
-	bytes     []byte
+	ps         *poolStructObj
+	pools      []*poolObj
+	poolSnaps  []savedPoolMeta
+	listSnaps  []listSnap
+	sliceSnaps []bytesSnap
+	bytes      []byte
 }
 
 func (ev *evaluator) poolArgRoom(pt *Type, slot localSlot) roomSum {
-	pools := ev.extractWorldPools(pt, slot.ref)
+	pools, lists, slices := ev.extractWorldParts(pt, slot.ref)
 	var r roomSum
-	r.addPart(uint64(computeSavesPlaceLayout(pt, pools).placeSize))
+	r.addPart(uint64(pt.Size))
+	for _, p := range pools {
+		r.addMul(p.capacity, 12)
+		r.addMul(p.capacity, p.elemSize)
+	}
+	for _, lh := range lists {
+		r.addMul(lh.capacity, lh.elemType.Size)
+	}
+	for _, sv := range slices {
+		r.addMul(sv.length, sv.elemType.Size)
+	}
 	return r
 }
 
@@ -263,17 +275,45 @@ func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
 		pools[j] = po
 		poolSnaps[j].save(po, nil)
 	}
+	listSnaps := make([]listSnap, ps.listCount())
+	for j := range listSnaps {
+		lh := ps.listAt(j)
+		nBytes := lh.length * lh.elemType.Size
+		listSnaps[j] = listSnap{
+			list:   lh,
+			length: lh.length,
+			bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
+		}
+	}
+	sliceSnaps := make([]bytesSnap, ps.sliceCount())
+	for j := range sliceSnaps {
+		sv := ps.sliceAt(j)
+		nBytes := sv.length * sv.elemType.Size
+		sliceSnaps[j] = bytesSnap{
+			mem:   sv.mem,
+			off:   sv.off,
+			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
+		}
+	}
 	return &poolSnap{
-		ps:        ps,
-		pools:     pools,
-		poolSnaps: poolSnaps,
-		bytes:     copyBytes(ps.mem.buf),
+		ps:         ps,
+		pools:      pools,
+		poolSnaps:  poolSnaps,
+		listSnaps:  listSnaps,
+		sliceSnaps: sliceSnaps,
+		bytes:      copyBytes(ps.mem.buf),
 	}
 }
 
 func (s *poolSnap) restore() {
 	for i := range s.poolSnaps {
 		s.poolSnaps[i].restore(s.pools[i], nil)
+	}
+	for i := range s.listSnaps {
+		s.listSnaps[i].restore()
+	}
+	for i := range s.sliceSnaps {
+		s.sliceSnaps[i].restore()
 	}
 	if len(s.bytes) > 0 {
 		copy(s.ps.mem.buf, s.bytes)

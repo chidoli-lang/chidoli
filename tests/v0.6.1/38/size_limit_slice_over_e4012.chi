@@ -1,0 +1,8 @@
+// rule: 38.1, 5.6, 5.11
+// expect: compile-error E4012 line 3 column 8
+struct BigSlice {
+    pad: [16777201]u8
+    items: []i64
+}
+
+fn main() {}

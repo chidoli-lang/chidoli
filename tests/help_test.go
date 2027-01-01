@@ -582,6 +582,22 @@ var helpDueEntries = map[string]bool{
 	"37/drop_read_bytes_e4009.chi":              true,
 	"37/drop_q_read_bytes_e4009.chi":            true,
 	"37/result_ok_two_args_one_type_e4007.chi":  true,
+	// Rule 38.9 and 13.5: Lists and slices as fields of a struct
+	"38/export_param_list_e4020.chi":             true,
+	"38/export_param_managed_no_mode_e4020.chi":  true,
+	"38/export_result_generic_managed_e4020.chi": true,
+	"38/export_result_list_e4020.chi":            true,
+	"38/field_arena_e4020.chi":                   true,
+	"38/field_managed_struct_e4020.chi":          true,
+	"38/field_map_e4020.chi":                     true,
+	"38/field_saves_e4020.chi":                   true,
+	"38/field_soa_slice_e4020.chi":               true,
+	"38/field_str_e4020.chi":                     true,
+	"38/let_uninit_e4022.chi":                    true,
+	"38/param_by_value_managed_e4020.chi":        true,
+	"38/return_managed_struct_e4020.chi":         true,
+	"38/saves_no_pool_type_e4020.chi":            true,
+	"38/var_uninit_e4022.chi":                    true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1283,6 +1299,29 @@ var helpNotDueEntries = map[string]bool{
 	"37/result_ok_empty_parens_wrong_expected_e4007.chi": true,
 	"37/result_ok_two_args_no_expected_e4007.chi":        true,
 	"37/result_ok_two_args_wrong_expected_e4007.chi":     true,
+	// Rule 38: no help row in 38.9 or 13.5
+	"38/array_of_managed_e4020.chi":                      true,
+	"38/export_param_generic_managed_e4020.chi":          true,
+	"38/field_array_of_slice_e4020.chi":                  true,
+	"38/field_list_of_managed_e4020.chi":                 true,
+	"38/field_option_of_list_e4020.chi":                  true,
+	"38/field_self_list_e4020.chi":                       true,
+	"38/field_self_slice_e4020.chi":                      true,
+	"38/generic_arg_managed_e4020.chi":                   true,
+	"38/handle_of_managed_e4020.chi":                     true,
+	"38/list_of_managed_e4020.chi":                       true,
+	"38/literal_generic_list_first_e4009.chi":            true,
+	"38/literal_generic_open_before_e4009.chi":           true,
+	"38/literal_value_alloc_filled_wrong_elem_e4001.chi": true,
+	"38/literal_value_alloc_list_for_slice_e4001.chi":    true,
+	"38/literal_value_alloc_zeroed_for_list_e4001.chi":   true,
+	"38/literal_value_array_for_slice_e4001.chi":         true,
+	"38/map_value_managed_e4020.chi":                     true,
+	"38/option_of_managed_e4020.chi":                     true,
+	"38/pool_of_managed_e4020.chi":                       true,
+	"38/saves_restore_no_pool_e4001.chi":                 true,
+	"38/slice_of_managed_e4020.chi":                      true,
+	"38/union_payload_managed_e4020.chi":                 true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -1724,6 +1763,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"34-attempts.md", "**34.10**"},
 		{"35-calls-from-c.md", "**35.11**"},
 		{"37-dropped-values-and-one-case.md", "**37.8**"},
+		{"38-lists-and-slices-in-structs.md", "**38.9**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -2580,6 +2620,18 @@ var helpContentCases = []helpContentCase{
 	{"37.8", "ok_pattern_missing_payload_e4007", "E4007", "07/match_result_ok_payload_missing_e4007.chi", "", []string{"Ok("}, nil, nil, checkHelpOkWithPayload},
 	{"37.8", "ok_unexpected_payload_e4007", "E4007", "37/result_ok_with_arg_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
 	{"37.8", "ok_pattern_unexpected_payload_e4007", "E4007", "37/result_match_ok_payload_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
+	// Rule 38.9: Lists and slices as fields of a struct
+	{"38.9", "managed_no_pool_copy_e6003", "E6003", "38/use_copy_managed_struct_e6003.chi", "", []string{"ref", "mut", "fields"}, nil, nil, nil},
+	{"38.9", "list_field_copy_e6003", "E6003", "38/use_copy_list_field_e6003.chi", "", []string{"ref", "mut", "element"}, []string{"fields"}, nil, nil},
+	{"38.9", "slice_field_copy_e6003", "E6003", "38/use_copy_slice_field_e6003.chi", "", []string{"ref", "mut", "element"}, []string{"fields"}, nil, nil},
+	{"38.9", "managed_no_pool_uninit_e4022", "E4022", "38/var_uninit_e4022.chi", "", []string{"alloc_"}, nil, nil, nil},
+	{"38.9", "field_view_str_e4020", "E4020", "38/field_str_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "field_view_map_e4020", "E4020", "38/field_map_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "field_arena_e4020", "E4020", "38/field_arena_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "field_managed_struct_e4020", "E4020", "38/field_managed_struct_e4020.chi", "", []string{"[]T"}, []string{"world", "Saves"}, nil, nil},
+	{"38.9", "saves_no_pool_e4020", "E4020", "38/saves_no_pool_type_e4020.chi", "", []string{"pool", "list"}, []string{"[]T", "world"}, nil, nil},
+	{"38.9", "export_param_list_e4020", "E4020", "38/export_param_list_e4020.chi", "", []string{"struct", "world", "slice"}, []string{"[]T", "pool"}, nil, nil},
+	{"38.9", "export_result_list_e4020", "E4020", "38/export_result_list_e4020.chi", "", []string{"struct", "world", "slice"}, []string{"[]T", "pool"}, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
@@ -3011,6 +3063,61 @@ func TestHelp37_8PairwiseDistinct(t *testing.T) {
 	for trig := range byTrigger {
 		if !seen[trig] {
 			t.Errorf("37.8 helpContentCases entry %q not checked by TestHelp37_8PairwiseDistinct", trig)
+		}
+	}
+}
+
+// TestHelp38_9PairwiseDistinct checks that every 38.9 row's specification help
+// text satisfies its own helpContentCases entry and fails every other 38.9 row
+// with the same error code.
+func TestHelp38_9PairwiseDistinct(t *testing.T) {
+	t.Parallel()
+	type rowSpec struct {
+		triggers []string
+		help     string
+	}
+	rows := []rowSpec{
+		{[]string{"managed_no_pool_copy_e6003"}, "Pass it with `ref` or `mut`. Read its other fields, and the elements of its lists and slices, one at a time."},
+		{[]string{"list_field_copy_e6003", "slice_field_copy_e6003"}, "It cannot be copied. Pass it with `ref` or `mut`, or read one element."},
+		{[]string{"managed_no_pool_uninit_e4022"}, "Write its literal in the declaration, with an `alloc_` call for each list and slice."},
+		{[]string{"field_view_str_e4020", "field_view_map_e4020", "field_arena_e4020", "field_managed_struct_e4020"}, "A field is a value, a pool, a list or a slice `[]T`. Keep this one beside the struct, and pass both."},
+		{[]string{"saves_no_pool_e4020"}, "Saves need a struct with a pool. Write a function that copies the elements into a second list."},
+		{[]string{"export_param_list_e4020", "export_result_list_e4020"}, "Put it into a struct, and let C open it as a world. Pass elements as a slice."},
+	}
+	byTrigger := make(map[string]helpContentCase)
+	for _, tc := range helpContentCases {
+		if tc.rule == "38.9" {
+			byTrigger[tc.trigger] = tc
+		}
+	}
+	seen := make(map[string]bool)
+	for i, r := range rows {
+		for _, trig := range r.triggers {
+			tc, ok := byTrigger[trig]
+			if !ok {
+				t.Fatalf("missing 38.9 helpContentCases entry %q", trig)
+			}
+			seen[trig] = true
+			if err := checkHelpCase(tc, r.help); err != nil {
+				t.Errorf("row %q fails its own spec text: %v", trig, err)
+			}
+			for j, other := range rows {
+				if i == j {
+					continue
+				}
+				otherTC := byTrigger[other.triggers[0]]
+				if otherTC.code != tc.code {
+					continue
+				}
+				if err := checkHelpCase(tc, other.help); err == nil {
+					t.Errorf("row %q (%s) accepts spec text of %q: %q", trig, tc.code, other.triggers[0], other.help)
+				}
+			}
+		}
+	}
+	for trig := range byTrigger {
+		if !seen[trig] {
+			t.Errorf("38.9 helpContentCases entry %q not checked by TestHelp38_9PairwiseDistinct", trig)
 		}
 	}
 }

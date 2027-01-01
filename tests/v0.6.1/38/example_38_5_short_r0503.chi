@@ -1,0 +1,26 @@
+// rule: 38.5, 32.3
+// expect: stop R0503 line 23 column 35
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn main() {
+    // Needs 248 bytes (80 + 168); 247 is 1 byte short.
+    arena storage(247) {
+        var world = World{
+            enemies: alloc_pool(mut storage, 2),
+            log: alloc_list(mut storage, 3),
+            marks: alloc_zeroed(mut storage, 3),
+            frame: 0,
+        }
+        var saves: Saves[World] = alloc_saves(mut storage, world, 1)
+        save(mut saves, 0, world)
+    }
+}

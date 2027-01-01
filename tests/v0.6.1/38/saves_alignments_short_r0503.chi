@@ -1,0 +1,42 @@
+// rule: 38.5, 32.3
+// expect: stop R0503 line 39 column 37
+struct Triple {
+    x: i32
+    y: i32
+    z: i32
+}
+
+struct Aligned {
+    p: Pool[u8]
+    l1: List[u8]
+    l2: List[i16]
+    l4: List[i32]
+    l8: List[i64]
+    l12: List[Triple]
+    s1: []u8
+    s2: []i16
+    s4: []i32
+    s8: []i64
+    s12: []Triple
+}
+
+fn main() {
+    // Needs 464 bytes (96 + 368); 463 is 1 byte short.
+    arena work(463) {
+        var w = Aligned{
+            p: alloc_pool(mut work, 1),
+            l1: alloc_list(mut work, 3),
+            l2: alloc_list(mut work, 3),
+            l4: alloc_list(mut work, 3),
+            l8: alloc_list(mut work, 1),
+            l12: alloc_list(mut work, 1),
+            s1: alloc_filled(mut work, 1, 11),
+            s2: alloc_filled(mut work, 1, 22),
+            s4: alloc_filled(mut work, 1, 44),
+            s8: alloc_filled(mut work, 1, 88),
+            s12: alloc_filled(mut work, 1, Triple{x: 120, y: 0, z: 0}),
+        }
+        var saves: Saves[Aligned] = alloc_saves(mut work, w, 1)
+        save(mut saves, 0, w)
+    }
+}

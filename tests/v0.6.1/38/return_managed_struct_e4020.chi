@@ -1,0 +1,11 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 7 column 14
+struct Names {
+    list: List[i64]
+}
+
+fn make() -> Names {
+    for {}
+}
+
+fn main() {}

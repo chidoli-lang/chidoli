@@ -1,0 +1,84 @@
+// rule: 38.6, 34.3, 34.5, 38.5
+// expect: run
+// stdout:
+// 1
+// 5
+// 7
+// 1
+// 5
+// 7
+// 10
+// end
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn step_keep(w: mut World) -> i64 {
+    append(mut w.log, 5)
+    w.marks[1] = 7
+    w.frame += 1
+    return w.frame
+}
+
+fn step_discard(w: mut World, h: Handle[Enemy]) -> Option[i64] {
+    let dead = remove(mut w.enemies, h)
+    clear(mut w.log)
+    w.marks[1] = 99
+    w.frame = 99
+    if dead is Some(e) {
+        if e.health > 0 {
+            return None
+        }
+    }
+    return Some(0)
+}
+
+fn main() {
+    // work: enemies(2)=40 (0..39), log(3)=24 (40..63), marks(3)=12 (64..75) -> 76.
+    // att: World room = 88 + 24 + 16 + 24 + 16 = 168.
+    arena work(76) {
+        var w = World{
+            enemies: alloc_pool(mut work, 2),
+            log: alloc_list(mut work, 3),
+            marks: alloc_zeroed(mut work, 3),
+            frame: 0,
+        }
+        let h = insert(mut w.enemies, Enemy{health: 10})
+        arena att(168) {
+            match attempt(mut att, step_keep(mut w)) {
+                Ok(f) {
+                    print(f)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(w.log[0])
+            print(w.marks[1])
+
+            match attempt(mut att, step_discard(mut w, h)) {
+                Ok(opt) {
+                    if opt is Some(v) {
+                        print(v)
+                    }
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(w.log.len)
+            print(w.log[0])
+            print(w.marks[1])
+            if get(w.enemies, h) is Some(e) {
+                print(e.health)
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 7 column 16
+struct Names {
+    heads: []i64
+}
+
+fn take(names: Names) {}
+
+fn main() {}

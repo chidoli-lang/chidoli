@@ -1,0 +1,14 @@
+// rule: 38.7, 35.3
+// expect: compile-error E4037 line 10 column 50
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+export "names_start"
+
+export "names_open" fn open(a: mut Arena, b: mut Arena) -> Names {
+    return Names{list: alloc_list(mut a, 4), heads: alloc_zeroed(mut a, 4)}
+}
+
+fn main() {}

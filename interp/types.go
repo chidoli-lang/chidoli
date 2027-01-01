@@ -82,9 +82,12 @@ type Type struct {
 	PayloadOff int64
 	// Base is the type after `distinct` (5.15).
 	Base *Type
-	// IsPoolStruct is true for a struct with at least one Pool[T] field (5.9).
-	IsPoolStruct bool
-	poolFieldIdx []int // field indices of Pool[T] fields when IsPoolStruct is true
+	// IsPoolStruct is true for a managed struct: a struct with at least one
+	// Pool[T], List[T] or []T field (5.9, 38.1).
+	IsPoolStruct  bool
+	poolFieldIdx  []int // field indices of Pool[T] fields
+	listFieldIdx  []int // field indices of List[T] fields
+	sliceFieldIdx []int // field indices of []T fields
 	// GenDecl and TypeArgs identify an instantiation of a generic struct or
 	// union (24.2).
 	GenDecl  any
@@ -398,7 +401,7 @@ func NewArrayType(elem *Type, length int64) *Type {
 }
 
 func NewSliceType(elem *Type) *Type {
-	return &Type{Kind: TySlice, Elem: elem, Size: 16, Align: 1}
+	return &Type{Kind: TySlice, Elem: elem, Size: 16, Align: 8}
 }
 
 func NewSoaArrayType(elem *Type, length int64) *Type {
@@ -427,7 +430,7 @@ func NewSoaSliceType(elem *Type) *Type {
 }
 
 func NewListType(elem *Type) *Type {
-	return &Type{Kind: TyList, Elem: elem, Size: 24, Align: 1}
+	return &Type{Kind: TyList, Elem: elem, Size: 24, Align: 8}
 }
 
 func NewPoolType(elem *Type) *Type {
@@ -474,15 +477,24 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	var align int64 = 1
 	var isPoolStruct bool
 	var poolFieldIdx []int
+	var listFieldIdx []int
+	var sliceFieldIdx []int
 	var fieldIndex map[string]int
 	if len(fields) >= nameIndexMin {
 		fieldIndex = make(map[string]int, len(fields))
 	}
 	laid := make([]StructField, len(fields))
 	for i, f := range fields {
-		if f.Type.Kind == TyPool {
+		switch f.Type.Kind {
+		case TyPool:
 			isPoolStruct = true
 			poolFieldIdx = append(poolFieldIdx, i)
+		case TyList:
+			isPoolStruct = true
+			listFieldIdx = append(listFieldIdx, i)
+		case TySlice:
+			isPoolStruct = true
+			sliceFieldIdx = append(sliceFieldIdx, i)
 		}
 		a := f.Type.Align
 		if a > align {
@@ -502,15 +514,17 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		singleInner = unwrapSingle(laid[0].Type)
 	}
 	return &Type{
-		Kind:         TyStruct,
-		Name:         name,
-		Size:         checkSize(roundUp(offset, align)),
-		Align:        align,
-		Fields:       laid,
-		IsPoolStruct: isPoolStruct,
-		poolFieldIdx: poolFieldIdx,
-		fieldIndex:   fieldIndex,
-		singleInner:  singleInner,
+		Kind:          TyStruct,
+		Name:          name,
+		Size:          checkSize(roundUp(offset, align)),
+		Align:         align,
+		Fields:        laid,
+		IsPoolStruct:  isPoolStruct,
+		poolFieldIdx:  poolFieldIdx,
+		listFieldIdx:  listFieldIdx,
+		sliceFieldIdx: sliceFieldIdx,
+		fieldIndex:    fieldIndex,
+		singleInner:   singleInner,
 	}
 }
 
@@ -737,9 +751,15 @@ func (t *Type) isIndexable() bool {
 	}
 }
 
-// IsManaged reports a Pool[T] or a struct with a Pool[T] field (5.9).
+// IsManaged reports a Pool[T] or a managed struct (5.9, 38.1).
 func (t *Type) IsManaged() bool {
 	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsPoolStruct)
+}
+
+// HasPool reports a Pool[T] or a managed struct with at least one Pool[T]
+// field (32.1, 38.5).
+func (t *Type) HasPool() bool {
+	return t.Kind == TyPool || (t.Kind == TyStruct && len(t.poolFieldIdx) > 0)
 }
 
 // IsNoCopy reports a view, an arena, a managed type or a resource type (5.9, 9.6, 26.1).

@@ -1,0 +1,46 @@
+// rule: 38.2, 10.5
+// expect: run
+// stdout:
+// 3
+// 0
+// 1
+// 0
+// 3
+// 1
+// end
+struct OrderA {
+    a: []u8
+    b: List[i64]
+    c: []i32
+}
+
+struct OrderB {
+    b: List[i64]
+    a: []u8
+    c: []i32
+}
+
+fn main() {
+    // OrderA: a takes 0..2 (3 bytes), b aligns to 8 -> 8..23 (16 bytes), c aligns to 4 -> 24..27 (4 bytes); total = 28.
+    arena fa(28) {
+        var x = OrderA{
+            a: alloc_zeroed(mut fa, 3),
+            b: alloc_list(mut fa, 2),
+            c: alloc_zeroed(mut fa, 1),
+        }
+        print(x.a.len)
+        print(x.b.len)
+        print(x.c.len)
+    }
+    // OrderB: b takes 0..15 (16 bytes), a takes 16..18 (3 bytes), c aligns to 4 -> 20..23 (4 bytes); total = 24.
+    arena fb(24) {
+        var y = OrderB{
+            b: alloc_list(mut fb, 2),
+            a: alloc_zeroed(mut fb, 3),
+            c: alloc_zeroed(mut fb, 1),
+        }
+        print(y.b.len)
+        print(y.a.len)
+        print(y.c.len)
+    }
+}

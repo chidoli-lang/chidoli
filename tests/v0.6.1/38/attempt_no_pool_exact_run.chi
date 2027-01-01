@@ -1,0 +1,106 @@
+// rule: 38.6, 34.3, 34.4, 34.5
+// expect: run
+// caught: stop R0201 line 45 column 23
+// stdout:
+// 1
+// 10
+// 1
+// 1
+// 10
+// 1
+// 201
+// 1
+// 10
+// 1
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn fill_ok(names: mut Names) -> Result[i64, i64] {
+    append(mut names.list, Name{start: 10, length: 2})
+    names.heads[0] = 1
+    names.lookups += 1
+    return Ok(names.list.len)
+}
+
+fn fill_err(names: mut Names) -> Result[i64, i64] {
+    append(mut names.list, Name{start: 99, length: 9})
+    names.heads[0] = 99
+    names.lookups += 50
+    return Err(1)
+}
+
+fn fill_stop(names: mut Names) -> i64 {
+    append(mut names.list, Name{start: 88, length: 8})
+    names.heads[0] = 88
+    names.lookups += 88
+    return names.heads[99]
+}
+
+fn main() {
+    // work: list 16*16=256 (0..255), heads 8*8=64 (256..319) -> 320.
+    // att: Names room = 48 + 256 + 64 = 368.
+    arena work(320) {
+        var names = Names{list: alloc_list(mut work, 16), heads: alloc_filled(mut work, 8, -1), lookups: 0}
+        arena att(368) {
+            // Kept attempt.
+            match attempt(mut att, fill_ok(mut names)) {
+                Ok(res) {
+                    match res {
+                        Ok(n) {
+                            print(n)
+                        }
+                        Err(e) {
+                            print(-e)
+                        }
+                    }
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(names.list[0].start)
+            print(names.heads[0])
+
+            // Discarded by Err.
+            match attempt(mut att, fill_err(mut names)) {
+                Ok(res) {
+                    match res {
+                        Ok(n) {
+                            print(n)
+                        }
+                        Err(e) {
+                            print(e)
+                        }
+                    }
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(names.list[0].start)
+            print(names.heads[0])
+
+            // Discarded by stop (R0201).
+            match attempt(mut att, fill_stop(mut names)) {
+                Ok(n) {
+                    print(n)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(names.list.len)
+            print(names.list[0].start)
+            print(names.lookups)
+        }
+    }
+}

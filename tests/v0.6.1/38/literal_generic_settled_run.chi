@@ -1,0 +1,35 @@
+// rule: 38.2, 24.4, 24.5
+// expect: run
+// stdout:
+// 7
+// 1
+// 2
+// 9
+// end
+struct Table[T] {
+    first: T
+    items: List[T]
+}
+
+struct SliceTable[T] {
+    first: T
+    items: []T
+}
+
+fn main() {
+    let seed: i64 = 7
+    // t.items: 4*8=32 (0..31)
+    // t2.items: 4*4=16 (32..47)
+    // s.items: 2*8=16 (48..63)
+    // total = 64.
+    arena work(64) {
+        var t = Table{first: seed, items: alloc_list(mut work, 4)}
+        var t2: Table[i32] = Table{first: 1, items: alloc_list(mut work, 4)}
+        var s = SliceTable{first: 2, items: alloc_filled(mut work, 2, seed)}
+        append(mut t.items, 9)
+        print(t.first)
+        print(t2.first)
+        print(s.first)
+        print(t.items[0])
+    }
+}

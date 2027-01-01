@@ -1,0 +1,12 @@
+// rule: 38.1, 38.3, 9.6
+// expect: compile-error E6003 line 9 column 17
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn dup(names: ref Names) {
+    let other = names
+}
+
+fn main() {}

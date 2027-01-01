@@ -1,0 +1,13 @@
+// rule: 38.2, 10.5
+// expect: stop R0501 line 10 column 33
+struct Names {
+    list: List[i64]
+}
+
+fn main() {
+    let n: i64 = -1
+    arena work(64) {
+        var names = Names{list: alloc_list(mut work, n)}
+        print(names.list.len)
+    }
+}

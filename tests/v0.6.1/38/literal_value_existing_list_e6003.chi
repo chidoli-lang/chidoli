@@ -1,0 +1,19 @@
+// rule: 38.2, 9.6
+// expect: compile-error E6003 line 17 column 33
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    arena work(320) {
+        var rows: List[Name] = alloc_list(mut work, 4)
+        var names = Names{list: rows, heads: alloc_filled(mut work, 8, -1), lookups: 0}
+    }
+}

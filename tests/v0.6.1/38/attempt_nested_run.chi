@@ -1,0 +1,80 @@
+// rule: 38.6, 34.4, 34.5
+// expect: run
+// caught: stop R0201 line 27 column 23
+// caught: stop R0101 line 53 column 26
+// stdout:
+// 201
+// 2
+// 101
+// 1
+// 10
+// 1
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn inner_fail(names: mut Names) -> i64 {
+    append(mut names.list, Name{start: 99, length: 9})
+    names.heads[0] = 99
+    return names.heads[99]
+}
+
+fn inner_keep(names: mut Names) -> i64 {
+    append(mut names.list, Name{start: 20, length: 2})
+    names.heads[0] = 2
+    return names.list.len
+}
+
+fn outer_run(inner_a: mut Arena, names: mut Names, boom: i64) -> i64 {
+    match attempt(mut inner_a, inner_fail(mut names)) {
+        Ok(n) {
+            print(n)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    match attempt(mut inner_a, inner_keep(mut names)) {
+        Ok(n) {
+            print(n)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    return names.lookups + boom
+}
+
+fn main() {
+    // work: list 16*16=256, heads 8*8=64 -> 320.
+    // outer_att: Arena(8) + Names(48 + 256 + 64 = 368) = 376.
+    // inner_att: Names(368).
+    arena work(320) {
+        var names = Names{list: alloc_list(mut work, 16), heads: alloc_filled(mut work, 8, 1), lookups: 1}
+        append(mut names.list, Name{start: 10, length: 1})
+        arena outer_att(376) {
+            arena inner_att(368) {
+                match attempt(mut outer_att, outer_run(mut inner_att, mut names, 9223372036854775807)) {
+                    Ok(n) {
+                        print(n)
+                    }
+                    Err(stop) {
+                        print(stop.code)
+                    }
+                }
+            }
+        }
+        // Outer discard rolled back what inner_keep had committed.
+        print(names.list.len)
+        print(names.list[0].start)
+        print(names.heads[0])
+    }
+}

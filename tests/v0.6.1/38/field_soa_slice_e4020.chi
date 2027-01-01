@@ -1,0 +1,12 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 9 column 12
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Bad {
+    tiles: soa []Name
+}
+
+fn main() {}

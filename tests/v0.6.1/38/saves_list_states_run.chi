@@ -1,0 +1,75 @@
+// rule: 38.5, 32.3, 32.4
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 1
+// 2
+// 10
+// 20
+// 2
+// 30
+// 0
+// 3
+// end
+struct World {
+    p: Pool[i64]
+    a: List[i64]
+    b: List[i32]
+    empty_slice: []i64
+    s: []u8
+}
+
+fn main() {
+    // World size = 40 + 24 + 24 + 16 + 16 = 120.
+    // p(1): 0..23 (16+8); a(2): 24..39 (16); b(2): 40..47 (8);
+    // empty_slice(0): 48..48 (0); s(3): 48..50 (3).
+    // saves(3): start 56, place = 120 + 16 + 8 + 16 + 8 + 0 + 8 = 176;
+    // 56 + 3 * 176 = 584.
+    arena work(584) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            a: alloc_list(mut work, 2),
+            b: alloc_list(mut work, 2),
+            empty_slice: alloc_zeroed(mut work, 0),
+            s: alloc_filled(mut work, 3, 1),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 3)
+
+        // Place 0: empty lists.
+        save(mut saves, 0, w)
+
+        // Place 1: full list a, partial list b, mutated slice s.
+        append(mut w.a, 10)
+        append(mut w.a, 20)
+        append(mut w.b, 30)
+        w.s[0] = 2
+        save(mut saves, 1, w)
+
+        // Place 2: cleared list a, mutated s.
+        clear(mut w.a)
+        w.s[0] = 3
+        save(mut saves, 2, w)
+
+        // Restore place 0 (empty lists).
+        restore(mut w, saves, 0)
+        print(w.a.len)
+        print(w.b.len)
+        print(w.empty_slice.len)
+        print(w.s[0])
+
+        // Restore place 1 (full list a).
+        restore(mut w, saves, 1)
+        print(w.a.len)
+        print(w.a[0])
+        print(w.a[1])
+        print(w.s[0])
+        print(w.b[0])
+
+        // Restore place 2 (cleared list a).
+        restore(mut w, saves, 2)
+        print(w.a.len)
+        print(w.s[0])
+    }
+}

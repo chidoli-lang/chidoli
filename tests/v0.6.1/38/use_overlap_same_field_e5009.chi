@@ -1,0 +1,14 @@
+// rule: 38.3, 8.7
+// expect: compile-error E5009 line 11 column 10
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn pair(a: mut []i64, b: ref []i64) {}
+
+fn run(names: mut Names) {
+    pair(mut names.heads, names.heads)
+}
+
+fn main() {}

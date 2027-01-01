@@ -1,0 +1,27 @@
+// rule: 38.2, 20.2
+// expect: run
+// stdout:
+// 0
+// 8
+// -1
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    // list: 16 * 16 = 256 (0..255); heads: 8 * 8 = 64 (256..319); total = 320.
+    arena work(320) {
+        var names = (Names{list: (alloc_list(mut work, 16)), heads: (alloc_filled(mut work, 8, -1)), lookups: 0})
+        print(names.list.len)
+        print(names.heads.len)
+        print(names.heads[0])
+    }
+}

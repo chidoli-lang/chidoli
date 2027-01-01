@@ -1,0 +1,19 @@
+// rule: 38.2, 10.5
+// expect: stop R0503 line 14 column 16
+struct OrderA {
+    a: []u8
+    b: List[i64]
+    c: []i32
+}
+
+fn main() {
+    // a takes 0..2; b aligns to 8 and needs 16 (8..23); 23 is 1 byte short.
+    arena fa(23) {
+        var x = OrderA{
+            a: alloc_zeroed(mut fa, 3),
+            b: alloc_list(mut fa, 2),
+            c: alloc_zeroed(mut fa, 1),
+        }
+        print(x.a.len)
+    }
+}
