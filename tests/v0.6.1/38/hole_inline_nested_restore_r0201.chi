@@ -1,0 +1,28 @@
+// rule: 38.3, 38.5, 11.8, 30.2
+// expect: stop R0201 line 25 column 25
+struct World {
+    items: Pool[i64]
+    list: List[i64]
+}
+
+fn inner_restore(w: mut World, s: ref Saves[World]) {
+    restore(mut w, s, 0)
+}
+
+fn outer_restore(w: mut World, s: ref Saves[World]) {
+    inner_restore(mut w, s)
+}
+
+fn main() {
+    arena a(512) {
+        var w = World{items: alloc_pool(mut a, 2), list: alloc_list(mut a, 4)}
+        var saves: Saves[World] = alloc_saves(mut a, w, 1)
+        save(mut saves, 0, w)
+        append(mut w.list, 10)
+        append(mut w.list, 20)
+        for i in 0..w.list.len {
+            outer_restore(mut w, saves)
+            print(w.list[i])
+        }
+    }
+}

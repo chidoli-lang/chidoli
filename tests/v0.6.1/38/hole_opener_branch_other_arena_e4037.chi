@@ -1,0 +1,19 @@
+// rule: 38.7, 35.3
+// expect: compile-error E4037 line 14 column 45
+struct Box {
+    list: List[i64]
+}
+
+export "box_start"
+
+export "box_open" fn open(storage: mut Arena, flag: bool) -> Box {
+    if flag {
+        return Box{list: alloc_list(mut storage, 2)}
+    } else {
+        arena other(64) {
+            return Box{list: alloc_list(mut other, 2)}
+        }
+    }
+}
+
+fn main() {}
