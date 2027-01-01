@@ -2237,34 +2237,12 @@ func countModRes1Uses(t *testing.T, p modProgram) (fields, elems, modArgs int) {
 			walkType(x.Err, inMain)
 		}
 	}
-	var walkStmt func(s interp.Stmt, inMain bool)
-	walkStmt = func(s interp.Stmt, inMain bool) {
-		if s == nil {
-			return
-		}
-		switch st := s.(type) {
-		case *interp.Block:
-			for _, sub := range st.Stmts {
-				walkStmt(sub, inMain)
+	walkModStmt := func(s interp.Stmt, inMain bool) {
+		walkStmt(s, func(st interp.Stmt) {
+			if ld, ok := st.(*interp.LetDecl); ok {
+				walkType(ld.Type, inMain)
 			}
-		case *interp.LetDecl:
-			walkType(st.Type, inMain)
-		case *interp.IfStmt:
-			walkStmt(st.Then, inMain)
-			walkStmt(st.Else, inMain)
-		case *interp.IfIsStmt:
-			walkStmt(st.Body, inMain)
-		case *interp.ForRangeStmt:
-			walkStmt(st.Body, inMain)
-		case *interp.ForCondStmt:
-			walkStmt(st.Body, inMain)
-		case *interp.ArenaStmt:
-			walkStmt(st.Body, inMain)
-		case *interp.MatchStmt:
-			for _, a := range st.Arms {
-				walkStmt(a.Body, inMain)
-			}
-		}
+		})
 	}
 	for _, f := range []struct {
 		src    string
@@ -2299,7 +2277,7 @@ func countModRes1Uses(t *testing.T, p modProgram) (fields, elems, modArgs int) {
 				walkType(pr.Type, f.inMain)
 			}
 			walkType(fn.RetType, f.inMain)
-			walkStmt(fn.Body, f.inMain)
+			walkModStmt(fn.Body, f.inMain)
 		}
 	}
 	return fields, elems, modArgs

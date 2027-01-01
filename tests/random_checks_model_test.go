@@ -659,20 +659,7 @@ func (p *checksPredictor) blockHasMutArg(b *interp.Block, name string, varID int
 		if e == nil || found {
 			return
 		}
-		switch x := e.(type) {
-		case *interp.ParenExpr:
-			walkE(x.Inner)
-		case *interp.UnaryExpr:
-			walkE(x.Operand)
-		case *interp.BinaryExpr:
-			walkE(x.Left)
-			walkE(x.Right)
-		case *interp.FieldExpr:
-			walkE(x.Base)
-		case *interp.IndexExpr:
-			walkE(x.Base)
-			walkE(x.Index)
-		case *interp.CallExpr:
+		if x, ok := e.(*interp.CallExpr); ok {
 			for i, a := range x.Args {
 				if i < len(x.ArgMut) && x.ArgMut[i] {
 					if id, ok := unwrapParen(a).(*interp.IdentExpr); ok && id.Name == name {
@@ -684,21 +671,9 @@ func (p *checksPredictor) blockHasMutArg(b *interp.Block, name string, varID int
 				}
 				walkE(a)
 			}
-		case *interp.StructLitExpr:
-			for _, f := range x.Fields {
-				walkE(f.Value)
-			}
-		case *interp.ArrayLitExpr:
-			for _, el := range x.Elems {
-				walkE(el)
-			}
-		case *interp.CaseValueExpr:
-			for _, a := range x.Args {
-				walkE(a)
-			}
-		case *interp.QuestionExpr:
-			walkE(x.Operand)
+			return
 		}
+		forEachExprChild(e, walkE)
 	}
 	var walkS func(s interp.Stmt)
 	var walkB func(bl *interp.Block)
@@ -712,83 +687,43 @@ func (p *checksPredictor) blockHasMutArg(b *interp.Block, name string, varID int
 		}
 		p.popScope()
 	}
+	walkBound := func(binding string, body *interp.Block) {
+		p.pushScope()
+		if binding != "" {
+			p.bind(binding, nil, nil)
+		}
+		if body != nil {
+			for _, bs := range body.Stmts {
+				walkS(bs)
+			}
+		}
+		p.popScope()
+	}
 	walkS = func(s interp.Stmt) {
 		if s == nil || found {
 			return
 		}
+		forEachStmtExpr(s, walkE)
+		if found {
+			return
+		}
 		switch st := s.(type) {
-		case *interp.Block:
-			walkB(st)
 		case *interp.LetDecl:
-			walkE(st.Init)
 			p.bind(st.Name, nil, nil)
-		case *interp.AssignStmt:
-			walkE(st.Target)
-			walkE(st.Value)
-		case *interp.CallStmt:
-			walkE(st.Call)
-		case *interp.DropStmt:
-			walkE(st.Expr)
-		case *interp.QuestionStmt:
-			walkE(st.Expr)
 		case *interp.IfIsStmt:
-			walkE(st.Subject)
-			p.pushScope()
-			if st.Binding != "" {
-				p.bind(st.Binding, nil, nil)
-			}
-			if st.Body != nil {
-				for _, bs := range st.Body.Stmts {
-					walkS(bs)
-				}
-			}
-			p.popScope()
-		case *interp.IfStmt:
-			walkE(st.Cond)
-			walkB(st.Then)
-			walkS(st.Else)
+			walkBound(st.Binding, st.Body)
 		case *interp.ForRangeStmt:
-			walkE(st.Start)
-			walkE(st.End)
-			p.pushScope()
-			p.bind(st.VarName, nil, nil)
-			if st.Body != nil {
-				for _, bs := range st.Body.Stmts {
-					walkS(bs)
-				}
-			}
-			p.popScope()
-		case *interp.ForCondStmt:
-			walkE(st.Cond)
-			walkB(st.Body)
+			walkBound(st.VarName, st.Body)
 		case *interp.ArenaStmt:
-			walkE(st.Capacity)
-			p.pushScope()
-			p.bind(st.Name, nil, nil)
-			if st.Body != nil {
-				for _, bs := range st.Body.Stmts {
-					walkS(bs)
-				}
-			}
-			p.popScope()
-		case *interp.ReturnStmt:
-			walkE(st.Value)
+			walkBound(st.Name, st.Body)
 		case *interp.MatchStmt:
-			walkE(st.Subject)
 			for _, arm := range st.Arms {
-				p.pushScope()
-				if arm.Binding != "" {
-					p.bind(arm.Binding, nil, nil)
-				}
-				if arm.Body != nil {
-					for _, bs := range arm.Body.Stmts {
-						walkS(bs)
-					}
-				}
-				p.popScope()
+				walkBound(arm.Binding, arm.Body)
 			}
-		case *interp.DeferStmt:
-			walkE(st.Call)
+		default:
+			for _, child := range stmtChildBlocks(s) {
+				walkB(child)
+			}
 		}
 	}
 	walkB(b)
