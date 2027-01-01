@@ -55,7 +55,10 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-30 | — | judgment | Allowed merges in `chidoli-lang/bench` after review and green CI without being asked; its rules, limits and results stay with the maintainer |
 | 2026-12-30 | — | judgment | Asked for an experiment in a repository of its own, `chidoli-lang/selfhost`: how well AI writes a part of the compiler in Chidoli. D11 stays |
 | 2026-12-31 | — | judgment | Decided `queue` on #1328 and approved #1343: the nightly runs after a merge wait for each other, as a trial with conditions; the verification must not become weaker for good to make CI faster |
-| 2026-12-31 | — | judgment | Gave `chidoli-lang/selfhost` a second goal, a compiler in Chidoli that compiles its own source, and allowed its merges after AI review without being asked; on 2027-01-01 confirmed that the official compiler stays in Go (D11) |
-| 2026-12-31 | v0.6.1 | judgment | Put #1353, #1354 and #1355 into v0.6.1, before parallel execution; on 2027-01-01 added #1396 to #1400 |
-| 2026-12-31 | v0.6.1 | judgment | Confirmed the syntax of v0.6.1 (#1364, all four questions A); approved its row D39 (#1390) on 2027-01-01 |
+| 2026-12-31 | — | judgment | Gave `chidoli-lang/selfhost` a second goal, a compiler in Chidoli that compiles its own source, and allowed its merges after AI review without being asked |
+| 2026-12-31 | v0.6.1 | judgment | Put #1353, #1354 and #1355 into v0.6.1, before parallel execution |
+| 2026-12-31 | v0.6.1 | judgment | Confirmed the syntax of v0.6.1 (#1364, all four questions A) |
+| 2027-01-01 | — | judgment | Confirmed that the official compiler stays in Go (D11), also with the second goal of `chidoli-lang/selfhost` |
+| 2027-01-01 | v0.6.1 | judgment | Added #1396 to #1400 to v0.6.1 |
+| 2027-01-01 | v0.6.1 | judgment | Approved the row D39 on the syntax of v0.6.1 (#1390) |
 | 2027-01-01 | — | judgment | Answered the workflow review #1378: the workflow stays; asked for records of what reviews and trials of faults cost, and approved them (#1391) |

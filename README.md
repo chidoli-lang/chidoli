@@ -13,9 +13,9 @@ input. Games and simulations are the first targets.
 > tagged unions, `Option`, `Result`, generic functions and types, and pools
 > whose elements are reached through handles compile and run. A result that
 > is not needed is [dropped on purpose](spec/v0.6.0/37-dropped-values-and-one-case.md)
-> with `drop`, but never a `Result` or a resource, and `if e is Some(x) {` asks
-> for one case of an `Option`. They can call C
-> functions with numbers, `bool` and pointers. A resource that C opens, such as
+> with `drop`, but never a `Result` or a resource, also not inside an
+> `Option`, and `if e is Some(x) {` asks for one case of an `Option`. They can
+> call C functions with numbers, `bool` and pointers. A resource that C opens, such as
 > a file, has one owner, and the compiler checks that it is closed exactly
 > once, unless the program stops with an error first. It also checks that a
 > function marked `@noalloc` takes no new memory from the system or an arena;
