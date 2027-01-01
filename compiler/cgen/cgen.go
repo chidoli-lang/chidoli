@@ -179,10 +179,10 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		for _, n := range g.body.Attempts() {
 			g.emitAttempt(n)
 		}
-		// Buffer one body to learn which shared storage it needs.
+		// Buffer one body to learn which shared storage and exits it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
-		pass = g.functionBody(fn, buffered, pass, nil)
+		pass = g.functionBody(fn, buffered, pass, nil, false)
 		overflow := buffered.Flush() != nil
 		if g.declarations.Len() != 0 {
 			// Outlined column loops exclude array literals. Only the
@@ -233,11 +233,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			}
 		}
 		g.endLine()
-		if overflow || len(pass.matchExits) != 0 {
-			// Stream now that storage and the exits needed before match
-			// arms are known.
+		sharedReturn := pass.returnSites >= minSharedReturnSites
+		if overflow || len(pass.matchExits) != 0 || sharedReturn {
+			// Stream with the shared storage and exit plans from the first pass.
 			buffered.Reset(&body)
-			pass = g.functionBody(fn, g.code, pass, pass.matchExits)
+			pass = g.functionBody(fn, g.code, pass, pass.matchExits, sharedReturn)
 		} else {
 			g.code.Write(body.Bytes())
 		}
@@ -344,6 +344,8 @@ type bodyState struct {
 	nextMatchExit            int
 	destination, returnValue string
 	worldResult              string
+	returnSites              int // C returns of returnValue, counted in the first pass.
+	sharedReturn             bool
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
 	listHeaders              map[lexer.Position]listHeader
@@ -927,7 +929,7 @@ type parameterSlots struct {
 
 // The next pass reuses the parameter and call-slot maps and the block and
 // match stacks from prev. A second pass also takes the first pass's match exits.
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[matchCopy]matchExit) bodyState {
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[matchCopy]matchExit, sharedReturn bool) bodyState {
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
@@ -935,7 +937,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		code: code, sourceFile: fn.Position().File, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
-		loopNumber: g.lastLoopNumber,
+		loopNumber: g.lastLoopNumber, sharedReturn: sharedReturn,
 	}
 	if code != program.code {
 		// Helpers precede their enclosing function and are emitted only
@@ -952,6 +954,12 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	}
 	if fn.Result != nil && (hasDefer || propagates) {
 		g.returnValue = g.storage(fn.Position(), g.body.Resolve(fn.Result), "")
+	}
+	if sharedReturn {
+		// Keep the return before the body. The initial jump skips just the
+		// return, and exits jump backwards out of any match or local scope.
+		g.emit(fn.Position(), "goto %s; %s: return %s; %s: ;",
+			returnBodyLabel, sharedReturnLabel, g.returnValue, returnBodyLabel)
 	}
 	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
