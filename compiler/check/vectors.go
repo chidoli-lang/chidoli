@@ -86,9 +86,7 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, ope
 		return c.vectorOperatorError(op, unknown, first.typ)
 	}
 	otherWant := c.partnerWant(want, first, mixed)
-	if !first.known() {
-		otherWant = unknown
-	} else if first.typ.vector() {
+	if first.known() && first.typ.vector() {
 		otherWant = f32
 	}
 	other := c.exprType(second, otherWant)

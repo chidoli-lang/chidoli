@@ -271,6 +271,7 @@ type diagnosticState struct {
 	report     func(lexer.Diagnostic)
 	problems   map[ast.Decl]lexer.Diagnostic
 	errorCount int
+	hiddenUses int
 	help       map[ast.Decl]func() string
 }
 
@@ -895,17 +896,17 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			c.wrongName(n.Name, typeName)
 		}
 	case *ast.ArrayType:
-		elem := c.resolveIn(n.Elem, elementContext(n.SoA))
+		elem := c.resolveIn(n.Elem, elementContext(n.SoA)).valueContext()
 		length := c.arrayLength(n.Length)
 		if n.SoA.Line == 0 {
-			t = c.array(n.Position(), length, elem.valueContext())
+			t = c.array(n.Position(), length, elem)
 		} else if c.columnElement(n.Elem, elem) {
 			t = c.arrayLayout(n.At.Position(), length, elem, true)
 		}
 	case *ast.SliceType:
-		elem := c.resolveIn(n.Elem, elementContext(n.SoA))
+		elem := c.resolveIn(n.Elem, elementContext(n.SoA)).valueContext()
 		if n.SoA.Line == 0 || c.columnElement(n.Elem, elem) {
-			t = newSliceType(elem.valueContext())
+			t = newSliceType(elem)
 			t.columns = n.SoA.Line != 0
 		}
 	case *ast.AppliedType:

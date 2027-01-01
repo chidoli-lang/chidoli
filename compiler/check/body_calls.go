@@ -141,6 +141,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 		if fn.Result != nil && !opening {
 			t = types[fn.Result].valueContext()
 		}
+		badArgument := false
 		for i, node := range n.Args {
 			param := fn.Params[i]
 			want := types[param.Type].valueContext()
@@ -152,9 +153,10 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 			} else {
 				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 			}
-			if arg.bad {
-				t = unknown
-			}
+			badArgument = badArgument || arg.invalidatesParent()
+		}
+		if badArgument {
+			return invalid()
 		}
 		if t == nil {
 			return expression{typ: unknown, noValue: true}
@@ -209,10 +211,9 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.LaneLoad, builtin.LaneStore:
 		return c.laneTransfer(n, entry)
 	case builtin.MaskReduce:
-		// As for loads, only an error in the argument invalidates the result.
-		before := c.diagnostic.errorCount
+		before := c.expressionErrors()
 		arg := c.builtinArgument(n, entry, 0, nil, false)
-		if c.diagnostic.errorCount != before {
+		if c.expressionErrors() != before {
 			return invalid()
 		}
 		if arg.known() && !arg.typ.mask() {
@@ -231,7 +232,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		before := c.diagnostic.errorCount
+		before := c.expressionErrors()
 		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && !selectType.allowsValue(a.typ) {
@@ -247,7 +248,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.typeError(anchor(first), "lanes or a mask of the same width as "+typeText(cond.typ), a.typ, "")
 			return invalid()
 		}
-		if c.diagnostic.errorCount == before && a.known() && b.known() {
+		if c.expressionErrors() == before && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:

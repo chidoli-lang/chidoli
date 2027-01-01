@@ -23,6 +23,10 @@ type expression struct {
 func invalid() expression        { return expression{typ: unknown, bad: true} }
 func (e expression) known() bool { return !e.bad && e.typ != unknown }
 
+// Numeric literals with E4001 and places with E6001 or E6003 keep their
+// types. A surrounding expression can still have a type of its own (13.3).
+func (e expression) invalidatesParent() bool { return e.bad && e.typ == unknown }
+
 func rootedExpression(typ *checkedType, local *local, global *ast.Binding) expression {
 	return expression{typ: typ, local: local, global: global, placeForm: OrdinaryPlace}
 }
@@ -411,6 +415,9 @@ func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expr
 		switch c.copyClass(e.typ) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
+			if e.typ.owns() {
+				return invalid()
+			}
 			e.bad = true
 		case copyExplicit:
 			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
@@ -481,6 +488,9 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, savesKind, mapKind:
 		panic("valueOrUnknown accepted a non-value type")
 	case structKind:
+		if c.preparation.preparing && !t.layoutStarted {
+			return copyUnknown
+		}
 	default:
 		panic("unexpected copy type")
 	}

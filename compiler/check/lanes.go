@@ -83,7 +83,7 @@ func laneCallHelp(t *checkedType) string {
 }
 
 func (c *checker) laneTransfer(n *ast.Call, b builtin.Function) expression {
-	before := c.diagnostic.errorCount
+	before := c.expressionErrors()
 	t := c.laneSliceArgument(n.Args[0], b.LaneWidth, b.Op == builtin.LaneStore)
 	c.indexArgument(n.Args[1])
 	if t != unknown {
@@ -92,7 +92,7 @@ func (c *checker) laneTransfer(n *ast.Call, b builtin.Function) expression {
 	c.function.body.checks[n.Callee.Position] = boundsCheck
 	if b.Op == builtin.LaneStore {
 		c.builtinArgument(n, b, 2, t, false)
-	} else if t != unknown && c.diagnostic.errorCount == before {
+	} else if t != unknown && c.expressionErrors() == before {
 		return expression{typ: t}
 	}
 	return invalid()

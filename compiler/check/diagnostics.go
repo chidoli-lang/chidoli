@@ -114,6 +114,20 @@ func (c *checker) hidden(name ast.Reference) bool {
 	return c.doubtful[key] && c.declared[c.current] != key && c.function.locals[name.Text] == nil
 }
 
+func (c *checker) hiddenUse(name ast.Reference) bool {
+	if !c.hidden(name) {
+		return false
+	}
+	c.diagnostic.hiddenUses++
+	return true
+}
+
+func (c *checker) expressionErrors() int {
+	// A doubtful reference is an error in the expression even when
+	// it does not add a diagnostic to the report (17.2).
+	return c.diagnostic.errorCount + c.diagnostic.hiddenUses
+}
+
 // Values needed for lengths are computed before the size limit is known.
 // Propagate that need backwards and the cutoff forwards, so speculative
 // evaluation cannot introduce an E7001 after the cutoff (13.3).

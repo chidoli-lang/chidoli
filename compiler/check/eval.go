@@ -38,7 +38,7 @@ func computed(t *checkedType, args []expression, apply func([]*value) *value) ex
 	// An unknown operand prevents evaluation, but by itself does not
 	// invalidate a result type supplied by the declaration or context.
 	for _, arg := range args {
-		if arg.bad {
+		if arg.invalidatesParent() {
 			return invalid()
 		}
 	}
