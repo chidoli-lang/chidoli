@@ -67,15 +67,21 @@ records, not the work, which stays the orchestrator's duty.
   check reads every such line, not the milestone, and the acceptance pull
   request of the previous version, so a lost label does not drop an issue.
   An issue's first line cites a merged `acceptance` pull request that lists
-  it, and names the version after the one it accepted; an issue the
+  it on such a row, and names the version after the one it accepted; an issue the
   previous acceptance lists has a line citing it.
   A line fails when it cites a decision already cited, when its decision is
   not newer than the line before it, when it was made before its decision,
   or when its version is not later than that of the line before it.
-- **Transition for #389.** The acceptance pull request of v0.0.3 (#389)
+- **Before the maintainer is asked.** A row cannot be repaired after the
+  merge. So `scripts/as-app.sh` marks a pull request ready, or adds
+  `ready-for-human`, only if `scripts/check-deferrals.sh <number>` passes,
+  and `human-gate` fails until it does: every row names one issue and one
+  version, in an acceptance pull request the next. No exception holds there.
+- **Exceptions.** The acceptance pull request of v0.0.3 (#389)
   predates these rules: for the first lines citing it, to v0.0.4, the version
   is read from the section's prose (one mention, outside the rows), not from
-  the row.
+  the row. The row of #1317 in #1324, word for word, may also name #1318, for
+  its first line, to v0.6.0, only (#1387).
 
 ## Who reviews what
 

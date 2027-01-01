@@ -20,6 +20,11 @@
 //	                                    see costs.go
 //	tool sandbox-hook <main checkout>   refuse a shell command that must be in
 //	                                    the sandbox; see sandboxhook.go
+//	tool check-version ...              the records of a version; see gate.go
+//	tool check-deferrals <number>       the deferrals that a pull request
+//	                                    lists, before it is offered; see
+//	                                    deferrals.go
+//	tool may-offer <gh arguments...>    the same, if the gh command offers one
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
@@ -53,6 +58,10 @@ func run(args []string) (int, error) {
 	switch {
 	case len(args) > 0 && args[0] == "check-version":
 		return checkVersion(args[1:])
+	case len(args) > 0 && args[0] == "check-deferrals":
+		return checkDeferrals(args[1:])
+	case len(args) > 0 && args[0] == "may-offer":
+		return mayOffer(args[1:])
 	case len(args) == 3 && args[0] == "lock":
 		n, err := numbers(args[1:])
 		if err != nil {
@@ -104,7 +113,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | faults ... | sandbox-hook <main checkout> | check-version <version> --before-review|--before-acceptance")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | faults ... | sandbox-hook <main checkout> | check-version <version> --before-review|--before-acceptance | check-deferrals <number> | may-offer <gh arguments...>")
 }
 
 func numbers(args []string) ([]int, error) {

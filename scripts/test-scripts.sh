@@ -928,6 +928,11 @@ twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
 # The workflows run the checks from the default branch, not the pull request.
 grep -q 'ref: ${{ github.event.repository.default_branch }}' "$src/../.github/workflows/human-gate.yml" &&
   ok "human-gate runs its script from the default branch" || bad "human-gate runs its script from the default branch"
+# The deferrals are checked in the same job, so that the required check
+# fails with them; the checkout has all that the check needs.
+awk '/run: scripts\/check-deferrals.sh "\$PR"$/ { a = NR } /run: scripts\/human-gate.sh$/ { b = NR } END { exit !(a && b > a) }' "$src/../.github/workflows/human-gate.yml" &&
+  [ "$(grep -c '^    runs-on:' "$src/../.github/workflows/human-gate.yml")" -eq 1 ] && ! grep -q continue-on-error "$src/../.github/workflows/human-gate.yml" &&
+  ok "human-gate checks the deferrals" || bad "human-gate checks the deferrals"
 # The owner of the repository is an organization, which approves nothing.
 grep -q '^          OWNER: tkakkie$' "$src/../.github/workflows/human-gate.yml" &&
   ok "human-gate names the maintainer" || bad "human-gate names the maintainer"
@@ -967,6 +972,13 @@ case "$1 $2" in
   "auth env") echo "$GH_HOST ${GH_REPO:-none} $(ls -A "$GH_CONFIG_DIR" | wc -l | tr -d ' ')" > "$GH_LOG" ;;
   "pr update-branch") [ -z "${GH_FAIL_UPDATE:-}" ] || exit 1
     echo "update $3 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_LOG" ;;
+  "api repos/"*/issues/7[12]) # What may-offer reads first: an issue, and a
+    # pull request that accepts a version but cannot be read further.
+    [ "${GH_TOKEN:-none}" = none ] || exit 1
+    [ "${2##*/}" = 71 ] && pull= || pull=',"pull_request":{}'
+    echo "{\"number\":${2##*/},\"state\":\"open\",\"labels\":[{\"name\":\"acceptance\"}],\"comments\":0$pull}" ;;
+  "api repos/"*/pulls/72) exit 1 ;;
+  "pr ready" | "pr edit" | "issue edit") echo "$* ${GH_TOKEN:-none}" > "$GH_LOG" ;;
   "api repos/"*) # A comment, after the file it came from has changed.
     [ -z "${BODY_FILE:-}" ] || echo changed > "$BODY_FILE"
     echo "$2 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none} $4" > "$GH_LOG"; cat "${3#--field=body=@}" >> "$GH_LOG" ;;
@@ -1170,6 +1182,18 @@ expect 120 "as-app: no comment without an App token" run_a env APP_FAIL=1 $A "$t
 none "nothing posted without an App token"
 expect 0 "as-app: another write runs" run_a $A "$tw" -- gh pr create --title $'two\nlines' --body '' --body-file - < "$tmp/good"
 { printf '%s|' pr create --title $'two\nlines' --body '' --body-file -; cat "$tmp/good"; } | cmp -s - "$GH_LOG" && ok "as-app: another write keeps its arguments and its input" || bad "as-app: another write keeps its arguments and its input"
+# What is put before the maintainer has deferrals that can be read (#1387).
+# scripts/tool/deferrals_test.go has the other cases.
+plays
+expect 0 "as-app: an item that may be offered" run_a $A "$tw" -- gh issue edit 71 --add-label ready-for-human
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "issue edit 71 --add-label ready-for-human app-token" ] && ok "is offered as the App" || bad "is offered as the App"
+plays
+expect 2 "as-app: no label ready-for-human with deferrals that cannot be read" run_a $A "$tw" -- gh pr edit 72 --add-label ready-for-human
+expect 2 "as-app: nor is it marked ready" run_a $A "$tw" --budget -- gh pr ready 72
+expect 2 "as-app: nor without its number" run_a $A "$tw" --budget -- gh pr ready
+none "nothing offered by a refused command"
+{ run_a $A "$tw" -- gh pr ready 72 2>&1 || true; } | grep -q "^#72 must not be offered to the maintainer" && ok "and says why it is not offered" || bad "and says why it is not offered"
+expect 0 "as-app: a label is taken away without the check" run_a $A "$tw" -- gh pr edit 72 --remove-label ready-for-human
 # A stub git logs a push and the credentials its options give.
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash

@@ -25,6 +25,9 @@ type githubRepo string
 
 func (r githubRepo) get(path string, list bool) ([]byte, error) {
 	args := []string{"-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh", "api"}
+	if os.Getenv("CHIDOLI_KEEP_TOKEN") == "1" { // a job of GitHub Actions has no stored login
+		args = args[4:]
+	}
 	if number, graph := strings.CutPrefix(path, "graphql/"); graph {
 		owner, name, _ := strings.Cut(string(r), "/")
 		const query = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number mergedAt lastEditedAt closingIssuesReferences(first:100,excludeUserLinked:true){nodes{number repository{nameWithOwner}}}}}}"
@@ -890,9 +893,17 @@ func (g *gate) first(n int, m []string) {
 		g.fail("#%d first deferral cites #%d, which has no milestone", n, pr)
 		return
 	}
+	if next, ok := g.next(i.version); ok && m[1] != next {
+		g.fail("#%d first deferral to %s does not follow %s, accepted by #%d", n, m[1], i.version, pr)
+	}
+}
+
+// next returns the version of the milestone after version, "" if there is
+// none. It fails, and returns false, if two milestones are that version.
+func (g *gate) next(version string) (string, bool) {
 	next := ""
 	for v := range g.milestoneTitles {
-		if versionOrder(v, i.version) > 0 && (next == "" || versionOrder(v, next) < 0) {
+		if versionOrder(v, version) > 0 && (next == "" || versionOrder(v, next) < 0) {
 			next = v
 		}
 	}
@@ -903,10 +914,10 @@ func (g *gate) first(n int, m []string) {
 		}
 	}
 	if same > 1 {
-		g.fail("ambiguous milestone after %s", i.version)
-	} else if m[1] != next {
-		g.fail("#%d first deferral to %s does not follow %s, accepted by #%d", n, m[1], i.version, pr)
+		g.fail("ambiguous milestone after %s", version)
+		return "", false
 	}
+	return next, true
 }
 
 // A maintainer's comment decides deferrals only when every line of it is
@@ -928,6 +939,27 @@ var gateTransition = struct {
 	pull    int
 	version string
 }{"chidoli-lang/chidoli", 389, "v0.0.4"}
+
+// A row of an acceptance pull request, word for word.
+type gateRow struct {
+	repo        string
+	pull, issue int
+	version     string
+	text        string
+}
+
+// The exception for #1317 (#1387; docs/codebase-review.md, "Exceptions"): its
+// row in #1324 names a second issue, and a merged description is never
+// edited. Only the first deferral with exactly this row passes. Nothing else
+// about the decision is excepted, and checkDeferrals knows no exception.
+var gateException = gateRow{"chidoli-lang/chidoli", 1324, 1317, "v0.6.0",
+	"| #1317 | More tests around lanes, with the two gaps of #1318 | v0.6.0 |"}
+
+// namesOnly reports whether a row of pull request pr names issue n and no other.
+func (g *gate) namesOnly(pr, n int, row string) bool {
+	refs := g.references(pr, row)
+	return len(refs) == 1 && refs[n]
+}
 
 // versions returns every mention of a version in text, in order. A mention
 // that is not exactly a version standing alone (such as "v1.2", "v1.2.3.4" or
@@ -1007,7 +1039,8 @@ func (g *gate) decision(n int, m []string, first bool) (time.Time, time.Time) {
 		return time.Time{}, time.Time{}
 	}
 	row := listed[n][0]
-	if refs := g.references(pr, row); len(refs) != 1 || !refs[n] {
+	excepted := first && gateException == gateRow{g.repo, pr, n, m[1], row}
+	if !excepted && !g.namesOnly(pr, n, row) {
 		return time.Time{}, time.Time{}
 	}
 	named := versions(row)
