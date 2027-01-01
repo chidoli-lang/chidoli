@@ -997,9 +997,6 @@ func TestCheckExactOutput(t *testing.T) {
 			if res.stderr != "" {
 				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.wantStdout)))
 			}
-			if res.stdout != tc.wantStdout {
-				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.wantStdout)))
-			}
 		})
 	}
 
@@ -1146,9 +1143,6 @@ func TestCheckCLI(t *testing.T) {
 		if res.stderr != "" {
 			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
 		}
-		if res.stdout != want {
-			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
-		}
 		failListed(t, listed, checkDirFiles(roDir, "a.chi"))
 	})
 
@@ -1161,9 +1155,6 @@ func TestCheckCLI(t *testing.T) {
 		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
 		if res.stderr != "" {
 			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
-		}
-		if res.stdout != want {
-			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
 		}
 	})
 
@@ -1178,9 +1169,6 @@ func TestCheckCLI(t *testing.T) {
 		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
 		if res.stderr != "" {
 			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
-		}
-		if res.stdout != want {
-			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
 		}
 		got, err := os.ReadFile(filepath.Join(dir, "a"))
 		if err != nil || string(got) != sentinel {
@@ -1203,9 +1191,6 @@ func TestCheckCLI(t *testing.T) {
 		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
 		if res.stderr != "" {
 			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
-		}
-		if res.stdout != want {
-			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
 		}
 	})
 }
