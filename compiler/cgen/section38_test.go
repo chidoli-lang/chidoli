@@ -93,6 +93,10 @@ func TestPoolOnlyGeneratedCHasNoViews(t *testing.T) {
     frame: i64
 }
 
+struct Log {
+    items: List[i64]
+}
+
 fn step(w: mut World) {
     w.frame += 1
 }
@@ -111,7 +115,51 @@ fn main() {
 	// 38.8. The parts for lists and slices are left out, markers included.
 	for _, unwanted := range []string{"chd_saved_view", "view_count", "chd_world_views", "CHD_SAVED_VIEW", "CHD_WORLD_VIEW", "CHD_SNAPSHOT"} {
 		if strings.Contains(code, unwanted) {
-			t.Errorf("C of a program without list and slice fields contains %q", unwanted)
+			t.Errorf("C for pool-only snapshots contains %q", unwanted)
 		}
+	}
+}
+
+func TestWorldWithViewsEmitsViewRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+	}{
+		{"saved list", `struct World {
+    pool: Pool[u8]
+    items: List[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var w = World{pool: alloc_pool(mut a, 1), items: alloc_list(mut a, 1)}
+        var s: Saves[World] = alloc_saves(mut a, w, 1)
+        save(mut s, 0, w)
+    }
+}
+`},
+		{"attempted slice", `struct World {
+    items: []i64
+}
+
+fn step(w: mut World) {
+    w.items[0] = 1
+}
+
+fn main() {
+    arena data(64) {
+        arena scratch(64) {
+            var w = World{items: alloc_zeroed(mut data, 1)}
+            let r = attempt(mut scratch, step(mut w))
+        }
+    }
+}
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := translateConstantData(t, tc.source)
+			if !strings.Contains(code, "view_count") {
+				t.Error("C for a world with views is missing view_count")
+			}
+		})
 	}
 }

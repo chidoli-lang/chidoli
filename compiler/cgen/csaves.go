@@ -9,6 +9,20 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
+// Select the view runtime before emitting any world descriptors.
+func (g *generator) registerWorldViews(t check.Type) {
+	if g.savedViews || t.Kind() != check.StructKind {
+		return
+	}
+	for i := range g.program.FieldCount(t) {
+		_, field := g.program.Field(t, i)
+		if field.Kind() == check.ListKind || field.Kind() == check.SliceKind {
+			g.savedViews = true
+			return
+		}
+	}
+}
+
 // Describe the backing storage in field order for saves and attempts (32.7, 38.8).
 func (g *generator) emitWorld(t check.Type) {
 	if g.worlds == nil {
