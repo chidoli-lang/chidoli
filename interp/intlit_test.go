@@ -6,7 +6,7 @@ import (
 )
 
 // TestIntLitValues checks the values of the literals of 2.7, and that text
-// which the lexer never lets through stops the interpreter.
+// that is no such literal, or is out of range, stops the interpreter.
 func TestIntLitValues(t *testing.T) {
 	zeros := strings.Repeat("0", 70000)
 	for _, tc := range []struct {
