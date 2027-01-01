@@ -1,0 +1,17 @@
+// rule: 29.2, 29.3, 37.2
+// expect: compile-error E5018 line 10 column 10
+fn grow(a: mut Arena) -> i64 {
+    let xs: []i64 = alloc_zeroed(mut a, 2)
+    return xs.len
+}
+
+@noalloc
+fn f(a: mut Arena) {
+    drop grow(mut a)
+}
+
+fn main() {
+    arena a(64) {
+        f(mut a)
+    }
+}

@@ -2,6 +2,7 @@
 // expect: run
 // stdout:
 // top ok
+// top err 7
 // ret ok
 // arg ok
 // field ok
@@ -15,6 +16,7 @@ struct Boxed {
 }
 
 let top_status: Result[bool] = Ok
+let top_err: Result[i64] = Err(7)
 
 fn make_ok() -> Result[i64] {
     return Ok
@@ -42,6 +44,16 @@ fn main() {
         }
         Err(e) {
             print(e)
+        }
+    }
+
+    match top_err {
+        Ok {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 7)
+            print("top err 7")
         }
     }
 

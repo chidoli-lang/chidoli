@@ -36,6 +36,7 @@ fn main() {
     let arr: [2]i64 = [1, 2]
     drop copy(arr)
     drop clock_ns()
+    assert(clock_ns() == 1000)
 
     drop wrapping_add(1, 2)
     drop wrapping_sub(3, 1)
