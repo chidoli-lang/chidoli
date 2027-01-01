@@ -25,7 +25,7 @@ The location is that of 11.2.
 within a declaration one is chosen by phase and then as below:
 
 1. Limits checked before or during lexing (12.6). The file size comes
-   first: a file over the limit is not lexed, and that is the error.
+   first: a file over the limit is not lexed.
    Otherwise the whole file is scanned for the other limits even if it has
    lexical errors.
 2. Lexical errors (sections 2 and 31).
@@ -68,13 +68,9 @@ E3001, `n[unknown]` with `n: i32` has E4006 and E3001, and
 lengths and sizes are **unknown**, and anything that needs an unknown one is itself
 unknown and gives no error (its other parts are still checked):
 
-- The type of an expression with an error. An expression has one if it or an expression in it has one, however deep, and a doubtful name (17.2) counts as an error. What keeps its type all the same, and gives what it stands in no error in this sense, is a literal expression
-  that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6) and a
-  constant expression whose only error is E7001. The type of a name whose declaration gives it
-  none: a declaration with a declared type keeps it, one without takes its
-  initializer's type, so `x` is unknown after `let x = unknown`.
-  So after `let bad: i64 = zork`, with `fn good(a: i64) -> i64`, the types of `good(bad)` and `good(good(bad))` are unknown, and `let x: str = good(good(bad))` in a function has no error.
-  A wrong shape (below) is an error there too: with `a: i64`, `let x: str = select(bad == 1, a, a)` is E4001 at `select`.
+- The type of an expression with an error: one with an error anywhere in it (17.2). Three keep their types, and
+  their errors do not count for what contains them: a literal expression that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6), and a constant expression whose only error is E7001.
+- The type of a name declared without a type, if that of its initializer is unknown. A declared type stays.
 - The expected type of a part whose expected type would come from a wrong
   shape (below), from an unknown type, or from a callee, struct or union name with
   an error. It is passed down as 6.2 says: to the elements of an array
@@ -212,7 +208,7 @@ are not such cases.
 | E1008 | 2.14 | Malformed string literal |
 | E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19, 3.22, 3.23 | Syntax error |
 | E2002 | 3.2 | Method syntax |
-| E2003 | 3.3 | `else` or what follows it on a new line |
+| E2003 | 3.3 | `else`, or what follows it, in the wrong place |
 | E2004 | 3.4 | Missing block |
 | E2005 | 3.5 | Chained comparison |
 | E2006 | 3.10, 3.23, 35.1 | Block layout: `{`, `}`, statements or fields on the wrong line |
