@@ -280,6 +280,27 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 	questionExprType := reflect.TypeFor[*interp.QuestionExpr]()
 	fieldInitType := reflect.TypeFor[interp.FieldInit]()
 	matchArmPtrType := reflect.TypeFor[*interp.MatchArm]()
+	blockStructType := reflect.TypeFor[interp.Block]()
+	letDeclStructType := reflect.TypeFor[interp.LetDecl]()
+
+	// Field types that hold no child Stmt or Expr visited by the walks.
+	nonChildFieldTypes := map[reflect.Type]bool{
+		reflect.TypeFor[string]():             true,
+		reflect.TypeFor[bool]():               true,
+		reflect.TypeFor[int]():                true,
+		reflect.TypeFor[byte]():               true,
+		reflect.TypeFor[[]byte]():             true,
+		reflect.TypeFor[[]bool]():             true,
+		reflect.TypeFor[[4]uint8]():           true,
+		reflect.TypeFor[interp.Pos]():         true,
+		reflect.TypeFor[[]interp.Pos]():       true,
+		reflect.TypeFor[interp.TokenKind]():   true,
+		reflect.TypeFor[interp.CallKind]():    true,
+		reflect.TypeFor[*interp.Type]():       true,
+		reflect.TypeFor[*interp.Module]():     true,
+		reflect.TypeFor[*interp.FnDecl]():     true,
+		reflect.TypeFor[*interp.ExternDecl](): true,
+	}
 
 	var fillFields func(v reflect.Value, exprs *[]interp.Expr, blocks *[]interp.Stmt)
 	fillFields = func(v reflect.Value, exprs *[]interp.Expr, blocks *[]interp.Stmt) {
@@ -333,6 +354,22 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 					sl.Index(j).Set(arm)
 				}
 				f.Set(sl)
+			default:
+				if nonChildFieldTypes[ft.Type] {
+					continue
+				}
+				if vt == blockStructType && ft.Name == "Stmts" {
+					// Block.Stmts is not returned by stmtChildBlocks: stmtChildBlocks
+					// returns the *Block itself, and walkStmt / callers iterate b.Stmts.
+					continue
+				}
+				if vt == letDeclStructType && ft.Name == "Type" {
+					// LetDecl.Type is a TypeExpr; ArrayTypeExpr.Len and SoaArrayTypeExpr.Len
+					// hold a constant length Expr inside a type annotation, which the
+					// statement and expression walks intentionally do not visit.
+					continue
+				}
+				t.Fatalf("fillFields: unhandled field %s.%s of type %s", vt, ft.Name, ft.Type)
 			}
 		}
 	}
@@ -411,4 +448,85 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 	walkStmt(nil, func(interp.Stmt) { t.Error("walkStmt(nil) called visit") })
 	forEachStmtExpr(nil, func(interp.Expr) { t.Error("forEachStmtExpr(nil) called visit") })
 	forEachExprChild(nil, func(interp.Expr) { t.Error("forEachExprChild(nil) called visit") })
+}
+
+func TestWalkStmtOrder(t *testing.T) {
+	inBlockLeaf := &interp.BreakStmt{Pos: interp.Pos{Line: 1}}
+	innerBlock := &interp.Block{Stmts: []interp.Stmt{inBlockLeaf}}
+
+	ifThenLeaf := &interp.ContinueStmt{Pos: interp.Pos{Line: 2}}
+	elseIfThenLeaf := &interp.ContinueStmt{Pos: interp.Pos{Line: 3}}
+	elseLeaf := &interp.BreakStmt{Pos: interp.Pos{Line: 4}}
+	elseBlock := &interp.Block{Stmts: []interp.Stmt{elseLeaf}}
+	elseIfStmt := &interp.IfStmt{
+		Then: &interp.Block{Stmts: []interp.Stmt{elseIfThenLeaf}},
+		Else: elseBlock,
+	}
+	ifChain := &interp.IfStmt{
+		Then: &interp.Block{Stmts: []interp.Stmt{ifThenLeaf}},
+		Else: elseIfStmt,
+	}
+
+	ifIsChainThenLeaf := &interp.ContinueStmt{Pos: interp.Pos{Line: 5}}
+	elseIfIsLeaf := &interp.BreakStmt{Pos: interp.Pos{Line: 6}}
+	elseIfIs := &interp.IfIsStmt{
+		Body: &interp.Block{Stmts: []interp.Stmt{elseIfIsLeaf}},
+	}
+	ifIsChain := &interp.IfStmt{
+		Then: &interp.Block{Stmts: []interp.Stmt{ifIsChainThenLeaf}},
+		Else: elseIfIs,
+	}
+
+	arm0Leaf := &interp.ReturnStmt{Pos: interp.Pos{Line: 7}}
+	arm1Leaf := &interp.ReturnStmt{Pos: interp.Pos{Line: 8}}
+	matchStmt := &interp.MatchStmt{
+		Arms: []*interp.MatchArm{
+			{Body: &interp.Block{Stmts: []interp.Stmt{arm0Leaf}}},
+			{Body: &interp.Block{Stmts: []interp.Stmt{arm1Leaf}}},
+		},
+	}
+
+	loopLeaf := &interp.BreakStmt{Pos: interp.Pos{Line: 9}}
+	loopStmt := &interp.ForRangeStmt{
+		Body: &interp.Block{Stmts: []interp.Stmt{loopLeaf}},
+	}
+
+	root := &interp.Block{
+		Stmts: []interp.Stmt{
+			innerBlock,
+			ifChain,
+			ifIsChain,
+			matchStmt,
+			loopStmt,
+		},
+	}
+
+	want := []interp.Stmt{
+		root,
+		innerBlock,
+		inBlockLeaf,
+		ifChain,
+		ifThenLeaf,
+		elseIfStmt,
+		elseIfThenLeaf,
+		elseBlock,
+		elseLeaf,
+		ifIsChain,
+		ifIsChainThenLeaf,
+		elseIfIs,
+		elseIfIsLeaf,
+		matchStmt,
+		arm0Leaf,
+		arm1Leaf,
+		loopStmt,
+		loopLeaf,
+	}
+
+	var got []interp.Stmt
+	walkStmt(root, func(s interp.Stmt) {
+		got = append(got, s)
+	})
+	if !slices.Equal(want, got) {
+		t.Fatalf("walkStmt visit order mismatch:\n got (%d): %v\nwant (%d): %v", len(got), got, len(want), want)
+	}
 }

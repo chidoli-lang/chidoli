@@ -3469,6 +3469,257 @@ func isErrOnlyResultType(t *interp.Type) bool {
 	return t != nil && t.Kind == interp.TyResult && len(t.Cases) == 2 && t.Cases[0].Payload == nil && t.Cases[1].Payload != nil
 }
 
+func placeKeyOf(e interp.Expr) string {
+	e = unwrapParen(e)
+	switch x := e.(type) {
+	case *interp.IdentExpr:
+		return x.Name
+	case *interp.FieldExpr:
+		base := placeKeyOf(x.Base)
+		if base == "" {
+			return ""
+		}
+		return base + "." + x.Field
+	case *interp.IndexExpr:
+		base := placeKeyOf(x.Base)
+		if base == "" {
+			return ""
+		}
+		switch ix := unwrapParen(x.Index).(type) {
+		case *interp.IntLitExpr:
+			if ix.Neg {
+				return base + "[-" + ix.Text + "]"
+			}
+			return base + "[" + ix.Text + "]"
+		case *interp.IdentExpr:
+			return base + "[" + ix.Name + "]"
+		default:
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
+func placesOverlap(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if strings.HasPrefix(a, b) && (a[len(b)] == '.' || a[len(b)] == '[') {
+		return true
+	}
+	if strings.HasPrefix(b, a) && (b[len(a)] == '.' || b[len(a)] == '[') {
+		return true
+	}
+	return false
+}
+
+func exprUsesName(e interp.Expr, name string) bool {
+	if e == nil || name == "" {
+		return false
+	}
+	found := false
+	var scanE func(interp.Expr)
+	scanE = func(e interp.Expr) {
+		if e == nil || found {
+			return
+		}
+		if x, ok := e.(*interp.IdentExpr); ok && x.Name == name {
+			found = true
+			return
+		}
+		forEachExprChild(e, scanE)
+	}
+	scanE(e)
+	return found
+}
+
+func blockMutatesBeforePrint(b *interp.Block, place, name string) bool {
+	if b == nil || place == "" || name == "" {
+		return false
+	}
+	var walk func(s interp.Stmt, mutated bool) (mutOut, printedAfter bool)
+	walk = func(s interp.Stmt, mutated bool) (bool, bool) {
+		if s == nil {
+			return mutated, false
+		}
+		if blk, ok := s.(*interp.Block); ok {
+			cur := mutated
+			for _, bs := range blk.Stmts {
+				var printed bool
+				cur, printed = walk(bs, cur)
+				if printed {
+					return true, true
+				}
+			}
+			return cur, false
+		}
+		switch st := s.(type) {
+		case *interp.AssignStmt:
+			if placesOverlap(placeKeyOf(st.Target), place) {
+				mutated = true
+			}
+		case *interp.CallStmt:
+			if st.Call != nil {
+				if st.Call.Kind == interp.CallPrint {
+					if mutated {
+						for _, a := range st.Call.Args {
+							if exprUsesName(a, name) {
+								return true, true
+							}
+						}
+					}
+					return mutated, false
+				}
+				for i, a := range st.Call.Args {
+					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
+						mutated = true
+					}
+				}
+			}
+		case *interp.DropStmt:
+			e := unwrapParen(st.Expr)
+			if q, ok := e.(*interp.QuestionExpr); ok {
+				e = unwrapParen(q.Operand)
+			}
+			if ce, ok := e.(*interp.CallExpr); ok {
+				for i, a := range ce.Args {
+					if i < len(ce.ArgMut) && ce.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
+						mutated = true
+					}
+				}
+			}
+		}
+		outMut := mutated
+		for _, cb := range stmtChildBlocks(s) {
+			branchMut, printed := walk(cb, mutated)
+			if printed {
+				return true, true
+			}
+			outMut = outMut || branchMut
+		}
+		return outMut, false
+	}
+	_, printedAfter := walk(b, false)
+	return printedAfter
+}
+
+func TestBlockMutatesBeforePrint(t *testing.T) {
+	t.Parallel()
+	mutStmt := func() interp.Stmt {
+		return &interp.AssignStmt{Target: &interp.IdentExpr{Name: "p"}}
+	}
+	printStmt := func() interp.Stmt {
+		return &interp.CallStmt{
+			Call: &interp.CallExpr{
+				Kind: interp.CallPrint,
+				Args: []interp.Expr{&interp.IdentExpr{Name: "v"}},
+			},
+		}
+	}
+
+	cases := []struct {
+		name string
+		blk  *interp.Block
+		want bool
+	}{
+		{
+			name: "match_separate_arms",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}}},
+					{Body: &interp.Block{Stmts: []interp.Stmt{printStmt()}}},
+				}},
+			}},
+			want: false,
+		},
+		{
+			name: "if_else_separate_branches",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+					Else: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+				},
+			}},
+			want: false,
+		},
+		{
+			name: "if_else_if_is_separate_branches",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+					Else: &interp.IfIsStmt{
+						Body: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+					},
+				},
+			}},
+			want: false,
+		},
+		{
+			name: "match_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}}},
+					{Body: &interp.Block{}},
+				}},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "if_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+				},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "if_is_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfIsStmt{
+					Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+				},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "mut_before_if_print_in_else",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				mutStmt(),
+				&interp.IfStmt{
+					Then: &interp.Block{},
+					Else: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+				},
+			}},
+			want: true,
+		},
+		{
+			name: "same_match_arm",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt(), printStmt()}}},
+				}},
+			}},
+			want: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := blockMutatesBeforePrint(tc.blk, "p", "v"); got != tc.want {
+				t.Fatalf("blockMutatesBeforePrint(%s) = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRandomDefaultSec37Coverage(t *testing.T) {
 	t.Parallel()
 	counts := map[string]int{
@@ -3527,121 +3778,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"rand_is_none":         0,
 	}
 	res1Sizes := map[int64]int{}
-
-	var placeKeyOf func(interp.Expr) string
-	placeKeyOf = func(e interp.Expr) string {
-		e = unwrapParen(e)
-		switch x := e.(type) {
-		case *interp.IdentExpr:
-			return x.Name
-		case *interp.FieldExpr:
-			base := placeKeyOf(x.Base)
-			if base == "" {
-				return ""
-			}
-			return base + "." + x.Field
-		case *interp.IndexExpr:
-			base := placeKeyOf(x.Base)
-			if base == "" {
-				return ""
-			}
-			switch ix := unwrapParen(x.Index).(type) {
-			case *interp.IntLitExpr:
-				if ix.Neg {
-					return base + "[-" + ix.Text + "]"
-				}
-				return base + "[" + ix.Text + "]"
-			case *interp.IdentExpr:
-				return base + "[" + ix.Name + "]"
-			default:
-				return ""
-			}
-		default:
-			return ""
-		}
-	}
-	placesOverlap := func(a, b string) bool {
-		if a == "" || b == "" {
-			return false
-		}
-		if a == b {
-			return true
-		}
-		if strings.HasPrefix(a, b) && (a[len(b)] == '.' || a[len(b)] == '[') {
-			return true
-		}
-		if strings.HasPrefix(b, a) && (b[len(a)] == '.' || b[len(a)] == '[') {
-			return true
-		}
-		return false
-	}
-	exprUsesName := func(e interp.Expr, name string) bool {
-		if e == nil || name == "" {
-			return false
-		}
-		found := false
-		var scanE func(interp.Expr)
-		scanE = func(e interp.Expr) {
-			if e == nil || found {
-				return
-			}
-			if x, ok := e.(*interp.IdentExpr); ok && x.Name == name {
-				found = true
-				return
-			}
-			forEachExprChild(e, scanE)
-		}
-		scanE(e)
-		return found
-	}
-	blockMutatesBeforePrint := func(b *interp.Block, place, name string) bool {
-		if b == nil || place == "" || name == "" {
-			return false
-		}
-		mutated := false
-		printedAfter := false
-		walkStmt(b, func(s interp.Stmt) {
-			if printedAfter {
-				return
-			}
-			switch st := s.(type) {
-			case *interp.AssignStmt:
-				if placesOverlap(placeKeyOf(st.Target), place) {
-					mutated = true
-				}
-			case *interp.CallStmt:
-				if st.Call.Kind == interp.CallPrint {
-					if mutated {
-						for _, a := range st.Call.Args {
-							if exprUsesName(a, name) {
-								printedAfter = true
-								return
-							}
-						}
-					}
-					return
-				}
-				for i, a := range st.Call.Args {
-					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
-						mutated = true
-					}
-				}
-			case *interp.DropStmt:
-				e := unwrapParen(st.Expr)
-				if q, ok := e.(*interp.QuestionExpr); ok {
-					e = unwrapParen(q.Operand)
-				}
-				if ce, ok := e.(*interp.CallExpr); ok {
-					for i, a := range ce.Args {
-						if i < len(ce.ArgMut) && ce.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
-							mutated = true
-						}
-					}
-				}
-			}
-		})
-		return printedAfter
-	}
 
 	for i := 0; i < defaultRandomCount; i++ {
 		src, st := generateRandomProgramWithStats(defaultRandomSeed, i)
