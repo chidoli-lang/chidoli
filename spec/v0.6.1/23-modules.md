@@ -74,7 +74,7 @@ of the name of a function, type or global constant, that of the union in a `case
 In a pattern (7.10, 37.5) the pair is resolved first, also where the pattern is not checked because of the type of `e`. If it has one of these errors or that of 23.5, only this is reported, and the pattern
 counts as one with E4024 for the other rules of 7.10, as does one whose pair is doubtful (23.11), without any error of its own. Otherwise the union is compared by its declaration (23.9): a pattern with another
 union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for. With no file `gone.chi` and a private
-union `P` in `m`, `if gone.x is m.P.A(q) {}` after both imports has E3010 at `P`, as `match gone.x {` with that pattern has.
+union `P` in `m`, `if gone.x is m.P.A(q) {}` after both imports has E3010 at `P` beside the E3008 of the import, as `match gone.x {` with that pattern has.
 
 In a constant expression a call with a pair is looked at first: if the pair names a distinct type, visible or not, the rules here and in 5.15
 hold; otherwise the call is E7002 alone (6.9), at the second name, also if nothing has this name or it is private. A call with a doubtful pair (23.11) gives no error of its own, but
