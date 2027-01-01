@@ -218,7 +218,7 @@ func convert(v *value, from, to *checkedType, at lexer.Position) *value {
 
 func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...expression) expression {
 	for _, arg := range args {
-		if !arg.known() {
+		if !arg.known() && op.Kind != "and" && op.Kind != "or" && op.Kind != "not" {
 			return invalid()
 		}
 	}

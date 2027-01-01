@@ -26,7 +26,7 @@ func startsExpr(kind lexer.Kind) bool {
 }
 
 func (p *parser) expression(header bool) ast.Expr {
-	return p.binary(1, 0, header)
+	return p.binary(1, 0, header, false)
 }
 
 func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
@@ -35,8 +35,8 @@ func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
 	return at
 }
 
-func (p *parser) binary(minPrec, unaryRun int, header bool) ast.Expr {
-	left := p.operand(minPrec, unaryRun, header)
+func (p *parser) binary(minPrec, unaryRun int, header, drop bool) ast.Expr {
+	left := p.operand(minPrec, unaryRun, header, drop)
 	compared := false
 	for {
 		op := p.peek()
@@ -51,12 +51,12 @@ func (p *parser) binary(minPrec, unaryRun int, header bool) ast.Expr {
 			compared = true
 		}
 		p.take()
-		right := p.binary(prec+1, 0, header)
+		right := p.binary(prec+1, 0, header, drop)
 		left = &ast.Binary{ExprAt: p.exprAt(left.Position()), Left: left, Right: right, Op: op}
 	}
 }
 
-func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
+func (p *parser) operand(minPrec, unaryRun int, header, drop bool) ast.Expr {
 	t := p.peek()
 	if hasKind(t.Kind, "-", "~") || t.Kind == "not" && minPrec <= notPrec {
 		if unaryRun == maxUnary {
@@ -70,10 +70,10 @@ func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
 		if t.Kind == "not" {
 			binding = notPrec
 		}
-		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header)}
+		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, drop)}
 	}
 
-	e := p.postfix(p.primary(header), nil)
+	e := p.postfix(p.primary(header), nil, drop)
 	if question := p.peek(); question.Kind == "?" {
 		p.mark(p.next, TightBefore)
 		p.take()
@@ -89,7 +89,7 @@ func (p *parser) operand(minPrec, unaryRun int, header bool) ast.Expr {
 	return e
 }
 
-func (p *parser) postfix(e ast.Expr, outerError *bool) ast.Expr {
+func (p *parser) postfix(e ast.Expr, outerError *bool, drop bool) ast.Expr {
 	for hasKind(p.peek().Kind, ".", "[") {
 		at := p.exprAt(e.Position())
 		switch p.peek().Kind {
@@ -114,7 +114,9 @@ func (p *parser) postfix(e ast.Expr, outerError *bool) ast.Expr {
 			p.indexDepth++
 			index := p.delimitedExpr("]")
 			p.indexDepth--
-			if p.peek().Kind == "(" {
+			// A parenthesis after an index ends the expression after drop.
+			// Inside delimiters it is still an error in the expression.
+			if !drop && p.peek().Kind == "(" {
 				if outerError != nil {
 					*outerError = true
 				}

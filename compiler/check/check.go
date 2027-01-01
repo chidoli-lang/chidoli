@@ -277,7 +277,6 @@ type diagnosticState struct {
 	report     func(lexer.Diagnostic)
 	problems   map[ast.Decl]lexer.Diagnostic
 	errorCount int
-	hiddenUses int
 	typeErrors map[ast.Decl]int
 	help       map[ast.Decl]func() string
 }

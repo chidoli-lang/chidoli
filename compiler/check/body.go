@@ -374,6 +374,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 }
 
 func (c *checker) index(n *ast.Index, base expression) expression {
+	before := c.expressionTypeErrors()
 	i := c.defaultExpr(n.Index, primitives["i64"])
 	if c.constantContext() {
 		return c.forbidden(n.Open)
@@ -382,12 +383,14 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
 		return invalid()
 	}
-	if !base.known() || !i.known() {
+	if !base.known() || c.expressionTypeErrors() != before {
 		e := base.unknownAccess()
 		e.stringElement = base.known() && base.typ.kind == stringKind
 		return e
 	}
-	c.planIndex(n, base, i)
+	if i.known() {
+		c.planIndex(n, base, i)
+	}
 	if base.typ.lanes() {
 		return expression{typ: base.typ.elem}
 	}

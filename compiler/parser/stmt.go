@@ -366,10 +366,11 @@ func (p *parser) deferStmt() ast.Stmt {
 	outerError := false
 	defer func() {
 		if err := recover(); err != nil {
-			// Under 3.19 and 13.3 an outer method puts the error at its
-			// dot, so an earlier error in the receiver takes precedence.
+			// A generic syntax failure in the receiver cannot displace
+			// the missing call. Keep specific diagnostics inside a
+			// receiver that is followed by method syntax.
 			if f, ok := err.(parseFailure); ok && fallback >= 0 && !outerError &&
-				!p.outerMethodAfter(fallback, f.diagnostic.Position) {
+				(f.diagnostic.Code == "E2001" || !p.outerMethodAfter(fallback, f.diagnostic.Position)) {
 				p.next = fallback
 				p.expected(message)
 			}
@@ -385,15 +386,15 @@ func (p *parser) deferStmt() ast.Stmt {
 		if p.peek().Kind == "(" {
 			call := p.call(ref, at)
 			fallback, message = p.next, "expected a call after defer"
-			if p.postfix(call, &outerError) == call {
+			if p.postfix(call, &outerError, false) == call {
 				return &ast.Defer{At: ast.At(start.Position), Call: call}
 			}
 		} else {
 			fallback, message = p.next, "expected ("
-			p.postfix(p.namedOperand(ref, at, false), &outerError)
+			p.postfix(p.namedOperand(ref, at, false), &outerError, false)
 		}
 	} else if startsExpr(first.Kind) {
-		p.postfix(p.primary(false), &outerError)
+		p.postfix(p.primary(false), &outerError, false)
 	}
 	p.next = fallback
 	fallback = -1
@@ -453,7 +454,7 @@ func callStatement(start lexer.Token, e ast.Expr) *ast.CallStmt {
 func (p *parser) dropStmt() ast.Stmt {
 	start := p.take()
 	at := p.peek()
-	stmt := callStatement(start, p.expression(false))
+	stmt := callStatement(start, p.binary(1, 0, false, true))
 	if stmt == nil {
 		fail(at, "E2011", "expected a call after drop", "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`.")
 	}
