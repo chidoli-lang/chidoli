@@ -175,7 +175,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				fmt.Fprintf(buf, "%ssoa_step(mut ps, mut w, %d, %d, %d)\n", indent, n, mode, val)
 				for i := range n {
 					soaX[i] = soaY[i] + s.listA[i]
-					soaY[i] = soaX[i] + 1
+					soaY[i] = soaX[i] + int64(len(s.listA))
 					switch mode {
 					case 0:
 						s.listA[i] += val
@@ -261,7 +261,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 	fmt.Fprintf(&b, "fn soa_step(ps: mut soa []Point, w: mut World, n: i64, mode: i64, val: i64) {\n"+
 		"    for i in 0..n {\n"+
 		"        ps[i].x = ps[i].y + w.la[i]\n"+
-		"        ps[i].y = ps[i].x + 1\n"+
+		"        ps[i].y = ps[i].x + w.la.len\n"+
 		"        if mode == 0 {\n"+
 		"            w.la[i] = w.la[i] + val\n"+
 		"        } else if mode == 1 {\n"+

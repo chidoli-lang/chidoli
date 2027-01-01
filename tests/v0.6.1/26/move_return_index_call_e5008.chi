@@ -1,4 +1,4 @@
-// rule: 26.2
+// rule: 26.2, 37.2
 // expect: compile-error E5008 line 5 column 17
 fn g() -> i64 {
     let a: [2]i64 = [1, 2]

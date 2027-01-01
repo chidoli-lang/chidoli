@@ -1,4 +1,4 @@
-// rule: 26.2
+// rule: 26.2, 37.2
 // expect: compile-error E5008 line 7 column 12
 fn f(x: i64) {}
 
