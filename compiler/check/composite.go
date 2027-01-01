@@ -18,11 +18,13 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		return e
 	}
 	if name == builtin.NoneCase {
-		c.wrongName(n.Callee, callName)
+		if !c.hiddenUse(n.Callee) {
+			c.wrongName(n.Callee, callName)
+		}
 		return invalid()
 	}
 	if n.Callee.Qualifier != "" {
-		if c.hidden(n.Callee) {
+		if c.hiddenUse(n.Callee) {
 			c.uncheckedArguments(n)
 			return invalid()
 		}
@@ -41,7 +43,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !b.Constant && t == nil {
 		return c.forbidden(n.Callee.Position)
 	}
-	if c.hidden(n.Callee) {
+	if c.hiddenUse(n.Callee) {
 		c.uncheckedArguments(n)
 		return invalid()
 	}
@@ -184,6 +186,7 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expression {
 	length := int64(len(n.Elems))
 	var elem *checkedType
+	badShape := false
 	switch {
 	case want == unknown:
 		elem = unknown
@@ -194,9 +197,11 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 	case !want.array() || want.columns:
 		c.contextTypeError(n.Position(), want, "an array literal")
 		want, elem = unknown, unknown
+		badShape = true
 	case want.length >= 0 && want.length != length:
 		c.error(n.Position(), "E4018", "array literal length mismatch", "")
 		want, elem = unknown, unknown
+		badShape = true
 	default:
 		elem = want.elem
 	}
@@ -210,6 +215,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 			case !arrayLiteralElement.allowsValue(e.typ):
 				c.placementError(arrayLiteralElement, n.Position())
 				want, elem = unknown, unknown
+				badShape = true
 			case c.genericBody() && !c.givenLayouts(n.Position(), e.typ):
 				want, elem = unknown, unknown
 			default:
@@ -218,13 +224,17 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 					want = &checkedType{kind: arrayKind, elem: elem, length: length}
 				} else {
 					want = c.array(n.Position(), length, elem)
-					if want.layoutFailed() {
+					if want.layoutError != "" {
 						want, elem = unknown, unknown
+						badShape = true
 					}
 				}
 			}
 		}
 		args = append(args, c.checkCopy(node, e, elem))
+	}
+	if badShape {
+		return invalid()
 	}
 	return composite(want, args)
 }
@@ -234,6 +244,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	var inspection *checkedType
 	var fields []*ast.Member
 	var record *ast.Struct
+	before := c.expressionErrors()
 	if c.available(n.Name, structName) {
 		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared != nil && predeclared.record != nil {
 			if predeclared == stopType {
@@ -249,7 +260,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	if record != nil {
 		fields = c.fields[record]
 		if t.world && n != c.stmt.worldReturn && (c.stmt.initializer == nil || n != ungroup(c.stmt.initializer.Value)) {
-			c.error(n.Position(), "E4030", "misplaced pool struct literal", "")
+			c.error(n.Name.Position, "E4030", "misplaced pool struct literal", "")
 		}
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
@@ -260,6 +271,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t = unknown
 		}
 	}
+	badShape := c.expressionErrors() != before
 	// Stop has a known field type here. Check it so an invalid field
 	// leaves the literal's type unknown for the enclosing checks (13.3).
 	if c.lengthLiteral != nil && !t.vector() && t != stopType {
@@ -268,6 +280,9 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 		*c.lengthLiteral = true
 		for _, field := range n.Fields {
 			c.useValue(field.Value, unknown)
+		}
+		if badShape || t == unknown {
+			return invalid()
 		}
 		return expression{typ: t}
 	}
@@ -282,9 +297,13 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 				values[i] = inferenceArgument{n.Fields[i].Value, c.types[f.Type]}
 			}
 			t, args := c.inferType(g, n.Name, values)
+			if badShape {
+				return invalid()
+			}
 			return composite(t, args)
 		}
 	}
+	badShape = c.expressionErrors() != before
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
 		want := unknown
@@ -307,6 +326,9 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	if inspection != nil && !c.lookInto(inspection, n.Name.Position) && t != unknown {
 		return invalid()
 	}
+	if badShape {
+		return invalid()
+	}
 	return composite(t, args)
 }
 
@@ -315,6 +337,7 @@ func composite(t *checkedType, args []expression) expression {
 }
 
 func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression {
+	before := c.expressionErrors()
 	var u *ast.Union
 	var ok bool
 	if c.available(n.Union, unionName) {
@@ -372,13 +395,20 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 		for _, arg := range n.Args {
 			c.useValue(arg, unknown)
 		}
+		if t == unknown {
+			return invalid()
+		}
 		return expression{typ: t}
 	}
+	badShape := c.expressionErrors() != before
 	var args []expression
 	for _, arg := range n.Args {
 		args = append(args, c.useValue(arg, payload))
 	}
 	if inspection != nil && !c.lookInto(inspection, n.Union.Position) && t != unknown {
+		return invalid()
+	}
+	if badShape {
 		return invalid()
 	}
 	e := taggedValue(t, tag, args...)
@@ -432,7 +462,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		for _, a := range args {
 			c.uncheckedArgument(a)
 		}
-		return invalid()
+		return expression{typ: unknown}
 	}
 	first := func(t *checkedType, copyValue bool) expression {
 		if b.ForwardsResource() && moving(args[0].Value) {
@@ -502,7 +532,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 			return invalid()
 		}
 		t := c.tagged(name.Position, x.typ, nil)
-		if t.layoutFailed() && c.lengthLiteral == nil {
+		if t.layoutError != "" && c.lengthLiteral == nil {
 			return invalid()
 		}
 		return taggedValue(t, int(b.Tag), x)
@@ -514,7 +544,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		return invalid()
 	}
 	t := c.tagged(name.Position, elem, x.typ)
-	if t.layoutFailed() {
+	if t.layoutError != "" {
 		return invalid()
 	}
 	return expression{typ: t}

@@ -9,7 +9,7 @@ import (
 type expression struct {
 	typ           *checkedType
 	noValue       bool // A successful call or propagation with no value has zero frame cost.
-	bad           bool
+	bad           bool // Unusable for dependent checks, regardless of whether it emitted an error.
 	immutableRoot bool // Access known to be immutable despite its unknown type.
 	placeForm     PlaceKind
 	global        *ast.Binding
@@ -76,7 +76,18 @@ func (c *checker) expr(e ast.Expr, want *checkedType) expression {
 
 // exprType propagates the expectation to operands. The caller checks the
 // result against the expectation, allowing borrow arguments to adapt it.
+// A result supplied by the context or declaration can survive an untyped
+// operand, provided the expression contains no type-invalidating error.
 func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
+	before := c.expressionTypeErrors()
+	result := c.inferExprType(e, want)
+	if result.known() && c.expressionTypeErrors() != before {
+		return invalid()
+	}
+	return result
+}
+
+func (c *checker) inferExprType(e ast.Expr, want *checkedType) expression {
 	if kind := c.literalKind(e); kind != nonLiteral {
 		if want == unknown {
 			return expression{typ: unknown}
@@ -260,6 +271,7 @@ func (c *checker) requireMatch(node ast.Expr, e expression, match int, want *che
 		}
 		c.typeMismatch(anchor(node), want, e.typ, help)
 		if c.literalKind(node) != nonLiteral {
+			c.keepExpressionType()
 			e.bad = true
 			return e
 		}
@@ -411,9 +423,14 @@ func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expr
 		switch c.copyClass(e.typ) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
+			if e.typ.owns() {
+				return invalid()
+			}
+			c.keepExpressionType()
 			e.bad = true
 		case copyExplicit:
 			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
+			c.keepExpressionType()
 			e.bad = true
 		case copyOrdinary, copyUnknown:
 		default:
@@ -481,6 +498,9 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, savesKind, mapKind:
 		panic("valueOrUnknown accepted a non-value type")
 	case structKind:
+		if c.preparation.preparing && !t.layoutStarted {
+			return copyUnknown
+		}
 	default:
 		panic("unexpected copy type")
 	}
