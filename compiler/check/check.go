@@ -737,7 +737,7 @@ const (
 	payloadType
 	columnElementType
 	mapKeyType
-	savedWorldType
+	savedType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -978,9 +978,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	owns := t.owns()
 	composite := t.kind == poolKind || t.view() && t.kind != stringKind
-	// Map keys, saved worlds and external signatures keep their types for their own checks.
+	// Map keys, saved types and external signatures keep their types for their own checks.
 	if owns && position != mapKeyType || position == moveParam && t != unknown {
-		if position != externalType && position != savedWorldType {
+		if position != externalType && position != savedType {
 			p := c.typeResourcePosition(position)
 			if !owns || !p.allowsResource(t) {
 				c.placementError(p, node.Position())
@@ -988,7 +988,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			}
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := position == savedWorldType || position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
+		allowed := position == savedType || position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && (t.kind == poolKind || t.viewField()) ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {

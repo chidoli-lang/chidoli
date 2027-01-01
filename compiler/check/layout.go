@@ -624,23 +624,23 @@ func (c *checker) columnLimit() *Diagnostics {
 	panic("column count changed")
 }
 
-func newSavesType(world *checkedType) checkedType {
-	return checkedType{kind: savesKind, elem: world, size: 32, align: viewAlignment}
+func newSavesType(saved *checkedType) checkedType {
+	return checkedType{kind: savesKind, elem: saved, size: 32, align: viewAlignment}
 }
 
 func (c *checker) savesType(node ast.Type) *checkedType {
-	world := c.resolveIn(node, savedWorldType)
-	if world == unknown {
+	saved := c.resolveIn(node, savedType)
+	if saved == unknown {
 		return unknown
 	}
-	if !world.hasPools() {
+	if !saved.hasPools() {
 		help := "Saves hold the states of a pool or of a struct that has a pool. Copy any other value into a variable."
-		if world.managedStruct {
+		if saved.managedStruct {
 			help = "Saves need a struct with a pool. Write a function that copies the elements into a second list."
 		}
 		c.error(node.Position(), "E4020", "invalid saved type", help)
 		return unknown
 	}
-	t := newSavesType(world)
+	t := newSavesType(saved)
 	return &t
 }

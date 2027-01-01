@@ -421,11 +421,11 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	valid := arena.known()
 	countIndex := 1
 	if b.Op == builtin.AllocateSaves {
-		world := unknown
+		saved := unknown
 		if want != unknown {
-			world = want.elem
+			saved = want.elem
 		}
-		valid = c.builtinArgument(n, b, 1, world, false).known() && valid
+		valid = c.builtinArgument(n, b, 1, saved, false).known() && valid
 		countIndex = 2
 	}
 	valid = c.builtinArgument(n, b, countIndex, primitives["i64"], false).known() && valid

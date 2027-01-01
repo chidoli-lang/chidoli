@@ -9,8 +9,8 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
-// Select the view runtime before emitting any world descriptors.
-func (g *generator) registerWorldViews(t check.Type) {
+// Select the view runtime before emitting managed type descriptors.
+func (g *generator) registerDescriptorViews(t check.Type) {
 	if g.savedViews || t.Kind() != check.StructKind {
 		return
 	}
@@ -24,14 +24,14 @@ func (g *generator) registerWorldViews(t check.Type) {
 }
 
 // Describe the backing storage in field order for saves and attempts (32.7, 38.8).
-func (g *generator) emitWorld(t check.Type) {
-	if g.worlds == nil {
-		g.worlds = make(map[check.Type]bool)
+func (g *generator) emitManagedDescriptor(t check.Type) {
+	if g.managedDescriptors == nil {
+		g.managedDescriptors = make(map[check.Type]bool)
 	}
-	if g.worlds[t] {
+	if g.managedDescriptors[t] {
 		return
 	}
-	g.worlds[t] = true
+	g.managedDescriptors[t] = true
 	name := "chd_world_" + g.typeNames[t]
 	count := 0
 	pool := func(offset int64, p check.Type) {
@@ -77,18 +77,18 @@ func (g *generator) emitWorld(t check.Type) {
 func (g *generator) savesCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {
 	at := n.Callee.Position
 	g.calls++
-	var world check.Type
+	var saved check.Type
 	switch op {
 	case builtin.AllocateSaves:
-		world = t.Elem()
+		saved = t.Elem()
 	case builtin.Save:
-		world = g.body.Expression(n.Args[2].Value).Type
+		saved = g.body.Expression(n.Args[2].Value).Type
 	case builtin.Restore:
-		world = g.body.Expression(n.Args[0].Value).Type
+		saved = g.body.Expression(n.Args[0].Value).Type
 	default:
 		panic("unexpected saves builtin")
 	}
-	call := fmt.Sprintf("chd_%s(%s, %s, %s, &chd_world_%s, %d, %d)", n.Callee.Text, args[0], args[1], args[2], g.cType(world), g.stopLine(at), at.Column)
+	call := fmt.Sprintf("chd_%s(%s, %s, %s, &chd_world_%s, %d, %d)", n.Callee.Text, args[0], args[1], args[2], g.cType(saved), g.stopLine(at), at.Column)
 	if op == builtin.AllocateSaves {
 		return g.storage(at, t, call)
 	}
