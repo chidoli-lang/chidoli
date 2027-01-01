@@ -1,6 +1,6 @@
 # 1. Scope
 
-## 1.1 Included in v0.6.0
+## 1.1 Included in v0.6.1
 
 Everything v0.5.0 has: primitive types, functions, value structs, fixed-size
 arrays, global immutable constants, `if`, `for`, `break`, `continue`,
@@ -33,7 +33,7 @@ without a result; and `if e is Some(x)`, which asks for one case of an `Option`.
 
 ## 1.2 Not included
 
-The following do not exist in v0.6.0. Using a word reserved for them is error
+The following do not exist in v0.6.1. Using a word reserved for them is error
 **E1004** (examples in 2.5); other uses fail as ordinary syntax, name or type
 errors.
 
@@ -65,7 +65,7 @@ errors.
 
 ## 1.3 Platforms
 
-v0.6.0 supports Linux and macOS on x86-64 and AArch64, built with Clang or
+v0.6.1 supports Linux and macOS on x86-64 and AArch64, built with Clang or
 GCC. On all four, bytes have 8 bits, `float` and `double` are IEEE 754
 binary32 and binary64, and the type layout of section 5.5 holds. Other
 platforms are out of scope.
@@ -74,4 +74,4 @@ platforms are out of scope.
 
 The direction of the syntax of later features is fixed in
 [`docs/design/syntax.md`](../../docs/design/syntax.md). None of it is part of
-v0.6.0, and a v0.6.0 implementation must not accept any of it.
+v0.6.1, and a v0.6.1 implementation must not accept any of it.
