@@ -58,6 +58,7 @@ fn normalize8(dx: mut []f64, dy: mut []f64, kick_x: f64, kick_y: f64) {
     let kx: f64x8 = filled(kick_x)
     let ky: f64x8 = filled(kick_y)
     let eps: f64x8 = filled(0.000000001)
+    let zero_v: f64x8 = zeroed()
     let full = dx.len / 8
     let rest = full * 8
     for b in 0..full {
@@ -65,15 +66,19 @@ fn normalize8(dx: mut []f64, dy: mut []f64, kick_x: f64, kick_y: f64) {
         let x = load8(dx, off) + kx
         let y = load8(dy, off) + ky
         let len = sqrt(x * x + y * y + eps)
-        store8(mut dx, off, x / len)
-        store8(mut dy, off, y / len)
+        let nx = x / len
+        let ny = y / len
+        store8(mut dx, off, select(y >= zero_v, nx, -ny))
+        store8(mut dy, off, ny)
     }
     for i in rest..dx.len {
         let x = dx[i] + kick_x
         let y = dy[i] + kick_y
         let len = sqrt(x * x + y * y + 0.000000001)
-        dx[i] = x / len
-        dy[i] = y / len
+        let nx = x / len
+        let ny = y / len
+        dx[i] = select(y >= 0.0, nx, -ny)
+        dy[i] = ny
     }
 }
 
@@ -211,7 +216,7 @@ fn main() {
             for n in 0..filter_reps {
                 let p = (frame * 43 + n * 59 + bias) % count
                 zone[p] ^= 1
-                let delta: i32 = select((frame + n) % 2 == 0, 1, -1)
+                let delta: i32 = select((frame * filter_reps + n) % 4 < 2, 1, -1)
                 total_filter += filter_blocks8(mut zone, delta, hot_limit)
             }
             let t1 = clock_ns()

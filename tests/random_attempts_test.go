@@ -48,8 +48,14 @@ const (
 	attCovMutPool
 	attCovMutWorldSaves
 	attCovMutArena
+	attCovNoMut
+	attCovNoMutVoidKeep
+	attCovNoMutVoidStop
+	attCovNoMutValKeep
+	attCovNoMutValStop
 	attCovKeptHandle
 	attCovRoomExact
+	attCovRoomExactZero
 	attCovRoomShortCaught
 	attCovRoomShortUncaught
 	attCovCount
@@ -86,8 +92,14 @@ var attCovNames = [attCovCount]string{
 	attCovMutPool:           "mut_pool",
 	attCovMutWorldSaves:     "mut_world_saves",
 	attCovMutArena:          "mut_arena",
+	attCovNoMut:             "no_mut",
+	attCovNoMutVoidKeep:     "no_mut_void_keep",
+	attCovNoMutVoidStop:     "no_mut_void_stop",
+	attCovNoMutValKeep:      "no_mut_val_keep",
+	attCovNoMutValStop:      "no_mut_val_stop",
 	attCovKeptHandle:        "kept_handle",
 	attCovRoomExact:         "room_exact",
+	attCovRoomExactZero:     "room_exact_zero",
 	attCovRoomShortCaught:   "room_short_caught",
 	attCovRoomShortUncaught: "room_short_uncaught",
 }
@@ -100,6 +112,7 @@ const (
 	attProfColl
 	attProfPoolSaves
 	attProfPoolOnly
+	attProfNoMut
 )
 
 type attRetKind int
@@ -159,6 +172,8 @@ func attProfileRoom(prof attProfile, handleMap bool) int {
 		return 216 + 464 + 8 // 688
 	case attProfPoolOnly:
 		return 104 + 8 // 112
+	case attProfNoMut:
+		return 0
 	default:
 		panic(fmt.Sprintf("unexpected attProfile %d", prof))
 	}
@@ -183,6 +198,8 @@ func attProfileParams(prof attProfile, handleMap bool) string {
 		return "w: mut World, sv: mut Saves[World], scratch: mut Arena, ba: ref [4]Option[Handle[i64]], bb: ref [4]Option[Handle[i64]]"
 	case attProfPoolOnly:
 		return "p: mut Pool[i64], val: mut i64, bp: ref [4]Option[Handle[i64]]"
+	case attProfNoMut:
+		return "n: i64"
 	default:
 		panic(fmt.Sprintf("unexpected attProfile %d", prof))
 	}
@@ -209,6 +226,8 @@ func attCallArgs(caller, callee attProfile, scratchName string, handleMap bool) 
 		return fmt.Sprintf("mut w, mut sv, mut %s, ba, bb", scratchName)
 	case attProfPoolOnly:
 		return "mut p, mut val, bp"
+	case attProfNoMut:
+		return "7"
 	default:
 		panic(fmt.Sprintf("unexpected attProfile %d", callee))
 	}
@@ -277,6 +296,7 @@ const (
 	attStepSave
 	attStepRestore
 	attStepScratch
+	attStepNoMut
 	attStepCall
 )
 
@@ -321,6 +341,8 @@ func (g *attGen) recordProfile(prof attProfile) {
 	case attProfPoolOnly:
 		g.cov[attCovMutPool]++
 		g.cov[attCovMutValue]++
+	case attProfNoMut:
+		g.cov[attCovNoMut]++
 	}
 }
 
@@ -355,6 +377,8 @@ func (g *attGen) pickChildProfile(parent attProfile) attProfile {
 		return attProfPoolSaves
 	case attProfPoolOnly:
 		return attProfPoolOnly
+	case attProfNoMut:
+		return attProfNoMut
 	default:
 		panic(fmt.Sprintf("unexpected attProfile %d", parent))
 	}
@@ -621,6 +645,8 @@ func (g *attGen) genMutStep(prof attProfile) attStep {
 		kinds = []int{attStepWorld, attStepSave, attStepRestore, attStepScratch}
 	case attProfPoolOnly:
 		kinds = []int{attStepPool, attStepVal}
+	case attProfNoMut:
+		kinds = []int{attStepNoMut}
 	}
 	k := kinds[g.r.intn(len(kinds))]
 	return attStep{
@@ -752,7 +778,11 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 	switch c.fn.ret {
 	case attRetI64:
 		fmt.Fprintf(b, "%s    Ok(v) {\n", ind)
-		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+		if c.fn.prof == attProfNoMut {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VAL_KEEP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+		}
 		fmt.Fprintf(b, "%s        print(v)\n", ind)
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetOption:
@@ -848,8 +878,12 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetVoid:
 		fmt.Fprintf(b, "%s    Ok {\n", ind)
-		fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
-		fmt.Fprintf(b, "%s        print(\"VOID_KEEP\")\n", ind)
+		if c.fn.prof == attProfNoMut {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VOID_KEEP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"KEEP\")\n", ind)
+			fmt.Fprintf(b, "%s        print(\"VOID_KEEP\")\n", ind)
+		}
 		fmt.Fprintf(b, "%s    }\n", ind)
 	case attRetResultStop:
 		fmt.Fprintf(b, "%s    Ok(rv) {\n", ind)
@@ -870,10 +904,19 @@ func emitAttemptOnce(b *strings.Builder, ind, arName string, caller attProfile, 
 		fmt.Fprintf(b, "%s    }\n", ind)
 	}
 	fmt.Fprintf(b, "%s    Err(stop) {\n", ind)
-	fmt.Fprintf(b, "%s        print(\"DISC_STOP\")\n", ind)
-	fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
-	if c.fn.ret == attRetVoid {
-		fmt.Fprintf(b, "%s        print(\"VOID_STOP\")\n", ind)
+	if c.fn.prof == attProfNoMut {
+		if c.fn.ret == attRetVoid {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VOID_STOP\")\n", ind)
+		} else {
+			fmt.Fprintf(b, "%s        print(\"NOMUT_VAL_STOP\")\n", ind)
+		}
+		fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
+	} else {
+		fmt.Fprintf(b, "%s        print(\"DISC_STOP\")\n", ind)
+		fmt.Fprintf(b, "%s        print(stop.code)\n", ind)
+		if c.fn.ret == attRetVoid {
+			fmt.Fprintf(b, "%s        print(\"VOID_STOP\")\n", ind)
+		}
 	}
 	if openScratch {
 		emitScratchFill(b, ind+"        ", scratchName, tag+"s")
@@ -1083,6 +1126,8 @@ func emitAttFn(b *strings.Builder, fn *attFn, handleMap bool) {
 			fmt.Fprintf(b, "    restore(mut w, sv, %d)\n", st.idx%2)
 		case attStepScratch:
 			fmt.Fprintf(b, "    let tmp_%d: []i64 = alloc_zeroed(mut scratch, 2)\n", uid)
+		case attStepNoMut:
+			fmt.Fprintf(b, "    print(n + %d)\n", st.delta)
 		case attStepCall:
 			emitCallSite(b, "    ", fn.prof, fn.children[st.callIdx], false, handleMap)
 		}
@@ -1094,6 +1139,8 @@ func emitAttFn(b *strings.Builder, fn *attFn, handleMap bool) {
 	retVal := "val"
 	if fn.prof == attProfPoolSaves {
 		retVal = "w.tick"
+	} else if fn.prof == attProfNoMut {
+		retVal = "n"
 	}
 	switch fn.ret {
 	case attRetI64:
@@ -1252,6 +1299,42 @@ func generateRandomAttemptProgramWithStats(seed uint64, index int) (string, [att
 		roomMode: propRM,
 		id:       g.arID,
 		bankSlot: 2,
+	})
+
+	// Extra top-level call 3: attempt of a function without any mut argument
+	// (37.6), rotating success/stop and void/value result.
+	var noMutRet attRetKind
+	noMutStop := 0
+	noMutDisc := false
+	switch ord % 4 {
+	case 0:
+		noMutRet = attRetVoid
+	case 1:
+		noMutRet = attRetVoid
+		noMutStop = g.pickStopKind(attProfNoMut)
+	case 2:
+		noMutRet = attRetI64
+	case 3:
+		noMutRet = attRetI64
+		noMutStop = g.pickStopKind(attProfNoMut)
+	}
+	noMutFn := g.buildFn(attProfNoMut, 3, &noMutRet, &noMutDisc, noMutStop)
+	if noMutStop == 0 {
+		noMutFn.stopKind = 0
+		noMutFn.stopPos = -1
+	}
+	noMutRM := attRoomSpare
+	if r.chance(1, 2) {
+		noMutRM = attRoomExact
+		g.cov[attCovRoomExactZero]++
+	}
+	g.arID++
+	topCalls = append(topCalls, attCall{
+		fn:       noMutFn,
+		byAtt:    true,
+		roomMode: noMutRM,
+		id:       g.arID,
+		bankSlot: 1,
 	})
 
 	// Optionally add one final uncaught 1-byte-short attempt at the very end
@@ -1610,6 +1693,26 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 				if inDefault {
 					defCov[attCovVoidStop]++
 				}
+			case "NOMUT_VOID_KEEP":
+				tot[attCovNoMutVoidKeep]++
+				if inDefault {
+					defCov[attCovNoMutVoidKeep]++
+				}
+			case "NOMUT_VOID_STOP":
+				tot[attCovNoMutVoidStop]++
+				if inDefault {
+					defCov[attCovNoMutVoidStop]++
+				}
+			case "NOMUT_VAL_KEEP":
+				tot[attCovNoMutValKeep]++
+				if inDefault {
+					defCov[attCovNoMutValKeep]++
+				}
+			case "NOMUT_VAL_STOP":
+				tot[attCovNoMutValStop]++
+				if inDefault {
+					defCov[attCovNoMutValStop]++
+				}
 			case "PROP_DIRECT":
 				tot[attCovPropDirect]++
 				if inDefault {
@@ -1691,6 +1794,7 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 		attCovRetVoid, attCovRetResultStop, attCovVoidKeep, attCovVoidKeepNested, attCovVoidStop,
 		attCovTryStmt, attCovDropTry, attCovPropKeep, attCovPropStop,
 		attCovPropTryStop, attCovPropDropStop, attCovPropDirect,
+		attCovNoMut, attCovNoMutVoidKeep, attCovNoMutVoidStop, attCovNoMutValKeep, attCovNoMutValStop,
 	}
 	var defSec37Parts []string
 	for _, k := range defSec37 {
@@ -1750,7 +1854,7 @@ func TestRandomAttemptsGenerator(t *testing.T) {
 // room + 7 with 1 byte used, testing 34.3 step 2 rounding) stops with R0503.
 func checkAttProfileRooms(t *testing.T) {
 	t.Helper()
-	profs := []attProfile{attProfFull, attProfCols, attProfColl, attProfPoolSaves, attProfPoolOnly}
+	profs := []attProfile{attProfFull, attProfCols, attProfColl, attProfPoolSaves, attProfPoolOnly, attProfNoMut}
 	for _, handleMap := range []bool{false, true} {
 		mpType := "Map[i64, i64]"
 		if handleMap {
@@ -1768,9 +1872,16 @@ func checkAttProfileRooms(t *testing.T) {
 				wantStop string
 			}{
 				{"exact", room, false, ""},
-				{"short", room - 1, false, "R0503"},
 				{"exact_padded", room + 8, true, ""},
 				{"short_padded", room + 7, true, "R0503"},
+			}
+			if room > 0 {
+				cases = append(cases, struct {
+					name     string
+					arCap    int
+					pad      bool
+					wantStop string
+				}{"short", room - 1, false, "R0503"})
 			}
 			for _, tc := range cases {
 				var b strings.Builder
@@ -1812,7 +1923,19 @@ struct World {
 				}
 				args := attCallArgs(attProfFull, prof, "scratch", handleMap)
 				fmt.Fprintf(&b, "                let r = attempt(mut ar, probe(%s))\n", args)
-				b.WriteString("            }\n        }\n    }\n}\n")
+				b.WriteString(`                match r {
+                    Ok(v) {
+                        print(v == 1)
+                    }
+                    Err(e) {
+                        print(false)
+                    }
+                }
+            }
+        }
+    }
+}
+`)
 				src := b.String()
 				toks, err := interp.Lex([]byte(src))
 				if err != nil {
@@ -1826,25 +1949,52 @@ struct World {
 				if err != nil {
 					t.Fatalf("prof=%d handleMap=%v %s: Check: %v\n%s", prof, handleMap, tc.name, err, src)
 				}
-				stop := interp.Run(cp, interp.RunOptions{VirtualClock: true})
-				got := ""
-				if stop != nil {
-					got = stop.Code
+				var out bytes.Buffer
+				stop := interp.Run(cp, interp.RunOptions{
+					VirtualClock: true,
+					WriteLine: func(line []byte) error {
+						out.Write(line)
+						return nil
+					},
+					OnStop: func(se *interp.StopError) {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): unexpected caught stop %s at %d:%d: %s\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, se.Code, se.Pos.Line, se.Pos.Col, se.Msg, src)
+					},
+				})
+				if err := checkStopNotSpecial(stop); err != nil {
+					t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): %v\n%s",
+						prof, handleMap, tc.name, tc.arCap, tc.pad, err, src)
 				}
-				if got != tc.wantStop {
-					t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %q, want %q\n%s",
-						prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+				if tc.wantStop == "" {
+					if stop != nil {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %q (%s), want nil\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, stop.Code, stop.Msg, src)
+					}
+					if out.String() != "true\n" {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got output %q, want %q\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, out.String(), "true\n", src)
+					}
+				} else {
+					if stop == nil || stop.Code != tc.wantStop {
+						got := "<nil>"
+						if stop != nil {
+							got = fmt.Sprintf("%q (%s)", stop.Code, stop.Msg)
+						}
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got stop %s, want %q\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, got, tc.wantStop, src)
+					}
+					if out.String() != "" {
+						t.Errorf("prof=%d handleMap=%v %s (cap=%d pad=%v): got output %q, want empty\n%s",
+							prof, handleMap, tc.name, tc.arCap, tc.pad, out.String(), src)
+					}
 				}
 			}
 		}
 	}
 }
 
-func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
+func checkStopNotSpecial(stop *interp.StopError) error {
 	if stop == nil {
-		if wantUncaught {
-			return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got clean exit")
-		}
 		return nil
 	}
 	if stop.IsInternal {
@@ -1856,6 +2006,19 @@ func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
 	if stop.IsWriteErr || stop.IsReadErr || stop.IsExtern {
 		return fmt.Errorf("unexpected special stop (write=%v read=%v extern=%v): %s",
 			stop.IsWriteErr, stop.IsReadErr, stop.IsExtern, stop.Msg)
+	}
+	return nil
+}
+
+func checkAttemptRunStop(stop *interp.StopError, wantUncaught bool) error {
+	if stop == nil {
+		if wantUncaught {
+			return fmt.Errorf("expected uncaught stop R0503 from tail short attempt, got clean exit")
+		}
+		return nil
+	}
+	if err := checkStopNotSpecial(stop); err != nil {
+		return err
 	}
 	if !wantUncaught {
 		return fmt.Errorf("unexpected uncaught stop %s at %d:%d: %s", stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg)

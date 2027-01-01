@@ -1,0 +1,23 @@
+// rule: 37.2, 37.4
+// expect: run
+// stdout:
+// 2
+// end
+fn bump(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn run_q(n: mut i64) -> Option[i64] {
+    drop Some(bump(mut n))?
+    return Some(n)
+}
+
+fn main() {
+    var n: i64 = 0
+    drop Some(bump(mut n))
+    if run_q(mut n) is None {
+        assert(false)
+    }
+    print(n)
+}

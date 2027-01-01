@@ -4,6 +4,7 @@
 #define COUNT 65539
 #define WARMUP_FRAMES 50
 #define MEASURED_FRAMES 1000
+_Static_assert(COUNT >= 1, "COUNT must be at least 1");
 
 #define POS_LO ((int32_t)-10000)
 #define POS_HI ((int32_t)10000)
@@ -19,6 +20,7 @@ typedef int32_t i32v4 __attribute__((vector_size(16)));
 typedef uint32_t u32v4 __attribute__((vector_size(16)));
 typedef double f64v2 __attribute__((vector_size(16)));
 typedef int64_t i64v2 __attribute__((vector_size(16)));
+typedef uint64_t u64v2 __attribute__((vector_size(16)));
 
 typedef struct {
     int32_t e[8];
@@ -369,6 +371,47 @@ static inline chd_f64x8 f64x8_div(chd_f64x8 a, chd_f64x8 b) {
     return r;
 }
 
+static inline chd_f64x8 f64x8_neg(chd_f64x8 a) {
+    f64v2 a0, a1, a2, a3;
+    memcpy(&a0, a.e, 16);
+    memcpy(&a1, a.e + 2, 16);
+    memcpy(&a2, a.e + 4, 16);
+    memcpy(&a3, a.e + 6, 16);
+    f64v2 r0 = -a0, r1 = -a1, r2 = -a2, r3 = -a3;
+    chd_f64x8 r;
+    memcpy(r.e, &r0, 16);
+    memcpy(r.e + 2, &r1, 16);
+    memcpy(r.e + 4, &r2, 16);
+    memcpy(r.e + 6, &r3, 16);
+    return r;
+}
+
+static inline chd_f64x8 f64x8_select(chd_boolx8 m, chd_f64x8 a, chd_f64x8 b) {
+    u64v2 a0, a1, a2, a3, b0, b1, b2, b3;
+    memcpy(&a0, a.e, 16);
+    memcpy(&a1, a.e + 2, 16);
+    memcpy(&a2, a.e + 4, 16);
+    memcpy(&a3, a.e + 6, 16);
+    memcpy(&b0, b.e, 16);
+    memcpy(&b1, b.e + 2, 16);
+    memcpy(&b2, b.e + 4, 16);
+    memcpy(&b3, b.e + 6, 16);
+    u64v2 m0 = {(uint64_t)(int64_t)m.e[0], (uint64_t)(int64_t)m.e[1]};
+    u64v2 m1 = {(uint64_t)(int64_t)m.e[2], (uint64_t)(int64_t)m.e[3]};
+    u64v2 m2 = {(uint64_t)(int64_t)m.e[4], (uint64_t)(int64_t)m.e[5]};
+    u64v2 m3 = {(uint64_t)(int64_t)m.e[6], (uint64_t)(int64_t)m.e[7]};
+    u64v2 r0 = (m0 & a0) | (~m0 & b0);
+    u64v2 r1 = (m1 & a1) | (~m1 & b1);
+    u64v2 r2 = (m2 & a2) | (~m2 & b2);
+    u64v2 r3 = (m3 & a3) | (~m3 & b3);
+    chd_f64x8 r;
+    memcpy(r.e, &r0, 16);
+    memcpy(r.e + 2, &r1, 16);
+    memcpy(r.e + 4, &r2, 16);
+    memcpy(r.e + 6, &r3, 16);
+    return r;
+}
+
 static inline chd_f64x8 f64x8_sqrt(chd_f64x8 a) {
     chd_f64x8 r;
     for (int k = 0; k < 8; k++) {
@@ -491,6 +534,7 @@ static void normalize8(F64Slice dx, F64Slice dy, double kick_x, double kick_y) {
     chd_f64x8 kx = f64x8_filled(kick_x);
     chd_f64x8 ky = f64x8_filled(kick_y);
     chd_f64x8 eps = f64x8_filled(0.000000001);
+    chd_f64x8 zero_v = {{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
     int64_t full = dx.len / 8;
     int64_t rest = full * 8;
     for (int64_t b = 0; b < full; b++) {
@@ -498,15 +542,19 @@ static void normalize8(F64Slice dx, F64Slice dy, double kick_x, double kick_y) {
         chd_f64x8 x = f64x8_add(load8_f64_raw(dx, off), kx);
         chd_f64x8 y = f64x8_add(load8_f64_raw(dy, off), ky);
         chd_f64x8 len = f64x8_sqrt(f64x8_add(f64x8_add(f64x8_mul(x, x), f64x8_mul(y, y)), eps));
-        store8_f64_raw(dx, off, f64x8_div(x, len));
-        store8_f64_raw(dy, off, f64x8_div(y, len));
+        chd_f64x8 nx = f64x8_div(x, len);
+        chd_f64x8 ny = f64x8_div(y, len);
+        store8_f64_raw(dx, off, f64x8_select(f64x8_ge(y, zero_v), nx, f64x8_neg(ny)));
+        store8_f64_raw(dy, off, ny);
     }
     for (int64_t i = rest; i < dx.len; i++) {
         double x = dx.p[i] + kick_x;
         double y = dy.p[i] + kick_y;
         double len = sqrt(x * x + y * y + 0.000000001);
-        dx.p[i] = x / len;
-        dy.p[i] = y / len;
+        double nx = x / len;
+        double ny = y / len;
+        dx.p[i] = y >= 0.0 ? nx : -ny;
+        dy.p[i] = ny;
     }
 }
 
@@ -662,7 +710,7 @@ static void *bench_main(void *arg) {
         for (int64_t n = 0; n < FILTER_REPS; n++) {
             int64_t p = (frame * 43 + n * 59 + bias) % COUNT;
             zone.p[p] ^= 1;
-            int32_t delta = ((frame + n) % 2 == 0) ? 1 : -1;
+            int32_t delta = ((frame * FILTER_REPS + n) % 4 < 2) ? 1 : -1;
             total_filter += filter_blocks8(zone, delta, HOT_LIMIT);
         }
         int64_t t1 = clock_ns();

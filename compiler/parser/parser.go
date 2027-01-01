@@ -140,7 +140,7 @@ func modeDiagnostic(at lexer.Token, help string) *lexer.Diagnostic {
 func (p *parser) expectedWithHelp(message, help string) {
 	at := p.afterNL()
 	if at.Kind == "is" && p.conditionStart > 0 {
-		p.misplacedIs(at)
+		p.misplacedIs()
 	}
 	if at.Kind == "move" {
 		misplacedMode(at, "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return`, after `match` and in `if move x is Some(y) {`.")

@@ -144,6 +144,7 @@ fn main() {
 		os.Symlink("dir.rec", "dirlink.rec"),
 		os.Symlink("loop.rec", "loop.rec"),
 		syscall.Mkfifo("fifo.rec", 0o644),
+		syscall.Mkfifo("noperm_fifo.rec", 0o000),
 		os.Chmod("secret.rec", 0),
 	); err != nil {
 		t.Fatal(err)
@@ -206,8 +207,8 @@ fn main() {
 		{"a.chi --replay dir.rec", 2, "", usage},
 		{"a.chi --replay dirlink.rec", 2, "", usage},
 		{"a.chi --replay loop.rec", 2, "", usage},
-		{"a.chi --replay fifo.rec", 2, "", usage},
 		{"a.chi --replay /dev/null", 2, "", usage},
+		{"a.chi --replay fifo.rec", 2, "", usage},
 		{"a.chi --replay a.chi", 2, "", usage},
 
 		{"a.chi --replay bad.rec", 2, "", usage},
@@ -222,11 +223,18 @@ fn main() {
 		{"a.chi --record-version v0.5.0", 2, "", usage},
 	}
 	if os.Getuid() != 0 {
-		cases = append(cases, struct {
-			args           string
-			code           int
-			stdout, stderr string
-		}{"a.chi --replay secret.rec", 2, "", usage})
+		cases = append(cases,
+			struct {
+				args           string
+				code           int
+				stdout, stderr string
+			}{"a.chi --replay secret.rec", 2, "", usage},
+			struct {
+				args           string
+				code           int
+				stdout, stderr string
+			}{"a.chi --replay noperm_fifo.rec", 2, "", usage},
+		)
 	}
 	run := func(args string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
@@ -242,6 +250,11 @@ fn main() {
 		code, stdout, stderr := run(tc.args)
 		if code != tc.code || stdout != tc.stdout || !strings.HasPrefix(stderr, tc.stderr) || (tc.stderr == "") != (stderr == "") {
 			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want %d, %q, %q", tc.args, code, stdout, stderr, tc.code, tc.stdout, tc.stderr)
+		}
+		// 18.1: a FIFO is refused before it is opened. Nobody may open
+		// noperm_fifo.rec, so an interpreter that tried would report EACCES.
+		if tc.args == "a.chi --replay noperm_fifo.rec" && strings.Contains(stderr, syscall.EACCES.Error()) {
+			t.Errorf("%s: stderr %q contains %q, so the FIFO was opened", tc.args, stderr, syscall.EACCES.Error())
 		}
 	}
 	// A record that cannot be copied (18.1).

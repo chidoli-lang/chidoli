@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,6 +141,9 @@ func parseArgs(args []string) (config, error) {
 	if cfg.birds > maxBirds {
 		return cfg, fmt.Errorf("birds must be at most %d", maxBirds)
 	}
+	if cfg.frames > math.MaxInt32 || cfg.emptyIters > math.MaxInt32 || cfg.idleIters > math.MaxInt32 {
+		return cfg, fmt.Errorf("frames, empty, and idle must be at most %d", math.MaxInt32)
+	}
 	if cfg.spin != 0 && cfg.spin != 1 {
 		return cfg, errors.New("spin must be 0 or 1")
 	}
@@ -184,16 +188,84 @@ func medianAndP99(times []float64) (median, p99 float64) {
 	return median, p99
 }
 
+func parseNonNegFloat(s string) (float64, error) {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return 0, fmt.Errorf("invalid time %q", s)
+	}
+	return v, nil
+}
+
 func parseFloatList(fields []string) ([]float64, error) {
 	out := make([]float64, 0, len(fields))
 	for _, s := range fields {
-		v, err := strconv.ParseFloat(s, 64)
+		v, err := parseNonNegFloat(s)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+func parseFlockOutput(out string, threads, partSize int, cfg config) (runResult, error) {
+	res := runResult{Threads: threads, PartSize: partSize}
+	var idleTimesUs []float64
+	haveWorkerParts := false
+	haveEmptyUs := false
+	haveSeqMeanUs := false
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		var perr error
+		switch f[0] {
+		case "hash":
+			res.BirdHash = f[1]
+		case "sum":
+			res.SumBits = f[1]
+		case "worker_parts":
+			res.WorkerParts, perr = strconv.ParseInt(f[1], 10, 64)
+			haveWorkerParts = true
+		case "empty_us":
+			res.EmptyUs, perr = parseNonNegFloat(f[1])
+			haveEmptyUs = true
+		case "seq_mean_us":
+			res.SeqMeanUs, perr = parseNonNegFloat(f[1])
+			haveSeqMeanUs = true
+		case "frames_us":
+			res.FrameTimesUs, perr = parseFloatList(f[1:])
+		case "idle_us":
+			idleTimesUs, perr = parseFloatList(f[1:])
+		}
+		if perr != nil {
+			return res, perr
+		}
+	}
+	if res.BirdHash == "" || res.SumBits == "" || !haveWorkerParts || !haveEmptyUs || !haveSeqMeanUs ||
+		len(res.FrameTimesUs) != cfg.frames || len(idleTimesUs) != cfg.idleIters {
+		return res, fmt.Errorf("incomplete output for W=%d size=%d", threads, partSize)
+	}
+	if res.WorkerParts < 0 {
+		return res, fmt.Errorf("negative worker_parts %d for W=%d size=%d", res.WorkerParts, threads, partSize)
+	}
+	if threads == 1 && res.WorkerParts != 0 {
+		return res, fmt.Errorf("non-zero worker_parts %d for W=1 size=%d", res.WorkerParts, partSize)
+	}
+	if cfg.birds > 0 && partSize > 0 {
+		maxParts := 2 * int64(cfg.frames) * (1 + (int64(cfg.birds)-1)/int64(partSize))
+		if res.WorkerParts > maxParts {
+			return res, fmt.Errorf("worker_parts %d exceeds %d total parts for W=%d size=%d", res.WorkerParts, maxParts, threads, partSize)
+		}
+	}
+	res.MedianUs, res.P99Us = medianAndP99(res.FrameTimesUs)
+	res.MaxUs = slices.Max(res.FrameTimesUs)
+	res.IdleMedianUs, res.IdleP99Us = medianAndP99(idleTimesUs)
+	return res, nil
 }
 
 func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) {
@@ -219,44 +291,7 @@ func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) 
 		}
 		return runResult{}, fmt.Errorf("flock (W=%d size=%d): %w", threads, partSize, err)
 	}
-	res := runResult{Threads: threads, PartSize: partSize}
-	var idleTimesUs []float64
-	haveWorkerParts := false
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 2 {
-			continue
-		}
-		var perr error
-		switch f[0] {
-		case "hash":
-			res.BirdHash = f[1]
-		case "sum":
-			res.SumBits = f[1]
-		case "worker_parts":
-			res.WorkerParts, perr = strconv.ParseInt(f[1], 10, 64)
-			haveWorkerParts = true
-		case "empty_us":
-			res.EmptyUs, perr = strconv.ParseFloat(f[1], 64)
-		case "seq_mean_us":
-			res.SeqMeanUs, perr = strconv.ParseFloat(f[1], 64)
-		case "frames_us":
-			res.FrameTimesUs, perr = parseFloatList(f[1:])
-		case "idle_us":
-			idleTimesUs, perr = parseFloatList(f[1:])
-		}
-		if perr != nil {
-			return res, perr
-		}
-	}
-	if res.BirdHash == "" || res.SumBits == "" || !haveWorkerParts ||
-		len(res.FrameTimesUs) != cfg.frames || len(idleTimesUs) != cfg.idleIters {
-		return res, fmt.Errorf("incomplete output for W=%d size=%d", threads, partSize)
-	}
-	res.MedianUs, res.P99Us = medianAndP99(res.FrameTimesUs)
-	res.MaxUs = slices.Max(res.FrameTimesUs)
-	res.IdleMedianUs, res.IdleP99Us = medianAndP99(idleTimesUs)
-	return res, nil
+	return parseFlockOutput(string(out), threads, partSize, cfg)
 }
 
 func execute(cfg config, threadsList, partSizes []int) (reportData, error) {

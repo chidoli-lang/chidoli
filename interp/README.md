@@ -12,7 +12,7 @@ Section and rule numbers below refer to the
 | `arenas.go` | Arena allocation, alignment, capacity stops, and column slices (§§10.5, 11, 21.6) |
 | `arith.go` | Literal parsing, arithmetic, vectors, lanes, masks, conversions, and stops (§§2.7, 2.8, 5.15, 6.3, 6.4, 6.5, 6.6, 6.7, 6.14, 10.8, 11, 22, 28) |
 | `ast.go` | AST nodes for modules, declarations, types, statements, and expressions (§§3, 23, 24, 26) |
-| `attempt.go` | Attempt lifecycle: start, abort, finish, and rollback (§§34.3–34.6) |
+| `attempt.go` | Attempt lifecycle: start, abort, finish, and rollback (§§34.3–34.6, 37.6) |
 | `attempt_snapshot.go` | Per-type attempt room calculation, state snapshots, restore, and discarded-view watch (§§32.4, 34.3, 34.5) |
 | `borrows.go` | Run-time borrow tracking, conflict checks, and place borrowing (§§8, 20, 21, 25) |
 | `builtins.go` | Built-in function table and argument passing modes (§§6.20, 9.4, 10, 11.3, 20, 22.5, 25.3, 28.4, 28.5, 32, 33, 34) |
@@ -25,7 +25,7 @@ Section and rule numbers below refer to the
 | `internal/cli/cli.go` | CLI options, path checks, exit codes, stop messages, signals, and stdout writes (§§11.1, 11.7, 12.2, 12.3, 12.4, 12.5, 13.2, 18.1, 18.4, 27.4, 34) |
 | `lexer.go` | Lexical scanning, keywords, operators, literals, and newlines (§§2, 29, 31, 35) |
 | `load.go` | Module discovery, file loading, and import-cycle checks (§§12.3, 23.2, 23.3, 23.7) |
-| `lower.go` | Lowering checked AST to bytecode instructions (§§6, 7, 8, 10, 20.1, 21, 22.6, 25.2, 26.2, 28.3) |
+| `lower.go` | Lowering checked AST to bytecode instructions (§§6, 7, 8, 10, 20.1, 21, 22.6, 25.2, 26.2, 28.3, 37.2) |
 | `maps.go` | Map allocation, lookups, updates, and full-map stops (§§11, 25) |
 | `memory.go` | Frame/heap memory, init and move states, views, and place checks (§§5.8, 8, 20.1, 21, 25.2, 26) |
 | `parser.go` | Recursive-descent parser for declarations, types, statements, and expressions (§§3, 6.3, 23, 24, 26, 29, 35) |
@@ -36,4 +36,4 @@ Section and rule numbers below refer to the
 | `spans.go` | AVL tree of borrowed byte spans for overlap queries (§8) |
 | `types.go` | Type definitions, struct/union/column layouts, and equality (§§5, 20, 21.2, 22, 24.2, 25.1, 26.1, 28) |
 | `values.go` | Value encoding, memory access, column elements, tags, and UTF-8 checks (§§5.5, 5.12, 5.13, 5.14, 5.16, 10.1, 21) |
-| `vm.go` | Bytecode interpreter, frames, defer/arena unwinding, attempt stop catching, external calls, and built-ins (§§5.12, 5.14, 6, 7, 9.4, 10, 11, 12.4, 12.5, 18.4, 20, 21, 22, 25, 26, 27.2, 28, 32, 33, 34) |
+| `vm.go` | Bytecode interpreter, frames, defer/arena unwinding, attempt stop catching, external calls, and built-ins (§§5.12, 5.14, 6, 7, 9.4, 10, 11, 12.4, 12.5, 18.4, 20, 21, 22, 25, 26, 27.2, 28, 32, 33, 34, 37) |

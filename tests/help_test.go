@@ -89,10 +89,11 @@ var helpDueEntries = map[string]bool{
 	"23/phase3_in_module_hides_missing_e2001/main.chi": true,
 
 	// E2001: `import` followed by anything but a name, or a name followed by ., , or a name (23.13)
-	"23/import_as_e2001/main.chi":     true,
-	"23/import_comma_e2001/main.chi":  true,
-	"23/import_dotted_e2001/main.chi": true,
-	"23/import_string_e2001/main.chi": true,
+	"23/import_as_e2001/main.chi":          true,
+	"23/import_comma_e2001/main.chi":       true,
+	"23/import_dotted_e2001/main.chi":      true,
+	"23/import_string_e2001/main.chi":      true,
+	"v0.6.0/02/keyword_drop_as_module.chi": true,
 	// E2001: import after another declaration (23.13)
 	"23/import_after_decl_e2001/main.chi": true,
 	// E2001: fn f(): T, in another module (13.5)
@@ -575,6 +576,7 @@ var helpDueEntries = map[string]bool{
 	"v0.6.0/37/question_stmt_leaves_value_e4017.chi":   true,
 	"v0.6.0/37/question_void_in_drop_e4017.chi":        true,
 	"v0.6.0/37/question_void_in_let_e4017.chi":         true,
+	"v0.6.0/37/try_nested_e4017.chi":                   true,
 	"v0.6.0/37/result_match_ok_payload_e4007.chi":      true,
 	"v0.6.0/37/result_ok_empty_parens_e4007.chi":       true,
 	"v0.6.0/37/result_ok_missing_arg_e4007.chi":        true,
@@ -677,6 +679,8 @@ var helpNotDueEntries = map[string]bool{
 	"02/keyword_defer_as_field_access.chi":        true,
 	"02/keyword_defer_as_global.chi":              true,
 	"02/keyword_distinct_as_param.chi":            true,
+	"v0.6.0/02/keyword_drop_as_fn_name.chi":       true,
+	"v0.6.0/02/keyword_drop_as_local.chi":         true,
 	"02/keyword_extern_as_field.chi":              true,
 	"02/keyword_match_as_case.chi":                true,
 	"02/keyword_match_as_local.chi":               true,
@@ -2546,20 +2550,27 @@ var helpContentCases = []helpContentCase{
 	{"37.8", "is_else_e2012", "E2012", "v0.6.0/37/is_else_same_line_e2012.chi", "", []string{"match"}, []string{"for {", "if", "break"}, nil, nil},
 	{"37.8", "is_in_for_e2012", "E2012", "v0.6.0/37/is_in_for_e2012.chi", "", []string{"for {", "match", "break"}, []string{"if"}, nil, nil},
 	{"37.8", "is_with_and_e2012", "E2012", "v0.6.0/37/is_after_and_e2012.chi", "", []string{"if", "condition"}, []string{"match", "break"}, nil, nil},
+	{"37.8", "is_paren_and_after_e2012", "E2012", "v0.6.0/37/is_paren_and_after_e2012.chi", "", []string{"if", "condition"}, []string{"match", "break"}, nil, nil},
+	{"37.8", "is_paren_or_after_e2012", "E2012", "v0.6.0/37/is_paren_or_after_e2012.chi", "", []string{"if", "condition"}, []string{"match", "break"}, nil, nil},
+	{"37.8", "is_eq_and_after_e2012", "E2012", "v0.6.0/37/is_eq_and_after_e2012.chi", "", []string{"if", "condition"}, []string{"match", "break"}, nil, nil},
 	{"37.8", "is_other_e2012", "E2012", "v0.6.0/37/is_in_let_e2012.chi", "", []string{"is", "if", "only"}, []string{"match", "break"}, nil, nil},
-	{"37.8", "drop_result_one_e4039", "E4039", "v0.6.0/37/drop_result_one_e4039.chi", "", []string{"?", "drop", "match"}, []string{"let"}, nil, nil},
+	{"37.8", "drop_result_one_e4039", "E4039", "v0.6.0/37/drop_result_one_e4039.chi", "", []string{"?", "drop", "match"}, []string{"let"}, nil, checkHelpDropResultOne},
 	{"37.8", "drop_resource_e4039", "E4039", "v0.6.0/37/drop_resource_e4039.chi", "", []string{"let", "end"}, []string{"?", "match", "drop"}, nil, nil},
+	{"37.8", "drop_open_option_question_e4039", "E4039", "v0.6.0/37/drop_open_option_question_e4039.chi", "", []string{"let", "end"}, []string{"?", "match", "drop"}, nil, nil},
+	{"37.8", "drop_open_result_question_e4039", "E4039", "v0.6.0/37/drop_open_result_question_e4039.chi", "", []string{"let", "end"}, []string{"?", "match", "drop"}, nil, nil},
 	{"37.8", "drop_result_two_e4039", "E4039", "v0.6.0/37/drop_result_two_e4039.chi", "", []string{"?", "match"}, []string{"drop", "let"}, nil, nil},
 	{"37.8", "drop_other_kept_e4039", "E4039", "v0.6.0/37/drop_option_result_e4039.chi", "", []string{"match", "resource"}, []string{"?", "let", "drop"}, nil, nil},
 	{"37.8", "is_none_kept_e4039", "E4039", "v0.6.0/37/is_none_option_result_e4039.chi", "", []string{"match", "arm"}, []string{"?", "let", "drop"}, nil, nil},
-	{"37.8", "generic_origin_e4039", "E4039", "v0.6.0/37/drop_generic_result_e4039.chi", "", []string{"waste", "8"}, []string{"?", "match", "let"}, nil, nil},
-	{"37.8", "generic_origin_other_mod_e4039", "E4039", "v0.6.0/37/drop_generic_other_module_e4039/main.chi", "", []string{"util", "waste", "6"}, []string{"?", "match", "let"}, nil, nil},
-	{"37.8", "generic_origin_two_levels_e4039", "E4039", "v0.6.0/37/drop_generic_two_levels_e4039.chi", "", []string{"waste", "8"}, []string{"?", "match", "let"}, nil, nil},
+	{"37.8", "generic_origin_e4039", "E4039", "v0.6.0/37/drop_generic_result_e4039.chi", "", []string{"waste"}, []string{"?", "match", "let"}, nil, checkHelpLine(8)},
+	{"37.8", "generic_origin_other_mod_e4039", "E4039", "v0.6.0/37/drop_generic_other_module_e4039/main.chi", "", []string{"util", "waste"}, []string{"?", "match", "let"}, nil, checkHelpLine(6)},
+	{"37.8", "generic_origin_two_levels_e4039", "E4039", "v0.6.0/37/drop_generic_two_levels_e4039.chi", "", []string{"waste"}, []string{"?", "match", "let"}, nil, checkHelpLine(8)},
+	{"37.8", "generic_origin_first_loss_e4039", "E4039", "v0.6.0/37/drop_generic_first_loss_e4039/main.chi", "", []string{"zed", "top"}, []string{"abc", "?", "match", "let"}, nil, checkHelpLine(9)},
+	{"37.8", "generic_origin_several_uses_e4039", "E4039", "v0.6.0/37/drop_generic_several_uses_one_origin_e4039.chi", "", []string{"first"}, []string{"second", "?", "match", "let"}, nil, checkHelpLine(8)},
 	{"37.8", "is_on_result_e4040", "E4040", "v0.6.0/37/is_result_e4040.chi", "", []string{"match"}, []string{"Option", "is"}, nil, nil},
 	{"37.8", "is_on_union_e4040", "E4040", "v0.6.0/37/is_union_e4040.chi", "", []string{"match"}, []string{"Option", "is"}, nil, nil},
 	{"37.8", "is_on_other_e4040", "E4040", "v0.6.0/37/is_bool_e4040.chi", "", []string{"Option", "is"}, []string{"match"}, nil, nil},
-	{"37.8", "ok_missing_payload_e4007", "E4007", "v0.6.0/37/result_ok_missing_arg_e4007.chi", "", []string{"Ok("}, nil, nil, nil},
-	{"37.8", "ok_pattern_missing_payload_e4007", "E4007", "v0.6.0/07/match_result_ok_payload_missing_e4007.chi", "", []string{"Ok("}, nil, nil, nil},
+	{"37.8", "ok_missing_payload_e4007", "E4007", "v0.6.0/37/result_ok_missing_arg_e4007.chi", "", []string{"Ok("}, nil, nil, checkHelpOkWithPayload},
+	{"37.8", "ok_pattern_missing_payload_e4007", "E4007", "v0.6.0/07/match_result_ok_payload_missing_e4007.chi", "", []string{"Ok("}, nil, nil, checkHelpOkWithPayload},
 	{"37.8", "ok_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_ok_with_arg_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
 	{"37.8", "ok_pattern_unexpected_payload_e4007", "E4007", "v0.6.0/37/result_match_ok_payload_e4007.chi", "", []string{"Ok"}, []string{"Ok("}, nil, nil},
 }
@@ -2710,6 +2721,58 @@ func checkExportBoolHelp(help string) error {
 	return nil
 }
 
+var (
+	helpPartRe      = regexp.MustCompile(`[:;,]|\.(?:\s|$)`)
+	helpDropAwayRe  = regexp.MustCompile(`(?i)\b(?:without|leave\s+out|not|instead\s+of|rather\s+than|remove|omit|delete)\s+(?:(?:the|a)\s+)?drop\b|\bleave\s+(?:the\s+)?drop\s+out\b`)
+	helpOkPayloadRe = regexp.MustCompile(`\bOk\(\s*[^\s)]+[^)]*\)`)
+	helpOkNegRe     = regexp.MustCompile(`(?i)\b(?:not|never|without)\b`)
+	helpLineNumRe   = regexp.MustCompile(`(?i)(?:\bline(?:\s+number)?:?\s+|[a-z_]:)(\d+)\b`)
+)
+
+func checkHelpDropResultOne(help string) error {
+	if helpTokenIndex(help, "?") < 0 || helpTokenIndex(help, "match") < 0 {
+		return fmt.Errorf("help text %q must mention `?` and `match` (13.5, 37.8)", help)
+	}
+	for _, part := range helpPartRe.Split(strings.ReplaceAll(help, "`", ""), -1) {
+		if helpDropAwayRe.MatchString(part) {
+			return nil
+		}
+	}
+	return fmt.Errorf("help text %q must advise omitting `drop` (13.5, 37.8)", help)
+}
+
+func checkHelpOkWithPayload(help string) error {
+	for _, part := range helpPartRe.Split(strings.ReplaceAll(help, "`", ""), -1) {
+		if loc := helpOkPayloadRe.FindStringIndex(part); loc != nil && !helpOkNegRe.MatchString(part[:loc[0]]) {
+			return nil
+		}
+	}
+	return fmt.Errorf("help text %q must show `Ok(...)` with a non-empty payload (13.5, 37.8)", help)
+}
+
+func checkHelpLine(line int) func(string) error {
+	want := fmt.Sprintf("%d", line)
+	return func(help string) error {
+		s := strings.ReplaceAll(help, "`", "")
+		for _, m := range helpLineNumRe.FindAllStringSubmatch(s, -1) {
+			if m[1] == want {
+				return nil
+			}
+		}
+		return fmt.Errorf("help text %q does not name line %d (13.5, 37.8)", help, line)
+	}
+}
+
+func checkHelpCase(tc helpContentCase, help string) error {
+	if err := checkHelpContent(help, tc.contains, tc.absent, tc.ordered); err != nil {
+		return err
+	}
+	if tc.check != nil {
+		return tc.check(help)
+	}
+	return nil
+}
+
 // TestCheckHelpContent checks the helper that verifies required definite tokens
 // and token order in help: lines (rule 13.5).
 func TestCheckHelpContent(t *testing.T) {
@@ -2803,9 +2866,53 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, checkExportBoolHelp("Pass numbers. Never compare them."), "must suggest comparing or converting")
 	_, _, missingErr := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\n", 0)
 	checkErrSubstr(t, missingErr, "has no help line")
+	by37_8 := make(map[string]helpContentCase)
 	for _, tc := range helpContentCases {
+		if tc.rule == "37.8" {
+			by37_8[tc.trigger] = tc
+		}
 		if len(tc.contains) == 0 && len(tc.absent) == 0 && len(tc.ordered) == 0 && tc.check == nil {
 			t.Errorf("helpContentCases row %s/%s has no expectation", tc.rule, tc.trigger)
+		}
+	}
+	for _, wc := range []struct {
+		trigger string
+		help    string
+		wantOK  bool
+	}{
+		{"drop_result_one_e4039", "Leave out `drop` and put `?` after the call to pass the error on, or write `match`.", true},
+		{"drop_result_one_e4039", "Write `?` after the call, without `drop`, or `match`.", true},
+		{"drop_result_one_e4039", "Write `check(1)?` and not `drop check(1)?`. Otherwise write `match`.", true},
+		{"drop_result_one_e4039", "Write `f(g(x))?` without `drop`, or `match`.", true},
+		{"drop_result_one_e4039", "To propagate the error, write drop check(x)? or use match.", false},
+		{"drop_result_one_e4039", "Keep `drop f(x)?`, or write `match`.", false},
+		{"drop_result_one_e4039", "Keep `drop` and write `f(x)?`, or `match`.", false},
+		{"drop_result_one_e4039", "Do not ignore it, keep `drop` with `?` or `match`.", false},
+		{"drop_result_one_e4039", "Leave `drop` out and write `f(x)?`, or write `match`.", true},
+		{"drop_result_one_e4039", "Write `f(x)?` rather than `drop f(x)?`, or write `match`.", true},
+		{"drop_result_one_e4039", "The error must not be lost: write `drop f(x)?`, or `match`.", false},
+		{"drop_result_one_e4039", "So that the error is not lost write `drop f(x)?` or `match`.", false},
+		{"generic_origin_first_loss_e4039", "in `top` of module `zed` at line 9", true},
+		{"generic_origin_e4039", "a `Result` is lost in `waste`; see line 8", true},
+		{"generic_origin_e4039", "A `Result` is lost at line 8; this is in `waste`.", true},
+		{"generic_origin_e4039", "in `waste`, a.chi:8", true},
+		{"generic_origin_e4039", "on its line number 8 in `waste`", true},
+		{"generic_origin_e4039", "in `waste`, line: 8", true},
+		{"generic_origin_e4039", "in `waste`, a.chi:9:8", false},
+		{"generic_origin_first_loss_e4039", "zed.top at line 10, column 9", false},
+		{"ok_missing_payload_e4007", "Success carries a value. Write Ok(x), not Ok().", true},
+		{"ok_missing_payload_e4007", "Write Ok(x), not Ok().", true},
+		{"ok_missing_payload_e4007", "Write `Ok()`, not `Ok(x)`.", false},
+		{"ok_missing_payload_e4007", "Write `Ok(...)` with the value.", true},
+		{"ok_missing_payload_e4007", "`Ok` does not stand alone here: write `Ok(x)`.", true},
+		{"ok_missing_payload_e4007", "Write Ok().", false},
+	} {
+		err := checkHelpCase(by37_8[wc.trigger], wc.help)
+		if wc.wantOK && err != nil {
+			t.Errorf("row %s rejected valid help %q: %v", wc.trigger, wc.help, err)
+		}
+		if !wc.wantOK && err == nil {
+			t.Errorf("row %s accepted invalid help %q", wc.trigger, wc.help)
 		}
 	}
 }
@@ -2838,15 +2945,17 @@ func TestHelp37_8PairwiseDistinct(t *testing.T) {
 		{[]string{"drop_non_call_e2011"}, "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`."},
 		{[]string{"is_else_e2012"}, "Write `match`, with one arm for each case."},
 		{[]string{"is_in_for_e2012"}, "Write `for {` with a `match` in it, and `break` in one arm."},
-		{[]string{"is_with_and_e2012"}, "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."},
+		{[]string{"is_with_and_e2012", "is_paren_and_after_e2012", "is_paren_or_after_e2012", "is_eq_and_after_e2012"}, "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."},
 		{[]string{"is_other_e2012"}, "`is` stands only in an `if`: `if e is Some(x) {`."},
 		{[]string{"drop_result_one_e4039"}, "An error would be lost. If the function can pass it on (37.4), write `f(x)?` without `drop`. Otherwise write `match`."},
-		{[]string{"drop_resource_e4039"}, "Give it a name with `let`, and end it."},
+		{[]string{"drop_resource_e4039", "drop_open_option_question_e4039", "drop_open_result_question_e4039"}, "Give it a name with `let`, and end it."},
 		{[]string{"drop_result_two_e4039"}, "An error would be lost. If the function can pass it on (37.4), write `?` after the call. Otherwise write `match`."},
 		{[]string{"drop_other_kept_e4039"}, "It would be lost. Write `match`, and end the resource or look at the result."},
 		{[]string{"is_none_kept_e4039"}, "In the other case the value would be lost. Write `match`, with an arm for each case."},
 		{[]string{"generic_origin_e4039", "generic_origin_two_levels_e4039"}, "With these type arguments, a `Result` is lost in `waste` at line 8."},
 		{[]string{"generic_origin_other_mod_e4039"}, "With these type arguments, a `Result` is lost in `util.waste` at line 6."},
+		{[]string{"generic_origin_first_loss_e4039"}, "With these type arguments, a `Result` is lost in `zed.top` at line 9."},
+		{[]string{"generic_origin_several_uses_e4039"}, "With these type arguments, a `Result` is lost in `first` at line 8."},
 		{[]string{"is_on_result_e4040", "is_on_union_e4040"}, "Write `match`, with an arm for each case."},
 		{[]string{"is_on_other_e4040"}, "Only an `Option` can be asked with `is`."},
 		{[]string{"ok_missing_payload_e4007", "ok_pattern_missing_payload_e4007"}, "This `Result` has a value on success. Write `Ok(x)`."},
@@ -2866,7 +2975,7 @@ func TestHelp37_8PairwiseDistinct(t *testing.T) {
 				t.Fatalf("missing 37.8 helpContentCases entry %q", trig)
 			}
 			seen[trig] = true
-			if err := checkHelpContent(r.help, tc.contains, tc.absent, tc.ordered); err != nil {
+			if err := checkHelpCase(tc, r.help); err != nil {
 				t.Errorf("row %q fails its own spec text: %v", trig, err)
 			}
 			for j, other := range rows {
@@ -2886,7 +2995,7 @@ func TestHelp37_8PairwiseDistinct(t *testing.T) {
 				if otherTC.code != tc.code {
 					continue
 				}
-				if err := checkHelpContent(other.help, tc.contains, tc.absent, tc.ordered); err == nil {
+				if err := checkHelpCase(tc, other.help); err == nil {
 					t.Errorf("row %q (%s) accepts spec text of %q: %q", trig, tc.code, other.triggers[0], other.help)
 				}
 			}

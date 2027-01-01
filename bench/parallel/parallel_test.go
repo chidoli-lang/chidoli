@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -264,5 +265,134 @@ func TestReportAndJSON(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q\n%s", want, out)
 		}
+	}
+}
+
+func TestParseArgsInt32Bounds(t *testing.T) {
+	max32 := strconv.Itoa(math.MaxInt32)
+	over32 := strconv.FormatInt(int64(math.MaxInt32)+1, 10)
+	wrapped := strconv.FormatInt(1<<32+1, 10)
+	for _, flagName := range []string{"-frames", "-empty", "-idle"} {
+		if _, err := parseArgs([]string{flagName, max32}); err != nil {
+			t.Fatalf("parseArgs(%s %s): unexpected error %v", flagName, max32, err)
+		}
+		for _, bad := range []string{over32, wrapped} {
+			if _, err := parseArgs([]string{flagName, bad}); err == nil {
+				t.Fatalf("parseArgs(%s %s): expected error, got nil", flagName, bad)
+			}
+		}
+	}
+}
+
+func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
+	tmpDir := t.TempDir()
+	bin, err := buildFlock(benchutil.CCompiler(), tmpDir, "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildFlock: %v", err)
+	}
+
+	// Overflowing 32-bit values and trailing garbage must be rejected in C.
+	badArgs := []struct {
+		name string
+		args []string
+	}{
+		{"threads_wrap", []string{"4294967297", "16", "10", "1", "1", "1", "1", "1"}},
+		{"birds_wrap", []string{"1", "16", "4294967297", "1", "1", "1", "1", "1"}},
+		{"frames_wrap", []string{"1", "16", "10", "4294967297", "1", "1", "1", "1"}},
+		{"empty_wrap", []string{"1", "16", "10", "1", "1", "4294967297", "1", "1"}},
+		{"idle_wrap", []string{"1", "16", "10", "1", "1", "1", "4294967297", "1"}},
+		{"part_overflow", []string{"1", "9223372036854775808", "10", "1", "1", "1", "1", "1"}},
+		{"trailing_rest", []string{"1", "16", "10x", "1", "1", "1", "1", "1"}},
+		{"spin_out_of_range", []string{"1", "16", "10", "1", "2", "1", "1", "1"}},
+		{"seed_space_minus", []string{"1", "16", "10", "1", "1", "1", "1", " -1"}},
+		{"seed_trailing_rest", []string{"1", "16", "10", "1", "1", "1", "1", "1x"}},
+	}
+	for _, tc := range badArgs {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := exec.Command(bin, tc.args...).CombinedOutput()
+			if err == nil {
+				t.Fatalf("flock %v succeeded, want error; output:\n%s", tc.args, out)
+			}
+			if !strings.Contains(string(out), "invalid arguments") {
+				t.Fatalf("flock %v output = %q, want 'invalid arguments'", tc.args, out)
+			}
+		})
+	}
+
+	// part_size = INT64_MAX must not overflow parts calculation and must match part_size = num_birds.
+	cfg := config{birds: 16, frames: 2, spin: 1, emptyIters: 5, idleIters: 1, seed: 7, timeout: time.Minute}
+	ref, err := runFlock(bin, 1, 16, cfg)
+	if err != nil {
+		t.Fatalf("runFlock(part_size=16): %v", err)
+	}
+	huge, err := runFlock(bin, 1, math.MaxInt64, cfg)
+	if err != nil {
+		t.Fatalf("runFlock(part_size=MaxInt64): %v", err)
+	}
+	if huge.BirdHash != ref.BirdHash || huge.SumBits != ref.SumBits {
+		t.Fatalf("part_size=MaxInt64 mismatch: got (%s, %s), want (%s, %s)",
+			huge.BirdHash, huge.SumBits, ref.BirdHash, ref.SumBits)
+	}
+}
+
+func TestParseFlockOutputValidation(t *testing.T) {
+	cfg := config{birds: 129, frames: 2, idleIters: 2}
+	valid := strings.Join([]string{
+		"hash aaaa",
+		"sum 1111",
+		"worker_parts 3",
+		"empty_us 0.5",
+		"seq_mean_us 1.25",
+		"frames_us 10.0 12.0",
+		"idle_us 2.0 3.0",
+		"",
+	}, "\n")
+	res, err := parseFlockOutput(valid, 2, 64, cfg)
+	if err != nil {
+		t.Fatalf("parseFlockOutput(valid): %v", err)
+	}
+	if res.EmptyUs != 0.5 || res.SeqMeanUs != 1.25 {
+		t.Fatalf("got empty=%v seq=%v, want 0.5, 1.25", res.EmptyUs, res.SeqMeanUs)
+	}
+	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 0", 1), 1, 64, cfg); err != nil {
+		t.Fatalf("parseFlockOutput(W=1, worker_parts=0): %v", err)
+	}
+	if _, err := parseFlockOutput(strings.Replace(valid, "worker_parts 3", "worker_parts 12", 1), 2, 64, cfg); err != nil {
+		t.Fatalf("parseFlockOutput(worker_parts=max): %v", err)
+	}
+
+	invalid := []struct {
+		name    string
+		threads int
+		out     string
+	}{
+		{name: "missing_empty_us", out: strings.Replace(valid, "empty_us 0.5\n", "", 1)},
+		{name: "missing_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25\n", "", 1)},
+		{name: "neg_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us -0.1", 1)},
+		{name: "nan_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us NaN", 1)},
+		{name: "inf_empty_us", out: strings.Replace(valid, "empty_us 0.5", "empty_us +Inf", 1)},
+		{name: "neg_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -1.0", 1)},
+		{name: "nan_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us NaN", 1)},
+		{name: "inf_seq_mean_us", out: strings.Replace(valid, "seq_mean_us 1.25", "seq_mean_us -Inf", 1)},
+		{name: "neg_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 -1.0", 1)},
+		{name: "nan_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us NaN 12.0", 1)},
+		{name: "inf_frame_us", out: strings.Replace(valid, "frames_us 10.0 12.0", "frames_us 10.0 Inf", 1)},
+		{name: "neg_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us -0.5 3.0", 1)},
+		{name: "nan_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us 2.0 NaN", 1)},
+		{name: "inf_idle_us", out: strings.Replace(valid, "idle_us 2.0 3.0", "idle_us Inf 3.0", 1)},
+		{name: "neg_worker_parts", out: strings.Replace(valid, "worker_parts 3", "worker_parts -1", 1)},
+		{name: "single_thread_worker_parts", threads: 1, out: strings.Replace(valid, "worker_parts 3", "worker_parts 1", 1)},
+		{name: "worker_parts_above_max", out: strings.Replace(valid, "worker_parts 3", "worker_parts 13", 1)},
+	}
+	for _, tc := range invalid {
+		threads := tc.threads
+		if threads == 0 {
+			threads = 2
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := parseFlockOutput(tc.out, threads, 64, cfg); err == nil {
+				t.Fatalf("parseFlockOutput(%s) succeeded, want error", tc.name)
+			}
+		})
 	}
 }

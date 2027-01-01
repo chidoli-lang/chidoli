@@ -46,6 +46,25 @@ fn main() {
 `, "0\n17\n0\n0\n", "", "--sanitize")
 }
 
+// 21.9. A list declared inside the loop has no header before it.
+func TestColumnListLocal(t *testing.T) {
+	runProgram(t, `fn step(ps: ref soa []Vec2, a: mut Arena, n: i64) {
+    for i in 0..n {
+        let xs: List[u8] = alloc_list(mut a, 1)
+        print(ps[i].x)
+        print(xs.len)
+    }
+}
+
+fn main() {
+    arena a(32) {
+        let ps: soa [2]Vec2 = zeroed()
+        step(ps, mut a, 2)
+    }
+}
+`, "0\n0\n0\n0\n", "", "--sanitize")
+}
+
 // 21.9, 30.2. Each mutation must be visible in the next iteration.
 func TestColumnListMutations(t *testing.T) {
 	var source, calls, want strings.Builder
