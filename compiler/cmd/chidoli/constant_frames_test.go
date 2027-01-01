@@ -180,19 +180,19 @@ func TestRepeatedTableFrames(t *testing.T) {
 	const tables, width, period = 120, 200, 60
 	sum := 0
 	for i := range tables {
-		fmt.Fprintf(&src, "let a%d: [%d]f64 = [", i, width)
+		fmt.Fprintf(&src, "let a%d: Option[[%d]f64] = Some([", i, width)
 		for j := range width {
 			if j > 0 {
 				src.WriteString(", ")
 			}
 			fmt.Fprintf(&src, "%d.5", i%period*width+j+1)
 		}
-		src.WriteString("]\n")
+		src.WriteString("])\n")
 		sum += i%period*width + 2
 	}
 	src.WriteString("\nexport \"demo_start\"\n\nexport \"demo_read\" fn read(i: i64) -> i32 {\n    var s: f64 = 0.0\n")
 	for i := range tables {
-		fmt.Fprintf(&src, "    s += a%d[i]\n", i)
+		fmt.Fprintf(&src, "    if copy(a%d) is Some(row) {\n        s += row[i]\n    }\n", i)
 	}
 	src.WriteString("    return i32(s)\n}\n")
 	buildConstants(t, src.String(), sum+tables/2)
@@ -201,12 +201,31 @@ func TestRepeatedTableFrames(t *testing.T) {
 // 12.6, 35.10. The filler of one table is split, and every part runs.
 func TestSplitTable(t *testing.T) {
 	var src strings.Builder
-	src.WriteString("let a: [1000]i32 = [1")
+	src.WriteString("let a: Option[[1000]i32] = Some([1")
 	for i := 1; i < 1000; i++ {
 		fmt.Fprintf(&src, ", %d", i+1)
 	}
-	src.WriteString("]\n\nexport \"demo_start\"\n\nexport \"demo_read\" fn read(i: i64) -> i32 {\n    var s: i32 = 0\n    for j in 0..1000 {\n        s += a[j]\n    }\n    return s\n}\n")
-	buildConstants(t, src.String(), 1000*1001/2)
+	src.WriteString(`])
+
+export "demo_start"
+
+export "demo_read" fn read(i: i64) -> i32 {
+    var s: i32 = 0
+    if copy(a) is Some(row) {
+        for j in 0..1000 {
+            s += row[j]
+        }
+    }
+    return s
+}
+`)
+	frames := buildConstants(t, src.String(), 1000*1001/2)
+	for _, f := range frames.Fillers {
+		if f.Name != cgen.GlobalInit && len(f.Calls) >= 2 && strings.HasPrefix(f.Calls[0], "chd_init_part_") {
+			return
+		}
+	}
+	t.Fatal("table filler did not split")
 }
 
 // 21.2, 35.10. Columns above the shared fillers repeat their first element.
@@ -226,7 +245,7 @@ export "demo_read" fn read(i: i64) -> i32 {
 `, 9)
 }
 
-func buildConstants(t *testing.T, source string, want int) {
+func buildConstants(t *testing.T, source string, want int) cgen.StackFrames {
 	t.Helper()
 	dir := t.TempDir()
 	var code bytes.Buffer
@@ -292,6 +311,7 @@ int main(void) {
 	if out, err := exec.Command(exe).CombinedOutput(); err != nil {
 		t.Fatalf("host: %v: %s", err, out)
 	}
+	return frames
 }
 
 // 35.10. A forward reference puts the first copy inside a repeated

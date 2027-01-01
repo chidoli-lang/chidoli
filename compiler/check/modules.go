@@ -164,7 +164,7 @@ func (c *checker) available(name ast.Reference, role nameRole, arity ...int) boo
 	return true
 }
 
-func (c *checker) dependency(name ast.Reference) ast.Decl {
+func (c *checker) visibleDependency(name ast.Reference) ast.Decl {
 	d := c.lookup(name)
 	if name.Qualifier != "" && !c.syntax.Public[d] {
 		return nil
