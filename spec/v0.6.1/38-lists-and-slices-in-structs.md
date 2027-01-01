@@ -6,7 +6,7 @@ This section goes before 5.6, 5.9 to 5.11, 7.3, 8.7, 9.6, 12.11, 20.2, 25.1, 32,
 
 What this document says of a pool struct holds for every managed struct, with or without a pool, except where this section says otherwise. So a managed struct is never copied or assigned, and returned only by 35.3. It is passed with `ref` or `mut`, and it cannot be an element, a payload or a field of another struct. What the document says of a pool field holds for pools only; the rules for list and slice fields are here, and beside them those for a local of the type.
 
-- `T` is a value type (5.10), so never a managed struct, also not the one that has the field.
+- `T` is a value type (5.9), so never a managed struct, also not the one that has the field.
 - `soa []T`, `str`, `Map[K, V]` and `Saves[T]` cannot be the type of a field: error **E4020**, as before. Where 25.1 lets a map stand where a list may, a field is not meant.
 - In 5.6, 5.11 and 12.11 a field of a list type counts with the size 24 and one of a slice type with the size 16, each with the alignment 8 and the depth 0.
 
@@ -74,7 +74,7 @@ Rejected: `var names: Names` (E4022), and `print(Names{list: alloc_list(mut work
 Accepted, with `names: mut Names` and `fn add(rows: mut List[Name], heads: ref []i64)`: `names.list[0].start = 3`, `names.heads[1] += 1`, `clear(mut names.list)`, `add(mut names.list, names.heads)`, and `for i in 0..names.list.len {` with `append(mut names.list, Name{start: i, length: 0})` in its body.
 Rejected there: `let l = names.list` and `let h = copy(names.heads)` (E6003 at `names`), `names.heads = alloc_zeroed(mut a, 16)` with `a: mut Arena` (E5003), `append(mut names.list, names.list[0])` (E5009), and `fn both(names: mut Names, heads: ref []i64)` called as `both(mut names, names.heads)` (E5009). With `names: ref Names`: `names.heads[0] = 1` and `clear(mut names.list)` (E5003).
 
-**38.4** Lifetime. The elements live as long as the arena they were taken from (or less, 34.5). No place refers to them longer: each arena that a literal names was opened outside the scope of the variable that the literal starts, or is a parameter, so it closes only after the variable has ended. The struct can go only into calls, as an argument, and no field is given other memory later. In 35.3 the arena is the block, which lives as long as the struct. No two lists, slices or pools share elements, since each has a call of its own.
+**38.4** Lifetime. The elements live as long as the arena they were taken from (or less, 34.5). No place refers to them longer. In a literal that starts a variable, each arena was opened outside the scope of the variable or is a parameter, so it closes only after the variable has ended. In the literal that an opening function returns (35.3), the arena is the block, which lives as long as the struct. The struct can go only into calls, as an argument, and no field is given other memory later. No two lists, slices or pools share elements, since each has a call of its own.
 
 **38.5** Saves. In `Saves[T]` a managed struct `T` has at least one field of a pool type. One without is error **E4020**, at its first token; for the first argument of `restore`, it is E4001, as another type without a pool is (32.2).
 
