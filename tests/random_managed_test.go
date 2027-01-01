@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,10 +86,70 @@ func (s rmState) printTo(out *strings.Builder, hasPool bool, soaX, soaY []int64)
 	}
 }
 
+type rmCovKind int
+
+const (
+	rmCovWithPool rmCovKind = iota
+	rmCovNoPool
+	rmCovLayout0
+	rmCovLayout1
+	rmCovLayout2
+	rmCovLayout3
+	rmCovAppendA
+	rmCovAppendB
+	rmCovWriteA
+	rmCovClearA
+	rmCovWriteSlices
+	rmCovTagClearB
+	rmCovBumpSlice
+	rmCovSoaMode0
+	rmCovSoaMode1
+	rmCovSoaMode2
+	rmCovSoaMode3
+	rmCovPoolInsert
+	rmCovPoolRemove
+	rmCovAttemptKeep
+	rmCovAttemptDiscard
+	rmCovAttemptSavesKeep
+	rmCovAttemptSavesDiscard
+	rmCovRestore
+	rmCovCount
+)
+
+var rmCovNames = [rmCovCount]string{
+	"with_pool", "no_pool", "layout0", "layout1", "layout2", "layout3",
+	"append_a", "append_b", "write_a", "clear_a", "write_slices", "tag_clear_b",
+	"bump_slice", "soa_mode0", "soa_mode1", "soa_mode2", "soa_mode3",
+	"pool_insert", "pool_remove", "attempt_keep", "attempt_discard",
+	"attempt_saves_keep", "attempt_saves_discard", "restore",
+}
+
+// rmSanitizeIndex reports whether program index idx runs under UBSan and ASan
+// in a default suite run. The 7 indices per defaultRandomCount cover both
+// pool and no-pool worlds and all four field layouts.
+func rmSanitizeIndex(idx int) bool {
+	switch idx % defaultRandomCount {
+	case 0, 1, 2, 3, 4, 5, 7:
+		return true
+	}
+	return false
+}
+
 func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
+	src, wantOut, _ = genManagedStructProgramWithCov(seed, idx)
+	return src, wantOut
+}
+
+func genManagedStructProgramWithCov(seed uint64, idx int) (src, wantOut string, cov [rmCovCount]int) {
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ uint64(idx+1)*0xbf58476d1ce4e5b9 | 1)
 	hasPool := idx%2 == 0
 	layout := idx / 2 % 4
+	if hasPool {
+		cov[rmCovWithPool]++
+	} else {
+		cov[rmCovNoPool]++
+	}
+	cov[rmCovLayout0+rmCovKind(layout)]++
 
 	capA := 2 + rng.intn(3) // 2..4
 	capB := 1 + rng.intn(3) // 1..3
@@ -161,6 +222,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 		case 6: // lend la as mut []i64
 			d := int64(1 + rng.intn(9))
 			fmt.Fprintf(buf, "%sbump(mut w.la, %d)\n", indent, d)
+			cov[rmCovBumpSlice]++
 			for i := range s.listA {
 				s.listA[i] += d
 			}
@@ -171,6 +233,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				if mode == 3 && n > 2 {
 					n = 2
 				}
+				cov[rmCovSoaMode0+rmCovKind(mode)]++
 				val := int64(1 + rng.intn(20))
 				fmt.Fprintf(buf, "%ssoa_step(mut ps, mut w, %d, %d, %d)\n", indent, n, mode, val)
 				for i := range n {
@@ -199,6 +262,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				v := int64(400 + rng.intn(90))
 				fmt.Fprintf(buf, "%slet h%d = insert(mut w.p, %d)\n", indent, emitted, v)
 				s.pool = append(s.pool, v)
+				cov[rmCovPoolInsert]++
 			}
 		case 9: // remove from the pool; the last row moves into its place
 			if n := len(s.pool); n > 0 {
@@ -206,18 +270,21 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				fmt.Fprintf(buf, "%slet h%d = handle_at(w.p, %d)\n%slet v%d = remove(mut w.p, h%d)\n", indent, emitted, i, indent, emitted, emitted)
 				s.pool[i] = s.pool[n-1]
 				s.pool = s.pool[:n-1]
+				cov[rmCovPoolRemove]++
 			}
 		case 0: // append to la
 			if len(s.listA) < capA {
 				v := int64(1 + rng.intn(90))
 				fmt.Fprintf(buf, "%sappend(mut w.la, %d)\n", indent, v)
 				s.listA = append(s.listA, v)
+				cov[rmCovAppendA]++
 			}
 		case 1: // append to lb
 			if len(s.listB) < capB {
 				v := uint8(1 + rng.intn(200))
 				fmt.Fprintf(buf, "%sappend(mut w.lb, %d)\n", indent, v)
 				s.listB = append(s.listB, v)
+				cov[rmCovAppendB]++
 			}
 		case 2: // overwrite element of la
 			if len(s.listA) > 0 {
@@ -225,16 +292,19 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				v := int64(100 + rng.intn(90))
 				fmt.Fprintf(buf, "%sw.la[%d] = %d\n", indent, i, v)
 				s.listA[i] = v
+				cov[rmCovWriteA]++
 			}
 		case 3: // clear la and append
 			v := int64(200 + rng.intn(50))
 			fmt.Fprintf(buf, "%sclear(mut w.la)\n%sappend(mut w.la, %d)\n", indent, indent, v)
 			s.listA = []int64{v}
+			cov[rmCovClearA]++
 		case 4: // write sc and sd
 			i := rng.intn(lenC)
 			v := int32(1 + rng.intn(90))
 			fmt.Fprintf(buf, "%sw.sc[%d] = %d\n", indent, i, v)
 			s.sliceC[i] = v
+			cov[rmCovWriteSlices]++
 			if n := len(s.listB); n > 0 {
 				j := rng.intn(n)
 				u := uint8(1 + rng.intn(200))
@@ -252,6 +322,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 			fmt.Fprintf(buf, "%sw.tag += %d\n%sclear(mut w.lb)\n", indent, d, indent)
 			s.tag += d
 			s.listB = nil
+			cov[rmCovTagClearB]++
 		}
 	}
 
@@ -353,6 +424,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 			v := int64(300 + step*7)
 			fmt.Fprintf(&b, "            let r%d = attempt(mut att, try_step(mut w, mut ps, %t, %d))\n", step, keep, v)
 			if keep {
+				cov[rmCovAttemptKeep]++
 				if len(st.listA) > 0 {
 					st.listA[0] = v
 				} else {
@@ -369,14 +441,19 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 				if len(st.pool) > 0 {
 					st.pool[0] = v
 				}
+			} else {
+				cov[rmCovAttemptDiscard]++
 			}
 		case action == 4 && hasPool: // attempt on mut Saves[World]
 			slot := rng.intn(2)
 			keep := rng.intn(2) == 0
 			fmt.Fprintf(&b, "            let rs%d = attempt(mut att, try_save(mut saves, w, %d, %t))\n", step, slot, keep)
 			if keep {
+				cov[rmCovAttemptSavesKeep]++
 				c := st.clone()
 				saves[slot] = &c
+			} else {
+				cov[rmCovAttemptSavesDiscard]++
 			}
 		case hasPool: // restore an existing save slot
 			slot := rng.intn(2)
@@ -385,6 +462,7 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 			}
 			fmt.Fprintf(&b, "            restore(mut w, saves, %d)\n", slot)
 			st = saves[slot].clone()
+			cov[rmCovRestore]++
 		default:
 			emitMut(&b, "            ", &st, rng.intn(ops))
 		}
@@ -393,7 +471,59 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 	}
 
 	b.WriteString("        }\n    }\n}\n")
-	return b.String(), want.String()
+	return b.String(), want.String(), cov
+}
+
+// TestRandomManagedStructsGenerator checks determinism and construct coverage
+// of genManagedStructProgram without running the compiler.
+func TestRandomManagedStructsGenerator(t *testing.T) {
+	t.Parallel()
+	const sampleN = 64
+	var tot [rmCovCount]int
+	var sanCov [rmCovCount]int
+	for i := range sampleN {
+		src, want, cov := genManagedStructProgramWithCov(1, i)
+		if i < defaultRandomCount && rmSanitizeIndex(i) {
+			for k := rmCovKind(0); k < rmCovCount; k++ {
+				sanCov[k] += cov[k]
+			}
+		}
+		if i < 8 {
+			src2, want2, _ := genManagedStructProgramWithCov(1, i)
+			if src != src2 || want != want2 {
+				t.Fatalf("non-deterministic program for seed=1 index=%d", i)
+			}
+		}
+		for k := rmCovKind(0); k < rmCovCount; k++ {
+			tot[k] += cov[k]
+		}
+	}
+	s0, _ := genManagedStructProgram(1, 0)
+	s1, _ := genManagedStructProgram(1, 1)
+	s2, _ := genManagedStructProgram(2, 0)
+	if s0 == s1 || s0 == s2 {
+		t.Fatal("expected distinct managed struct programs for different indices/seeds")
+	}
+	if sMax, _ := genManagedStructProgram(1, math.MaxInt); sMax == "" {
+		t.Fatal("expected non-empty managed struct program for math.MaxInt")
+	}
+	for _, k := range []rmCovKind{
+		rmCovWithPool, rmCovNoPool,
+		rmCovLayout0, rmCovLayout1, rmCovLayout2, rmCovLayout3,
+	} {
+		if sanCov[k] == 0 {
+			t.Errorf("default sanitizer sample never covered %s", rmCovNames[k])
+		}
+	}
+	var summary []string
+	for k := rmCovKind(0); k < rmCovCount; k++ {
+		summary = append(summary, fmt.Sprintf("%s=%d", rmCovNames[k], tot[k]))
+		if tot[k] < 2 {
+			t.Errorf("managed structs generator covered %s only %d times in %d programs (want >= 2)",
+				rmCovNames[k], tot[k], sampleN)
+		}
+	}
+	t.Logf("managed structs coverage over %d programs: %s", sampleN, strings.Join(summary, ", "))
 }
 
 // TestRandomManagedStructs generates deterministic random programs exercising
@@ -401,13 +531,16 @@ func genManagedStructProgram(seed uint64, idx int) (src, wantOut string) {
 // an independent specification model in the reference interpreter, and runs
 // against the compiler once compiler/conformance.txt lists a section 38 test.
 func TestRandomManagedStructs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping random managed struct tests in -short mode")
+	}
 	cfg, err := parseRandomConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Check whether the compiler lists a section 38 program (or CHIDOLI_ALL=1).
-	var compilerRunner *testRunner
+	var compilerRunner, ubsanRunner, asanRunner *testRunner
 	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
@@ -419,7 +552,10 @@ func TestRandomManagedStructs(t *testing.T) {
 	if anySectionTestListed(allTests, required, suiteVersions, "38") || os.Getenv("CHIDOLI_ALL") == "1" {
 		const cmdDir = "../compiler/cmd/chidoli"
 		requireImplDir(t, "compiler", cmdDir)
-		compilerRunner = &testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout, sanitize: cfg.sanitize}
+		compBin := buildImpl(t, cmdDir, "chidoli")
+		compilerRunner = &testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: cfg.sanitize}
+		ubsanRunner = &testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: sanitizeUBSan}
+		asanRunner = &testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: sanitizeAddress}
 	}
 
 	// As many as TestRandomSavesBytes, since each needs the C compiler.
@@ -435,18 +571,20 @@ func TestRandomManagedStructs(t *testing.T) {
 		t.Run(fmt.Sprintf("prog_%02d", i), func(t *testing.T) {
 			t.Parallel()
 			src, wantOut := genManagedStructProgram(cfg.seed, i)
+			repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
+				os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, i, t.Name())
 
 			toks, err := interp.Lex([]byte(src))
 			if err != nil {
-				t.Fatalf("interp lex: %v\n%s", err, src)
+				t.Fatalf("interp lex\nreproduce: %s\n%v\n%s", repro, err, src)
 			}
 			prog, err := interp.Parse(toks)
 			if err != nil {
-				t.Fatalf("interp parse: %v\n%s", err, src)
+				t.Fatalf("interp parse\nreproduce: %s\n%v\n%s", repro, err, src)
 			}
 			cp, err := interp.Check(prog)
 			if err != nil {
-				t.Fatalf("interp check: %v\n%s", err, src)
+				t.Fatalf("interp check\nreproduce: %s\n%v\n%s", repro, err, src)
 			}
 			var out bytes.Buffer
 			stop := interp.Run(cp, interp.RunOptions{
@@ -457,21 +595,53 @@ func TestRandomManagedStructs(t *testing.T) {
 				},
 			})
 			if stop != nil {
-				t.Fatalf("interp stop %s at %d:%d: %s\n%s", stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg, src)
+				t.Fatalf("interp stop %s at %d:%d: %s\nreproduce: %s\n%s", stop.Code, stop.Pos.Line, stop.Pos.Col, stop.Msg, repro, src)
 			}
 			if out.String() != wantOut {
-				t.Fatalf("interp stdout mismatch:\n%s\nprogram:\n%s", diffOutput(wantOut, out.String()), src)
+				t.Fatalf("interp stdout mismatch\nreproduce: %s\n%s\nprogram:\n%s", repro, diffOutput(wantOut, out.String()), src)
 			}
 
 			if compilerRunner != nil {
+				fn := fmt.Sprintf("managed_%d.chi", i)
 				dir := t.TempDir()
-				writeCLIFile(t, filepath.Join(dir, "prog.chi"), src)
-				res := compilerRunner.execCmd(dir, compilerRunner.bin, "run", "prog.chi")
+				writeCLIFile(t, filepath.Join(dir, fn), src)
+				if err := checkFmtCheckClean(*compilerRunner, dir, fn, []byte(src)); err != nil {
+					t.Fatalf("non-canonical layout\nreproduce: %s\n%v\nprogram:\n%s", repro, err, src)
+				}
+				exePath, err := compilerRunner.buildCompiledExe(dir, fn)
+				if err != nil {
+					t.Fatalf("compiler build failed\nreproduce: %s\n%v\n%s", repro, err, src)
+				}
+				res := compilerRunner.runCompiledExe(dir, exePath)
 				if err := compilerRunner.checkExecOK(res, 0, "compiler run", nil); err != nil {
-					t.Fatalf("%v\n%s", err, src)
+					t.Fatalf("%v\nreproduce: %s\n%s", err, repro, src)
 				}
 				if res.stdout != wantOut {
-					t.Fatalf("compiler stdout mismatch:\n%s\nprogram:\n%s", diffOutput(wantOut, res.stdout), src)
+					t.Fatalf("compiler stdout mismatch\nreproduce: %s\n%s\nprogram:\n%s", repro, diffOutput(wantOut, res.stdout), src)
+				}
+
+				if cfg.sanitize == sanitizeNone && rmSanitizeIndex(i) {
+					for _, sr := range []struct {
+						name   string
+						runner *testRunner
+					}{
+						{"ubsan", ubsanRunner},
+						{"asan", asanRunner},
+					} {
+						sDir := t.TempDir()
+						writeCLIFile(t, filepath.Join(sDir, fn), src)
+						sExe, err := sr.runner.buildCompiledExe(sDir, fn)
+						if err != nil {
+							t.Fatalf("%s build failed\nreproduce: %s\n%v\n%s", sr.name, repro, err, src)
+						}
+						sRes := sr.runner.runCompiledExe(sDir, sExe)
+						if err := sr.runner.checkExecOK(sRes, 0, sr.name+" run", nil); err != nil {
+							t.Fatalf("%v\nreproduce: %s\n%s", err, repro, src)
+						}
+						if sRes.stdout != wantOut {
+							t.Fatalf("%s stdout mismatch\nreproduce: %s\n%s\nprogram:\n%s", sr.name, repro, diffOutput(wantOut, sRes.stdout), src)
+						}
+					}
 				}
 			}
 		})
