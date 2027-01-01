@@ -81,6 +81,29 @@ them. The answer has a line before its `Tally:` lines:
 Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; later: 8.7
 ```
 
+## Changes to workflow files
+
+For a pull request, GitHub runs the workflow files with that pull request's
+changes in them. So one that changes `human-gate.yml` can make its own check
+pass, and once merged, the weaker gate judges later ones. Only the rule that
+the maintainer must approve it as code owner prevents this.
+
+If a round reviews a change to a file below `.github/workflows/`, the reviewer
+answers these questions in the report. The maintainer sees the report before
+approving.
+
+1. Does `human-gate` still run on the same events, with the same types?
+2. Does it take its scripts, and the source of the tools it builds, from
+   `main`?
+3. Does it give them the right values: who the maintainer is, the repository,
+   the pull request, its branch and commit, the default branch and whether
+   `needs-human` is on?
+4. Does each script run whenever it must, and does its failure make the
+   check fail?
+5. Are the rights of the workflow and its job the same?
+6. Does another job, in any workflow, have the name of a required check
+   (`paths`, `go`, `human-gate`)?
+
 ## Before a human decision
 
 An item labeled `needs-human`, other than the digest, gets these
