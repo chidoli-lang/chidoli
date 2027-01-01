@@ -534,6 +534,7 @@ func TestCheckedCCosts(t *testing.T) {
 		"lane_kinds":        {"main", "move_clamp8", "mix_noise4", "normalize8", "count_hits8", "filter_blocks8", "mix_u64"},
 		"table_pool":        {"main", "hash_bytes", "bytes_equal", "intern", "score_rows", "adjust_rows", "walk_buckets"},
 		"table_list":        {"main", "hash_bytes", "bytes_equal", "intern", "score_rows", "adjust_rows", "walk_buckets"},
+		"transfers":         {"main", "run_day", "run_orders", "note", "deposit", "limit_of", "check_amount", "mix"},
 	} {
 		var linkFile string
 		for _, w := range defaultWorkloads {

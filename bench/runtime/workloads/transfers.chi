@@ -1,0 +1,148 @@
+struct Order {
+    from: i64
+    to: i64
+    amount: i64
+}
+
+struct Bank {
+    balances: []i64
+    limits: []i64
+    seen: []i64
+    refused: i64
+}
+
+let accounts: i64 = 1024
+let max_balance: i64 = 1800
+
+let count: i64 = 65536
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn check_amount(amount: i64, most: i64) -> Result[i64] {
+    if amount > most {
+        return Err(amount - most)
+    }
+    return Ok
+}
+
+fn limit_of(bank: ref Bank, i: i64) -> Option[i64] {
+    let limit = bank.limits[i]
+    if limit < 0 {
+        return None
+    }
+    return Some(limit)
+}
+
+fn deposit(bank: mut Bank, i: i64, amount: i64) -> Result[i64, i64] {
+    let sum = bank.balances[i] + amount
+    if sum > max_balance {
+        return Err(sum - max_balance)
+    }
+    bank.balances[i] = sum
+    return Ok(sum)
+}
+
+fn note(bank: mut Bank, i: i64) -> i64 {
+    bank.seen[i] += 1
+    return bank.seen[i]
+}
+
+// Carries out the orders from `at` on, up to the first one that is refused.
+fn run_orders(bank: mut Bank, orders: ref []Order, at: mut i64) -> Result[i64] {
+    for i in at..orders.len {
+        at = i + 1
+        let order = orders[i]
+        drop note(mut bank, order.from)
+        check_amount(order.amount, bank.balances[order.from])?
+        if limit_of(bank, order.from) is Some(limit) {
+            check_amount(order.amount, limit)?
+        }
+        drop deposit(mut bank, order.to, order.amount)?
+        bank.balances[order.from] -= order.amount
+    }
+    return Ok
+}
+
+fn run_day(bank: mut Bank, orders: ref []Order) -> i64 {
+    var digest: i64 = 0
+    var at: i64 = 0
+    for at < orders.len {
+        match run_orders(mut bank, orders, mut at) {
+            Ok {
+                digest += 1
+            }
+            Err(short) {
+                bank.refused += 1
+                digest += at ^ short
+            }
+        }
+    }
+    return digest
+}
+
+fn mix(h: i64, v: i64) -> i64 {
+    return wrapping_mul(wrapping_add(h, v), 6364136223846793005)
+}
+
+fn main() {
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    var times: [measured_frames]i64 = zeroed()
+    var checksum: i64 = 0
+
+    arena storage(count * 48 + accounts * 24 + 1024) {
+        var bank = Bank{
+            balances: alloc_zeroed(mut storage, accounts),
+            limits: alloc_zeroed(mut storage, accounts),
+            seen: alloc_zeroed(mut storage, accounts),
+            refused: 0,
+        }
+        for i in 0..accounts {
+            bank.balances[i] = (i * 613 + bias) % max_balance
+            bank.limits[i] = 40 + (i * 37 + bias) % 200
+            if i % 8 == 7 {
+                bank.limits[i] = -1
+            }
+        }
+        var orders: []Order = alloc_filled(mut storage, count, Order{from: 0, to: 0, amount: 0})
+        var returns: []Order = alloc_filled(mut storage, count, Order{from: 0, to: 0, amount: 0})
+        var rng: i64 = 987654321 + bias
+        for i in 0..count {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let from = rng % accounts
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let to = rng % accounts
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let amount = 1 + rng % 130
+            orders[i] = Order{from: from, to: to, amount: amount}
+            returns[i] = Order{from: to, to: from, amount: amount}
+        }
+
+        var digest: i64 = 0
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            var d: i64 = 0
+            if frame % 2 == 0 {
+                d = run_day(mut bank, orders)
+            } else {
+                d = run_day(mut bank, returns)
+            }
+            let t1 = clock_ns()
+            digest = mix(digest, d)
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        var h = mix(digest, bank.refused)
+        for i in 0..accounts {
+            h = mix(h, bank.balances[i])
+            h = mix(h, bank.seen[i])
+        }
+        checksum = h
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(checksum)
+}
