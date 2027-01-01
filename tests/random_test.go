@@ -2419,29 +2419,7 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 				return true
 			}
 			n++
-			var inner []*interp.Block
-			switch st := s.(type) {
-			case *interp.MatchStmt:
-				for _, a := range st.Arms {
-					inner = append(inner, a.Body)
-				}
-			case *interp.IfStmt:
-				inner = append(inner, st.Then)
-				if st.Else != nil {
-					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
-				}
-			case *interp.IfIsStmt:
-				inner = append(inner, st.Body)
-			case *interp.Block:
-				inner = append(inner, st)
-			case *interp.ForRangeStmt:
-				inner = append(inner, st.Body)
-			case *interp.ForCondStmt:
-				inner = append(inner, st.Body)
-			case *interp.ArenaStmt:
-				inner = append(inner, st.Body)
-			}
-			for _, in := range inner {
+			for _, in := range stmtChildBlocks(s) {
 				if walk(in, fn) {
 					return true
 				}
@@ -2486,32 +2464,8 @@ func stripFnPrints(p *interp.Program, fnName string) {
 			if cs, ok := s.(*interp.CallStmt); ok && cs.Call.Name == "print" {
 				continue
 			}
-			switch st := s.(type) {
-			case *interp.MatchStmt:
-				for _, a := range st.Arms {
-					strip(a.Body)
-				}
-			case *interp.IfStmt:
-				strip(st.Then)
-				if st.Else != nil {
-					if eb, ok := st.Else.(*interp.Block); ok {
-						strip(eb)
-					} else if ei, ok := st.Else.(*interp.IfStmt); ok {
-						strip(&interp.Block{Stmts: []interp.Stmt{ei}})
-					} else if eii, ok := st.Else.(*interp.IfIsStmt); ok {
-						strip(eii.Body)
-					}
-				}
-			case *interp.IfIsStmt:
-				strip(st.Body)
-			case *interp.Block:
-				strip(st)
-			case *interp.ForRangeStmt:
-				strip(st.Body)
-			case *interp.ForCondStmt:
-				strip(st.Body)
-			case *interp.ArenaStmt:
-				strip(st.Body)
+			for _, in := range stmtChildBlocks(s) {
+				strip(in)
 			}
 			kept = append(kept, s)
 		}
@@ -2774,48 +2728,16 @@ func exprHasUserCall(e interp.Expr) bool {
 	if e == nil {
 		return false
 	}
-	switch x := e.(type) {
-	case *interp.ParenExpr:
-		return exprHasUserCall(x.Inner)
-	case *interp.UnaryExpr:
-		return exprHasUserCall(x.Operand)
-	case *interp.BinaryExpr:
-		return exprHasUserCall(x.Left) || exprHasUserCall(x.Right)
-	case *interp.FieldExpr:
-		return exprHasUserCall(x.Base)
-	case *interp.IndexExpr:
-		return exprHasUserCall(x.Base) || exprHasUserCall(x.Index)
-	case *interp.CallExpr:
-		if x.Kind == interp.CallUser || x.Kind == interp.CallPrint {
-			return true
-		}
-		for _, a := range x.Args {
-			if exprHasUserCall(a) {
-				return true
-			}
-		}
-	case *interp.StructLitExpr:
-		for _, f := range x.Fields {
-			if exprHasUserCall(f.Value) {
-				return true
-			}
-		}
-	case *interp.ArrayLitExpr:
-		for _, el := range x.Elems {
-			if exprHasUserCall(el) {
-				return true
-			}
-		}
-	case *interp.CaseValueExpr:
-		for _, a := range x.Args {
-			if exprHasUserCall(a) {
-				return true
-			}
-		}
-	case *interp.QuestionExpr:
-		return exprHasUserCall(x.Operand)
+	if ce, ok := e.(*interp.CallExpr); ok && (ce.Kind == interp.CallUser || ce.Kind == interp.CallPrint) {
+		return true
 	}
-	return false
+	found := false
+	forEachExprChild(e, func(ch interp.Expr) {
+		if !found && exprHasUserCall(ch) {
+			found = true
+		}
+	})
+	return found
 }
 
 // TestRandomViewsWritesObserved deletes each pure assignment in views programs,
@@ -3168,8 +3090,6 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 				}
 			}
 			switch x := e.(type) {
-			case *interp.ParenExpr:
-				walkE(x.Inner)
 			case *interp.UnaryExpr:
 				if et := x.GetType(); et != nil {
 					switch {
@@ -3189,7 +3109,6 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						counts["mask_not"]++
 					}
 				}
-				walkE(x.Operand)
 			case *interp.BinaryExpr:
 				if et := x.GetType(); et != nil {
 					switch {
@@ -3229,13 +3148,6 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						}
 					}
 				}
-				walkE(x.Left)
-				walkE(x.Right)
-			case *interp.FieldExpr:
-				walkE(x.Base)
-			case *interp.IndexExpr:
-				walkE(x.Base)
-				walkE(x.Index)
 			case *interp.CallExpr:
 				switch x.Kind {
 				case interp.CallLoad4:
@@ -3322,32 +3234,12 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						walkE(a)
 					}
 				}
-			case *interp.StructLitExpr:
-				for _, f := range x.Fields {
-					walkE(f.Value)
-				}
-			case *interp.ArrayLitExpr:
-				for _, el := range x.Elems {
-					walkE(el)
-				}
-			case *interp.CaseValueExpr:
-				for _, a := range x.Args {
-					walkE(a)
-				}
-			case *interp.QuestionExpr:
-				walkE(x.Operand)
-			}
-		}
-		var walkS func(s interp.Stmt)
-		walkS = func(s interp.Stmt) {
-			if s == nil {
 				return
 			}
+			forEachExprChild(e, walkE)
+		}
+		walkS := func(s interp.Stmt) {
 			switch st := s.(type) {
-			case *interp.Block:
-				for _, bs := range st.Stmts {
-					walkS(bs)
-				}
 			case *interp.LetDecl:
 				if st.Init != nil && st.Init.GetType() != nil && isMaskTypeKind(st.Init.GetType().Kind) {
 					if orig := maskElemOf(st.Init); orig != "" {
@@ -3373,7 +3265,6 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 					}
 				}
 				negFloatArr[st.Name] = hasNeg
-				walkE(st.Init)
 			case *interp.AssignStmt:
 				if tt := st.Target.GetType(); tt != nil {
 					switch {
@@ -3409,46 +3300,13 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 						}
 					}
 				}
-				walkE(st.Target)
-				walkE(st.Value)
-			case *interp.CallStmt:
-				walkE(st.Call)
-			case *interp.DropStmt:
-				walkE(st.Expr)
-			case *interp.QuestionStmt:
-				walkE(st.Expr)
-			case *interp.IfIsStmt:
-				walkE(st.Subject)
-				walkS(st.Body)
-			case *interp.IfStmt:
-				walkE(st.Cond)
-				walkS(st.Then)
-				walkS(st.Else)
-			case *interp.ForRangeStmt:
-				walkE(st.Start)
-				walkE(st.End)
-				walkS(st.Body)
-			case *interp.ForCondStmt:
-				walkE(st.Cond)
-				walkS(st.Body)
-			case *interp.ArenaStmt:
-				walkE(st.Capacity)
-				walkS(st.Body)
-			case *interp.ReturnStmt:
-				walkE(st.Value)
-			case *interp.MatchStmt:
-				walkE(st.Subject)
-				for _, a := range st.Arms {
-					walkS(a.Body)
-				}
-			case *interp.DeferStmt:
-				walkE(st.Call)
 			}
+			forEachStmtExpr(s, walkE)
 		}
 		for _, fn := range prog.Funcs {
 			clear(maskOrigin)
 			clear(negFloatArr)
-			walkS(fn.Body)
+			walkStmt(fn.Body, walkS)
 		}
 	}
 	t.Logf("default v0.0.7 coverage over %d programs (%d with lanes_step, lanes stops=%v): %v", defaultRandomCount, lanesTotal, lanesStops, counts)
@@ -3577,6 +3435,7 @@ func TestRandomByteLiterals(t *testing.T) {
 			switch x := e.(type) {
 			case *interp.ByteLitExpr:
 				sawConst = true
+				return
 			case *interp.IndexExpr:
 				if _, ok := x.Index.(*interp.ByteLitExpr); ok {
 					sawIndex = true
@@ -3584,15 +3443,7 @@ func TestRandomByteLiterals(t *testing.T) {
 					walkE(x.Index)
 				}
 				walkE(x.Base)
-			case *interp.ParenExpr:
-				walkE(x.Inner)
-			case *interp.UnaryExpr:
-				walkE(x.Operand)
-			case *interp.BinaryExpr:
-				walkE(x.Left)
-				walkE(x.Right)
-			case *interp.FieldExpr:
-				walkE(x.Base)
+				return
 			case *interp.CallExpr:
 				for _, a := range x.Args {
 					if _, ok := a.(*interp.ByteLitExpr); ok && x.Name == "filled" {
@@ -3600,34 +3451,12 @@ func TestRandomByteLiterals(t *testing.T) {
 					}
 					walkE(a)
 				}
-			case *interp.StructLitExpr:
-				for _, f := range x.Fields {
-					walkE(f.Value)
-				}
-			case *interp.ArrayLitExpr:
-				for _, el := range x.Elems {
-					walkE(el)
-				}
-			case *interp.CaseValueExpr:
-				for _, a := range x.Args {
-					walkE(a)
-				}
-			case *interp.QuestionExpr:
-				walkE(x.Operand)
+				return
 			}
+			forEachExprChild(e, walkE)
 		}
 		walkStmts(prog, func(_ int, s interp.Stmt, _ string) bool {
-			switch st := s.(type) {
-			case *interp.LetDecl:
-				walkE(st.Init)
-			case *interp.AssignStmt:
-				walkE(st.Target)
-				walkE(st.Value)
-			case *interp.CallStmt:
-				walkE(st.Call)
-			case *interp.ReturnStmt:
-				walkE(st.Value)
-			}
+			forEachStmtExpr(s, walkE)
 			return false
 		})
 	}
@@ -3638,6 +3467,257 @@ func TestRandomByteLiterals(t *testing.T) {
 
 func isErrOnlyResultType(t *interp.Type) bool {
 	return t != nil && t.Kind == interp.TyResult && len(t.Cases) == 2 && t.Cases[0].Payload == nil && t.Cases[1].Payload != nil
+}
+
+func placeKeyOf(e interp.Expr) string {
+	e = unwrapParen(e)
+	switch x := e.(type) {
+	case *interp.IdentExpr:
+		return x.Name
+	case *interp.FieldExpr:
+		base := placeKeyOf(x.Base)
+		if base == "" {
+			return ""
+		}
+		return base + "." + x.Field
+	case *interp.IndexExpr:
+		base := placeKeyOf(x.Base)
+		if base == "" {
+			return ""
+		}
+		switch ix := unwrapParen(x.Index).(type) {
+		case *interp.IntLitExpr:
+			if ix.Neg {
+				return base + "[-" + ix.Text + "]"
+			}
+			return base + "[" + ix.Text + "]"
+		case *interp.IdentExpr:
+			return base + "[" + ix.Name + "]"
+		default:
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
+func placesOverlap(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if strings.HasPrefix(a, b) && (a[len(b)] == '.' || a[len(b)] == '[') {
+		return true
+	}
+	if strings.HasPrefix(b, a) && (b[len(a)] == '.' || b[len(a)] == '[') {
+		return true
+	}
+	return false
+}
+
+func exprUsesName(e interp.Expr, name string) bool {
+	if e == nil || name == "" {
+		return false
+	}
+	found := false
+	var scanE func(interp.Expr)
+	scanE = func(e interp.Expr) {
+		if e == nil || found {
+			return
+		}
+		if x, ok := e.(*interp.IdentExpr); ok && x.Name == name {
+			found = true
+			return
+		}
+		forEachExprChild(e, scanE)
+	}
+	scanE(e)
+	return found
+}
+
+func blockMutatesBeforePrint(b *interp.Block, place, name string) bool {
+	if b == nil || place == "" || name == "" {
+		return false
+	}
+	var walk func(s interp.Stmt, mutated bool) (mutOut, printedAfter bool)
+	walk = func(s interp.Stmt, mutated bool) (bool, bool) {
+		if s == nil {
+			return mutated, false
+		}
+		if blk, ok := s.(*interp.Block); ok {
+			cur := mutated
+			for _, bs := range blk.Stmts {
+				var printed bool
+				cur, printed = walk(bs, cur)
+				if printed {
+					return true, true
+				}
+			}
+			return cur, false
+		}
+		switch st := s.(type) {
+		case *interp.AssignStmt:
+			if placesOverlap(placeKeyOf(st.Target), place) {
+				mutated = true
+			}
+		case *interp.CallStmt:
+			if st.Call != nil {
+				if st.Call.Kind == interp.CallPrint {
+					if mutated {
+						for _, a := range st.Call.Args {
+							if exprUsesName(a, name) {
+								return true, true
+							}
+						}
+					}
+					return mutated, false
+				}
+				for i, a := range st.Call.Args {
+					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
+						mutated = true
+					}
+				}
+			}
+		case *interp.DropStmt:
+			e := unwrapParen(st.Expr)
+			if q, ok := e.(*interp.QuestionExpr); ok {
+				e = unwrapParen(q.Operand)
+			}
+			if ce, ok := e.(*interp.CallExpr); ok {
+				for i, a := range ce.Args {
+					if i < len(ce.ArgMut) && ce.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
+						mutated = true
+					}
+				}
+			}
+		}
+		outMut := mutated
+		for _, cb := range stmtChildBlocks(s) {
+			branchMut, printed := walk(cb, mutated)
+			if printed {
+				return true, true
+			}
+			outMut = outMut || branchMut
+		}
+		return outMut, false
+	}
+	_, printedAfter := walk(b, false)
+	return printedAfter
+}
+
+func TestBlockMutatesBeforePrint(t *testing.T) {
+	t.Parallel()
+	mutStmt := func() interp.Stmt {
+		return &interp.AssignStmt{Target: &interp.IdentExpr{Name: "p"}}
+	}
+	printStmt := func() interp.Stmt {
+		return &interp.CallStmt{
+			Call: &interp.CallExpr{
+				Kind: interp.CallPrint,
+				Args: []interp.Expr{&interp.IdentExpr{Name: "v"}},
+			},
+		}
+	}
+
+	cases := []struct {
+		name string
+		blk  *interp.Block
+		want bool
+	}{
+		{
+			name: "match_separate_arms",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}}},
+					{Body: &interp.Block{Stmts: []interp.Stmt{printStmt()}}},
+				}},
+			}},
+			want: false,
+		},
+		{
+			name: "if_else_separate_branches",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+					Else: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+				},
+			}},
+			want: false,
+		},
+		{
+			name: "if_else_if_is_separate_branches",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+					Else: &interp.IfIsStmt{
+						Body: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+					},
+				},
+			}},
+			want: false,
+		},
+		{
+			name: "match_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}}},
+					{Body: &interp.Block{}},
+				}},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "if_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfStmt{
+					Then: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+				},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "if_is_mut_then_print_after",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.IfIsStmt{
+					Body: &interp.Block{Stmts: []interp.Stmt{mutStmt()}},
+				},
+				printStmt(),
+			}},
+			want: true,
+		},
+		{
+			name: "mut_before_if_print_in_else",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				mutStmt(),
+				&interp.IfStmt{
+					Then: &interp.Block{},
+					Else: &interp.Block{Stmts: []interp.Stmt{printStmt()}},
+				},
+			}},
+			want: true,
+		},
+		{
+			name: "same_match_arm",
+			blk: &interp.Block{Stmts: []interp.Stmt{
+				&interp.MatchStmt{Arms: []*interp.MatchArm{
+					{Body: &interp.Block{Stmts: []interp.Stmt{mutStmt(), printStmt()}}},
+				}},
+			}},
+			want: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := blockMutatesBeforePrint(tc.blk, "p", "v"); got != tc.want {
+				t.Fatalf("blockMutatesBeforePrint(%s) = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestRandomDefaultSec37Coverage(t *testing.T) {
@@ -3698,144 +3778,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 		"rand_is_none":         0,
 	}
 	res1Sizes := map[int64]int{}
-
-	var placeKeyOf func(interp.Expr) string
-	placeKeyOf = func(e interp.Expr) string {
-		e = unwrapParen(e)
-		switch x := e.(type) {
-		case *interp.IdentExpr:
-			return x.Name
-		case *interp.FieldExpr:
-			base := placeKeyOf(x.Base)
-			if base == "" {
-				return ""
-			}
-			return base + "." + x.Field
-		case *interp.IndexExpr:
-			base := placeKeyOf(x.Base)
-			if base == "" {
-				return ""
-			}
-			switch ix := unwrapParen(x.Index).(type) {
-			case *interp.IntLitExpr:
-				if ix.Neg {
-					return base + "[-" + ix.Text + "]"
-				}
-				return base + "[" + ix.Text + "]"
-			case *interp.IdentExpr:
-				return base + "[" + ix.Name + "]"
-			default:
-				return ""
-			}
-		default:
-			return ""
-		}
-	}
-	placesOverlap := func(a, b string) bool {
-		if a == "" || b == "" {
-			return false
-		}
-		if a == b {
-			return true
-		}
-		if strings.HasPrefix(a, b) && (a[len(b)] == '.' || a[len(b)] == '[') {
-			return true
-		}
-		if strings.HasPrefix(b, a) && (b[len(a)] == '.' || b[len(a)] == '[') {
-			return true
-		}
-		return false
-	}
-	exprUsesName := func(e interp.Expr, name string) bool {
-		if e == nil || name == "" {
-			return false
-		}
-		found := false
-		var scanE func(interp.Expr)
-		scanE = func(e interp.Expr) {
-			if e == nil || found {
-				return
-			}
-			switch x := e.(type) {
-			case *interp.IdentExpr:
-				if x.Name == name {
-					found = true
-				}
-			case *interp.ParenExpr:
-				scanE(x.Inner)
-			case *interp.IndexExpr:
-				scanE(x.Base)
-				scanE(x.Index)
-			case *interp.FieldExpr:
-				scanE(x.Base)
-			case *interp.CallExpr:
-				for _, a := range x.Args {
-					scanE(a)
-				}
-			}
-		}
-		scanE(e)
-		return found
-	}
-	blockMutatesBeforePrint := func(b *interp.Block, place, name string) bool {
-		if b == nil || place == "" || name == "" {
-			return false
-		}
-		mutated := false
-		printedAfter := false
-		var scanS func(interp.Stmt)
-		scanS = func(s interp.Stmt) {
-			if s == nil || printedAfter {
-				return
-			}
-			switch st := s.(type) {
-			case *interp.Block:
-				for _, bs := range st.Stmts {
-					scanS(bs)
-				}
-			case *interp.AssignStmt:
-				if placesOverlap(placeKeyOf(st.Target), place) {
-					mutated = true
-				}
-			case *interp.CallStmt:
-				if st.Call.Kind == interp.CallPrint {
-					if mutated {
-						for _, a := range st.Call.Args {
-							if exprUsesName(a, name) {
-								printedAfter = true
-								return
-							}
-						}
-					}
-					return
-				}
-				for i, a := range st.Call.Args {
-					if i < len(st.Call.ArgMut) && st.Call.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
-						mutated = true
-					}
-				}
-			case *interp.DropStmt:
-				e := unwrapParen(st.Expr)
-				if q, ok := e.(*interp.QuestionExpr); ok {
-					e = unwrapParen(q.Operand)
-				}
-				if ce, ok := e.(*interp.CallExpr); ok {
-					for i, a := range ce.Args {
-						if i < len(ce.ArgMut) && ce.ArgMut[i] && placesOverlap(placeKeyOf(a), place) {
-							mutated = true
-						}
-					}
-				}
-			case *interp.IfStmt:
-				scanS(st.Then)
-				scanS(st.Else)
-			case *interp.IfIsStmt:
-				scanS(st.Body)
-			}
-		}
-		scanS(b)
-		return printedAfter
-	}
 
 	for i := 0; i < defaultRandomCount; i++ {
 		src, st := generateRandomProgramWithStats(defaultRandomSeed, i)
@@ -3909,36 +3851,11 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 				}
 			}
 			hasDefer := false
-			var checkDefer func(interp.Stmt)
-			checkDefer = func(s interp.Stmt) {
-				if s == nil || hasDefer {
-					return
-				}
-				switch st := s.(type) {
-				case *interp.Block:
-					for _, bs := range st.Stmts {
-						checkDefer(bs)
-					}
-				case *interp.DeferStmt:
+			walkStmt(fn.Body, func(s interp.Stmt) {
+				if _, ok := s.(*interp.DeferStmt); ok {
 					hasDefer = true
-				case *interp.IfStmt:
-					checkDefer(st.Then)
-					checkDefer(st.Else)
-				case *interp.IfIsStmt:
-					checkDefer(st.Body)
-				case *interp.ForRangeStmt:
-					checkDefer(st.Body)
-				case *interp.ForCondStmt:
-					checkDefer(st.Body)
-				case *interp.ArenaStmt:
-					checkDefer(st.Body)
-				case *interp.MatchStmt:
-					for _, a := range st.Arms {
-						checkDefer(a.Body)
-					}
 				}
-			}
-			checkDefer(fn.Body)
+			})
 
 			var walkE func(interp.Expr)
 			walkE = func(e interp.Expr) {
@@ -3946,35 +3863,15 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					return
 				}
 				switch x := e.(type) {
-				case *interp.ParenExpr:
-					walkE(x.Inner)
-				case *interp.UnaryExpr:
-					walkE(x.Operand)
-				case *interp.BinaryExpr:
-					walkE(x.Left)
-					walkE(x.Right)
 				case *interp.FieldExpr:
 					if isErrOnlyResultType(x.GetType()) {
 						res1FieldRead = true
-					}
-					walkE(x.Base)
-				case *interp.IndexExpr:
-					walkE(x.Base)
-					walkE(x.Index)
-				case *interp.CallExpr:
-					for _, a := range x.Args {
-						walkE(a)
 					}
 				case *interp.StructLitExpr:
 					for _, f := range x.Fields {
 						if isErrOnlyResultType(f.Value.GetType()) {
 							res1FieldStored = true
 						}
-						walkE(f.Value)
-					}
-				case *interp.ArrayLitExpr:
-					for _, el := range x.Elems {
-						walkE(el)
 					}
 				case *interp.CaseValueExpr:
 					if isErrOnlyResultType(x.Typ) {
@@ -3984,12 +3881,8 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 							counts["res1_err"]++
 						}
 					}
-					for _, a := range x.Args {
-						walkE(a)
-					}
-				case *interp.QuestionExpr:
-					walkE(x.Operand)
 				}
+				forEachExprChild(e, walkE)
 			}
 			var walkS func(s interp.Stmt, inLoop bool, afterElse bool)
 			walkS = func(s interp.Stmt, inLoop bool, afterElse bool) {
@@ -3997,10 +3890,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					return
 				}
 				switch st := s.(type) {
-				case *interp.Block:
-					for _, bs := range st.Stmts {
-						walkS(bs, inLoop, false)
-					}
 				case *interp.LetDecl:
 					if st.ResolvedType != nil {
 						if st.ResolvedType.Kind == interp.TyArray && isErrOnlyResultType(st.ResolvedType.Elem) {
@@ -4010,7 +3899,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 							counts["res1_option"]++
 						}
 					}
-					walkE(st.Init)
 				case *interp.AssignStmt:
 					if fe, ok := unwrapParen(st.Target).(*interp.FieldExpr); ok && isErrOnlyResultType(fe.GetType()) {
 						res1FieldStored = true
@@ -4019,8 +3907,7 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 						walkE(st.Target)
 					}
 					walkE(st.Value)
-				case *interp.CallStmt:
-					walkE(st.Call)
+					return
 				case *interp.DropStmt:
 					e := unwrapParen(st.Expr)
 					isQ := false
@@ -4048,7 +3935,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 							}
 						}
 					}
-					walkE(st.Expr)
 				case *interp.QuestionStmt:
 					if retT != nil && retT.Kind == interp.TyResult {
 						if isErrOnlyResultType(retT) {
@@ -4063,7 +3949,6 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					if hasDefer {
 						counts["try_stmt_with_defer"]++
 					}
-					walkE(st.Expr)
 				case *interp.IfIsStmt:
 					if st.Case == "Some" {
 						counts["if_is_some"]++
@@ -4115,34 +4000,35 @@ func TestRandomDefaultSec37Coverage(t *testing.T) {
 					if st.Case == "Some" && mutRoot != "" && mutKey != "" && blockMutatesBeforePrint(st.Body, mutRoot, st.Binding) {
 						counts[mutKey]++
 					}
-					walkE(st.Subject)
-					walkS(st.Body, inLoop, false)
 				case *interp.IfStmt:
 					walkE(st.Cond)
 					walkS(st.Then, inLoop, false)
 					walkS(st.Else, inLoop, true)
+					return
 				case *interp.ForRangeStmt:
-					walkE(st.Start)
-					walkE(st.End)
+					forEachStmtExpr(s, walkE)
 					walkS(st.Body, true, false)
+					return
 				case *interp.ForCondStmt:
-					walkE(st.Cond)
+					forEachStmtExpr(s, walkE)
 					walkS(st.Body, true, false)
-				case *interp.ArenaStmt:
-					walkE(st.Capacity)
-					walkS(st.Body, inLoop, false)
-				case *interp.ReturnStmt:
-					walkE(st.Value)
+					return
 				case *interp.MatchStmt:
 					if isErrOnlyResultType(st.Subject.GetType()) {
 						counts["res1_match"]++
 					}
-					walkE(st.Subject)
-					for _, a := range st.Arms {
-						walkS(a.Body, inLoop, false)
+				}
+				forEachStmtExpr(s, walkE)
+				if b, ok := s.(*interp.Block); ok {
+					for _, bs := range b.Stmts {
+						walkS(bs, inLoop, false)
 					}
-				case *interp.DeferStmt:
-					walkE(st.Call)
+					return
+				}
+				for _, b := range stmtChildBlocks(s) {
+					for _, bs := range b.Stmts {
+						walkS(bs, inLoop, false)
+					}
 				}
 			}
 			walkS(fn.Body, false, false)
@@ -4272,8 +4158,7 @@ func collectTypedIntBounds(t *testing.T, src string, want []string, seen map[str
 		switch x := e.(type) {
 		case *interp.IntLitExpr:
 			record(x.Typ, x.Text, x.Neg)
-		case *interp.ParenExpr:
-			walkE(x.Inner)
+			return
 		case *interp.UnaryExpr:
 			if x.Op == interp.TokMinus {
 				if lit, ok := x.Operand.(*interp.IntLitExpr); ok && !lit.Neg {
@@ -4281,63 +4166,14 @@ func collectTypedIntBounds(t *testing.T, src string, want []string, seen map[str
 					return
 				}
 			}
-			walkE(x.Operand)
-		case *interp.BinaryExpr:
-			walkE(x.Left)
-			walkE(x.Right)
-		case *interp.FieldExpr:
-			walkE(x.Base)
-		case *interp.IndexExpr:
-			walkE(x.Base)
-			walkE(x.Index)
-		case *interp.CallExpr:
-			for _, a := range x.Args {
-				walkE(a)
-			}
-		case *interp.StructLitExpr:
-			for _, f := range x.Fields {
-				walkE(f.Value)
-			}
-		case *interp.ArrayLitExpr:
-			for _, el := range x.Elems {
-				walkE(el)
-			}
-		case *interp.CaseValueExpr:
-			for _, a := range x.Args {
-				walkE(a)
-			}
-		case *interp.QuestionExpr:
-			walkE(x.Operand)
 		}
+		forEachExprChild(e, walkE)
 	}
 	for _, g := range prog.Globals {
 		walkE(g.Init)
 	}
 	walkStmts(prog, func(_ int, s interp.Stmt, _ string) bool {
-		switch st := s.(type) {
-		case *interp.LetDecl:
-			walkE(st.Init)
-		case *interp.AssignStmt:
-			walkE(st.Target)
-			walkE(st.Value)
-		case *interp.CallStmt:
-			walkE(st.Call)
-		case *interp.IfStmt:
-			walkE(st.Cond)
-		case *interp.ForRangeStmt:
-			walkE(st.Start)
-			walkE(st.End)
-		case *interp.ForCondStmt:
-			walkE(st.Cond)
-		case *interp.ArenaStmt:
-			walkE(st.Capacity)
-		case *interp.ReturnStmt:
-			walkE(st.Value)
-		case *interp.MatchStmt:
-			walkE(st.Subject)
-		case *interp.DeferStmt:
-			walkE(st.Call)
-		}
+		forEachStmtExpr(s, walkE)
 		return false
 	})
 }

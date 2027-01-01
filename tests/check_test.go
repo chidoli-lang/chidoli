@@ -1175,6 +1175,12 @@ func TestCheckCLI(t *testing.T) {
 		want := "a.chi:3:13: copy of 16 bytes\n"
 		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
 		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		if res.stderr != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
+		}
+		if res.stdout != want {
+			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
+		}
 		got, err := os.ReadFile(filepath.Join(dir, "a"))
 		if err != nil || string(got) != sentinel {
 			t.Fatalf("existing default executable a changed (err=%v, got=%q)", err, got)
