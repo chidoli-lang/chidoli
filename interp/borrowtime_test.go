@@ -82,7 +82,7 @@ func TestPoolStructRepeatedBorrowSkipsReenteringSpans(t *testing.T) {
 		t.Fatalf("repeated borrows re-entered spans: indexSteps = %d, want %d", ev.indexSteps, stepsAfterFirst)
 	}
 	if got := ev.refBorrows.managedStructs[ps]; got != 1+repeats {
-		t.Fatalf("poolStructs count = %d, want %d", got, 1+repeats)
+		t.Fatalf("managedStructs count = %d, want %d", got, 1+repeats)
 	}
 
 	ev.popBorrows(repeats)
@@ -90,7 +90,7 @@ func TestPoolStructRepeatedBorrowSkipsReenteringSpans(t *testing.T) {
 		t.Fatalf("non-final removals touched spans: indexSteps = %d, want %d", ev.indexSteps, stepsAfterFirst)
 	}
 	if got := ev.refBorrows.managedStructs[ps]; got != 1 {
-		t.Fatalf("poolStructs count after popping %d = %d, want 1", repeats, got)
+		t.Fatalf("managedStructs count after popping %d = %d, want 1", repeats, got)
 	}
 
 	ev.popBorrows(1)
@@ -98,7 +98,7 @@ func TestPoolStructRepeatedBorrowSkipsReenteringSpans(t *testing.T) {
 		t.Fatalf("final removal did not remove spans: indexSteps = %d, want > %d", ev.indexSteps, stepsAfterFirst)
 	}
 	if len(ev.refBorrows.managedStructs) != 0 {
-		t.Fatalf("poolStructs entry left behind at zero: %v", ev.refBorrows.managedStructs)
+		t.Fatalf("managedStructs entry left behind at zero: %v", ev.refBorrows.managedStructs)
 	}
 	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
 		t.Fatalf("borrowIndex not empty after final removal: count=%d objs=%d spans=%d",
@@ -172,7 +172,7 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	ev.popBorrows(1)
 	checkAll(t, ev, false, "after both borrows ended")
 	if len(ev.refBorrows.managedStructs) != 0 {
-		t.Fatalf("poolStructs entry left behind at zero: %v", ev.refBorrows.managedStructs)
+		t.Fatalf("managedStructs entry left behind at zero: %v", ev.refBorrows.managedStructs)
 	}
 
 	// Borrowing one pool beside the whole struct: ending the whole struct
@@ -354,8 +354,9 @@ func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
 
 // TestManagedStructListSliceRefusedBorrowLeavesNothing checks that a refused
 // borrow of a managed struct (on a list conflict, a slice conflict, or a
-// closed list arena) rolls back every pool, list and slice field recorded
-// before the stop, leaving only the pre-existing borrow behind (8.7, 38.3).
+// closed list or slice arena) rolls back every pool, list and slice field
+// recorded before the stop, leaving only the pre-existing borrow behind (8.7,
+// 38.3).
 func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -471,6 +472,32 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 			}
 			if m := &ev.mutBorrows; m.count != 0 || len(m.managedStructs) != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
 				t.Fatalf("mut %v: mutBorrows not empty after closed arena: count %d, %d structs, %d objects, %d spans",
+					isMut, m.count, len(m.managedStructs), len(m.objs), len(m.spans))
+			}
+		}
+	})
+
+	t.Run("closed_slice_arena_stops_and_rolls_back", func(t *testing.T) {
+		t.Parallel()
+		for _, isMut := range []bool{false, true} {
+			ms, _, slices := makeStruct()
+			slices[1].mem = &memObj{arena: &arenaObj{closed: true}, buf: make([]byte, 64)}
+			ev := &evaluator{}
+			func() {
+				defer func() {
+					se, ok := recover().(*StopError)
+					if !ok || !se.IsInternal || !strings.Contains(se.Msg, "closed arena") {
+						t.Fatalf("mut %v: want closed arena stop, got %v", isMut, se)
+					}
+				}()
+				ev.pushPendingBorrow(managedStructBorrowRec(ms, isMut), "take")
+			}()
+			if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
+				t.Fatalf("mut %v: refBorrows not empty after closed slice arena: count %d, %d structs, %d objects, %d spans",
+					isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
+			}
+			if m := &ev.mutBorrows; m.count != 0 || len(m.managedStructs) != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
+				t.Fatalf("mut %v: mutBorrows not empty after closed slice arena: count %d, %d structs, %d objects, %d spans",
 					isMut, m.count, len(m.managedStructs), len(m.objs), len(m.spans))
 			}
 		}

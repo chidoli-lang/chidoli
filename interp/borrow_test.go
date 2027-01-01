@@ -1217,11 +1217,13 @@ func TestManagedStructListSliceBorrowConflicts(t *testing.T) {
 }
 `
 	conflicts := []struct {
-		name string
-		src  string
+		name   string
+		fnName string
+		src    string
 	}{
 		{
-			name: "mut_w_then_ref_list",
+			name:   "mut_w_then_ref_list",
+			fnName: "f",
 			src: head + `
 fn f(w: mut W, l: ref List[i64]) {
     print(l.len)
@@ -1236,7 +1238,8 @@ fn main() {
 `,
 		},
 		{
-			name: "mut_w_then_ref_slice",
+			name:   "mut_w_then_ref_slice",
+			fnName: "f",
 			src: head + `
 fn f(w: mut W, s: ref []i64) {
     print(s.len)
@@ -1251,7 +1254,8 @@ fn main() {
 `,
 		},
 		{
-			name: "mut_list_then_ref_w",
+			name:   "mut_list_then_ref_w",
+			fnName: "f",
 			src: head + `
 fn f(l: mut List[i64], w: ref W) {
     print(w.l.len)
@@ -1266,7 +1270,8 @@ fn main() {
 `,
 		},
 		{
-			name: "mut_slice_then_ref_w",
+			name:   "mut_slice_then_ref_w",
+			fnName: "f",
 			src: head + `
 fn f(s: mut []i64, w: ref W) {
     print(w.s.len)
@@ -1281,7 +1286,8 @@ fn main() {
 `,
 		},
 		{
-			name: "ref_list_then_mut_w",
+			name:   "ref_list_then_mut_w",
+			fnName: "f",
 			src: head + `
 fn f(l: ref List[i64], w: mut W) {
     print(l.len)
@@ -1296,7 +1302,8 @@ fn main() {
 `,
 		},
 		{
-			name: "ref_slice_then_mut_w",
+			name:   "ref_slice_then_mut_w",
+			fnName: "f",
 			src: head + `
 fn f(s: ref []i64, w: mut W) {
     print(s.len)
@@ -1310,12 +1317,211 @@ fn main() {
 }
 `,
 		},
+		// Identity-only cases: capacity-0 list and length-0 slice have empty
+		// byte spans, so only the objs identity checks and addObj catch them.
+		{
+			name:   "empty_mut_list_then_ref_w",
+			fnName: "f",
+			src: head + `
+fn f(l: mut List[i64], w: ref W) {
+    print(w.l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(mut w.l, w)
+    }
+}
+`,
+		},
+		{
+			name:   "empty_ref_list_then_mut_w",
+			fnName: "f",
+			src: head + `
+fn f(l: ref List[i64], w: mut W) {
+    print(l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(w.l, mut w)
+    }
+}
+`,
+		},
+		{
+			name:   "empty_mut_w_then_ref_list",
+			fnName: "f",
+			src: head + `
+fn f(w: mut W, l: ref List[i64]) {
+    print(l.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(mut w, w.l)
+    }
+}
+`,
+		},
+		{
+			name:   "empty_mut_slice_then_ref_w",
+			fnName: "f",
+			src: head + `
+fn f(s: mut []i64, w: ref W) {
+    print(w.s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(mut w.s, w)
+    }
+}
+`,
+		},
+		{
+			name:   "empty_ref_slice_then_mut_w",
+			fnName: "f",
+			src: head + `
+fn f(s: ref []i64, w: mut W) {
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(w.s, mut w)
+    }
+}
+`,
+		},
+		{
+			name:   "empty_mut_w_then_ref_slice",
+			fnName: "f",
+			src: head + `
+fn f(w: mut W, s: ref []i64) {
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 0), s: alloc_zeroed(mut a, 0)}
+        f(mut w, w.s)
+    }
+}
+`,
+		},
+		// Span-only cases: an element has no list or slice identity in objs,
+		// so only the overlapsSpan checks and addSpan catch them.
+		{
+			name:   "mut_list_elem_then_ref_w",
+			fnName: "g",
+			src: head + `
+fn g(x: mut i64, w: ref W) {
+    x += w.l[0]
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        append(mut w.l, 7)
+        g(mut w.l[0], w)
+    }
+}
+`,
+		},
+		{
+			name:   "ref_list_elem_then_mut_w",
+			fnName: "g",
+			src: head + `
+fn g(x: ref i64, w: mut W) {
+    print(x + w.l[0])
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        append(mut w.l, 7)
+        g(w.l[0], mut w)
+    }
+}
+`,
+		},
+		{
+			name:   "mut_w_then_ref_list_elem",
+			fnName: "g",
+			src: head + `
+fn g(w: mut W, x: ref i64) {
+    print(x + w.l[0])
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        append(mut w.l, 7)
+        g(mut w, w.l[0])
+    }
+}
+`,
+		},
+		{
+			name:   "mut_slice_elem_then_ref_w",
+			fnName: "g",
+			src: head + `
+fn g(x: mut i64, w: ref W) {
+    x += w.s[0]
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        g(mut w.s[0], w)
+    }
+}
+`,
+		},
+		{
+			name:   "ref_slice_elem_then_mut_w",
+			fnName: "g",
+			src: head + `
+fn g(x: ref i64, w: mut W) {
+    print(x + w.s[0])
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        g(w.s[0], mut w)
+    }
+}
+`,
+		},
+		{
+			name:   "mut_w_then_ref_slice_elem",
+			fnName: "g",
+			src: head + `
+fn g(w: mut W, x: ref i64) {
+    print(x + w.s[0])
+}
+
+fn main() {
+    arena a(256) {
+        var w = W{p: alloc_pool(mut a, 2), l: alloc_list(mut a, 4), s: alloc_zeroed(mut a, 4)}
+        g(mut w, w.s[0])
+    }
+}
+`,
+		},
 	}
 
-	const wantConflict = "conflicting borrows in call to f"
 	for _, tc := range conflicts {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			wantConflict := "conflicting borrows in call to " + tc.fnName
 			_, stop, _ := runCollect(t, tc.src)
 			if stop == nil || !stop.IsInternal || stop.Msg != wantConflict {
 				t.Fatalf("stop = %+v, want internal %q", stop, wantConflict)

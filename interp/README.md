@@ -32,7 +32,7 @@ Section and rule numbers below refer to the
 | `pools.go` | Pool allocation, handles, insert/remove/lookup, lowest generation, state save/restore, and pool stops (§§5.17, 10.10, 11, 20, 32.4, 34.5, 38) |
 | `print.go` | `print` formatting for integers, booleans, and floats (§12.4) |
 | `record.go` | Record validation, copying, program hashing, and call replay (§§4.8, 12.6, 18.1, 18.2, 18.4, 23.3, 23.14, 27.4) |
-| `saves.go` | Saves allocation, place layout, save/restore, and stops (§§5.11, 11, 32, 38) |
+| `saves.go` | Saves allocation, place layout, attempt room of a pool or managed struct, save/restore, and stops (§§5.11, 11, 32, 34.3, 38) |
 | `spans.go` | AVL tree of borrowed byte spans for overlap queries (§8) |
 | `types.go` | Type definitions, struct/union/column layouts, and equality (§§5, 20, 21.2, 22, 24.2, 25.1, 26.1, 28, 38) |
 | `values.go` | Value encoding, memory access, column elements, tags, and UTF-8 checks (§§5.5, 5.12, 5.13, 5.14, 5.16, 10.1, 21) |
