@@ -1,0 +1,14 @@
+// rule: 17.1, 5.10, 13.3
+// expect: compile-error E4020 line 5 column 8
+// expect: compile-error E3001 line 8 column 15
+union B {
+    K1(A)
+}
+
+let k2: i64 = zork
+
+struct A {
+    f0: Pool[[k2]B]
+}
+
+fn main() {}

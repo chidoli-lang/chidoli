@@ -1,0 +1,18 @@
+// rule: 9.1, 6.9
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+let p1: Pair = Pair{a: 10, b: 20}
+let p2: Pair = p1
+
+fn main() {
+    print(p2.a)
+    print(p2.b)
+}

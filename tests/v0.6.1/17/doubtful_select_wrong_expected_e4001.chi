@@ -1,0 +1,9 @@
+// rule: 17.2, 10.2, 13.3
+// expect: compile-error E3001 line 4 column 16
+// expect: compile-error E4001 line 8 column 18
+let bad: i64 = zork
+
+fn main() {
+    let a: i64 = 1
+    let x: str = select(bad == 1, a, a)
+}
