@@ -40,8 +40,8 @@ var destinations = [...]lexer.Kind{"", "return", "break", "continue"}
 
 // Each ? stores into the result slot of its function and returns it. Clang's
 // time grows much faster than the number of such returns, clearly so from
-// about 500. From this many on they share one return. An explicit return has
-// a temporary of its own and stays as it is.
+// about 500. From this many on they share one return. An explicit return
+// that passes no defer has a temporary of its own and stays as it is.
 const minSharedReturnSites = 256
 
 // Capital letters keep these local names apart from numbered temporaries.
