@@ -7,8 +7,11 @@ func TestSection37Syntax(t *testing.T) {
 	const helpElse = "Write `} else {` or `} else if c {` on one line."
 	const helpIs = "`is` stands only in an `if`: `if e is Some(x) {`."
 	const helpLogic = "`e is Some(x)` is a whole condition. Write a second `if` around it or inside."
+	rejected(t, "fn f(ok: bool) { @drop g()\n}\n", "E2006", "Put each statement on its own line.")
 	const drop = "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`."
 	for _, tc := range []struct{ stmt, code, help string }{
+		{"if ok @drop g()", "E2004", ""},
+		{"for @drop g() {}", "E2004", ""},
 		{"drop @h", "E2011", drop},
 		{"drop @h is None", "E2011", drop},
 		{"drop @(remove(mut p, h))", "E2011", drop},
@@ -24,6 +27,21 @@ func TestSection37Syntax(t *testing.T) {
 		{"let gone = o @is None", "E2012", helpIs},
 		{"for o @is Some(n) {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
 		{"for not (o @is None) {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
+		{"for o\n    @is None {}", "E2012", "Write `for {` with a `match` in it, and `break` in one arm."},
+		{"if ok and ok {}\n    let x = o @is None", "E2012", helpIs},
+		{"if (o @is None) and ok {}", "E2012", helpLogic},
+		{"if (o @is None) or (ok) {}", "E2012", helpLogic},
+		{"if o == o @is None and ok {}", "E2012", helpLogic},
+		{"if ((o @is None) == (not ok)) {}", "E2012", helpLogic},
+		{"if f(o @is None,\n        ok or ok,\n    ) {}", "E2012", helpLogic},
+		{"if f(o @is None, S{ok: true}) and ok {}", "E2012", helpLogic},
+		{"if (o @is None {\n        let x = ok and ok\n    }", "E2012", helpIs},
+		{"if xs[o @is None and ok] {}", "E2012", helpLogic},
+		{"if (o @is None) {\n        let x = ok and ok\n    }", "E2012", helpIs},
+		{"if (o @is None) {}\n    let x = ok and ok", "E2012", helpIs},
+		{"if (o @is None)\n    let x = ok and ok", "E2012", helpIs},
+		{"if (o @is None\n    let x = ok and ok", "E2012", helpIs},
+		{"if o is None @or ok {}", "E2012", helpLogic},
 		{"if not (o @is None) {}", "E2012", helpLogic},
 		{"if ok and o @is None {}", "E2012", helpLogic},
 		{"if ok and o\n        @is None {}", "E2012", helpLogic},

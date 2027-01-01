@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"hash"
 	"os"
@@ -145,6 +146,25 @@ func TestResultReuse(t *testing.T) {
 	}
 	buildResult(t, "rebuilt")
 	requireFileContents(t, "calls", "xxx")
+}
+
+// Rule 12.9. Even a valid checksum and mode need an executable.
+func TestResultTooShort(t *testing.T) {
+	dir := setupResults(t)
+	buildResult(t, "first")
+	path := resultEntries(t, dir, 1)[0]
+	var key resultKey
+	if _, err := hex.Decode(key[:], []byte(strings.TrimPrefix(filepath.Base(path), "result-"))); err != nil {
+		t.Fatal(err)
+	}
+	record := append(key.checksum([]byte{0111}), 0111)
+	for i, size := range []int{0, 31, 33} {
+		if err := os.WriteFile(path, record[:size], 0600); err != nil {
+			t.Fatal(err)
+		}
+		buildResult(t, fmt.Sprintf("rebuilt%d", size))
+		requireFileContents(t, "calls", strings.Repeat("x", i+2))
+	}
 }
 
 // Rule 12.9. An edit that leaves the generated C unchanged can reuse the
