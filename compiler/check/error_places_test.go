@@ -69,6 +69,7 @@ fn show(a: i64, xs: ref []i64) {
 		{"nested_doubtful", "let x: str = good(good(bad))", "E3001@1:16"},
 		{"select_wrong_shape", "let x: str = select(bad == 1, a, a)", "E3001@1:16 E4001@8:18"},
 		{"select_doubtful_condition", "let x: str = good(select(bad == 1, a, a))", "E3001@1:16"},
+		{"comparison_doubtful_left_spine", "let x = (bad and true) == 1", "E3001@1:16"},
 		{"nested_undefined", "let x: str = good(good(zork))", "E3001@1:16 E3001@8:28"},
 		{"indexed_doubtful", "let x: str = good([1, 2][bad])", "E3001@1:16"},
 		{"field_after_doubtful_index", "let x: str = xs[bad].missing", "E3001@1:16"},
