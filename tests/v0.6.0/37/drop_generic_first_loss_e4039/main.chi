@@ -1,0 +1,12 @@
+// rule: 37.1, 37.8, 23.3, 24.6
+// expect: compile-error E4039 line 11 column 9
+import zed
+import abc
+
+fn err() -> Result[i64] {
+    return Ok
+}
+
+fn main() {
+    zed.top(err())
+}

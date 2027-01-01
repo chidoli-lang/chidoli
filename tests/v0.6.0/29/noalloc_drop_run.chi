@@ -1,0 +1,20 @@
+// rule: 29.2, 37.2
+// expect: run
+// stdout:
+// 1
+// end
+fn bump(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+@noalloc
+fn f(n: mut i64) {
+    drop bump(mut n)
+}
+
+fn main() {
+    var n: i64 = 0
+    f(mut n)
+    print(n)
+}

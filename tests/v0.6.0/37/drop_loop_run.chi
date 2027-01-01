@@ -1,0 +1,21 @@
+// rule: 37.2
+// expect: run
+// stdout:
+// 3
+// 6
+// end
+fn bump(calls: mut i64, by: i64) -> i64 {
+    calls += by
+    return calls
+}
+
+fn main() {
+    var n: i64 = 0
+    var calls: i64 = 0
+    for i in 0..3 {
+        n += 1
+        drop bump(mut calls, n)
+    }
+    print(n)
+    print(calls)
+}
