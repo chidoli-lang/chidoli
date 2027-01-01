@@ -323,7 +323,7 @@ func builtinParam(b builtin.Function, i int, expected *checkedType, byteSlice fu
 	case builtin.MutSaves:
 		return "mut", anySaves
 	case builtin.MutWorld:
-		return "mut", anyWorld
+		return "mut", anyWithPools
 	case builtin.RefExpected:
 		return "ref", expected
 	case builtin.MutMap:
@@ -348,7 +348,7 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 	switch {
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case typ == anyWorld || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
+	case typ == anyWithPools || typ == anySaves || typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
 		return mode, arg
 	default:
 		return mode, Type{typ}

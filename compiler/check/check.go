@@ -30,7 +30,7 @@ type checkedType struct {
 	resource      *ast.Resource
 	distinct      *ast.Distinct
 	world         bool // A struct built in place and passed only by ref or mut.
-	hasPool       bool // A struct with pool fields whose state can be saved and restored.
+	poolFields    bool // A struct with pool fields whose state can be saved and restored.
 	vectorWidth   int
 	size, align   int64   // size 0 means unknown
 	depth         int     // valid when size is known for a value type
@@ -111,7 +111,7 @@ func (t *checkedType) owns() bool {
 }
 
 func (t *checkedType) poolOrWorld() bool { return t.kind == poolKind || t.world }
-func (t *checkedType) hasPools() bool    { return t.kind == poolKind || t.hasPool }
+func (t *checkedType) hasPools() bool    { return t.kind == poolKind || t.poolFields }
 
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
@@ -659,7 +659,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 			c.fields[record] = append(c.fields[record], m)
 			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Unqualified() == ast.PoolName && !c.hidden(p.Name) {
 				c.records[record].world = true
-				c.records[record].hasPool = true
+				c.records[record].poolFields = true
 			}
 		}
 		if record == nil {
