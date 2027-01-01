@@ -1,4 +1,4 @@
-// rule: 38.3, 8.7
+// rule: 38.3, 8.7, 24.4
 // expect: compile-error E5009 line 14 column 18
 struct Box[T] {
     data: []T

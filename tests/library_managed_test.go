@@ -31,8 +31,15 @@ struct Names {
 
 export "names_start"
 
+// Takes from the same block as the fields of the world.
+fn first_lookups(block: mut Arena) -> i64 {
+    let start: []i64 = alloc_filled(mut block, 2, 0)
+    return start[1]
+}
+
 export "names_open" fn open(storage: mut Arena, rows: i64) -> Names {
-    return Names{list: alloc_list(mut storage, rows), heads: alloc_filled(mut storage, 8, -1), lookups: 0}
+    let lookups = first_lookups(mut storage)
+    return Names{list: alloc_list(mut storage, rows), heads: alloc_filled(mut storage, 8, -1), lookups: lookups}
 }
 
 export "names_add" fn add(names: mut Names, start: i64, length: i64) -> i64 {
@@ -77,13 +84,14 @@ int main(void) {
     int32_t rc = names_start(work, 1024, 1048576);
     printf("%d\n", (int)rc);
 
-    // 38.7: s = 48, 4 rows take 64 + 64 = 128 -> 32 + 48 + 128 = 208 bytes.
-    // 207 gives 503, 79 gives -4, 208 gives 0.
-    rc = names_open(block, 207, 4, &w);
+    // 38.7: s = 48, first_lookups takes 16 and 4 rows take 64 + 64 = 128
+    // -> 32 + 48 + 16 + 128 = 224 bytes.
+    // 223 gives 503, 79 gives -4, 224 gives 0.
+    rc = names_open(block, 223, 4, &w);
     printf("%d %d\n", (int)rc, w == NULL);
     rc = names_open(block, 79, 4, &w);
     printf("%d %d\n", (int)rc, w == NULL);
-    rc = names_open(block, 208, 4, &w);
+    rc = names_open(block, 224, 4, &w);
     printf("%d %d\n", (int)rc, (void *)w == block);
 
     // Changes are seen by subsequent calls.
@@ -107,7 +115,7 @@ int main(void) {
     // Closed world gives -7, and can be opened again.
     rc = names_count(w, &n);
     printf("%d\n", (int)rc);
-    rc = names_open(block, 208, 4, &w);
+    rc = names_open(block, 224, 4, &w);
     printf("%d\n", (int)rc);
     rc = names_count(w, &n);
     printf("%d %" PRId64 "\n", (int)rc, n);

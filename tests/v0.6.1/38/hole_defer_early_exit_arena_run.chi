@@ -1,4 +1,4 @@
-// rule: 38.4, 38.2, 38.3
+// rule: 38.4, 38.2, 38.3, 7.12
 // expect: run
 // stdout:
 // 14
@@ -11,7 +11,10 @@ struct Box {
 }
 
 fn show(b: ref Box) {
-    print(b.list[0] + b.data[0])
+    arena other(16) {
+        let fill: []i64 = alloc_filled(mut other, 2, 1000)
+        print(b.list[0] + b.data[0] + fill[1] - 1000)
+    }
 }
 
 fn step(a: mut Arena, o: Option[i64]) -> Option[i64] {

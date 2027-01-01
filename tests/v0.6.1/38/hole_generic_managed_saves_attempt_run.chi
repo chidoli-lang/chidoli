@@ -1,8 +1,9 @@
-// rule: 38.1, 38.5, 38.6, 24.2
+// rule: 38.1, 38.5, 38.6, 24.2, 34.4
 // expect: run
 // stdout:
 // 1
 // 1
+// 200
 // 10
 // 1
 // 200
@@ -17,6 +18,7 @@ struct PoolBox[T] {
 
 fn step[T](b: mut PoolBox[T], v: T) -> Option[T] {
     let h = insert(mut b.pool, copy(v))
+    b.list[0] = copy(v)
     append(mut b.list, copy(v))
     b.data[0] = copy(v)
     return None
@@ -38,6 +40,7 @@ fn main() {
                 Ok(o) {
                     print(b.pool.rows.len)
                     print(b.list.len)
+                    print(b.list[0])
                     print(b.data[0])
                 }
                 Err(s) {
@@ -45,6 +48,7 @@ fn main() {
                 }
             }
         }
+        b.list[0] = 77
         clear(mut b.list)
         b.data[0] = 55
         restore(mut b, saves, 0)

@@ -1,4 +1,4 @@
-// rule: 38.3, 30.2
+// rule: 38.3, 30.2, 7.12
 // expect: stop R0201 line 12 column 17
 struct Box {
     list: List[i64]

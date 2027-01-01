@@ -23,6 +23,7 @@ export "w_open" fn open(storage: mut Arena) -> World {
     }
 }
 
+// No program can call open (35.3). A test of libraries runs such a function from C.
 fn main() {
     arena a(256) {
         let v = prep(mut a)

@@ -1,4 +1,4 @@
-// rule: 38.4, 38.3, 38.2
+// rule: 38.4, 38.3, 38.2, 7.12
 // expect: run
 // stdout:
 // 2121
@@ -9,8 +9,11 @@ struct Box {
 }
 
 fn bump_list(l: mut List[i64], out: mut i64) {
-    append(mut l, 1)
-    out = out * 10 + l.len
+    arena other(16) {
+        let fill: []i64 = alloc_filled(mut other, 2, 1000)
+        l[0] += fill[1] - 999
+    }
+    out = out * 10 + l[0]
 }
 
 fn bump_data(d: mut []i64, out: mut i64) {
@@ -27,6 +30,7 @@ fn main() {
                     list: alloc_list(mut inner, 2),
                     data: alloc_filled(mut outer, 2, 1),
                 }
+                append(mut b.list, 0)
                 defer bump_list(mut b.list, mut trace)
                 defer bump_data(mut b.data, mut trace)
                 if i == 1 {
