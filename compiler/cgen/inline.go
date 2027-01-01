@@ -110,7 +110,7 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 		if slices.ContainsFunc(fn.callers, func(caller inlineCaller) bool {
 			g := caller.fn
 			return g.need+addedNeed > bound*g.cost ||
-				(fn.places > 2 && g.smallCalleeTokens+caller.addedTokens(fn.tokens) > inlineMaxCallerTokens) ||
+				(small && g.smallCalleeTokens+caller.addedTokens(fn.tokens) > inlineMaxCallerTokens) ||
 				g.parts+int64(caller.places)*fn.parts > maxInlineParts
 		}) {
 			continue

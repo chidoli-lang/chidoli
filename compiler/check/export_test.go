@@ -291,7 +291,7 @@ func TestUnknownExportResultDiscarded(t *testing.T) {
 func TestExportGenericWorldResultHelp(t *testing.T) {
 	const world = "struct World[T] {\n    shots: Pool[T]\n}\n\n"
 	frontCase(t, world+gameStart+`export "open_world" fn open(a: mut Arena) -> ^World[i64] {}`,
-		"E4020", "Return a non-generic pool struct, allocating its pools in the `mut Arena` parameter.")
+		"E4020", "Return a non-generic managed struct, allocating its fields in the `mut Arena` parameter.")
 }
 
 func TestExportInvalidBorrowDoesNotGetBoolHelp(t *testing.T) {

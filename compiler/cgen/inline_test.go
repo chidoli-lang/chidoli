@@ -100,8 +100,7 @@ func TestInlineGraphRepeatedSource(t *testing.T) {
 	}
 }
 
-// Rule 11.8 limits only the small callees' tokens and only for a callee
-// with more than two places across the compilation.
+// Rule 11.8 limits the total tokens contributed by small callees.
 func TestInlineGraphCallerTokens(t *testing.T) {
 	for _, tc := range []struct {
 		name                                string
@@ -110,10 +109,13 @@ func TestInlineGraphCallerTokens(t *testing.T) {
 		large                               bool
 		want                                []string
 	}{
-		{"4000", 50, 2, 0, 100, 39, false, []string{"base", "candidate"}},
-		{"4001", 70, 2, 0, 99, 39, false, []string{"base"}},
-		{"4001-two-places", 85, 47, 1, 6, 1, false, []string{"base", "candidate"}},
-		{"4001-three-places", 85, 47, 2, 6, 1, false, []string{"base"}},
+		{"4000-one-place", 85, 47, 0, 5, 1, false, []string{"base", "candidate"}},
+		{"4001-one-place", 85, 47, 0, 6, 1, false, []string{"base"}},
+		{"4000-two-places", 85, 46, 0, 45, 2, false, []string{"base", "candidate"}},
+		{"4001-two-places", 89, 43, 0, 87, 2, false, []string{"base"}},
+		{"4000-three-places", 80, 47, 0, 80, 3, false, []string{"base", "candidate"}},
+		{"4001-three-places", 85, 44, 0, 87, 3, false, []string{"base"}},
+		{"4001-split-places", 85, 47, 1, 6, 1, false, []string{"base"}},
 		{"full-second-caller", 85, 47, 1, 6, 2, false, []string{"base"}},
 		{"exclude-large", 50, 2, 0, 100, 39, true, []string{"base", "big", "candidate"}},
 	} {

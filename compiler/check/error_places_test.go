@@ -155,6 +155,7 @@ func TestErrorPlacesPrivateCycles(t *testing.T) {
 		{"constant", "let a: i64 = m.b\nlet b: i64 = a\n", "E3009@1:8 E7003@2:5"},
 		{"struct", "struct Row {\n    next: m.Row\n}\n", "E3009@1:8 E4011@2:8"},
 		{"generic_containment", "struct Row {\n    next: m.Box[Row]\n}\nstruct Box[T] {\n    item: T\n}\n", "E3009@1:8 E4011@2:8"},
+		{"generic_growth", "struct Row[T] {\n    next: Handle[m.Row[[1]T]]\n}\n", "E3009@1:8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := parse(t, "import m\n"+tc.body+"\nfn main() {}\n")
