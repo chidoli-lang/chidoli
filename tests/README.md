@@ -7,7 +7,7 @@ this tree:
 
 - `tests/v0.6.0/`: the older conformance suite for v0.6.0 (frozen), kept while
   `compiler/conformance.txt` names programs of it.
-- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current). Programs of
+- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current). Apart from `05/type_pos_field_list.chi`, the programs of
   section 38 are still to be added.
 
 A suite is removed once a later version replaces it and nothing lists it; git
