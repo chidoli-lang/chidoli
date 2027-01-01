@@ -26,21 +26,22 @@ func scalarConstant(t check.Type) bool {
 func (g *generator) emitGlobal(n *ast.Binding) {
 	t, v := g.program.Global(n)
 	name := g.topName(n.Name)
+	ctype := g.cType(t)
 	if scalarConstant(t) {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, g.formatScalarConstant(t, v))
 		return
 	}
 	data := g.staticConstant(t, v)
 	if data == "" && !v.IsZero() {
-		data = g.literalInitializer(t, n.Value, v)
+		data = g.literalInitializer(t, n.Value, v, literalDeclarationColumn(ctype, name))
 	}
 	if data != "" {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, data)
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, data)
 		return
 	}
 	// Composite globals have static zero initialization. Populate nonzero
 	// values before entering user code, without expanding a filled array.
-	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
+	fmt.Fprintf(&g.declarations, "static %s %s;\n", ctype, name)
 	g.initialize(t, v, name)
 }
 
@@ -58,11 +59,13 @@ func (g *generator) localLiteralTable(t check.Type, n *ast.ArrayLiteral) string 
 	if name, ok := g.literalTables[n]; ok {
 		return name
 	}
-	name := ""
-	if data := g.literalInitializer(t, n, check.Constant{}); data != "" {
-		name = "chd_literal_table_" + strconv.Itoa(g.literalTableCount)
+	ctype := g.cType(t)
+	name := "chd_literal_table_" + strconv.Itoa(g.literalTableCount)
+	if data := g.literalInitializer(t, n, check.Constant{}, literalDeclarationColumn(ctype, name)); data != "" {
 		g.literalTableCount++
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, data)
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, data)
+	} else {
+		name = ""
 	}
 	// The buffered function body can be generated again. Reuse the same
 	// table and budget decision in its second pass.
@@ -70,16 +73,33 @@ func (g *generator) localLiteralTable(t check.Type, n *ast.ArrayLiteral) string 
 	return name
 }
 
-func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constant) string {
+func literalDeclarationColumn(ctype, name string) int {
+	return len("static const ") + len(ctype) + len(" ") + len(name) + len(" = ")
+}
+
+// Written elements can expand to hexadecimal floats or integers with C
+// suffixes. Their separate allowance bounds both the static objects and
+// their initializer text buffered in g.declarations.
+const literalBytesPerToken = 32
+
+func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constant, column int) string {
 	// Each aggregate must be written out in the source. A repeated or
 	// zeroed aggregate can represent arbitrarily more data than its syntax.
-	if t.Size() < literalTableElements || t.Size() >= int64(g.staticBytes) || t.Depth() >= 255 {
+	if t.Size() >= int64(g.literalBytes) || t.Depth() >= 255 {
 		return ""
 	}
-	limit := g.staticBytes - int(t.Size())
+	limit := g.literalBytes - int(t.Size())
 	var out strings.Builder
+	emit := func(fragment string) {
+		// Leave room for the declaration's final semicolon.
+		if column+len(fragment) >= cLineLimit {
+			out.WriteByte('\n')
+			column = 0
+		}
+		out.WriteString(fragment)
+		column += len(fragment)
+	}
 	hasTable := false
-	column := 0
 	var write func(check.Type, ast.Expr, check.Constant, bool) bool
 	write = func(t check.Type, e ast.Expr, v check.Constant, element bool) bool {
 		if out.Len() >= limit {
@@ -92,12 +112,7 @@ func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constan
 			if s == "" {
 				return false
 			}
-			if column == 16 {
-				out.WriteByte('\n')
-				column = 0
-			}
-			out.WriteString(s)
-			column++
+			emit(s)
 			return true
 		}
 		// Only these aggregate expressions have one source expression per
@@ -109,30 +124,30 @@ func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constan
 				return false
 			}
 			hasTable = hasTable || len(n.Elems) >= literalTableElements
-			out.WriteByte('{')
+			emit("{")
 			if !element {
-				out.WriteByte('{') // The top-level array has an e member.
+				emit("{") // The top-level array has an e member.
 			}
 			for i, elem := range n.Elems {
 				if !write(t.Elem(), elem, literalChild(v, i), true) {
 					return false
 				}
-				out.WriteString(", ")
+				emit(", ")
 			}
 			if !element {
-				out.WriteByte('}')
+				emit("}")
 			}
 		case *ast.StructLiteral:
 			if len(n.Fields) == 0 {
 				return false
 			}
-			out.WriteByte('{')
+			emit("{")
 			for i, field := range n.Fields {
 				_, ft := g.program.Field(t, i)
 				if !write(ft, field.Value, literalChild(v, i), true) {
 					return false
 				}
-				out.WriteString(", ")
+				emit(", ")
 			}
 		case *ast.Propagate, *ast.CaseValue, *ast.Name, *ast.Index, *ast.Field,
 			*ast.Literal, *ast.Unary, *ast.Binary, *ast.Call:
@@ -140,13 +155,13 @@ func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constan
 		default:
 			panic("unexpected literal initializer")
 		}
-		out.WriteByte('}')
+		emit("}")
 		return true
 	}
 	if !write(t, e, v, false) || !hasTable || out.Len() > limit {
 		return ""
 	}
-	g.staticBytes -= int(t.Size()) + out.Len()
+	g.literalBytes -= int(t.Size()) + out.Len()
 	return out.String()
 }
 

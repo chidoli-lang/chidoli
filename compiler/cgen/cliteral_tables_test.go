@@ -197,20 +197,68 @@ func TestWrittenLiteralTableBudget(t *testing.T) {
 	}
 	binding := tree.Decls[0].(*ast.Binding)
 	typ, value := program.Global(binding)
-	g := generator{staticBytes: staticBytesPerToken * tree.TokenCount}
-	data := g.literalInitializer(typ, binding.Value, value)
+	g := generator{literalBytes: literalBytesPerToken * tree.TokenCount}
+	data := g.literalInitializer(typ, binding.Value, value, 0)
 	if data == "" {
 		t.Fatal("written literal did not fit its source budget")
 	}
 	cost := int(typ.Size()) + len(data)
-	g.staticBytes = cost
-	if got := g.literalInitializer(typ, binding.Value, value); got != data || g.staticBytes != 0 {
+	g.literalBytes = cost
+	if got := g.literalInitializer(typ, binding.Value, value, 0); got != data || g.literalBytes != 0 {
 		t.Fatal("table must spend exactly the object and initializer bytes")
 	}
-	g.staticBytes = cost - 1
-	if got := g.literalInitializer(typ, binding.Value, value); got != "" || g.staticBytes != cost-1 {
+	g.literalBytes = cost - 1
+	if got := g.literalInitializer(typ, binding.Value, value, 0); got != "" || g.literalBytes != cost-1 {
 		t.Fatal("an over-budget table must fall back without spending the budget")
 	}
+}
+
+func TestWrittenLiteralTableWideScalars(t *testing.T) {
+	const n = 4096
+	for _, tc := range []struct {
+		typ, first, last string
+	}{
+		{"f64", "0.1", "0.2"},
+		{"u64", "12000000000000000000", "18446744073709551615"},
+	} {
+		decl := fmt.Sprintf("let a: [%d]%s = [%s%s]\n", n, tc.typ, strings.Repeat(tc.first+", ", n-1), tc.last)
+		body := fmt.Sprintf("    assert(a[0] == %s and a[%d] == %s)\n}\n", tc.first, n-1, tc.last)
+		t.Run(tc.typ+"/global", func(t *testing.T) {
+			code := translateConstantData(t, decl+"\nfn main() {\n"+body)
+			checkConstantStorage(t, code, "a", true, false)
+			compileBracketLimitedC(t, code, true)
+		})
+		t.Run(tc.typ+"/local", func(t *testing.T) {
+			code := translateConstantData(t, "fn main() {\n    "+decl+body)
+			checkLocalLiteralTables(t, code, 1)
+			compileBracketLimitedC(t, code, true)
+		})
+	}
+}
+
+func TestWrittenLiteralTableKeepsSmallGlobalStatic(t *testing.T) {
+	source := "let a = [" + strings.Repeat("12345678901234, ", 4095) + "12345678901235]\n" +
+		"let b: [16]i64 = filled(7000)\n\nfn main() {}\n"
+	code := translateConstantData(t, source)
+	checkConstantStorage(t, code, "a", true, false)
+	checkConstantStorage(t, code, "b", true, false)
+}
+
+func TestWrittenLiteralTableNestedLineLimit(t *testing.T) {
+	const depth = 128
+	nested := func(value string) string {
+		return strings.Repeat("[", depth) + value + strings.Repeat("]", depth)
+	}
+	source := "let a: [64]" + strings.Repeat("[1]", depth) + "i64 = " +
+		tableTestItems(nested("1"), nested("2")) + "\n\nfn main() {}\n"
+	code := translateConstantData(t, source)
+	checkConstantStorage(t, code, "a", true, false)
+	for line := range strings.SplitSeq(code, "\n") {
+		if len(line) > cLineLimit {
+			t.Fatalf("C line has %d bytes, want at most %d", len(line), cLineLimit)
+		}
+	}
+	compileBracketLimitedC(t, code, false)
 }
 
 func TestWrittenLiteralTableStreamedBody(t *testing.T) {

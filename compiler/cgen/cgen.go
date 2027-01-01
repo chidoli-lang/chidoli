@@ -49,6 +49,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		constants:     make(map[check.Constant]string),
 		externSymbols: make(map[string]bool),
 		staticBytes:   staticBytesPerToken * tree.TokenCount,
+		literalBytes:  literalBytesPerToken * tree.TokenCount,
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
@@ -312,6 +313,7 @@ type generator struct {
 	fillers                               []ConstantFiller
 	globalInit                            fillerBody
 	staticBytes                           int
+	literalBytes                          int
 	literalTables                         map[*ast.ArrayLiteral]string
 	literalTableCount                     int
 	typeOrder                             []check.Type
