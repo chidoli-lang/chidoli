@@ -11,52 +11,48 @@ import (
 // TestCompilerPoolFreeSlotOrder checks rule 10.10: insert takes the free slot
 // that was freed most recently.
 //
-// Each slot starts at generation 1, each removal raises its generation by 1,
-// and at generation 4,294,967,295 the slot is retired (after 4,294,967,294
-// removals). In a pool of capacity 2, inserting two elements and removing both
-// gives each of the two slots 1 removal (generation 2), leaving the second
-// removed slot as the one freed most recently.
+// Each slot starts at generation 1, each removal raises it by 1, and at
+// 4,294,967,295 the slot is retired, so after 4,294,967,294 removals. Only then
+// does a program show which slot was used.
 //
-// Repeating insert and remove in a loop:
-//   - 4,294,967,293 iterations give the slot freed last 1 + 4,294,967,293 =
-//     4,294,967,294 removals in all (generation 4,294,967,295, retired), while
-//     the other slot still has 1 removal (generation 2, free). One more insert
-//     succeeds (rows.len == 1) and the next stops with R0506. Under a
-//     freed-first order, removals are split across both slots and both inserts
-//     succeed.
-//   - 4,294,967,292 iterations (one removal less) give the slot freed last
-//     1 + 4,294,967,292 = 4,294,967,293 removals in all (generation
-//     4,294,967,294, still free), so both final inserts succeed (rows.len == 1,
-//     then 2).
+// Of the three slots, the middle one is freed last and has 2 removals when the
+// loop starts; the others have 1. So the loop, which inserts and removes,
+// retires a slot after 4,294,967,292 iterations only if it uses the middle one
+// each time: two more inserts work and the third stops with R0506. If it uses
+// the lowest slot, the highest one or the one freed first, no slot is retired.
+// One iteration less retires none, and all three inserts work.
 //
 // Each program runs its loop over four billion times, so only the compiler
-// runs it, and only when CHIDOLI_SANITIZE is "0": the nightly builds without a
-// sanitizer set that, CI on a pull request sets nothing.
+// runs it, and only when CHIDOLI_SANITIZE is "0": the nightly workflow sets
+// that for its builds without a sanitizer, CI on a pull request sets nothing.
 func TestCompilerPoolFreeSlotOrder(t *testing.T) {
 	if os.Getenv("CHIDOLI_SANITIZE") != "0" {
-		t.Skip("about 20 s of processor time; runs at night, or with CHIDOLI_SANITIZE=0")
+		t.Skip("about 20 s of processor time; runs in the nightly workflow, or with CHIDOLI_SANITIZE=0")
 	}
 
 	runner := setupCLITest(t, implConfig{
 		name: "compiler", kind: implCompiler,
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
-	runner.timeout = 5 * time.Minute // The usual minute is short on a busy machine.
+	runner.timeout = 2 * time.Minute // The usual minute is short on a busy machine.
 
 	const (
-		// Initial setup removes each of the two slots once (1 removal each).
-		loopAtLimit = 4_294_967_293 // 1 + 4,294,967,293 = 4,294,967,294 removals (retired)
-		loopOneLess = 4_294_967_292 // 1 + 4,294,967,292 = 4,294,967,293 removals (still free)
-		stopLine    = 14
-		stopColumn  = 14 // "        drop insert(mut p, 20)" -> "insert" at col 14
+		loopAtLimit = 4_294_967_292 // With the 2 before the loop: 4,294,967,294 removals.
+		loopOneLess = loopAtLimit - 1
+		stopLine    = 20
+		stopColumn  = 14 // The third insert after the loop.
 		programTmpl = "" +
 			"fn main() {\n" +
 			"    arena room(64) {\n" +
-			"        var p: Pool[i64] = alloc_pool(mut room, 2)\n" +
+			"        var p: Pool[i64] = alloc_pool(mut room, 3)\n" +
 			"        let a = insert(mut p, 1)\n" +
 			"        let b = insert(mut p, 2)\n" +
-			"        drop remove(mut p, a)\n" +
+			"        let c = insert(mut p, 3)\n" +
 			"        drop remove(mut p, b)\n" +
+			"        let d = insert(mut p, 4)\n" +
+			"        drop remove(mut p, a)\n" +
+			"        drop remove(mut p, c)\n" +
+			"        drop remove(mut p, d)\n" +
 			"        for i in 0..%d {\n" +
 			"            let h = insert(mut p, i)\n" +
 			"            drop remove(mut p, h)\n" +
@@ -64,6 +60,8 @@ func TestCompilerPoolFreeSlotOrder(t *testing.T) {
 			"        drop insert(mut p, 10)\n" +
 			"        print(p.rows.len)\n" +
 			"        drop insert(mut p, 20)\n" +
+			"        print(p.rows.len)\n" +
+			"        drop insert(mut p, 30)\n" +
 			"        print(p.rows.len)\n" +
 			"    }\n" +
 			"}\n"
@@ -82,7 +80,7 @@ func TestCompilerPoolFreeSlotOrder(t *testing.T) {
 				code:   "R0506",
 				line:   stopLine,
 				column: stopColumn,
-				stdout: "1\n",
+				stdout: "1\n2\n",
 			},
 		},
 		{
@@ -90,7 +88,7 @@ func TestCompilerPoolFreeSlotOrder(t *testing.T) {
 			loops: loopOneLess,
 			want: testHeader{
 				kind:   expectRun,
-				stdout: "1\n2\n",
+				stdout: "1\n2\n3\n",
 			},
 		},
 	}
