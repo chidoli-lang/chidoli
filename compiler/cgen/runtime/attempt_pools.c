@@ -24,6 +24,7 @@ static void chd_snapshot_world(chd_snapshot *s, void *world, const chd_world *w)
         chd_room(s, cap * (int64_t)sizeof(chd_slot));
         chd_room(s, cap * w->pools[j].size);
     }
+/* CHD_SNAPSHOT_WORLD_VIEWS */
     if (s->phase == CHD_COPY) {
         chd_save_world(place, world, w);
     } else {
@@ -58,5 +59,6 @@ static void chd_snapshot_saves(chd_snapshot *s, chd_saves *v, const chd_world *w
             if (len) memcpy(dst + at, src + at, len * size);
             at += chd_saved_bytes(cap, size);
         }
+/* CHD_SNAPSHOT_SAVED_VIEWS */
     }
 }

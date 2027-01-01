@@ -67,6 +67,8 @@ func TestRuntimeParts(t *testing.T) {
 		{"replay", "", "", "trace.c replay.c " + entry},
 		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", entry},
 		{"saves", "fn keep(s: ref Saves[Pool[u8]]) {}\n\n", "handle.c pool.c saves.c", "pool.c saves.c " + entry},
+		{"managed saves", "struct World {\n    p: Pool[u8]\n    items: List[u8]\n}\n\nfn keep(s: ref Saves[World]) {}\n\n",
+			"handle.c pool.c saves.c saved_views.c saves.c", "pool.c saves.c saved_views.c saves.c " + entry},
 		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + entry},
 		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + entry},
 		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "", entry},

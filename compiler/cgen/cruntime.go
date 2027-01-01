@@ -85,6 +85,22 @@ var cSaves string
 
 var cSavesHead, cSavesRuntime = cutRuntimeMarker(cSaves, "CHD_SAVES_DEFINITIONS")
 
+//go:embed runtime/saved_views.c
+var cSavedViews string
+
+var cSavedViewType, cSavedViewHelpers = cutRuntimeMarker(cSavedViews, "CHD_SAVED_VIEW_DEFINITIONS")
+
+func optionalRuntime(source string, enabled bool, parts ...string) string {
+	for i := 0; i < len(parts); i += 2 {
+		value := ""
+		if enabled {
+			value = parts[i+1]
+		}
+		source = fillRuntimePlaceholder(source, parts[i], value, 1)
+	}
+	return source
+}
+
 //go:embed runtime/map.c
 var cMap string
 
@@ -203,8 +219,18 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		stateHeads = cPoolHead + cABIPool + cPoolTyped
 	}
 	if g.hasSaves || len(g.attemptWorlds) > 0 {
-		stateHeads += cSavesHead
-		stateRuntime += cSavesRuntime
+		if g.poolCount == 0 {
+			stateHeads += cPoolHead + cPoolTyped
+		}
+		stateHeads += optionalRuntime(cSavesHead, g.savedViews,
+			"/* CHD_SAVED_VIEW_TYPE */\n", cSavedViewType,
+			"/* CHD_WORLD_VIEW_MEMBERS */", " int64_t view_count; const chd_saved_view *views;")
+		stateRuntime += optionalRuntime(cSavesRuntime, g.savedViews,
+			"/* CHD_SAVED_VIEW_HELPERS */\n", cSavedViewHelpers,
+			"/* CHD_WORLD_VIEW_ROOM */\n", `    for (int64_t j = 0; j < w->view_count; ++j)
+        stride += chd_align_up(chd_view_bytes(src + w->views[j].offset, &w->views[j], true), 8);
+`,
+			"/* CHD_WORLD_VIEW_DATA */\n", "    chd_world_views(back ? NULL : data, back ? data : NULL, from, w);\n")
 	}
 	if g.mapCount != 0 {
 		mapRuntime = cMapRuntime
@@ -225,7 +251,11 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		if len(g.attemptWorlds) > 0 {
 			head, defs := cutRuntimeMarker(attemptPools, "CHD_ATTEMPT_POOL_RUNTIME")
 			stateHeads += head
-			stateRuntime += defs
+			stateRuntime += optionalRuntime(defs, g.savedViews,
+				"/* CHD_SNAPSHOT_WORLD_VIEWS */\n", `    for (int64_t j = 0; j < w->view_count; ++j)
+        chd_room(s, chd_view_bytes((const uint8_t *)world + w->views[j].offset, &w->views[j], true));
+`,
+				"/* CHD_SNAPSHOT_SAVED_VIEWS */\n", "        chd_world_views(dst + at, src + at, src, w);\n")
 		}
 	}
 	if g.library || g.hasAttempts {

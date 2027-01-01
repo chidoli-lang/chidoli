@@ -119,7 +119,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			if !uninitializedLocal.allowsResource(t) {
 				c.placementError(uninitializedLocal, n.Name.Position)
 			}
-		} else if t.view() || t.poolOrWorld() {
+		} else if t.view() || t.managed() {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {
@@ -133,6 +133,9 @@ func (c *checker) statement(stmt ast.Stmt) {
 				help = "Write the string in the declaration: `let x = \"...\"`."
 			default:
 				panic("unexpected view type")
+			}
+			if t.managedStruct && !t.hasPools() {
+				help = "Write its literal in the declaration, with an `alloc_` call for each list and slice."
 			}
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}

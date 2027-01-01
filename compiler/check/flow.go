@@ -574,7 +574,7 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 				f.expr(elem, path, true, true)
 			}
 		case *ast.StructLiteral:
-			if info.typ.world {
+			if info.typ.managedStruct {
 				f.shareAllocations(n)
 			}
 			for _, field := range n.Fields {

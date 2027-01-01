@@ -6,7 +6,7 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
-// Maps and managed places have either a local root alone or one direct pool field.
+// Maps and managed places have either a local root alone or one direct managed field.
 func (f *flowCheck) rowsPath(node ast.Expr) placeStep {
 	node = ungroup(node)
 	if field, ok := node.(*ast.Field); ok {
@@ -18,7 +18,7 @@ func (f *flowCheck) rowsPath(node ast.Expr) placeStep {
 func (f *flowCheck) managedRoot(node ast.Expr) *lexer.Token {
 	name, ok := ungroup(node).(*ast.Name)
 	if !ok {
-		panic("expected a checked pool, pool struct or arena name")
+		panic("expected a checked pool, managed struct or arena name")
 	}
 	return f.placeRoot(name)
 }
@@ -34,19 +34,29 @@ func (f *flowCheck) placeRoot(name *ast.Name) *lexer.Token {
 	return info.token
 }
 
+// Only the arena argument of a direct field allocation can be shared.
+func (b *Body) fieldAllocationArena(value ast.Expr) ast.Expr {
+	call, ok := ungroup(value).(*ast.Call)
+	if !ok || len(call.Args) == 0 {
+		return nil
+	}
+	switch b.Call(call).Builtin.Op {
+	case builtin.AllocatePool, builtin.AllocateList, builtin.AllocateZeroed, builtin.AllocateFilled:
+		return ungroup(call.Args[0].Value)
+	default:
+		return nil
+	}
+}
+
 // Count just the first direct allocation per arena. It still conflicts
 // with every other use, including uses inside capacities (8.7).
 func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
 	seen := make(map[*lexer.Token]bool)
 	for _, field := range n.Fields {
-		if f.expressionInfo(field.Value).typ.kind != poolKind {
+		arg := f.fieldAllocationArena(field.Value)
+		if arg == nil {
 			continue
 		}
-		call, ok := ungroup(field.Value).(*ast.Call)
-		if !ok || f.Call(call).Builtin.Op != builtin.AllocatePool || len(call.Args) != 2 {
-			panic("expected a checked pool allocation")
-		}
-		arg := ungroup(call.Args[0].Value)
 		root := f.managedRoot(arg)
 		if seen[root] {
 			if f.sharedArena == nil {
