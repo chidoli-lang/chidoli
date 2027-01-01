@@ -230,67 +230,6 @@ func TestCompilerLayoutList(t *testing.T) {
 				"a.chi:8:5:   case Boxed: offset 4, size 4\n",
 		},
 		{
-			// Rule 38.1, 12.11: managed struct with List[T] (size 24, align 8) and []T (size 16, align 8),
-			// including padding around u8 fields (Names of 38.1 and padded variant).
-			name: "rule_38_1/list_and_slice_fields",
-			src: "struct Name {\n" +
-				"    start: i64\n" +
-				"    length: i64\n" +
-				"}\n" +
-				"\n" +
-				"struct Names {\n" +
-				"    list: List[Name]\n" +
-				"    heads: []i64\n" +
-				"    lookups: i64\n" +
-				"}\n" +
-				"\n" +
-				"struct PaddedManaged {\n" +
-				"    tag: u8\n" +
-				"    items: List[u8]\n" +
-				"    flag: bool\n" +
-				"    marks: []u8\n" +
-				"    tail: u8\n" +
-				"}\n" +
-				"\n" +
-				"fn main() {}\n",
-			want: "a.chi:1:8: struct Name: size 16, alignment 8, padding 0\n" +
-				"a.chi:2:5:   field start: offset 0, size 8\n" +
-				"a.chi:3:5:   field length: offset 8, size 8\n" +
-				"a.chi:6:8: struct Names: size 48, alignment 8, padding 0\n" +
-				"a.chi:7:5:   field list: offset 0, size 24\n" +
-				"a.chi:8:5:   field heads: offset 24, size 16\n" +
-				"a.chi:9:5:   field lookups: offset 40, size 8\n" +
-				"a.chi:12:8: struct PaddedManaged: size 64, alignment 8, padding 21\n" +
-				"a.chi:13:5:   field tag: offset 0, size 1\n" +
-				"a.chi:14:5:   field items: offset 8, size 24\n" +
-				"a.chi:15:5:   field flag: offset 32, size 1\n" +
-				"a.chi:16:5:   field marks: offset 40, size 16\n" +
-				"a.chi:17:5:   field tail: offset 56, size 1\n",
-		},
-		{
-			// Rule 38.1, 38.5, 12.11: managed struct with pool, list, and slice (World of 38.5).
-			name: "rule_38_1/pool_list_slice_world",
-			src: "struct Enemy {\n" +
-				"    health: i64\n" +
-				"}\n" +
-				"\n" +
-				"struct World {\n" +
-				"    enemies: Pool[Enemy]\n" +
-				"    log: List[i64]\n" +
-				"    marks: []i32\n" +
-				"    frame: i64\n" +
-				"}\n" +
-				"\n" +
-				"fn main() {}\n",
-			want: "a.chi:1:8: struct Enemy: size 8, alignment 8, padding 0\n" +
-				"a.chi:2:5:   field health: offset 0, size 8\n" +
-				"a.chi:5:8: struct World: size 88, alignment 8, padding 0\n" +
-				"a.chi:6:5:   field enemies: offset 0, size 40\n" +
-				"a.chi:7:5:   field log: offset 40, size 24\n" +
-				"a.chi:8:5:   field marks: offset 64, size 16\n" +
-				"a.chi:9:5:   field frame: offset 80, size 8\n",
-		},
-		{
 			// Rule 12.11, 5.11: pool struct with each Pool[T] counted as size 40, alignment 8.
 			// World: tick (0..1), 7 pad, bodies (8..48), active (48..49), 7 pad,
 			// scores (56..96) -> size 96, align 8; field sizes = 1 + 40 + 1 + 40 = 82, padding = 14.
@@ -576,7 +515,8 @@ const orderWithChecksWant = "a.chi:2:19: copy of 8 bytes\n" +
 	"a.chi:36:14: overflow check\n"
 
 // setupLayoutSectionTest builds the compiler for layout tests that depend on
-// specific sections ("21" for column arrays, "22" for vectors). It skips until
+// specific sections ("21" for column arrays, "22" for vectors, "38" for lists
+// and slices as fields). It skips until
 // compiler/conformance.txt lists a program of a <section>/ section for each,
 // unless CHIDOLI_ALL=1 is set.
 func setupLayoutSectionTest(t *testing.T, sections ...string) (testRunner, bool) {
@@ -1419,4 +1359,76 @@ func cListedStops(body string) []string {
 	}
 	slices.Sort(stops)
 	return slices.Compact(stops)
+}
+
+// TestCompilerLayoutListFields checks rules 38.1 and 12.11 on the exact
+// standard output of `chidoli check --layout` for structs with fields of a
+// list or slice type.
+func TestCompilerLayoutListFields(t *testing.T) {
+	runner, listed := setupLayoutSectionTest(t, "38")
+
+	cases := []layoutListCase{
+		{
+			// Rule 38.1, 12.11: managed struct with List[T] (size 24, align 8) and []T (size 16, align 8),
+			// including padding around u8 fields (Names of 38.1 and padded variant).
+			name: "rule_38_1/list_and_slice_fields",
+			src: "struct Name {\n" +
+				"    start: i64\n" +
+				"    length: i64\n" +
+				"}\n" +
+				"\n" +
+				"struct Names {\n" +
+				"    list: List[Name]\n" +
+				"    heads: []i64\n" +
+				"    lookups: i64\n" +
+				"}\n" +
+				"\n" +
+				"struct PaddedManaged {\n" +
+				"    tag: u8\n" +
+				"    items: List[u8]\n" +
+				"    flag: bool\n" +
+				"    marks: []u8\n" +
+				"    tail: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Name: size 16, alignment 8, padding 0\n" +
+				"a.chi:2:5:   field start: offset 0, size 8\n" +
+				"a.chi:3:5:   field length: offset 8, size 8\n" +
+				"a.chi:6:8: struct Names: size 48, alignment 8, padding 0\n" +
+				"a.chi:7:5:   field list: offset 0, size 24\n" +
+				"a.chi:8:5:   field heads: offset 24, size 16\n" +
+				"a.chi:9:5:   field lookups: offset 40, size 8\n" +
+				"a.chi:12:8: struct PaddedManaged: size 64, alignment 8, padding 21\n" +
+				"a.chi:13:5:   field tag: offset 0, size 1\n" +
+				"a.chi:14:5:   field items: offset 8, size 24\n" +
+				"a.chi:15:5:   field flag: offset 32, size 1\n" +
+				"a.chi:16:5:   field marks: offset 40, size 16\n" +
+				"a.chi:17:5:   field tail: offset 56, size 1\n",
+		},
+		{
+			// Rule 38.1, 38.5, 12.11: managed struct with pool, list, and slice (World of 38.5).
+			name: "rule_38_1/pool_list_slice_world",
+			src: "struct Enemy {\n" +
+				"    health: i64\n" +
+				"}\n" +
+				"\n" +
+				"struct World {\n" +
+				"    enemies: Pool[Enemy]\n" +
+				"    log: List[i64]\n" +
+				"    marks: []i32\n" +
+				"    frame: i64\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Enemy: size 8, alignment 8, padding 0\n" +
+				"a.chi:2:5:   field health: offset 0, size 8\n" +
+				"a.chi:5:8: struct World: size 88, alignment 8, padding 0\n" +
+				"a.chi:6:5:   field enemies: offset 0, size 40\n" +
+				"a.chi:7:5:   field log: offset 40, size 24\n" +
+				"a.chi:8:5:   field marks: offset 64, size 16\n" +
+				"a.chi:9:5:   field frame: offset 80, size 8\n",
+		},
+	}
+	runLayoutListCases(t, runner, listed, cases)
 }
