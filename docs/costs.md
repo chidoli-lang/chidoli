@@ -61,8 +61,16 @@ fault that no test notices may be equivalent or outside the rules. That one is
 no gain. The report therefore counts for the night what
 [followed](fault-trials.md), and gives the cost for each missing test found, not
 for each fault not noticed. While a fault of a run is open, that run is left
-out of this average. Of a run with several lines the last counts.
+out of this average.
 
-Its last table has all runs of `run-agent.sh` in that time by agent, model and
+**A run at night is in one report only:** that of the time in which it ran, as
+GitHub dates it, not that of its comments. Of several lines on it the last
+counts, also when it was written after that time. So faults judged later change
+the report of the run's own time, and its cost is never counted again: the
+report of the time in which they were judged only lists the run, with what
+followed, and says that the earlier report is to be printed again. A run
+that GitHub does not know is named, and is in no sum.
+
+The last table has all runs of `run-agent.sh` in that time by agent, model and
 mode: how many, how many failed or name nothing they were for, seconds and
 tokens. So a run that led to no line is seen too.

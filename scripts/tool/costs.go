@@ -334,9 +334,47 @@ type nightRun struct {
 	tried, noticed     int
 	judged             []int
 	seconds, computing string
+	said               time.Time // when the line was written
 }
 
-// costReport reads the comments of the App from <from> until <to>.
+// add takes a line on a run into account: the last one counts, but one
+// without what followed never replaces one with it.
+func (r nightRun) add(line nightRun) nightRun {
+	replaces := !line.said.Before(r.said)
+	if (line.judged == nil) != (r.judged == nil) {
+		replaces = line.judged != nil
+	}
+	if replaces {
+		return line
+	}
+	return r
+}
+
+// runDate is the time at which a run was made. An attempt started again keeps
+// it. It is false if GitHub knows no such run.
+func runDate(src gateSource, run string) (time.Time, bool, error) {
+	data, err := src.get("actions/runs/"+run, false)
+	if err != nil {
+		if strings.Contains(err.Error(), "HTTP 404") {
+			return time.Time{}, false, nil
+		}
+		return time.Time{}, false, fmt.Errorf("run %s: %w", run, err)
+	}
+	var r struct {
+		Created time.Time `json:"created_at"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return time.Time{}, false, fmt.Errorf("run %s: %w", run, err)
+	}
+	if r.Created.IsZero() {
+		return time.Time{}, false, fmt.Errorf("run %s has no date", run)
+	}
+	return r.Created, true, nil
+}
+
+// costReport reads the comments of the App from <from> until <to>. A run of
+// trials at night belongs to the period in which it ran, whenever a comment
+// says what it found or what followed. So its cost is in one report only.
 func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 	// GitHub leaves out what was changed in the second that it is given.
 	data, err := src.get("issues/comments?per_page=100&since="+from.UTC().Add(-time.Second).Format(time.RFC3339), true)
@@ -347,6 +385,7 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 	var unread int
 	var hand trialSum
 	nights := map[string]nightRun{}
+	said := map[string]bool{} // whether a line on the run was written in the period
 	d := json.NewDecoder(strings.NewReader(string(data)))
 	for {
 		var page []struct {
@@ -360,10 +399,14 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 			return err
 		}
 		for _, c := range page {
-			if c.User.Login != "chidoli-agents[bot]" || c.Created.Before(from) || !c.Created.Before(to) {
+			if c.User.Login != "chidoli-agents[bot]" || c.Created.Before(from) {
 				continue
 			}
+			in := c.Created.Before(to)
 			for _, line := range strings.Split(strings.ReplaceAll(c.Body, "\r", ""), "\n") {
+				if !in && !aboutRun(line) {
+					continue // after the period only what is said on its runs counts
+				}
 				if m := reportTally.FindStringSubmatch(line); m != nil {
 					kind, n := m[2], atoiAll(m[5:8])
 					alone, err := strconv.Atoi(m[9])
@@ -387,19 +430,23 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 					r.tokens.add(m[11], n[0], n[1]+n[2], m[9])
 				} else if m := nightLine.FindStringSubmatch(line); m != nil {
 					if checkTrials(line) != nil {
-						unread++
+						if in {
+							unread++
+						}
 						continue
 					}
-					n := atoiAll(m[2:9]) // a later line on a run replaces an earlier one
-					nights[m[1]] = nightRun{n[0], n[1], n[3:7], m[9], m[10]}
+					n := atoiAll(m[2:9])
+					nights[m[1]] = nights[m[1]].add(nightRun{n[0], n[1], n[3:7], m[9], m[10], c.Created})
+					said[m[1]] = said[m[1]] || in
 				} else if m := reportFaults.FindStringSubmatch(line); m != nil {
 					n := atoiAll(m[1:4])
 					if n[1] > n[0] || m[3] != "" && n[1]+n[2] != n[0] || oddResult.MatchString(m[4]) {
-						unread++
-					} else if run := ofRun.FindStringSubmatch(m[4]); run != nil {
-						if nights[run[1]].judged == nil {
-							nights[run[1]] = nightRun{n[0], n[1], nil, m[5], m[6]}
+						if in {
+							unread++
 						}
+					} else if run := ofRun.FindStringSubmatch(m[4]); run != nil {
+						nights[run[1]] = nights[run[1]].add(nightRun{n[0], n[1], nil, m[5], m[6], c.Created})
+						said[run[1]] = said[run[1]] || in
 					} else {
 						hand.add(n[0], n[1], m[5], m[6], "")
 					}
@@ -408,6 +455,23 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 				}
 			}
 		}
+	}
+	before := map[string]nightRun{} // runs from before the period, with a line in it
+	var unknown []string
+	for _, run := range slices.Sorted(maps.Keys(nights)) {
+		made, known, err := runDate(src, run)
+		if err != nil {
+			return err
+		}
+		if !made.Before(from) && made.Before(to) {
+			continue
+		}
+		if said[run] && !known {
+			unknown = append(unknown, run)
+		} else if said[run] {
+			before[run] = nights[run]
+		}
+		delete(nights, run)
 	}
 	keys := slices.Sorted(maps.Keys(rows))
 	fmt.Fprint(out, "| Review | Reviewer | Reviews | Blocking | Other | Alone |\n| --- | --- | ---: | ---: | ---: | ---: |\n")
@@ -426,8 +490,36 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 		}
 	}
 	writeTrials(hand, nights, out)
+	writeBefore(before, out)
+	if len(unknown) > 0 {
+		fmt.Fprintf(out, "\nRuns at night that GitHub does not know, in no sum: %s.\n", strings.Join(unknown, ", "))
+	}
 	fmt.Fprintf(out, "\nLines that could not be read: %d.\n", unread)
 	return nil
+}
+
+// aboutRun says whether a line is on a run of trials at night.
+func aboutRun(line string) bool {
+	m := reportFaults.FindStringSubmatch(line)
+	return nightLine.MatchString(line) || m != nil && ofRun.MatchString(m[4])
+}
+
+// writeBefore lists the runs of earlier periods on which this one has a line.
+// It has neither their faults tried nor their cost: those are in the report of
+// the period in which they ran, which then also has what followed.
+func writeBefore(runs map[string]nightRun, out io.Writer) {
+	if len(runs) == 0 {
+		return
+	}
+	fmt.Fprint(out, "\n| Run from before this time, in no sum here | Missing test | Equivalent | Outside the rules | Open |\n| --- | ---: | ---: | ---: | ---: |\n")
+	for _, run := range slices.Sorted(maps.Keys(runs)) {
+		if j := runs[run].judged; j != nil {
+			fmt.Fprintf(out, "| %s | %d | %d | %d | %d |\n", run, j[0], j[1], j[2], j[3])
+		} else {
+			fmt.Fprintf(out, "| %s | missing | missing | missing | missing |\n", run)
+		}
+	}
+	fmt.Fprint(out, "\nThe report of the time in which they ran has their cost; print it again, since it changed.\n")
 }
 
 // writeTrials keeps the trials by hand and those at night apart. At night

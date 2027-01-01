@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,21 +180,66 @@ func TestReportOfRuns(t *testing.T) {
 	}
 }
 
-// reportOf is the report on one comment of the App with these lines.
+// reportOf is the report on one comment of the App with these lines, in the
+// hour in which every run was made.
 func reportOf(t *testing.T, lines ...string) string {
 	t.Helper()
-	data, err := json.Marshal([]map[string]any{{
-		"body": strings.Join(lines, "\n"), "created_at": "2026-12-31T10:00:00Z", "user": map[string]string{"login": "chidoli-agents[bot]"},
-	}})
+	got, err := reportBetween(t, 10, 11, map[string]string{"5": at(10), "7": at(10), "8": at(10), "9": at(10)}, said{10, strings.Join(lines, "\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	from, _ := time.Parse(time.RFC3339, "2026-12-31T10:00:00Z")
-	var out strings.Builder
-	if err := costReport(gateFixture{"issues/comments?per_page=100&since=2026-12-31T09:59:59Z": string(data)}, from, from.Add(time.Hour), &out); err != nil {
+	return got
+}
+
+// said is a comment of the App, with the hour of the day at which it was made.
+type said struct {
+	hour int
+	body string
+}
+
+func at(hour int) string { return fmt.Sprintf("2026-12-31T%02d:00:00Z", hour) }
+
+// reportBetween is the report from one hour of a day until another. made has
+// the dates of the runs; any other is not known to GitHub.
+func reportBetween(t *testing.T, from, to int, made map[string]string, comments ...said) (string, error) {
+	t.Helper()
+	list := []map[string]any{}
+	for _, c := range comments {
+		list = append(list, map[string]any{"body": c.body, "created_at": at(c.hour), "user": map[string]string{"login": "chidoli-agents[bot]"}})
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return out.String()
+	begin, _ := time.Parse(time.RFC3339, at(from))
+	end, _ := time.Parse(time.RFC3339, at(to))
+	var out strings.Builder
+	err = costReport(runFixture{begin.Add(-time.Second).Format(time.RFC3339), string(data), made}, begin, end, &out)
+	return out.String(), err
+}
+
+type runFixture struct {
+	since, comments string
+	made            map[string]string
+}
+
+func (f runFixture) get(path string, list bool) ([]byte, error) {
+	if run, ok := strings.CutPrefix(path, "actions/runs/"); ok && !list {
+		switch made := f.made[run]; made {
+		case "":
+			return nil, errors.New("exit status 1: gh: Not Found (HTTP 404)")
+		case "down":
+			return nil, errors.New("exit status 1: gh: Bad Gateway (HTTP 502)")
+		case "none":
+			return []byte(`{"id": 1}`), nil
+		default:
+			return []byte(`{"created_at": "` + made + `", "run_started_at": "2027-01-09T00:00:00Z"}`), nil
+		}
+	}
+	if path == "issues/comments?per_page=100&since="+f.since && list {
+		return []byte(f.comments), nil
+	}
+	return nil, fmt.Errorf("unexpected question: %s", path)
 }
 
 func wantLines(t *testing.T, got string, want ...string) {
@@ -255,4 +302,85 @@ func TestReportOfAlone(t *testing.T) {
 		"| Seconds | Reviewer | In all | for each blocking | for each other | for each finding | for each alone |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n| tier H, round 1 | codex a | 180 (3 of 4) | 180 | 36 | 30 | 75 (2 of 3) |",
 		"| tier H, round 1 | codex b | 10 | 5 | none | 5 | none |", "| tier H, round 1 | codex c | 10 | 5 | 10 | 3 | missing |",
 		"| tier H, round 1 | codex d | missing | missing | missing | missing | missing |", "Lines that could not be read: 2.")
+}
+
+// A run at night is in the sums of one report only: that of the time in which
+// it ran, whenever somebody says what followed from its faults.
+func TestReportOfRunAcrossPeriods(t *testing.T) {
+	const (
+		open   = "Faults of run 7: 9 tried, 5 noticed, 4 not (1 missing test, 1 equivalent, 0 outside the rules, 2 open); cost 2400 s, 4800 s of computing"
+		closed = "Faults of run 7: 9 tried, 5 noticed, 4 not (2 missing tests, 1 equivalent, 1 outside the rules, 0 open); cost 2400 s, 4800 s of computing"
+		other  = "Faults of run 8: 3 tried, 2 noticed, 1 not (1 missing test, 0 equivalent, 0 outside the rules, 0 open); cost 600 s, 900 s of computing"
+		byHand = "Faults: 5 tried, 4 noticed, 1 not; cost 60 s, 90 s of computing"
+		tally  = "Tally: tier H, round 1, codex m: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0; cost 10 s, 20 tokens"
+		before = "| Run from before this time, in no sum here |"
+	)
+	made := map[string]string{"7": at(10), "8": at(11)}
+	report := func(from, to int, comments ...said) string {
+		t.Helper()
+		got, err := reportBetween(t, from, to, made, comments...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	lacks := func(got, text string) {
+		t.Helper()
+		if strings.Contains(got, text) {
+			t.Errorf("unexpected %q in\n%s", text, got)
+		}
+	}
+
+	// Judged in the next period: the run stays in the first, with what followed.
+	// Of what else was written later, the first has nothing.
+	all := []said{{10, open}, {11, closed + "\n" + other + "\n" + byHand + "\n" + tally}}
+	first := report(10, 11, all...)
+	wantLines(t, first, "| Series | 0 | 1 |", "| Tried | 0 | 9 |", "| Missing test | 2 |", "| Outside the rules | 1 |", "| Open | 0 |",
+		"| Seconds | 2400 | 267 | 1200 |", "| Seconds of computing | 4800 | 533 | 2400 |", "Lines that could not be read: 0.")
+	lacks(first, before)
+	lacks(first, "codex m")
+	second := report(11, 12, all...)
+	wantLines(t, second, "| Series | 1 | 1 |", "| Tried | 5 | 3 |", "| Missing test | 1 |", "| Equivalent | 0 |", "| Seconds | 600 | 200 | 600 |",
+		before+" Missing test | Equivalent | Outside the rules | Open |\n| --- | ---: | ---: | ---: | ---: |\n| 7 | 2 | 1 | 1 | 0 |", "The report of the time in which they ran has their cost; print it again, since it changed.")
+	lacks(second, "| 8 |")
+	// Both periods in one report: each run once.
+	both := report(10, 12, all...)
+	wantLines(t, both, "| Series | 1 | 2 |", "| Tried | 5 | 12 |", "| Missing test | 3 |", "| Seconds | 3000 | 250 | 1000 |")
+	lacks(both, before)
+	// The first report as it was before the run was judged.
+	wantLines(t, report(10, 11, all[0]), "| Series | 0 | 1 |", "| Open | 2 |", "| Seconds | 2400 | 267 | missing |")
+
+	// The first line on a run may also come after its period, in either form.
+	late := report(10, 11, said{11, closed})
+	wantLines(t, late, "| Series | 0 | 1 |", "| Seconds | 2400 | 267 | 1200 |")
+	old := said{11, "Faults: 9 tried, 5 noticed, 4 not (run 7); cost 2400 s, 4800 s of computing"}
+	wantLines(t, report(10, 11, old), "| Series | 0 | 1 |", "| Not recorded | 4 |")
+	wantLines(t, report(11, 12, old), "| Series | 0 | 0 |", "| 7 | missing | missing | missing | missing |")
+	// Judged after this period too: nothing here, and a wrong line is counted once.
+	wrong := strings.Replace(closed, "9 tried", "8 tried", 1)
+	later := report(11, 12, all[0], said{12, closed + "\n" + wrong})
+	wantLines(t, later, "| Series | 0 | 0 |", "Lines that could not be read: 0.")
+	lacks(later, before)
+	wantLines(t, report(12, 13, said{12, closed + "\n" + wrong}), "Lines that could not be read: 1.")
+	// The time of the comment decides, not its place in the list.
+	wantLines(t, report(10, 12, all[1], all[0]), "| Missing test | 3 |", "| Open | 0 |")
+	wantLines(t, report(11, 13, said{12, closed}, said{11, open}), "| 7 | 2 | 1 | 1 | 0 |")
+
+	// What was said in this period counts as such, also if more is said later.
+	wantLines(t, report(11, 12, said{11, open}, said{12, closed}), "| 7 | 2 | 1 | 1 | 0 |")
+	wantLines(t, report(11, 12, said{11, closed}, said{12, old.body}), "| 7 | 2 | 1 | 1 | 0 |")
+	// Of two old lines too the later one counts.
+	wantLines(t, report(10, 11, said{11, strings.Replace(old.body, "2400", "2500", 1)}, said{10, old.body}), "| Seconds | 2500 | 278 | missing |")
+
+	// A run that GitHub does not know is in no sum, and said. Any other failure
+	// ends the report: a cost must not be missing without a word.
+	made["8"] = ""
+	wantLines(t, report(11, 12, all...), "| Series | 1 | 0 |", "Runs at night that GitHub does not know, in no sum: 8.")
+	lacks(report(10, 11, all...), "does not know")
+	for _, answer := range []string{"down", "none", "yesterday"} {
+		made["8"] = answer
+		if _, err := reportBetween(t, 11, 12, made, all...); err == nil || !strings.Contains(err.Error(), "run 8") {
+			t.Errorf("date %q: %v", answer, err)
+		}
+	}
 }
