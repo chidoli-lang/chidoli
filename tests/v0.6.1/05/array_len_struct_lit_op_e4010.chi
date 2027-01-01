@@ -1,0 +1,9 @@
+// rule: 5.3, 6.9, 13.3
+// expect: compile-error E4010 line 7 column 14
+struct S {
+    x: i64
+}
+
+fn f(a: ref [S{x: 1 << 2}]i32) {}
+
+fn main() {}

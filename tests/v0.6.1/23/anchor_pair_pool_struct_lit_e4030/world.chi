@@ -1,0 +1,8 @@
+pub struct Enemy {
+    hp: i64
+}
+
+pub struct World {
+    enemies: Pool[Enemy]
+    score: i64
+}

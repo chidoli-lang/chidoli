@@ -1,0 +1,9 @@
+// rule: 37.2, 3.2
+// expect: compile-error E2001 line 8 column 13
+fn f() -> i64 {
+    return 1
+}
+
+fn main() {
+    drop f()(1)
+}

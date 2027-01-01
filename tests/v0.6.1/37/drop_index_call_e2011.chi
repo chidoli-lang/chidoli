@@ -1,0 +1,6 @@
+// rule: 37.2, 3.2
+// expect: compile-error E2011 line 5 column 10
+fn main() {
+    let a: [1]i64 = [0]
+    drop a[0](1)
+}

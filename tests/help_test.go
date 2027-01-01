@@ -597,6 +597,9 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E4020: a struct with a pool as a payload: no row in 13.5
+	"17/union_payload_pool_struct_unknown_len.chi:5:8": true,
+
 	// E2001: a keyword where { is expected (3.1, 3.4)
 	"03/match_brace_keyword_e2001.chi":  true,
 	"03/struct_brace_keyword_e2001.chi": true,
@@ -698,6 +701,7 @@ var helpNotDueEntries = map[string]bool{
 	"03/arena_top_level.chi":                     true,
 	"03/block_open_same_line_unary_minus.chi":    true,
 	"03/defer_assignment.chi":                    true,
+	"03/defer_bad_index_method_e2001.chi":        true,
 	"03/defer_block.chi":                         true,
 	"03/defer_question.chi":                      true,
 	"03/distinct_inside_function.chi":            true,
@@ -1281,6 +1285,7 @@ var helpNotDueEntries = map[string]bool{
 	"26/move_in_if_cond_e2010.chi":                       true,
 	"37/drop_generic_resource_e4020.chi":                 true,
 	"37/drop_in_let_e2001.chi":                           true,
+	"37/drop_chained_call_e2001.chi":                     true,
 	"37/is_move_no_is_e2001.chi":                         true,
 	"37/is_pair_pattern_e4024/main.chi":                  true,
 	"37/is_wrong_case_e4024.chi":                         true,
@@ -2457,6 +2462,7 @@ var helpContentCases = []helpContentCase{
 	{"26.8", "move_extra_arg_e4021", "E4021", "26/move_arg_for_ref_param_e4021.chi", "", []string{"mut"}, nil, nil, nil},
 	{"26.8", "move_wrong_place_e2010", "E2010", "26/move_in_parens_e2010.chi", "", []string{"move", "let", "var", "return", "match"}, nil, nil, nil},
 	{"26.8", "resource_unended_e5014", "E5014", "26/defer_way_out_return_before_e5014.chi", "", []string{"defer"}, nil, nil, nil},
+	{"26.8", "try_result_one_after_move_e5016", "E5016", "26/try_result_one_after_move_e5016.chi", "", []string{"match", "?"}, []string{"statement", "defer"}, nil, nil},
 	{"26.8", "try_after_move_e5016", "E5016", "26/try_after_move_sibling_e5016.chi", "", []string{"match", "?"}, nil, nil, nil},
 	{"26.8", "try_after_extern_resource_e5016", "E5016", "26/try_after_extern_resource_e5016.chi", "", []string{"defer"}, nil, nil, nil},
 	{"26.8", "resource_use_try_e6004", "E6004", "26/resource_use_try_e6004.chi", "", []string{"match", "move", "?"}, nil, nil, nil},
