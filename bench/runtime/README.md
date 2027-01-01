@@ -59,7 +59,8 @@ the rows through `mut`, and a walk over the chains. They give the same checksum;
 one holds the rows in a `Pool[Name]` with slots of 12 bytes, the other in a
 `List[Name]`. `transfers` measures the forms of section 37: a call with `?` as
 a statement, `drop`, `drop` with `?`, and `is Some`. The loop is inside the
-function with these forms, so that no call per order hides what they cost.
+function with these forms, so that no call of that function for each order
+hides what they cost.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -85,7 +86,7 @@ function with these forms, so that no call per order hides what they cost.
 | `lane_kinds` | Lanes that `picture` does not have (`i32x8`, `u32x4`, `f64x8`) with scalar rests in `@noalloc` functions: checked `+`/`-` move-and-clamp, `u32x4` wrapping noise mix, `f64x8` `/` and `sqrt` normalize, `f64x8` comparisons with `count_of`, and `any_of`/`all_of` block skip | 65,539 | 1.05x | 1.50x |
 | `table_pool` | Compiler name table in a per-frame arena (`Pool[Name]` + `[]i64` bucket heads): hash/byte lookup with 25% inserts, two `mut` row passes, and bucket-chain walk | 160,000 | 1.05x | 1.50x |
 | `table_list` | Same compiler name table with `List[Name]` instead of `Pool[Name]` (no 12-byte slots), identical input and checksum | 160,000 | 1.05x | 1.50x |
-| `transfers` | Orders between 1,024 accounts, in a loop that a refused order leaves with an error and that then goes on behind it: `f(x)?` of a `Result[i64]` as a statement, `drop f(x)`, `drop f(x)?`, `if f(x) is Some(y)`, and `match` on the `Result[i64]` | 16,384 | 1.05x | 1.50x |
+| `transfers` | Orders between 1,024 accounts, in a loop that a refused order leaves with an error and that then goes on behind it: `f(x)?` of a `Result[i64]` as a statement, `drop f(x)`, `drop f(x)?`, `if f(x) is Some(y)`, and `match` on the `Result[i64]` | 65,536 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -128,7 +129,7 @@ its four per-place frame medians, and ratios divide those figures. This covers
 code placement only, not data or stack placement.
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
-frame time near 200 µs (`integers`, `slices`, `particles_soa`, `saves`) is therefore
+frame time near 200 µs (`integers`, `slices`, `particles_soa`, `saves`, `transfers`) is therefore
 exact only to about 0.6%, one near 320 µs (`bytes` in C) to about 0.3%, and
 one of `collision` (~800 µs) to about 0.12%.
 

@@ -14,7 +14,7 @@ struct Bank {
 let accounts: i64 = 1024
 let max_balance: i64 = 1800
 
-let count: i64 = 16384
+let count: i64 = 65536
 let warmup_frames: i64 = 50
 let measured_frames: i64 = 1000
 
@@ -91,13 +91,14 @@ fn main() {
 
     arena storage(count * 48 + accounts * 24 + 1024) {
         var bank = Bank{
-            balances: alloc_filled(mut storage, accounts, 1000),
+            balances: alloc_zeroed(mut storage, accounts),
             limits: alloc_zeroed(mut storage, accounts),
             seen: alloc_zeroed(mut storage, accounts),
             refused: 0,
         }
         for i in 0..accounts {
-            bank.limits[i] = 120 + (i * 37 + bias) % 200
+            bank.balances[i] = (i * 613 + bias) % max_balance
+            bank.limits[i] = 40 + (i * 37 + bias) % 200
             if i % 8 == 7 {
                 bank.limits[i] = -1
             }

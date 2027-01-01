@@ -5,12 +5,12 @@
 
 #define ACCOUNTS 1024
 #define MAX_BALANCE 1800
-#define COUNT 16384
+#define COUNT 65536
 #define WARMUP_FRAMES 50
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(1956 + 16 * MEASURED_FRAMES))
+#define COST_MAIN ((int64_t)(2012 + 16 * MEASURED_FRAMES))
 #define COST_RUN_ORDERS ((int64_t)664)
 #define COST_RUN_DAY ((int64_t)465)
 #define COST_NOTE ((int64_t)320)
@@ -97,19 +97,6 @@ static inline I64Slice alloc_zeroed_i64(Arena *a, int64_t n) {
     a->used = start + n * (int64_t)sizeof(int64_t);
     int64_t *p = (int64_t *)(a->base + start);
     if (n > 0) memset(p, 0, (size_t)n * sizeof(int64_t));
-    I64Slice s = {p, n};
-    return s;
-}
-
-static inline I64Slice alloc_filled_i64(Arena *a, int64_t n, int64_t v) {
-    if (n < 0) stop_now();
-    int64_t start = align_up(a->used, (int64_t)_Alignof(int64_t));
-    if (start > a->cap || n > (a->cap - start) / (int64_t)sizeof(int64_t)) stop_now();
-    a->used = start + n * (int64_t)sizeof(int64_t);
-    int64_t *p = (int64_t *)(a->base + start);
-    for (int64_t i = 0; i < n; i++) {
-        p[i] = v;
-    }
     I64Slice s = {p, n};
     return s;
 }
@@ -243,12 +230,13 @@ static void *bench_main(void *arg) {
     chd_top = align_up(chd_top, 8) + cap;
 
     Bank bank;
-    bank.balances = alloc_filled_i64(&storage, ACCOUNTS, 1000);
+    bank.balances = alloc_zeroed_i64(&storage, ACCOUNTS);
     bank.limits = alloc_zeroed_i64(&storage, ACCOUNTS);
     bank.seen = alloc_zeroed_i64(&storage, ACCOUNTS);
     bank.refused = 0;
     for (int64_t i = 0; i < ACCOUNTS; i++) {
-        bank.limits.p[chk_idx(i, bank.limits.len)] = 120 + (i * 37 + bias) % 200;
+        bank.balances.p[chk_idx(i, bank.balances.len)] = (i * 613 + bias) % MAX_BALANCE;
+        bank.limits.p[chk_idx(i, bank.limits.len)] = 40 + (i * 37 + bias) % 200;
         if (i % 8 == 7) bank.limits.p[chk_idx(i, bank.limits.len)] = -1;
     }
     Order zero = {0, 0, 0};
