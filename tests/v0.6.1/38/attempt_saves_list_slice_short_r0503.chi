@@ -1,0 +1,36 @@
+// rule: 38.5, 34.3
+// expect: stop R0503 line 33 column 22
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn overwrite_save(saves: mut Saves[World], w: ref World) -> Result[i64, i64] {
+    save(mut saves, 0, w)
+    return Err(1)
+}
+
+fn main() {
+    // World size = Pool(40) + List(24) + []i32(16) + i64(8) = 88.
+    // work: p(1) = 24 (0..23), log(2) = 16 (24..39), marks(3) = 12 (40..51).
+    // saves(2): starts at 56. One place = 88 + 16 + 8 + 16 + 16 = 144.
+    // 2 places = 288 -> 56 + 288 = 344.
+    // att: Saves room = 32 + 2 * 144 = 320; 319 is 1 byte short.
+    arena work(344) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 2),
+            marks: alloc_zeroed(mut work, 3),
+            frame: 5,
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 2)
+        append(mut w.log, 10)
+        save(mut saves, 0, w)
+
+        arena att(319) {
+            let r1 = attempt(mut att, overwrite_save(mut saves, w))
+        }
+    }
+}

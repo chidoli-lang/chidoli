@@ -517,8 +517,32 @@ func checkSingleTestFile(ver, sectionDir, path string, specRules map[string]bool
 			errs = append(errs, fmt.Sprintf("%s:%d: single-file test must not name another module %q in caught header (15.2)", disp, idx+3, c.file))
 		}
 	}
+	positions := append([]expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}, hdr.errors...)
+	for _, e := range positions {
+		if e.line > 0 && !positionInFile(raw, e.line, e.column) {
+			errs = append(errs, fmt.Sprintf("%s:1: %s is expected at %d:%d, outside the text of that line", disp, e.code, e.line, e.column))
+		}
+	}
 	errs = append(errs, checkHeaderAgainstSpec(disp, ver, sectionDir, hdr, specRules)...)
 	return errs
+}
+
+// positionInFile reports whether a line has the column, or ends just before it.
+// It is the only check of a position in a program that nothing can run yet.
+func positionInFile(raw []byte, line, column int) bool {
+	lines := strings.Split(string(raw), "\n")
+	return line >= 1 && line <= len(lines) && column >= 1 && column <= len(lines[line-1])+1
+}
+
+func TestPositionInFile(t *testing.T) {
+	for _, tc := range []struct {
+		line, column int
+		want         bool
+	}{{1, 1, true}, {1, 3, true}, {1, 4, false}, {2, 1, true}, {2, 2, false}, {3, 2, true}, {4, 1, false}, {0, 1, false}, {1, 0, false}} {
+		if got := positionInFile([]byte("ab\n\nc"), tc.line, tc.column); got != tc.want {
+			t.Errorf("%d:%d: %t, want %t", tc.line, tc.column, got, tc.want)
+		}
+	}
 }
 
 func checkMultiModuleTestDir(ver, sectionDir, dir string, specRules map[string]bool) []string {

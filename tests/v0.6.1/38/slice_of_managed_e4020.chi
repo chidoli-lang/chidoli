@@ -1,0 +1,11 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 9 column 20
+struct Names {
+    heads: []i64
+}
+
+fn main() {
+    arena work(64) {
+        var all: []Names = alloc_zeroed(mut work, 4)
+    }
+}

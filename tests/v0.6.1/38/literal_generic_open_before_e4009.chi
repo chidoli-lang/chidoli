@@ -1,0 +1,12 @@
+// rule: 38.2, 24.4, 24.5
+// expect: compile-error E4009 line 10 column 40
+struct Table[T] {
+    first: T
+    items: List[T]
+}
+
+fn main() {
+    arena work(64) {
+        var t = Table{first: 1, items: alloc_list(mut work, 4)}
+    }
+}

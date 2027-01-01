@@ -1,0 +1,14 @@
+// rule: 38.3, 10.6
+// expect: stop R0504 line 12 column 9
+struct Names {
+    list: List[i64]
+}
+
+fn main() {
+    // list: 1 * 8 = 8 bytes.
+    arena work(8) {
+        var names = Names{list: alloc_list(mut work, 1)}
+        append(mut names.list, 1)
+        append(mut names.list, 2)
+    }
+}

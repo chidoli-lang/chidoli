@@ -1,0 +1,18 @@
+// rule: 38.2, 10.2
+// expect: compile-error E4001 line 16 column 66
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    arena work(320) {
+        var names = Names{list: alloc_list(mut work, 16), heads: alloc_list(mut work, 8), lookups: 0}
+    }
+}

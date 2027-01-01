@@ -1,0 +1,11 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 9 column 25
+struct Names {
+    heads: []i64
+}
+
+fn main() {
+    arena work(64) {
+        var m: Map[i64, Names] = alloc_map(mut work, 2)
+    }
+}

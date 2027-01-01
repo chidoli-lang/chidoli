@@ -1,0 +1,32 @@
+// rule: 38.7, 35.3
+// expect: run
+// stdout:
+// 2
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+export "names_start"
+
+export "names_open" fn open(storage: mut Arena, rows: i64) -> Names {
+    // A managed struct in a local of an opening function may use any arena.
+    arena local_a(32) {
+        var tmp = Names{list: alloc_list(mut local_a, 2), heads: alloc_filled(mut local_a, 2, 1)}
+        append(mut tmp.list, 1)
+    }
+    return Names{list: (alloc_list(mut storage, rows)), heads: (alloc_filled(mut storage, 2, 0))}
+}
+
+export "names_len" fn get_len(names: ref Names) -> i64 {
+    return names.heads.len
+}
+
+fn main() {
+    // list: 2 * 8 = 16 (0..15); heads: 2 * 8 = 16 (16..31); total = 32.
+    arena work(32) {
+        var names = Names{list: alloc_list(mut work, 2), heads: alloc_filled(mut work, 2, 0)}
+        print(get_len(names))
+    }
+}

@@ -1,0 +1,11 @@
+// rule: 38.7, 35.2
+// expect: compile-error E4020 line 9 column 32
+struct Table[T] {
+    items: List[T]
+}
+
+export "t_start"
+
+export "t_step" fn step(t: mut Table[i64]) {}
+
+fn main() {}

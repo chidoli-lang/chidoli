@@ -1,0 +1,12 @@
+// rule: 38.2, 20.2
+// expect: compile-error E4030 line 10 column 21
+struct Box {
+    items: List[i64]
+    n: i64
+}
+
+fn main() {
+    arena work(32) {
+        let x = 1 + Box{items: alloc_list(mut work, 2), n: 1}
+    }
+}

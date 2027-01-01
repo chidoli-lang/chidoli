@@ -1,0 +1,35 @@
+// rule: 38.6, 34.3
+// expect: stop R0503 line 25 column 19
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn fill(names: mut Names) -> bool {
+    names.lookups += 1
+    return true
+}
+
+fn main() {
+    // work: 256 + 64 = 320.
+    // att: Names room = 48 + 256 + 64 = 368; 367 is 1 byte short.
+    arena work(320) {
+        var names = Names{list: alloc_list(mut work, 16), heads: alloc_filled(mut work, 8, -1), lookups: 0}
+        arena att(367) {
+            match attempt(mut att, fill(mut names)) {
+                Ok(ok) {
+                    print(ok)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+}

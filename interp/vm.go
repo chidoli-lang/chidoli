@@ -466,13 +466,26 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 				if ps == nil {
 					internalf("access through uninitialized pool struct")
 				}
-				if f.Type.Kind == TyPool {
+				switch f.Type.Kind {
+				case TyPool:
 					pool := ps.pools[ins.arg]
 					checkPool(pool)
 					p.mem = nil
 					p.off = 0
 					p.ref = pool
-				} else {
+				case TyList:
+					lh := ps.lists[ins.arg]
+					checkRef(TyList, lh)
+					p.mem = nil
+					p.off = 0
+					p.ref = lh
+				case TySlice:
+					sv := ps.slices[ins.arg]
+					checkRef(TySlice, sv)
+					p.mem = nil
+					p.off = 0
+					p.ref = sv
+				default:
 					p.mem = ps.mem
 					p.off = f.Offset
 					p.ref = nil
@@ -759,11 +772,20 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 
 		case opNewComposite:
 			if ins.typ.IsPoolStruct {
-				ev.pushOp(Value{ref: &poolStructObj{
-					typ:   ins.typ,
-					mem:   &memObj{buf: make([]byte, ins.typ.Size)},
-					pools: make([]*poolObj, len(ins.typ.Fields)),
-				}})
+				ps := &poolStructObj{
+					typ: ins.typ,
+					mem: &memObj{buf: make([]byte, ins.typ.Size)},
+				}
+				if len(ins.typ.poolFieldIdx) > 0 {
+					ps.pools = make([]*poolObj, len(ins.typ.Fields))
+				}
+				if len(ins.typ.listFieldIdx) > 0 {
+					ps.lists = make([]*listHeader, len(ins.typ.Fields))
+				}
+				if len(ins.typ.sliceFieldIdx) > 0 {
+					ps.slices = make([]*sliceView, len(ins.typ.Fields))
+				}
+				ev.pushOp(Value{ref: ps})
 			} else {
 				ev.pushOp(Value{ref: make([]byte, ins.typ.Size)})
 			}
@@ -772,10 +794,17 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			v := ev.popOp()
 			dst := ev.operands[len(ev.operands)-1]
 			if ps, ok := dst.ref.(*poolStructObj); ok {
-				if ins.typ.Kind == TyPool {
+				switch ins.typ.Kind {
+				case TyPool:
 					ev.checkRefType(ins.typ, v.ref)
 					ps.pools[ins.arg2] = v.ref.(*poolObj)
-				} else {
+				case TyList:
+					ev.checkRefType(ins.typ, v.ref)
+					ps.lists[ins.arg2] = v.ref.(*listHeader)
+				case TySlice:
+					ev.checkRefType(ins.typ, v.ref)
+					ps.slices[ins.arg2] = v.ref.(*sliceView)
+				default:
 					writeVal(ps.mem.buf, int64(ins.arg), ins.typ, v)
 				}
 			} else {

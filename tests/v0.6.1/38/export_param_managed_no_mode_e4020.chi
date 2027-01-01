@@ -1,0 +1,12 @@
+// rule: 38.7, 35.2
+// expect: compile-error E4020 line 10 column 32
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+export "n_start"
+
+export "n_step" fn step(names: Names) {}
+
+fn main() {}

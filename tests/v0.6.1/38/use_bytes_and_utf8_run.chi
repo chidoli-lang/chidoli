@@ -1,0 +1,80 @@
+// rule: 38.3, 10.7, 33.2, 33.3
+// expect: run
+// stdout:
+// true
+// true
+// hi
+// ok
+// false
+// false
+// 6
+// 258
+// 6
+// 77
+// 4
+// end
+struct Buffers {
+    buf: List[u8]
+    raw: []u8
+}
+
+fn main() {
+    // work: buf(16)=16 (0..15), raw(4)=4 (16..19) -> 20.
+    // text: "hi" (2) + "ok!!" (4) -> 6.
+    arena work(20) {
+        var b = Buffers{
+            buf: alloc_list(mut work, 16),
+            raw: alloc_zeroed(mut work, 4),
+        }
+        append(mut b.buf, 'h')
+        append(mut b.buf, 'i')
+        b.raw[0] = 'o'
+        b.raw[1] = 'k'
+        b.raw[2] = '!'
+        b.raw[3] = '!'
+        print(is_utf8(b.buf))
+        print(is_utf8(b.raw))
+
+        arena text(6) {
+            let s1 = copy_string(mut text, b.buf)
+            let s2 = copy_string(mut text, b.raw)
+            print(s1)
+            if s2.len == 4 {
+                print("ok")
+            }
+        }
+
+        b.buf[0] = 255
+        b.raw[0] = 255
+        print(is_utf8(b.buf))
+        print(is_utf8(b.raw))
+
+        clear(mut b.buf)
+        append_bytes(mut b.buf, u16(258))
+        append_bytes(mut b.buf, i32(77))
+        print(b.buf.len)
+
+        var at: i64 = 0
+        let first: Option[u16] = read_bytes(b.buf, mut at)
+        if first is Some(v) {
+            print(v)
+        }
+        let second: Option[i32] = read_bytes(b.buf, mut at)
+        print(at)
+        if second is Some(v) {
+            print(v)
+        }
+
+        b.raw[0] = 77
+        b.raw[1] = 0
+        b.raw[2] = 0
+        b.raw[3] = 0
+        var at2: i64 = 0
+        let from_raw: Option[i32] = read_bytes(b.raw, mut at2)
+        if from_raw is Some(v) {
+            if v == 77 {
+                print(at2)
+            }
+        }
+    }
+}

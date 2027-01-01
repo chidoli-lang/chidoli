@@ -553,7 +553,7 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		return c.recordType(NewPoolType(elem))
 	case *SavesTypeExpr:
 		elem := c.resolveType(t.Elem)
-		if !elem.IsManaged() {
+		if !elem.HasPool() {
 			failf("E4020: Saves element must be a pool or pool struct at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewSavesType(elem))
@@ -2278,7 +2278,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		}
 	case CallRestore:
 		wt := args[0].GetType()
-		if wt == nil || !wt.IsManaged() {
+		if wt == nil || !wt.HasPool() {
 			pos := exprPos(args[0])
 			failf("E4001: restore() target is not a pool or pool struct at %d:%d", pos.Line, pos.Col)
 		}

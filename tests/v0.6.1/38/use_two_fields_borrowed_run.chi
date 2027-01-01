@@ -1,0 +1,42 @@
+// rule: 38.3, 8.7
+// expect: run
+// stdout:
+// 1
+// 5
+// 5
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn add(rows: mut List[Name], heads: ref []i64) {
+    append(mut rows, Name{start: heads[0], length: heads.len})
+}
+
+fn touch_both(rows: mut List[Name], heads: mut []i64) {
+    heads[0] += rows[0].length
+}
+
+fn bump(lookups: mut i64, heads: ref []i64) {
+    lookups += heads[0]
+}
+
+fn main() {
+    // list: 2*16=32 (0..31); heads: 2*8=16 (32..47); total = 48.
+    arena work(48) {
+        var names = Names{list: alloc_list(mut work, 2), heads: alloc_filled(mut work, 2, 3), lookups: 0}
+        add(mut names.list, names.heads)
+        touch_both(mut names.list, mut names.heads)
+        bump(mut names.lookups, names.heads)
+        print(names.list.len)
+        print(names.heads[0])
+        print(names.lookups)
+    }
+}

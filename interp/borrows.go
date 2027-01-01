@@ -5,7 +5,7 @@ import "fmt"
 type borrowRec struct {
 	isMut       bool
 	obj         any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, *strView, *soaSliceView, or soaColKey
-	poolStruct  *poolStructObj // expands to all pools in poolStruct.pools
+	poolStruct  *poolStructObj // expands to all pools, lists and slices in poolStruct
 	mapObj      *mapObj        // expands to keys and values tags and spans
 	soaEmpty    *soaSliceView  // non-nil for a whole 0-length column slice; conflicts with soaColKey{sv, -1}
 	soaEmptyCol *soaSliceView  // non-nil for a column of a 0-length column slice; counts soaColKey{sv, -1} and conflicts with objs[sv]
@@ -143,6 +143,18 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 				idx.removeObj(p)
 				start, end := p.rowsSpan()
 				idx.removeSpan(p.mem, start, end, steps)
+			}
+		}
+		for i := range rec.poolStruct.listCount() {
+			if lh := rec.poolStruct.listAt(i); lh != nil {
+				idx.removeObj(lh)
+				idx.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, steps)
+			}
+		}
+		for i := range rec.poolStruct.sliceCount() {
+			if sv := rec.poolStruct.sliceAt(i); sv != nil {
+				idx.removeObj(sliceViewKey(sv))
+				idx.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, steps)
 			}
 		}
 	}
@@ -334,7 +346,7 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 }
 
 // pushPoolStructBorrow checks arenas and borrow conflicts while recording each
-// pool in a single pass, rolling back what it recorded if a check stops.
+// pool, list and slice field in a single pass, rolling back what it recorded if a check stops.
 func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	ps := rec.poolStruct
 	dst := &ev.refBorrows
@@ -367,17 +379,31 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		dst.poolStructs[ps]++
 		return
 	}
-	added := 0
+	addedPools := 0
+	addedLists := 0
+	addedSlices := 0
 	committed := false
 	defer func() {
 		if committed {
 			return
 		}
-		for j := range added {
+		for j := range addedPools {
 			if p := ps.poolAt(j); p != nil {
 				dst.removeObj(p)
 				start, end := p.rowsSpan()
 				dst.removeSpan(p.mem, start, end, &ev.indexSteps)
+			}
+		}
+		for j := range addedLists {
+			if lh := ps.listAt(j); lh != nil {
+				dst.removeObj(lh)
+				dst.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, &ev.indexSteps)
+			}
+		}
+		for j := range addedSlices {
+			if sv := ps.sliceAt(j); sv != nil {
+				dst.removeObj(sliceViewKey(sv))
+				dst.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, &ev.indexSteps)
 			}
 		}
 	}()
@@ -410,7 +436,68 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		}
 		dst.addObj(p)
 		dst.addSpan(p.mem, start, end, &ev.indexSteps)
-		added = i + 1
+		addedPools = i + 1
+	}
+	for i := range ps.listCount() {
+		ev.poolFieldVisits++
+		lh := ps.listAt(i)
+		if lh == nil {
+			continue
+		}
+		checkArena(lh.mem)
+		start, end := lh.off, lh.off+lh.capacity*lh.elemType.Size
+		if hasMut {
+			if ev.mutBorrows.objs[lh] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.mutBorrows.overlapsSpan(lh.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		if checkRefIdx {
+			if ev.refBorrows.objs[lh] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.refBorrows.overlapsSpan(lh.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		dst.addObj(lh)
+		dst.addSpan(lh.mem, start, end, &ev.indexSteps)
+		addedLists = i + 1
+	}
+	for i := range ps.sliceCount() {
+		ev.poolFieldVisits++
+		sv := ps.sliceAt(i)
+		if sv == nil {
+			continue
+		}
+		checkArena(sv.mem)
+		key := sliceViewKey(sv)
+		start, end := sv.off, sv.off+sv.length*sv.elemType.Size
+		if hasMut {
+			if ev.mutBorrows.objs[key] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.mutBorrows.overlapsSpan(sv.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		if checkRefIdx {
+			if ev.refBorrows.objs[key] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.refBorrows.overlapsSpan(sv.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		dst.addObj(key)
+		dst.addSpan(sv.mem, start, end, &ev.indexSteps)
+		addedSlices = i + 1
 	}
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	dst.count++

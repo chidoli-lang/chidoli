@@ -1,0 +1,13 @@
+// rule: 38.3, 6.12
+// expect: stop R0201 line 11 column 26
+struct Names {
+    heads: []i64
+}
+
+fn main() {
+    // heads: 4 * 8 = 32 bytes.
+    arena work(32) {
+        var names = Names{heads: alloc_zeroed(mut work, 4)}
+        print(names.heads[4])
+    }
+}

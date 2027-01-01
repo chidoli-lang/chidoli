@@ -1,0 +1,13 @@
+// rule: 38.7, 35.2
+// expect: compile-error E4020 line 9 column 42
+struct Table[T] {
+    items: List[T]
+}
+
+export "t_start"
+
+export "t_open" fn open(a: mut Arena) -> Table[i64] {
+    return Table{items: alloc_list(mut a, 4)}
+}
+
+fn main() {}

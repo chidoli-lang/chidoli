@@ -230,16 +230,28 @@ func (s *listSnap) finishKept() {}
 // Pool[E] and pool struct snapshots.
 
 type poolSnap struct {
-	ps        *poolStructObj
-	pools     []*poolObj
-	poolSnaps []savedPoolMeta
-	bytes     []byte
+	ps         *poolStructObj
+	pools      []*poolObj
+	poolSnaps  []savedPoolMeta
+	listSnaps  []listSnap
+	sliceSnaps []bytesSnap
+	bytes      []byte
 }
 
 func (ev *evaluator) poolArgRoom(pt *Type, slot localSlot) roomSum {
-	pools := ev.extractWorldPools(pt, slot.ref)
+	pools, lists, slices := ev.extractWorldParts(pt, slot.ref)
 	var r roomSum
-	r.addPart(uint64(computeSavesPlaceLayout(pt, pools).placeSize))
+	r.addPart(uint64(pt.Size))
+	for _, p := range pools {
+		r.addMul(p.capacity, 12)
+		r.addMul(p.capacity, p.elemSize)
+	}
+	for _, lh := range lists {
+		r.addMul(lh.capacity, lh.elemType.Size)
+	}
+	for _, sv := range slices {
+		r.addMul(sv.length, sv.elemType.Size)
+	}
 	return r
 }
 
@@ -263,17 +275,45 @@ func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
 		pools[j] = po
 		poolSnaps[j].save(po, nil)
 	}
+	listSnaps := make([]listSnap, ps.listCount())
+	for j := range listSnaps {
+		lh := ps.listAt(j)
+		nBytes := lh.length * lh.elemType.Size
+		listSnaps[j] = listSnap{
+			list:   lh,
+			length: lh.length,
+			bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
+		}
+	}
+	sliceSnaps := make([]bytesSnap, ps.sliceCount())
+	for j := range sliceSnaps {
+		sv := ps.sliceAt(j)
+		nBytes := sv.length * sv.elemType.Size
+		sliceSnaps[j] = bytesSnap{
+			mem:   sv.mem,
+			off:   sv.off,
+			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
+		}
+	}
 	return &poolSnap{
-		ps:        ps,
-		pools:     pools,
-		poolSnaps: poolSnaps,
-		bytes:     copyBytes(ps.mem.buf),
+		ps:         ps,
+		pools:      pools,
+		poolSnaps:  poolSnaps,
+		listSnaps:  listSnaps,
+		sliceSnaps: sliceSnaps,
+		bytes:      copyBytes(ps.mem.buf),
 	}
 }
 
 func (s *poolSnap) restore() {
 	for i := range s.poolSnaps {
 		s.poolSnaps[i].restore(s.pools[i], nil)
+	}
+	for i := range s.listSnaps {
+		s.listSnaps[i].restore()
+	}
+	for i := range s.sliceSnaps {
+		s.sliceSnaps[i].restore()
 	}
 	if len(s.bytes) > 0 {
 		copy(s.ps.mem.buf, s.bytes)
@@ -350,8 +390,11 @@ func (s *mapSnap) finishKept() {}
 
 type savedPlaceSnapshot struct {
 	pools       []savedPoolMeta
+	listLens    []int64
 	structBytes []byte
 	poolRows    [][]byte
+	listBytes   [][]byte
+	sliceBytes  [][]byte
 }
 
 type savesSnap struct {
@@ -396,10 +439,38 @@ func snapshotSavesArg(slot localSlot) attemptSnapshot {
 					poolRows[j] = copyBytes(sv.mem.buf[off : off+rowBytes])
 				}
 			}
+			var listLens []int64
+			var listBytes [][]byte
+			if len(sp.listLens) > 0 {
+				listLens = append([]int64(nil), sp.listLens...)
+				for j, n := range sp.listLens {
+					nBytes := n * sv.listElemSize(j)
+					if nBytes > 0 {
+						if listBytes == nil {
+							listBytes = make([][]byte, len(sp.listLens))
+						}
+						off := base + sv.layout.listOff[j]
+						listBytes[j] = copyBytes(sv.mem.buf[off : off+nBytes])
+					}
+				}
+			}
+			var sliceBytes [][]byte
+			for j, nBytes := range sv.layout.sliceSize {
+				if nBytes > 0 {
+					if sliceBytes == nil {
+						sliceBytes = make([][]byte, len(sv.layout.sliceSize))
+					}
+					off := base + sv.layout.sliceOff[j]
+					sliceBytes[j] = copyBytes(sv.mem.buf[off : off+nBytes])
+				}
+			}
 			places[idx] = savedPlaceSnapshot{
 				pools:       meta,
+				listLens:    listLens,
 				structBytes: structBytes,
 				poolRows:    poolRows,
+				listBytes:   listBytes,
+				sliceBytes:  sliceBytes,
 			}
 		}
 	}
@@ -426,7 +497,22 @@ func (s *savesSnap) restore() {
 					copy(sv.mem.buf[off:off+int64(len(rowBytes))], rowBytes)
 				}
 			}
-			sv.places[idx] = &savedPlace{pools: sp.pools}
+			for j, b := range sp.listBytes {
+				if len(b) > 0 {
+					off := base + sv.layout.listOff[j]
+					copy(sv.mem.buf[off:off+int64(len(b))], b)
+				}
+			}
+			for j, b := range sp.sliceBytes {
+				if len(b) > 0 {
+					off := base + sv.layout.sliceOff[j]
+					copy(sv.mem.buf[off:off+int64(len(b))], b)
+				}
+			}
+			sv.places[idx] = &savedPlace{
+				pools:    sp.pools,
+				listLens: sp.listLens,
+			}
 		}
 	}
 }

@@ -1,0 +1,55 @@
+// rule: 38.1, 38.2, 38.3, 24.2
+// expect: run
+// stdout:
+// 2
+// 10
+// 20
+// 3
+// 4
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+struct Holder[T] {
+    items: List[T]
+    slots: []T
+    count: i64
+}
+
+fn push_item[T](h: mut Holder[T], v: T) {
+    append(mut h.items, copy(v))
+    h.count += 1
+}
+
+fn count_items[T](h: ref Holder[T]) -> i64 {
+    return h.items.len
+}
+
+fn main() {
+    // Holder[i64]: list 2*8=16 (0..15), slots 2*8=16 (16..31)
+    // Holder[Pair]: list 2*8=16 (32..47), slots 1*8=8 (48..55)
+    // total = 56.
+    arena a(56) {
+        var hi: Holder[i64] = Holder{
+            items: alloc_list(mut a, 2),
+            slots: alloc_filled(mut a, 2, 20),
+            count: 0,
+        }
+        push_item(mut hi, 10)
+        push_item(mut hi, 15)
+        print(count_items(hi))
+        print(hi.items[0])
+        print(hi.slots[1])
+
+        var hp: Holder[Pair] = Holder{
+            items: alloc_list(mut a, 2),
+            slots: alloc_filled(mut a, 1, Pair{a: 4, b: 5}),
+            count: 0,
+        }
+        push_item(mut hp, Pair{a: 3, b: 9})
+        print(hp.items[0].a)
+        print(hp.slots[0].a)
+    }
+}

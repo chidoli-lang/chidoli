@@ -1,0 +1,9 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 8 column 17
+struct Names {
+    list: List[i64]
+}
+
+fn main() {
+    var all: [2]Names = zeroed()
+}
