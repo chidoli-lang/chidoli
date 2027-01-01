@@ -2,11 +2,13 @@ package cgen
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/check"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func scalarConstant(t check.Type) bool {
@@ -24,18 +26,216 @@ func scalarConstant(t check.Type) bool {
 func (g *generator) emitGlobal(n *ast.Binding) {
 	t, v := g.program.Global(n)
 	name := g.topName(n.Name)
+	ctype := g.cType(t)
 	if scalarConstant(t) {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, g.formatScalarConstant(t, v))
 		return
 	}
-	if data := g.staticConstant(t, v); data != "" {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, data)
+	data := g.staticConstant(t, v)
+	if data == "" && !v.IsZero() {
+		data = g.literalInitializer(t, n.Value, v, literalDeclarationColumn(ctype, name))
+	}
+	if data != "" {
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, data)
 		return
 	}
 	// Composite globals have static zero initialization. Populate nonzero
 	// values before entering user code, without expanding a filled array.
-	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
+	fmt.Fprintf(&g.declarations, "static %s %s;\n", ctype, name)
 	g.initialize(t, v, name)
+}
+
+// A loop reading this many elements is cheaper to optimize from constant
+// data than from individual stores.
+const literalTableElements = 64
+
+func (g *generator) localLiteralTable(t check.Type, n *ast.ArrayLiteral) string {
+	if len(n.Elems) < literalTableElements {
+		return ""
+	}
+	if g.literalTables == nil {
+		g.literalTables = make(map[*ast.ArrayLiteral]string)
+	}
+	if name, ok := g.literalTables[n]; ok {
+		return name
+	}
+	ctype := g.cType(t)
+	name := "chd_literal_table_" + strconv.Itoa(g.literalTableCount)
+	if data := g.literalInitializer(t, n, check.Constant{}, literalDeclarationColumn(ctype, name)); data != "" {
+		g.literalTableCount++
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", ctype, name, data)
+	} else {
+		name = ""
+	}
+	// The buffered function body can be generated again. Reuse the same
+	// table and budget decision in its second pass.
+	g.literalTables[n] = name
+	return name
+}
+
+func literalDeclarationColumn(ctype, name string) int {
+	return len("static const ") + len(ctype) + len(" ") + len(name) + len(" = ")
+}
+
+// Written elements can expand to hexadecimal floats or integers with C
+// suffixes. Their separate allowance bounds both the static objects and
+// their initializer text buffered in g.declarations.
+const literalBytesPerToken = 32
+
+func (g *generator) literalInitializer(t check.Type, e ast.Expr, v check.Constant, column int) string {
+	// Each aggregate must be written out in the source. A repeated or
+	// zeroed aggregate can represent arbitrarily more data than its syntax.
+	if t.Size() >= int64(g.literalBytes) || t.Depth() >= 255 {
+		return ""
+	}
+	limit := g.literalBytes - int(t.Size())
+	var out strings.Builder
+	emit := func(fragment string) {
+		// Leave room for the declaration's final semicolon.
+		if column+len(fragment) >= cLineLimit {
+			out.WriteByte('\n')
+			column = 0
+		}
+		out.WriteString(fragment)
+		column += len(fragment)
+	}
+	hasTable := false
+	var write func(check.Type, ast.Expr, check.Constant, bool) bool
+	write = func(t check.Type, e ast.Expr, v check.Constant, element bool) bool {
+		if out.Len() >= limit {
+			return false
+		}
+		e = check.Ungroup(e)
+		kind := t.Underlying().Kind()
+		if kind == check.BoolKind || kind == check.IntegerKind || kind == check.FloatKind {
+			s := g.literalTableScalar(t, e, v)
+			if s == "" {
+				return false
+			}
+			emit(s)
+			return true
+		}
+		// Only these aggregate expressions have one source expression per
+		// member and can use positional C initializers.
+		// exhaustiveness: omit *Group
+		switch n := e.(type) {
+		case *ast.ArrayLiteral:
+			if len(n.Elems) == 0 || t.Columns() {
+				return false
+			}
+			hasTable = hasTable || len(n.Elems) >= literalTableElements
+			emit("{")
+			if !element {
+				emit("{") // The top-level array has an e member.
+			}
+			for i, elem := range n.Elems {
+				if !write(t.Elem(), elem, literalChild(v, i), true) {
+					return false
+				}
+				emit(", ")
+			}
+			if !element {
+				emit("}")
+			}
+		case *ast.StructLiteral:
+			if len(n.Fields) == 0 {
+				return false
+			}
+			emit("{")
+			for i, field := range n.Fields {
+				_, ft := g.program.Field(t, i)
+				if !write(ft, field.Value, literalChild(v, i), true) {
+					return false
+				}
+				emit(", ")
+			}
+		case *ast.Propagate, *ast.CaseValue, *ast.Name, *ast.Index, *ast.Field,
+			*ast.Literal, *ast.Unary, *ast.Binary, *ast.Call:
+			return false
+		default:
+			panic("unexpected literal initializer")
+		}
+		emit("}")
+		return true
+	}
+	if !write(t, e, v, false) || !hasTable || out.Len() > limit {
+		return ""
+	}
+	g.literalBytes -= int(t.Size()) + out.Len()
+	return out.String()
+}
+
+func literalChild(v check.Constant, i int) check.Constant {
+	// Functions use checked syntax. For a constant aggregate the checker
+	// represents an all-zero subtree with a single value and no children.
+	if v == (check.Constant{}) || v.IsZero() {
+		return v
+	}
+	return v.Element(i)
+}
+
+func (g *generator) literalTableScalar(t check.Type, e ast.Expr, v check.Constant) string {
+	var bits uint64
+	switch {
+	case v != (check.Constant{}):
+		if v.IsZero() {
+			return "0"
+		}
+		kind := t.Underlying().Kind()
+		if kind == check.BoolKind {
+			return strconv.FormatBool(v.Bool())
+		}
+		if kind == check.FloatKind {
+			return g.formatScalarConstant(t, v)
+		}
+		if kind != check.IntegerKind {
+			panic("expected scalar literal")
+		}
+		bits = v.IntegerBits()
+	default:
+		// exhaustiveness: omit *Group
+		switch n := e.(type) {
+		case *ast.Literal:
+			if n.Token.Kind == "true" || n.Token.Kind == "false" {
+				return n.Token.Text
+			}
+			if n.Token.Kind != lexer.Integer && n.Token.Kind != lexer.Byte && n.Token.Kind != lexer.Float {
+				panic("unexpected scalar literal token")
+			}
+		case *ast.Unary:
+			if !check.FoldedLiteral(n) {
+				return ""
+			}
+		case *ast.Name:
+			if _, global := g.body.Name(n); global != nil {
+				_, value := g.program.Global(global)
+				return g.literalTableScalar(t, e, value)
+			}
+			return ""
+		case *ast.Propagate, *ast.CaseValue, *ast.Index, *ast.Field, *ast.Binary,
+			*ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+			return ""
+		default:
+			panic("unexpected scalar initializer")
+		}
+		bits = g.body.Expression(e).Number
+		if t.Underlying().Kind() == check.FloatKind {
+			return g.scalar(t, bits)
+		}
+	}
+	// The initializer supplies the target C type. Use compact integers so
+	// repeated casts and macros do not consume the static data budget.
+	if t.Unsigned() {
+		s := strconv.FormatUint(bits, 10)
+		if bits > math.MaxInt64 {
+			s += "ULL"
+		}
+		return s
+	}
+	if int64(bits) == math.MinInt64 {
+		return "INT64_MIN"
+	}
+	return strconv.FormatInt(int64(bits), 10)
 }
 
 const (
