@@ -181,16 +181,17 @@ func (g *generator) literalTableScalar(t check.Type, e ast.Expr, v check.Constan
 		if v.IsZero() {
 			return "0"
 		}
-		switch t.Underlying().Kind() {
-		case check.BoolKind:
+		kind := t.Underlying().Kind()
+		if kind == check.BoolKind {
 			return strconv.FormatBool(v.Bool())
-		case check.FloatKind:
+		}
+		if kind == check.FloatKind {
 			return g.formatScalarConstant(t, v)
-		case check.IntegerKind:
-			bits = v.IntegerBits()
-		default:
+		}
+		if kind != check.IntegerKind {
 			panic("expected scalar literal")
 		}
+		bits = v.IntegerBits()
 	default:
 		// exhaustiveness: omit *Group
 		switch n := e.(type) {
