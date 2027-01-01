@@ -2722,17 +2722,18 @@ func checkExportBoolHelp(help string) error {
 }
 
 var (
-	helpDropAwayRe  = regexp.MustCompile(`(?i)\b(?:without|leave\s+out|not|instead\s+of|remove)\b.*\bdrop\b`)
+	helpPartRe      = regexp.MustCompile(`[:;,]|\.(?:\s|$)`)
+	helpDropAwayRe  = regexp.MustCompile(`(?i)\b(?:without|leave\s+out|not|instead\s+of|rather\s+than|remove|omit|delete)\s+(?:(?:the|a)\s+)?drop\b|\bleave\s+(?:the\s+)?drop\s+out\b`)
 	helpOkPayloadRe = regexp.MustCompile(`\bOk\(\s*[^\s)]+[^)]*\)`)
 	helpOkNegRe     = regexp.MustCompile(`(?i)\b(?:not|never|without)\b`)
-	helpLineNumRe   = regexp.MustCompile(`(?i)(?:\bline(?:\s+number)?\s+|:)(\d+)\b`)
+	helpLineNumRe   = regexp.MustCompile(`(?i)(?:\bline(?:\s+number)?:?\s+|[a-z_]:)(\d+)\b`)
 )
 
 func checkHelpDropResultOne(help string) error {
 	if helpTokenIndex(help, "?") < 0 || helpTokenIndex(help, "match") < 0 {
 		return fmt.Errorf("help text %q must mention `?` and `match` (13.5, 37.8)", help)
 	}
-	for _, part := range strings.FieldsFunc(help, func(r rune) bool { return strings.ContainsRune(".;,", r) }) {
+	for _, part := range helpPartRe.Split(strings.ReplaceAll(help, "`", ""), -1) {
 		if helpDropAwayRe.MatchString(part) {
 			return nil
 		}
@@ -2741,7 +2742,7 @@ func checkHelpDropResultOne(help string) error {
 }
 
 func checkHelpOkWithPayload(help string) error {
-	for _, part := range strings.FieldsFunc(help, func(r rune) bool { return strings.ContainsRune(".;,", r) }) {
+	for _, part := range helpPartRe.Split(strings.ReplaceAll(help, "`", ""), -1) {
 		if loc := helpOkPayloadRe.FindStringIndex(part); loc != nil && !helpOkNegRe.MatchString(part[:loc[0]]) {
 			return nil
 		}
@@ -2887,15 +2888,23 @@ func TestCheckHelpContent(t *testing.T) {
 		{"drop_result_one_e4039", "Keep `drop f(x)?`, or write `match`.", false},
 		{"drop_result_one_e4039", "Keep `drop` and write `f(x)?`, or `match`.", false},
 		{"drop_result_one_e4039", "Do not ignore it, keep `drop` with `?` or `match`.", false},
+		{"drop_result_one_e4039", "Leave `drop` out and write `f(x)?`, or write `match`.", true},
+		{"drop_result_one_e4039", "Write `f(x)?` rather than `drop f(x)?`, or write `match`.", true},
+		{"drop_result_one_e4039", "The error must not be lost: write `drop f(x)?`, or `match`.", false},
+		{"drop_result_one_e4039", "So that the error is not lost write `drop f(x)?` or `match`.", false},
 		{"generic_origin_first_loss_e4039", "in `top` of module `zed` at line 9", true},
 		{"generic_origin_e4039", "a `Result` is lost in `waste`; see line 8", true},
 		{"generic_origin_e4039", "A `Result` is lost at line 8; this is in `waste`.", true},
 		{"generic_origin_e4039", "in `waste`, a.chi:8", true},
 		{"generic_origin_e4039", "on its line number 8 in `waste`", true},
+		{"generic_origin_e4039", "in `waste`, line: 8", true},
+		{"generic_origin_e4039", "in `waste`, a.chi:9:8", false},
 		{"generic_origin_first_loss_e4039", "zed.top at line 10, column 9", false},
 		{"ok_missing_payload_e4007", "Success carries a value. Write Ok(x), not Ok().", true},
 		{"ok_missing_payload_e4007", "Write Ok(x), not Ok().", true},
 		{"ok_missing_payload_e4007", "Write `Ok()`, not `Ok(x)`.", false},
+		{"ok_missing_payload_e4007", "Write `Ok(...)` with the value.", true},
+		{"ok_missing_payload_e4007", "`Ok` does not stand alone here: write `Ok(x)`.", true},
 		{"ok_missing_payload_e4007", "Write Ok().", false},
 	} {
 		err := checkHelpCase(by37_8[wc.trigger], wc.help)
