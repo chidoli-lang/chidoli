@@ -31,7 +31,12 @@ func runAttempts(t *testing.T, source, stdout string, exit int, stops ...string)
 		}
 		for i, s := range stops {
 			code, at, _ := strings.Cut(s, ":")
-			if !strings.HasPrefix(lines[i], "stop["+code+"] "+path+":"+at+":") {
+			want := "stop[" + code + "] " + path + ":" + at
+			match := strings.HasPrefix(lines[i], want+":")
+			if strings.Contains(at, ": ") {
+				match = lines[i] == want
+			}
+			if !match {
 				t.Fatalf("want %s, got %s", s, lines[i])
 			}
 		}
@@ -399,6 +404,34 @@ fn main() {
     }
 }
 `, "", 0, "R0401:15:39", "R0401:8:12", "R0401:15:39", "R0401:8:12")
+}
+
+// 34.9, 37. A caught stop must release the charge even without a result.
+func TestAttemptVoidStack(t *testing.T) {
+	stops := make([]string, 200)
+	for i := range stops {
+		stops[i] = "R0301:3:5"
+	}
+	runAttempts(t, `fn big() {
+    let a: [1048576]u8 = zeroed()
+    assert(a.len == 0)
+}
+
+fn main() {
+    arena room(0) {
+        for i in 0..200 {
+            match attempt(mut room, big()) {
+                Ok {
+                    assert(false)
+                }
+                Err(stop) {
+                    assert(stop.code == 301)
+                }
+            }
+        }
+    }
+}
+`, "", 0, stops...)
 }
 
 // 34.1 and 33.1.
@@ -899,7 +932,7 @@ fn main() {
 }
 `
 	runAttempts(t, src, "", 0, "R0301:13:5")
-	runAttempts(t, strings.Replace(src, "scratch(304)", "scratch(303)", 1), "", 101, "R0503:28:21")
+	runAttempts(t, strings.Replace(src, "scratch(304)", "scratch(303)", 1), "", 101, "R0503:28:21: allocation needs 304 bytes, 303 bytes remain")
 }
 
 // 34.5, 34.9. Leaving room would itself reset both arena counters.
@@ -1124,6 +1157,28 @@ fn main() {
                 Ok(n) {
                     assert(n == 16777216)
                 }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+}
+`, "", 0)
+}
+
+// 34.9, 37. Normal returns without a result release the charge too.
+func TestAttemptVoidKeptStack(t *testing.T) {
+	runAttempts(t, `fn big() {
+    let a: [1048576]u8 = zeroed()
+    assert(a.len == 1048576)
+}
+
+fn main() {
+    arena room(0) {
+        for i in 0..200 {
+            match attempt(mut room, big()) {
+                Ok {}
                 Err(stop) {
                     print(stop.code)
                 }
