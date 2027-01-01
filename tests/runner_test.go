@@ -337,7 +337,7 @@ func TestCheckExecOKWantOut(t *testing.T) {
 		t.Fatalf("matching stdout: got %v, want nil", err)
 	}
 	err := r.checkExecOK(execResult{exitCode: 0, stdout: "actual\n"}, 0, "run", &want)
-	checkErrSubstr(t, err, "stdout mismatch")
+	checkErrSubstr(t, err, "run: stdout mismatch")
 	checkErrSubstr(t, err, "stdout diff:")
 }
 
@@ -1140,6 +1140,7 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 		"layout a.chi:2:   \n",
 		"layout a.chi:2:\tmsg\n",
 		"layout a.chi:2:msg\n",
+		"layout a.chi:2: msg\r\n",
 	} {
 		if err := checkSingleLayoutLine(execResult{stderr: bad}, layoutPrefix); err == nil {
 			t.Errorf("checkSingleLayoutLine(%q) unexpectedly passed", bad)

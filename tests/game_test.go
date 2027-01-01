@@ -15,11 +15,11 @@ const (
 	gameNoScreen = "4\nno screen\n"
 
 	// Exact line in screen.c (Appendix I) that triggers going back.
-	v060BackLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
+	backLine = `    if ((frame == 150 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
 
 	// Program checking Appendix J refused bytes, target handles and round-trip
 	// writing without needing draw.chi or screen.c.
-	v060RefusedBytesMain = `import game
+	refusedBytesMain = `import game
 import saved
 
 // Byte offsets in saved.write output (5.5 sizes, 33.1 no padding; Vec2 holds two f32 = 8 bytes):
@@ -224,14 +224,14 @@ fn main() {
 }
 `
 
-	// Expected stdout of v060RefusedBytesMain (Appendix J, rules 5.5 and 33.1):
+	// Expected stdout of refusedBytesMain (Appendix J, rules 5.5 and 33.1):
 	// 220 bytes written and read, shot 0 targets enemy 1 (health 1, at.x == 48.0),
 	// the target None of shot 1 and the gone enemy of shot 2 are read as None, and the
 	// re-written bytes match. Then the version, the frame and the target of shot 0, each
 	// with accepted values beside the refused ones, and a byte too few and too many.
 	// Then the counts at both sides of their limits: 0 and 0 (76 bytes), -1 of each,
 	// 64 enemies (76 + 64 * 28 = 1868) and 65, 128 shots (76 + 28 + 128 * 32 = 4200) and 129.
-	v060RefusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
+	refusedBytesWant = "220\n220\n1\ntrue\nnone\nnone\ntrue\n" +
 		"220\nnone\n220\nnone\n" +
 		"220\n220\n220\nnone\nnone\n" +
 		"none\nnone\n" +
@@ -343,7 +343,53 @@ func checkPPMFrame(name string, data []byte) error {
 	return nil
 }
 
-// TestGameSample tests the current version's (Appendices H, I and J) game sample, per
+// sampleVersion chooses the version whose appendix sample a compiler test
+// reads, and reports whether that version is listed in compiler/conformance.txt.
+// Under runAll (CHIDOLI_ALL=1), it picks currentVersion(); otherwise it picks
+// the newest version in suiteVersions for which listed(v) holds.
+func sampleVersion(runAll bool, listed func(version string) bool) (string, bool) {
+	if runAll {
+		v := currentVersion()
+		return v, listed(v)
+	}
+	for i := len(suiteVersions) - 1; i >= 0; i-- {
+		v := suiteVersions[i]
+		if listed(v) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// It changes suiteVersions, so it is not parallel.
+func TestGameSampleVersion(t *testing.T) {
+	saved := suiteVersions
+	prev := currentVersion()
+	suiteVersions = append(append([]string{}, saved...), laterVersionDir)
+	defer func() { suiteVersions = saved }()
+
+	for _, tc := range []struct {
+		name       string
+		runAll     bool
+		listedVers map[string]bool
+		wantVer    string
+		wantListed bool
+	}{
+		{"prev_only", false, map[string]bool{prev: true}, prev, true},
+		{"prev_only_all", true, map[string]bool{prev: true}, laterVersionDir, false},
+		{"prev_and_later", false, map[string]bool{prev: true, laterVersionDir: true}, laterVersionDir, true},
+		{"prev_and_later_all", true, map[string]bool{prev: true, laterVersionDir: true}, laterVersionDir, true},
+		{"none", false, map[string]bool{}, "", false},
+		{"none_all", true, map[string]bool{}, laterVersionDir, false},
+	} {
+		ver, listed := sampleVersion(tc.runAll, func(v string) bool { return tc.listedVers[v] })
+		if ver != tc.wantVer || listed != tc.wantListed {
+			t.Errorf("%s: sampleVersion = (%q, %v), want (%q, %v)", tc.name, ver, listed, tc.wantVer, tc.wantListed)
+		}
+	}
+}
+
+// TestGameSample tests the Appendices H, I and J game sample, per
 // rules 15.5, 15.8, 27.6, 29, 32 and 33:
 //   - extracts the sample files by name, checks fmt --check and check --c-header prefix
 //   - checks expected output numbers match the Appendix H prose
@@ -354,10 +400,25 @@ func checkPPMFrame(name string, data []byte) error {
 //   - checks CHIDOLI_FRAMES writes every tenth picture as a valid P6 PPM file
 //   - checks going-back limits and Appendix J refused bytes
 func TestGameSample(t *testing.T) {
-	r, listed, recVer := setupCHeaderTest(t)
+	r, _, recVer := setupCHeaderTest(t)
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	req, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
+	if err != nil {
+		t.Fatalf("reading compiler conformance list: %v", err)
+	}
+	ver, listed := sampleVersion(os.Getenv("CHIDOLI_ALL") == "1", func(v string) bool {
+		return anySectionTestListed(allTests, req, []string{v}, "27")
+	})
+	if ver == "" {
+		t.Skip("no test of a 27/ section listed in ../compiler/conformance.txt; set CHIDOLI_ALL=1 to run")
+	}
 
 	for _, sample := range gameSamples {
 		sample := sample
+		sample.version = ver
 		t.Run(sample.version, func(t *testing.T) {
 			t.Parallel()
 			files, appHText := loadGameSample(t, sample)
@@ -571,7 +632,7 @@ func TestGameSample(t *testing.T) {
 			t.Run("back_past_kept", func(t *testing.T) {
 				t.Parallel()
 				const newLine = `    if ((frame == 30 && s->backs == 0) || (frame == 200 && s->backs == 1)) { in->back = s->backs == 0 ? 60 : 25; s->backs++; }`
-				mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], v060BackLine, newLine)
+				mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], backLine, newLine)
 				gdir, _, _ := stage(t)
 				writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -615,7 +676,7 @@ func TestGameSample(t *testing.T) {
 					tc := tc
 					t.Run(tc.name, func(t *testing.T) {
 						t.Parallel()
-						mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], v060BackLine, tc.newLine)
+						mutC := replaceOnce(t, sample.version+" screen.c back line", files["screen.c"], backLine, tc.newLine)
 						gdir, _, _ := stage(t)
 						writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 						res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
@@ -632,13 +693,13 @@ func TestGameSample(t *testing.T) {
 				for _, name := range []string{"level.chi", "game.chi", "saved.chi"} {
 					writeCLIFile(t, filepath.Join(gdir, name), files[name])
 				}
-				writeCLIFile(t, filepath.Join(gdir, "main.chi"), v060RefusedBytesMain)
+				writeCLIFile(t, filepath.Join(gdir, "main.chi"), refusedBytesMain)
 
 				fmtRes := r.execCmd(gdir, r.bin, "fmt", "--check", "main.chi")
 				checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
 
 				res := r.execCmd(gdir, r.bin, "run", "main.chi", "--virtual-clock")
-				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: v060RefusedBytesWant}))
+				checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: refusedBytesWant}))
 			})
 		})
 	}
@@ -737,18 +798,14 @@ func TestOrderBookSampleCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading compiler conformance list: %v", err)
 	}
-	listed := false
-	for _, v := range suiteVersions {
-		if req[v+"/34/order_book_run.chi"] {
-			listed = true
-			break
-		}
-	}
-	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
+	ver, listed := sampleVersion(os.Getenv("CHIDOLI_ALL") == "1", func(v string) bool {
+		return req[v+"/34/order_book_run.chi"]
+	})
+	if ver == "" {
 		t.Skip("34/order_book_run.chi not listed in compiler/conformance.txt")
 	}
 
-	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", currentVersion(), "appendix-k-order-book-sample.md"))
+	src, _ := extractSingleCodeBlock(t, filepath.Join("..", "spec", ver, "appendix-k-order-book-sample.md"))
 	wantRun, wantShort := orderBookExpectations(t, src)
 
 	t.Run("fmt_and_run", func(t *testing.T) {

@@ -1663,7 +1663,7 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 	case res.exitCode != wantCode:
 		return errors.New(formatFailure(fmt.Sprintf("%s exited with %d, want %d", phase, res.exitCode, wantCode), res, wantOut))
 	case wantOut != nil && res.stdout != *wantOut:
-		return errors.New(formatFailure("stdout mismatch", res, wantOut))
+		return errors.New(formatFailure(phase+": stdout mismatch", res, wantOut))
 	}
 	return nil
 }
@@ -1735,7 +1735,8 @@ func firstLine(s string) string {
 	return strings.TrimSuffix(s, "\r")
 }
 
-// splitStderrLines splits a non-empty newline-terminated stderr into lines.
+// splitStderrLines splits a non-empty newline-terminated stderr into lines,
+// refusing lines that end with a carriage return (13.1, 13.2).
 func splitStderrLines(stderr string) ([]string, error) {
 	if stderr == "" {
 		return nil, errors.New("stderr is empty")
@@ -1747,7 +1748,7 @@ func splitStderrLines(stderr string) ([]string, error) {
 	lines := strings.Split(trimmed, "\n")
 	for i, l := range lines {
 		if strings.HasSuffix(l, "\r") {
-			return nil, fmt.Errorf("stderr line %d ends with carriage return (13.1): %q", i+1, l)
+			return nil, fmt.Errorf("stderr line %d ends with carriage return (13.1, 13.2): %q", i+1, l)
 		}
 	}
 	return lines, nil
