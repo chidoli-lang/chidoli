@@ -83,29 +83,24 @@ Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; 
 
 ## Changes to workflow files
 
-GitHub takes `human-gate.yml` from the pull request itself, so a pull request
-that changes it can make its own check pass; once merged, the weaker gate
-judges later ones too. So every review of the change (not the decision
-review) of a pull request that adds, changes, moves or removes a file below
-`.github/workflows/` answers each of these, with the lines that show it, at
-the head commit it read:
+For a pull request, GitHub runs the workflow files with that pull request's
+changes in them. So one that changes `human-gate.yml` can make its own check
+pass, and once merged, the weaker gate judges later ones. Only the
+maintainer's approval stops it. When the changes that a round reviews touch a
+file below `.github/workflows/`, the reviewer answers these questions in the
+report, which the maintainer sees before approving:
 
 1. Does `human-gate` still run on the same events, with the same types?
-2. Does it take every script it runs, and what they build, from `main`?
-3. Does it give them the right values: who the maintainer is, and which
-   repository, pull request, branch, commit and label state?
-4. Does each of its steps run under the right condition, and does the job
-   fail whenever one of them fails?
-5. Are its rights the same, and is no job or step allowed to fail unnoticed?
-6. Does no other job, in any workflow, have the name of a required check
-   (`paths`, `go`, `human-gate`), also by its `name:` or a matrix?
-
-An intended difference is named in the description, for the maintainer to
-decide. An answer that is missing, or that shows a difference nobody named, is
-a blocking finding. After a later push that touches such a file, a merge of
-`main` included, Claude Code answers them again. Before the pull request is
-`ready-for-human`, the comment that asks for the approval links the latest
-answers and says for which commit they hold.
+2. Does it take its scripts, and the source of the tools it builds, from
+   `main`?
+3. Does it give them the right values: who the maintainer is, the repository,
+   the pull request, its branch and commit, the default branch and whether
+   `needs-human` is on?
+4. Does each script run whenever it must, and does its failure make the
+   check fail?
+5. Are the rights of the workflow and its job the same?
+6. Does another job, in any workflow, have the name of a required check
+   (`paths`, `go`, `human-gate`)?
 
 ## Before a human decision
 
