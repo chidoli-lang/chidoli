@@ -3,7 +3,9 @@
 #endif
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -226,22 +228,54 @@ static uint64_t fnv_float(uint64_t h, float v) {
     return (h ^ (uint64_t)bits) * UINT64_C(1099511628211);
 }
 
+static int parse_i64(const char *s, int64_t lo, int64_t hi, int64_t *out) {
+    if (s == NULL || s[0] == '\0') return -1;
+    errno = 0;
+    char *end = NULL;
+    long long v = strtoll(s, &end, 10);
+    if (errno == ERANGE || end == s || *end != '\0') return -1;
+    if (v < (long long)lo || v > (long long)hi) return -1;
+    *out = (int64_t)v;
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    int threads = (argc > 1) ? atoi(argv[1]) : 1;
-    part_size = (argc > 2) ? (int64_t)atoll(argv[2]) : 1024;
-    num_birds = (argc > 3) ? atoi(argv[3]) : 100000;
-    int frames = (argc > 4) ? atoi(argv[4]) : 200;
-    int spin = (argc > 5) ? atoi(argv[5]) : 1;
-    int empty_iters = (argc > 6) ? atoi(argv[6]) : 20000;
-    int idle_iters = (argc > 7) ? atoi(argv[7]) : 200;
-    uint64_t seed = (argc > 8) ? strtoull(argv[8], NULL, 10) : UINT64_C(1);
-    if (threads < 1 || part_size < 1 || num_birds < 1 || frames < 1 ||
-        empty_iters < 1 || idle_iters < 1) {
+    int64_t threads_v = 1, part_v = 1024, birds_v = 100000, frames_v = 200;
+    int64_t spin_v = 1, empty_v = 20000, idle_v = 200;
+    if ((argc > 1 && parse_i64(argv[1], 1, INT_MAX, &threads_v) != 0) ||
+        (argc > 2 && parse_i64(argv[2], 1, INT64_MAX, &part_v) != 0) ||
+        (argc > 3 && parse_i64(argv[3], 1, INT_MAX, &birds_v) != 0) ||
+        (argc > 4 && parse_i64(argv[4], 1, INT_MAX, &frames_v) != 0) ||
+        (argc > 5 && parse_i64(argv[5], 0, 1, &spin_v) != 0) ||
+        (argc > 6 && parse_i64(argv[6], 1, INT_MAX, &empty_v) != 0) ||
+        (argc > 7 && parse_i64(argv[7], 1, INT_MAX, &idle_v) != 0)) {
         fprintf(stderr, "invalid arguments\n");
         return 2;
     }
+    int threads = (int)threads_v;
+    part_size = part_v;
+    num_birds = (int)birds_v;
+    int frames = (int)frames_v;
+    int spin = (int)spin_v;
+    int empty_iters = (int)empty_v;
+    int idle_iters = (int)idle_v;
+    uint64_t seed = UINT64_C(1);
+    if (argc > 8) {
+        if (argv[8][0] == '\0' || argv[8][0] == '-') {
+            fprintf(stderr, "invalid arguments\n");
+            return 2;
+        }
+        errno = 0;
+        char *end = NULL;
+        unsigned long long sv = strtoull(argv[8], &end, 10);
+        if (errno == ERANGE || end == argv[8] || *end != '\0') {
+            fprintf(stderr, "invalid arguments\n");
+            return 2;
+        }
+        seed = (uint64_t)sv;
+    }
 
-    int64_t parts = ((int64_t)num_birds + part_size - 1) / part_size;
+    int64_t parts = 1 + ((int64_t)num_birds - 1) / part_size;
     px = malloc((size_t)num_birds * sizeof(*px));
     py = malloc((size_t)num_birds * sizeof(*py));
     vx = malloc((size_t)num_birds * sizeof(*vx));

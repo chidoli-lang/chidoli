@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -124,6 +127,14 @@ func TestParsePathOutput(t *testing.T) {
 			"negative frame time",
 			"-1\n1050\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n",
 		},
+		{
+			"frame sum overflow",
+			"9223372036854775807\n1\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n",
+		},
+		{
+			"path sum overflow",
+			"9223372036854775807\n0\n42\npath 1 9223372036854775807\npath 2 1\npath 3 0\npath 4 0\npath 5 0\n",
+		},
 	}
 	for _, tc := range invalid {
 		t.Run("reject "+tc.name, func(t *testing.T) {
@@ -132,6 +143,14 @@ func TestParsePathOutput(t *testing.T) {
 			}
 		})
 	}
+	// Three frames whose sum wraps int64 back to a positive value >= pathSum:
+	// 2*MaxInt64 + 200 wraps to 198, which is >= 150 unless overflow is checked.
+	t.Run("reject frame sum overflow wrapping positive", func(t *testing.T) {
+		out := "9223372036854775807\n9223372036854775807\n200\n42\npath 1 10\npath 2 20\npath 3 30\npath 4 40\npath 5 50\n"
+		if _, _, err := parsePathOutput(out, 3); err == nil {
+			t.Fatal("parsePathOutput(frame sum overflow wrapping positive) succeeded, want error")
+		}
+	})
 }
 
 func TestComputePathRowsAndReport(t *testing.T) {
@@ -294,5 +313,132 @@ func TestCallsRarePathsSmallRun(t *testing.T) {
 	}
 	if len(rows) != numCallsRarePaths {
 		t.Fatalf("got %d rows, want %d", len(rows), numCallsRarePaths)
+	}
+}
+
+// TestCallsRarePathsControlledClock runs calls_rare_host.c with -DPATH_TIMES
+// against a test-controlled clock and stub library functions where each of the
+// five paths advances the clock by a distinct amount. Swapping any two path
+// labels or misaccounting warm-up frames changes the exact reported sums.
+func TestCallsRarePathsControlledClock(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		count    = 2
+		warmup   = 1
+		measured = 2
+	)
+	hostRaw, err := workloadFS.ReadFile("workloads/calls_rare_host.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostPatched, err := patchSource(hostRaw, true, count, warmup, measured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostPath := filepath.Join(dir, "calls_rare_host.c")
+	if err := os.WriteFile(hostPath, hostPatched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Minimal header matching the declarations calls_rare_host.c uses.
+	hdr := `struct World;
+int32_t calls_rare_start(void *work, int64_t work_len, int64_t stack_limit);
+int32_t calls_rare_open(void *block, int64_t block_len, int64_t cap, int64_t seed, struct World **out);
+int32_t calls_rare_text(const uint8_t *text, int64_t text_len, int64_t salt, int64_t *out);
+int32_t calls_rare_wide(const int64_t *a, int64_t a_len, int64_t *b, int64_t b_len, int64_t k0, int64_t k1, int64_t k2, int64_t k3, int64_t *out);
+int32_t calls_rare_trip(struct World *w, const int64_t *vals, int64_t vals_len, int64_t idx, int64_t *out);
+int32_t calls_rare_peek(const struct World *w, int64_t *out);
+`
+	if err := os.WriteFile(filepath.Join(dir, "calls_rare.h"), []byte(hdr), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	driver := `#define PATH_TIMES
+#define CHD_CUSTOM_CLOCK
+#include <stdint.h>
+#include <stddef.h>
+
+static int64_t fake_clock_ns = 1000;
+static int64_t clock_ns(void) { return fake_clock_ns; }
+
+struct World;
+
+int32_t calls_rare_start(void *work, int64_t work_len, int64_t stack_limit) {
+    (void)work; (void)work_len; (void)stack_limit;
+    return 0;
+}
+
+int32_t calls_rare_open(void *block, int64_t block_len, int64_t cap, int64_t seed, struct World **out) {
+    (void)block_len; (void)cap; (void)seed;
+    fake_clock_ns += 71;
+    *out = (struct World *)block;
+    return 0;
+}
+
+int32_t calls_rare_text(const uint8_t *text, int64_t text_len, int64_t salt, int64_t *out) {
+    (void)text; (void)text_len;
+    fake_clock_ns += 11;
+    *out = salt;
+    return 0;
+}
+
+int32_t calls_rare_wide(const int64_t *a, int64_t a_len, int64_t *b, int64_t b_len,
+                        int64_t k0, int64_t k1, int64_t k2, int64_t k3, int64_t *out) {
+    (void)a_len; (void)b_len; (void)k0; (void)k1; (void)k2; (void)k3;
+    uintptr_t aa = (uintptr_t)a;
+    uintptr_t bb = (uintptr_t)b;
+    int refused = (a == NULL || (aa & 7u) != 0 || (aa < bb + 64u && bb < aa + 64u));
+    if (refused) {
+        fake_clock_ns += 37;
+        return -3;
+    }
+    fake_clock_ns += 23;
+    *out = 1;
+    return 0;
+}
+
+int32_t calls_rare_trip(struct World *w, const int64_t *vals, int64_t vals_len, int64_t idx, int64_t *out) {
+    (void)w; (void)vals; (void)vals_len; (void)idx; (void)out;
+    fake_clock_ns += 53;
+    return 201;
+}
+
+int32_t calls_rare_peek(const struct World *w, int64_t *out) {
+    (void)w;
+    *out = 0;
+    return 0;
+}
+
+#include "calls_rare_host.c"
+`
+	driverPath := filepath.Join(dir, "clock_driver.c")
+	binPath := filepath.Join(dir, "clock_driver")
+	if err := os.WriteFile(driverPath, []byte(driver), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"-I", dir}, cFlags...)
+	args = append(args, "-o", binPath, driverPath)
+	if out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile clock driver: %v\n%s", err, out)
+	}
+
+	_, gotSums, err := runPathBinary(binPath, measured)
+	if err != nil {
+		t.Fatalf("runPathBinary: %v", err)
+	}
+	const steps = int64(count * measured)
+	wantSums := [numCallsRarePaths]int64{
+		steps * 64 * 11,      // Path 1: TEXT_REPS=64, 11 ns each
+		steps * 256 * 23,     // Path 2: WIDE_REPS=256, 23 ns each
+		steps * 2 * 256 * 37, // Path 3: 2 * REFUSE_REPS=512, 37 ns each
+		steps * 1 * 53,       // Path 4: 1 trip, 53 ns
+		steps * 256 * 71,     // Path 5: REOPEN_REPS=256, 71 ns each
+	}
+	if gotSums != wantSums {
+		t.Fatalf("controlled clock path sums = %v, want %v", gotSums, wantSums)
 	}
 }

@@ -29,7 +29,7 @@ every part runs a scalar rest): (1) moving and clamping `i32x8` positions with
 checked `-`, checked `+`, `<`, `>`, and `select` (14 passes/frame), (2) mixing
 noise in `u32x4` with `wrapping_add`, `wrapping_sub`, `wrapping_mul`,
 `wrapping_shl`, `^`, and `>>` (24 passes/frame), (3) normalizing 2D `f64x8`
-vectors with `*`, `+`, `/`, and `sqrt` (6 passes/frame), (4) counting hits in
+vectors with `*`, `+`, `/`, `sqrt`, `>=`, and `select` (6 passes/frame), (4) counting hits in
 a band with `f64x8` `>=`, `<=`, mask `&`, and `count_of` (13 passes/frame),
 and (5) block-level early skip and fast-path updates on `i32x8` with `any_of`
 and `all_of` (19 passes/frame; one third of blocks are cold so `any_of` is
