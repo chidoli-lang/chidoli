@@ -19,6 +19,7 @@ func TestClearErrorText(t *testing.T) {
 		{"value swap", inMain("let count = 1\nprint(@cuont)"), "E3001", "undefined name cuont", "Did you mean `count`?"},
 		{"map", arena + "        var m = @alloc_map(mut mem, 8)" + end, "E4009", "cannot determine allocation type", "Write the type: `var m: Map[K, V] = alloc_map(...)`."},
 		{"slice", arena + "        var xs = @alloc_zeroed(mut mem, 3)" + end, "E4009", "cannot determine allocation type", "Write the type: `var xs: []T = alloc_zeroed(...)`."},
+		{"generic struct field", "struct Log[T] {\n    items: List[T]\n}\n\n" + arena + "        var t = Log{items: (@alloc_list(mut mem, 8))}" + end, "E4009", "cannot determine allocation type", "Write the type: `var t: Log[...] = Log{...}`."},
 		{"discard", arena + "        var p: Pool[i64] = alloc_pool(mut mem, 1)\n        let h = insert(mut p, 0)\n        let result = 0\n        @remove(mut p, h)" + end, "E4017", "call result cannot be discarded", "Write `drop f(x)` if the value is not needed, or give it a name with `let`."},
 		{"discard deferred", f + inMain("defer @f(1)"), "E4017", "call result cannot be discarded", "Write a function without a result that makes the call, and put `defer` before a call of that one."},
 		{"discard filled", inMain("@filled(1)"), "E4017", "call result cannot be discarded", "Give the value a name and a type: `let x: T = zeroed()`."},

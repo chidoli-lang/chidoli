@@ -163,9 +163,6 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		use = c.instance(g, settled)
 	}
-	if c.expressionTypeErrors() != before {
-		return invalid()
-	}
 	if use.generic.call == nil {
 		memo := make(map[*checkedType]*checkedType)
 		layouts := make([]*checkedType, 0, len(values)+1)
@@ -178,6 +175,11 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	shape := use.generic.call
 	if shape.layoutError != "" {
 		c.error(n.Callee.Position, "E4012", shape.layoutError, "")
+		return invalid()
+	}
+	// The layouts depend on the settled types, even when another argument
+	// has an error. Only a valid call records a use or supplies a result.
+	if c.expressionTypeErrors() != before {
 		return invalid()
 	}
 	c.nameGeneric(use, n.Callee.Position)

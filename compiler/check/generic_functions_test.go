@@ -203,6 +203,25 @@ fn main() {}
 	}
 }
 
+func TestGenericCallLayoutWithDoubtfulArgument(t *testing.T) {
+	checkDiagnostics(t, `let bad: i64 = 1 / 0
+
+fn pair[T](v: ref T, n: i64) -> [2]T {
+    return [copy(v), copy(v)]
+}
+
+fn use(big: ref [9000000]u8) {
+    let two = pair(big, bad)
+}
+
+fn use_small(small: ref u8) {
+    let two: bool = pair(small, bad)
+}
+
+fn main() {}
+`, "E7001@1:18 E4012@8:15")
+}
+
 func TestUnusedGenericCallsDoNotLeadToBodies(t *testing.T) {
 	var source strings.Builder
 	source.WriteString("struct Two[A, B] {\n    value: u8\n}\n\n")

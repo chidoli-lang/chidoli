@@ -458,6 +458,9 @@ func (p *parser) dropStmt() ast.Stmt {
 	if stmt == nil {
 		fail(at, "E2011", "expected a call after drop", "`drop` stands before one call, as in `drop f(x)` or `drop f(x)?`.")
 	}
+	if stmt.Try != nil {
+		checkAfterQuestion(p.peek())
+	}
 	return stmt
 }
 

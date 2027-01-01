@@ -152,7 +152,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("let n = find(a)?@[0]"), "E2001", ""},
 		{body("let n = find(a)? @.count"), "E2001", ""},
 		{body("let n = find(a)? @?"), "E2001", ""},
-		{body("f(mut a? @[0])"), "E2001", ""},
+		{body("f(mut @a?[0])"), "E5008", ""},
 		{body("let n = c ? @1 : 2"), "E2001", ternaryHelp},
 		{body("let n = c ? @a : b"), "E2001", ternaryHelp},
 		{body("let n = c ? @'a' : 'b'"), "E2001", ternaryHelp},

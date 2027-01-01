@@ -10,11 +10,46 @@ func TestErrorPlacesDropCallShape(t *testing.T) {
 		{"drop f()@(1)", "E2001", ""},
 		{"drop @f()[0](1)", "E2011", help},
 		{"drop @a + b[0](1)", "E2011", help},
+		{"drop @h? x", "E2011", help},
+		{"drop @(h)? x", "E2011", help},
+		{"drop @h?[0]", "E2011", help},
+		{"drop @a + b? x", "E2011", help},
+		{"drop f()? @x", "E2001", "There is no ternary operator. Use `select(c, a, b)` or `if`."},
+		{"drop (h? @x)", "E2001", "There is no ternary operator. Use `select(c, a, b)` or `if`."},
 		{"drop f(a[0]@(1))", "E2001", "A call has no types in brackets; they follow from the arguments."},
 		{"drop a[1 + @](1)", "E2001", ""},
 	} {
 		t.Run(tc.stmt, func(t *testing.T) {
 			rejected(t, "fn main() {\n    "+tc.stmt+"\n}\n", tc.code, tc.help)
+		})
+	}
+}
+
+func TestErrorPlacesModeOperandShape(t *testing.T) {
+	for _, stmt := range []string{
+		"f(mut @a? b)",
+		"f(mut @(a)[0](1))",
+		"f(mut @g()[0](1))",
+		"return move @a? b",
+		"f(move @a?[0])",
+		"return move @a[0](1)",
+		"f(move @a[0](1))",
+		"let x = move @a[0](1)",
+		"match move @a[0](1) {}",
+		"if move @a? b {}",
+		"if move @a[0](1) is None {}",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			rejected(t, "fn main() {\n    "+stmt+"\n}\n", "E5008", "")
+		})
+	}
+	for _, stmt := range []string{
+		"f(move a @b)",
+		"f(mut (a?@[0]))",
+		"return move (a?@[0])",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			rejected(t, "fn main() {\n    "+stmt+"\n}\n", "E2001", "")
 		})
 	}
 }
