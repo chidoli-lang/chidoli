@@ -477,17 +477,16 @@ func TestInlineSprites(t *testing.T) {
 	}
 }
 
-// buildInline builds source with its external function in C if link is set
-// and otherwise with one in Chidoli.
-func buildInline(t *testing.T, source, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+type inlineBuildFixture struct {
+	dir, keep, tmp string
+	env, args      []string
+}
+
+// Prepare a build with the external function in C if link is set and
+// otherwise with one in Chidoli.
+func prepareInlineBuild(t *testing.T, source, inline string, link bool, flags ...string) inlineBuildFixture {
 	t.Helper()
-	t.Setenv("REAL_CC", compilerName())
-	t.Chdir(t.TempDir())
-	keep := t.TempDir()
-	t.Setenv("KEEP", keep)
-	t.Setenv("INLINE", inline)
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("CC", testFile(t, "./cc", inlineCC, 0700))
+	dir, keep, tmp := t.TempDir(), t.TempDir(), t.TempDir()
 	args := append([]string{"build", "p.chi", "-o", "out", "--emit-c", "out.c"}, flags...)
 	if link {
 		args = append(args, "--link", "twice.c")
@@ -495,20 +494,38 @@ func buildInline(t *testing.T, source, inline string, link bool, flags ...string
 		source = strings.TrimPrefix(source, inlineTwiceDecl)
 		source = strings.Replace(source, "twice(x) + 1", "x * 2 + 1", 1)
 	}
-	testFile(t, "p.chi", source, 0600)
-	testFile(t, "ld", "linker", 0600)
-	testFile(t, "twice.c", inlineTwiceC, 0600)
-	var output bytes.Buffer
-	code = run(args, &output)
-	data, err := os.ReadFile(filepath.Join(keep, "calls"))
+	testFile(t, filepath.Join(dir, "p.chi"), source, 0600)
+	testFile(t, filepath.Join(dir, "ld"), "linker", 0600)
+	testFile(t, filepath.Join(dir, "twice.c"), inlineTwiceC, 0600)
+	testFile(t, filepath.Join(dir, "cc"), inlineCC, 0700)
+	env := []string{"REAL_CC=" + compilerName(), "KEEP=" + keep, "INLINE=" + inline, "TMPDIR=" + tmp, "CC=./cc"}
+	return inlineBuildFixture{dir, keep, tmp, env, args}
+}
+
+func (f inlineBuildFixture) calls(t *testing.T, code int, stderr string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.keep, "calls"))
 	if err != nil {
-		t.Fatalf("no compilation: %v; exit %d, %s", err, code, &output)
+		t.Fatalf("no compilation: %v; exit %d, %s", err, code, stderr)
 	}
-	entries, err := os.ReadDir(os.Getenv("TMPDIR"))
+	entries, err := os.ReadDir(f.tmp)
 	if err != nil || len(entries) != 0 {
 		t.Errorf("temporary files after the build: %v, %v", entries, err)
 	}
-	return code, output.String(), strings.Join(strings.Fields(string(data)), " ")
+	return strings.Join(strings.Fields(string(data)), " ")
+}
+
+func buildInline(t *testing.T, source, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+	t.Helper()
+	fixture := prepareInlineBuild(t, source, inline, link, flags...)
+	t.Chdir(fixture.dir)
+	for _, entry := range fixture.env {
+		name, value, _ := strings.Cut(entry, "=")
+		t.Setenv(name, value)
+	}
+	var output bytes.Buffer
+	code = run(fixture.args, &output)
+	return code, output.String(), fixture.calls(t, code, output.String())
 }
 
 var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(used\)\) __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
@@ -579,6 +596,7 @@ func TestInlineFixedBytes(t *testing.T) {
 // After any failure or diagnostic of it the build is that of the C without the marks, and
 // nothing of the failure is reported.
 func TestInlinedBuilds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ inline, calls string }{
 		{"good", "inline"},
 		{"warning", "inline plain"},
@@ -603,14 +621,19 @@ func TestInlinedBuilds(t *testing.T) {
 				continue
 			}
 			t.Run(tc.inline+"/"+mode.name, func(t *testing.T) {
-				code, stderr, calls := buildInline(t, inlineSource, tc.inline, mode.link, mode.flags...)
+				t.Parallel()
+				fixture := prepareInlineBuild(t, inlineSource, tc.inline, mode.link, mode.flags...)
+				code, stderr := runIsolatedBuild(t, fixture.dir, fixture.env, fixture.args)
+				calls := fixture.calls(t, code, stderr)
 				if code != 0 || stderr != "" || calls != tc.calls {
 					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, nothing and %q", code, stderr, calls, tc.calls)
 				}
-				if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "63\n" {
+				cmd := exec.Command("./out")
+				cmd.Dir = fixture.dir
+				if out, err := cmd.CombinedOutput(); err != nil || string(out) != "63\n" {
 					t.Errorf("run: %v, %q, want 63", err, out)
 				}
-				marked, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.c"))
+				marked, err := os.ReadFile(filepath.Join(fixture.keep, "inline.c"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -623,16 +646,16 @@ func TestInlinedBuilds(t *testing.T) {
 					t.Errorf("marked %q, want chdu_leaf and chdu_mid", names)
 				}
 				unmarked := strings.ReplaceAll(string(marked), "__attribute__((used)) __attribute__((always_inline)) inline ", "__attribute__((used)) ")
-				requireFileContents(t, "out.c", unmarked)
+				requireFileContents(t, filepath.Join(fixture.dir, "out.c"), unmarked)
 				if tc.calls != "inline" {
-					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), "plain.c"), unmarked)
+					requireFileContents(t, filepath.Join(fixture.keep, "plain.c"), unmarked)
 				}
-				flags, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.flags"))
+				flags, err := os.ReadFile(filepath.Join(fixture.keep, "inline.flags"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, name := range strings.Fields(tc.calls) {
-					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), name+".flags"), string(flags))
+					requireFileContents(t, filepath.Join(fixture.keep, name+".flags"), string(flags))
 				}
 			})
 		}

@@ -279,6 +279,7 @@ fn main() {}
 }
 
 func TestRangeProofStops(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, body, output string }{
 		{"nested counter", `    for i in 0..2 {
         for j in 0..1 {
@@ -330,6 +331,7 @@ func TestRangeProofStops(t *testing.T) {
     }`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			source := `fn empty_list(xs: mut List[i64]) -> i64 {
     clear(mut xs)
     return 0

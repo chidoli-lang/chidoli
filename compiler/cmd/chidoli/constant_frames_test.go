@@ -159,6 +159,7 @@ func TestDeepConstantFrames(t *testing.T) {
 
 // Question 0025. Each table calls its row filler twice.
 func TestSiblingConstantFrames(t *testing.T) {
+	t.Parallel()
 	var src strings.Builder
 	const n = 1100
 	for i := 1; i <= n; i++ {

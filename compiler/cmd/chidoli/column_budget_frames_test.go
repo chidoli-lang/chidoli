@@ -12,6 +12,7 @@ import (
 
 // Rules 11.3, 11.8 and 21.9. Both copies must fit beside the dedicated call slots.
 func TestColumnBudgetFrames(t *testing.T) {
+	t.Parallel()
 	type row struct{ name, typ, init, stmt, rhs string }
 	var rows []row
 	for _, kind := range []struct{ typ, init, op, cond string }{
@@ -191,6 +192,7 @@ fn value%[1]d() -> %[2]s {
 	}
 	for _, target := range targets {
 		t.Run(target.arch, func(t *testing.T) {
+			t.Parallel()
 			flags := cCompilerFlags(false, family, target.arch)
 			if target.triple != "" {
 				flags = append(flags, "-target", target.triple)
