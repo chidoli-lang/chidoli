@@ -1,0 +1,24 @@
+// rule: 37.2
+// expect: run
+// stdout:
+// arg1
+// arg2
+// body
+// 11
+// end
+fn log_arg(tag: ref str, v: i64) -> i64 {
+    print(tag)
+    return v
+}
+
+fn bump(n: mut i64, a: i64, b: i64) -> i64 {
+    print("body")
+    n += a + b
+    return n
+}
+
+fn main() {
+    var count: i64 = 1
+    drop bump(mut count, log_arg("arg1", 3), log_arg("arg2", 7))
+    print(count)
+}

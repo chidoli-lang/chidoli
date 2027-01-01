@@ -1,0 +1,130 @@
+// rule: 37.3, 5.7
+// expect: run
+// stdout:
+// top ok
+// top err 7
+// ret ok
+// arg ok
+// field ok
+// some ok
+// zero ok
+// 42
+// copy 9
+// end
+struct Boxed {
+    status: Result[i64]
+}
+
+let top_status: Result[bool] = Ok
+let top_err: Result[i64] = Err(7)
+
+fn make_ok() -> Result[i64] {
+    return Ok
+}
+
+fn make_err(n: i64) -> Result[i64] {
+    return Err(n)
+}
+
+fn take_res(r: Result[i64]) {
+    match r {
+        Ok {
+            print("arg ok")
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    match top_status {
+        Ok {
+            print("top ok")
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+
+    match top_err {
+        Ok {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 7)
+            print("top err 7")
+        }
+    }
+
+    let r1: Result[i64] = make_ok()
+    match r1 {
+        Ok {
+            print("ret ok")
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+
+    take_res(Ok)
+
+    let b = Boxed{status: Ok}
+    match b.status {
+        Ok {
+            print("field ok")
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+
+    let opt: Option[Result[i64]] = Some(Ok)
+    match opt {
+        Some(inner) {
+            match inner {
+                Ok {
+                    print("some ok")
+                }
+                Err(e) {
+                    print(e)
+                }
+            }
+        }
+        None {
+            print("none")
+        }
+    }
+
+    let z: Result[i64] = zeroed()
+    match z {
+        Ok {
+            print("zero ok")
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+
+    match make_err(42) {
+        Ok {
+            print("bad")
+        }
+        Err(code) {
+            assert(code == 42)
+            print(code)
+        }
+    }
+
+    let arr_res: Result[[2]i64] = Err([4, 5])
+    let arr_copy: Result[[2]i64] = copy(arr_res)
+    match copy(arr_copy) {
+        Ok {
+            print("bad")
+        }
+        Err(xs) {
+            print("copy 9")
+            assert(xs[0] + xs[1] == 9)
+        }
+    }
+}

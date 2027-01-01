@@ -1,0 +1,20 @@
+// rule: 37.4
+// expect: compile-error E4017 line 8 column 5
+fn wrap[T](v: ref T) -> Result[T, bool] {
+    return Ok(copy(v))
+}
+
+fn step[T](v: ref T) -> Result[bool] {
+    wrap(v)?
+    return Ok
+}
+
+fn main() {
+    let n: i64 = 1
+    match step(n) {
+        Ok {}
+        Err(e) {
+            print(e)
+        }
+    }
+}

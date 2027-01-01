@@ -1,0 +1,12 @@
+// rule: 37.2, 7.11, 13.3
+// expect: compile-error E4009 line 5 column 14
+fn check() -> Option[i64] {
+    arena a(64) {
+        drop alloc_map(mut a, 4)?
+    }
+    return Some(1)
+}
+
+fn main() {
+    drop check()
+}

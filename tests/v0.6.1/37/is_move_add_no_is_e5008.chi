@@ -1,0 +1,7 @@
+// rule: 37.5, 26.2
+// expect: compile-error E5008 line 6 column 13
+fn main() {
+    let a: i64 = 1
+    let b: i64 = 2
+    if move a + b {}
+}

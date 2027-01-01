@@ -1,0 +1,18 @@
+// rule: 37.5, 2.12
+// expect: run
+// stdout:
+// 7
+// none
+// end
+fn main() {
+    let a: Option[i64] = Some(7)
+    if a is
+        Some(n) {
+        print(n)
+    }
+    let b: Option[i64] = None
+    if b is
+        None {
+        print("none")
+    }
+}

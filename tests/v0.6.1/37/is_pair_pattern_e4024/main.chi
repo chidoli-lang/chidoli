@@ -1,0 +1,8 @@
+// rule: 37.5, 23.4
+// expect: compile-error E4024 line 7 column 13
+import shapes
+
+fn main() {
+    let o: Option[i64] = None
+    if o is shapes.Kind.One {}
+}

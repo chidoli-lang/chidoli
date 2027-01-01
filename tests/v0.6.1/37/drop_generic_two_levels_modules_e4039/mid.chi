@@ -1,0 +1,5 @@
+import leaf
+
+pub fn outer[T](v: ref T) {
+    leaf.waste(v)
+}

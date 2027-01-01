@@ -1,0 +1,5 @@
+// rule: 3.15, 37.3, 8.5, 15.5
+// expect: compile-error E5005 line 3 column 27
+fn make() -> Result[i32] {}
+
+fn main() {}

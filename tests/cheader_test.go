@@ -855,8 +855,7 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 	return blocks[0]
 }
 
-// callColumn finds the call in a line of a sample. The versions differ in what
-// stands before it: `let old = put(` in v0.5.0, `drop put(` in v0.6.0.
+// callColumn finds the call in a line of a sample.
 func callColumn(t *testing.T, source string, line int, call string) int {
 	t.Helper()
 	lines := strings.Split(source, "\n")
@@ -1114,11 +1113,6 @@ void level_close(struct File *file);
 			checkC23Compatibility(t, r, listed, stageQR42, hdrRes.stdout, []string{"level_open", "level_read", "level_close"}, nil)
 		})
 
-		// The program of v0.5.0 prints a word here, that of v0.6.0 a number.
-		noFile := "0\n"
-		if ver == "v0.5.0" {
-			noFile = "no\n"
-		}
 		for _, tc := range []struct {
 			name    string
 			hasFile bool
@@ -1126,7 +1120,7 @@ void level_close(struct File *file);
 			want    testHeader
 		}{
 			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\n"}},
-			{"no_file", false, "", testHeader{kind: expectRun, stdout: noFile}},
+			{"no_file", false, "", testHeader{kind: expectRun, stdout: "0\n"}},
 			{"full_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "64\n"}},
 		} {
 			tc := tc

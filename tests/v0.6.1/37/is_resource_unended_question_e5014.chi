@@ -1,0 +1,24 @@
+// rule: 37.5, 26.5
+// expect: compile-error E5014 line 15 column 24
+resource File
+
+extern "open_file" fn open_file(path: ref str) -> Option[File]
+
+extern "close_file" fn close_file(file: move File)
+
+fn maybe() -> Option[i64] {
+    return None
+}
+
+fn work() -> Option[i64] {
+    if open_file("a.txt") is Some(file) {
+        let n = maybe()?
+        close_file(move file)
+        return Some(n)
+    }
+    return None
+}
+
+fn main() {
+    drop work()
+}

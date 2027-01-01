@@ -1,0 +1,35 @@
+// rule: 37.5, 11.3
+// expect: stop R0401 line 25 column 12
+
+// Frame costs by 11.3 and 37.5:
+//   Option[[16384]u8] has size 16388.
+//   cost(leaf) = 256 + 16388 (result) + 16388 (None) = 33032
+//   cost(down) = 256 + 8 (n) + 8 (result i64)
+//              + 16384 (payload name buf: [16384]u8)
+//              + 8 (n) + 8 (0) + 1 (n == 0)
+//              + 16388 (leaf())
+//              + 8 (i64(...)) + 1 (buf[0]) + 8 (0)
+//              + 8 (0)
+//              + 8 (down(...)) + 8 (n) + 8 (1) + 8 (n - 1)
+//              = 33118
+//   cost(main) = 256 + 8 (down(...)) + 8 (2025) = 272
+// For N = 2025: 2026 frames of down use 272 + 2026 * 33118 = 67,097,340 (fits);
+// the call to leaf() needs 67,097,340 + 33,032 = 67,130,372 > 67,108,864 -> R0401.
+
+fn leaf() -> Option[[16384]u8] {
+    return None
+}
+
+fn down(n: i64) -> i64 {
+    if n == 0 {
+        if leaf() is Some(buf) {
+            return i64(buf[0])
+        }
+        return 0
+    }
+    return down(n - 1)
+}
+
+fn main() {
+    print(down(2025))
+}

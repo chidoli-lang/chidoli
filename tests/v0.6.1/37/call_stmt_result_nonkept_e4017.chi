@@ -1,0 +1,9 @@
+// rule: 37.8, 7.4
+// expect: compile-error E4017 line 8 column 5
+fn half(n: i64) -> Result[i64, bool] {
+    return Ok(n / 2)
+}
+
+fn main() {
+    half(4)
+}

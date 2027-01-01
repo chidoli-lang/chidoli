@@ -1,0 +1,118 @@
+// rule: 37.4, 7.11
+// expect: run
+// stdout:
+// one-one ok
+// one-one err 1
+// one-two ok 10
+// one-two err 2
+// two-one ok
+// two-one err 3
+// two-two ok 20
+// two-two err 4
+// end
+fn op_one(code: i64) -> Result[i64] {
+    if code != 0 {
+        return Err(code)
+    }
+    return Ok
+}
+
+fn op_two(code: i64, val: i64) -> Result[i64, i64] {
+    if code != 0 {
+        return Err(code)
+    }
+    return Ok(val)
+}
+
+fn fn_one_from_one(code: i64) -> Result[i64] {
+    op_one(code)?
+    return Ok
+}
+
+fn fn_two_from_one(code: i64) -> Result[i64, i64] {
+    op_one(code)?
+    return Ok(10)
+}
+
+fn fn_one_from_two(code: i64) -> Result[i64] {
+    drop op_two(code, 5)?
+    return Ok
+}
+
+fn fn_two_from_two(code: i64) -> Result[i64, i64] {
+    let v = op_two(code, 20)?
+    return Ok(v)
+}
+
+fn main() {
+    match fn_one_from_one(0) {
+        Ok {
+            print("one-one ok")
+        }
+        Err(e) {
+            assert(false)
+        }
+    }
+    match fn_one_from_one(1) {
+        Ok {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 1)
+            print("one-one err 1")
+        }
+    }
+    match fn_two_from_one(0) {
+        Ok(v) {
+            assert(v == 10)
+            print("one-two ok 10")
+        }
+        Err(e) {
+            assert(false)
+        }
+    }
+    match fn_two_from_one(2) {
+        Ok(v) {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 2)
+            print("one-two err 2")
+        }
+    }
+    match fn_one_from_two(0) {
+        Ok {
+            print("two-one ok")
+        }
+        Err(e) {
+            assert(false)
+        }
+    }
+    match fn_one_from_two(3) {
+        Ok {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 3)
+            print("two-one err 3")
+        }
+    }
+    match fn_two_from_two(0) {
+        Ok(v) {
+            assert(v == 20)
+            print("two-two ok 20")
+        }
+        Err(e) {
+            assert(false)
+        }
+    }
+    match fn_two_from_two(4) {
+        Ok(v) {
+            assert(false)
+        }
+        Err(e) {
+            assert(e == 4)
+            print("two-two err 4")
+        }
+    }
+}
