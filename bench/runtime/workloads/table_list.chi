@@ -1,0 +1,182 @@
+struct Name {
+    start: i64
+    length: i64
+    hash: u64
+    next: i64
+    uses: i64
+    rank: i64
+}
+
+struct Names {
+    rows: List[Name]
+    heads: []i64
+    lookups: i64
+    hits: i64
+}
+
+let count: i64 = 160000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn hash_bytes(text: ref []u8, start: i64, length: i64) -> u64 {
+    var h: u64 = 14695981039346656037
+    for k in 0..length {
+        h = wrapping_mul(h ^ u64(text[start + k]), 1099511628211)
+    }
+    return h
+}
+
+fn bytes_equal(text: ref []u8, a: i64, b: i64, length: i64) -> bool {
+    for k in 0..length {
+        if text[a + k] != text[b + k] {
+            return false
+        }
+    }
+    return true
+}
+
+fn intern(names: mut Names, text: ref []u8, start: i64, length: i64, mask: u64) -> i64 {
+    names.lookups += 1
+    let h = hash_bytes(text, start, length)
+    let bucket = i64(h & mask)
+    var cur = names.heads[bucket]
+    for cur >= 0 {
+        let row = names.rows[cur]
+        if row.hash == h and row.length == length {
+            if bytes_equal(text, row.start, start, length) {
+                names.rows[cur].uses += 1
+                names.hits += 1
+                return cur
+            }
+        }
+        cur = row.next
+    }
+    let idx = names.rows.len
+    let head = names.heads[bucket]
+    let entry = Name{
+        start: start,
+        length: length,
+        hash: h,
+        next: head,
+        uses: 1,
+        rank: 0,
+    }
+    append(mut names.rows, entry)
+    names.heads[bucket] = idx
+    return idx
+}
+
+fn score_rows(names: mut Names, salt: i64) {
+    for i in 0..names.rows.len {
+        let u = names.rows[i].uses
+        let l = names.rows[i].length
+        let h_low = i64(names.rows[i].hash & 255)
+        names.rows[i].rank = u * 3 + l + ((h_low + salt) % 17)
+        names.rows[i].uses = u + (i % 3)
+    }
+}
+
+fn adjust_rows(names: mut Names, salt: i64) {
+    for i in 0..names.rows.len {
+        let r = names.rows[i].rank
+        let u = names.rows[i].uses
+        names.rows[i].rank = r + u * 2 + (salt % 13)
+        if r % 2 == 0 {
+            names.rows[i].uses = u + 1
+        }
+    }
+}
+
+fn walk_buckets(names: ref Names) -> u64 {
+    var digest: u64 = 0
+    for b in 0..names.heads.len {
+        var cur = names.heads[b]
+        var depth: i64 = 0
+        for cur >= 0 {
+            let row = names.rows[cur]
+            depth += 1
+            let term = wrapping_mul(row.hash ^ u64(row.rank), u64(row.uses + depth))
+            digest = wrapping_add(wrapping_mul(digest, 131), term ^ u64(b + 1))
+            cur = row.next
+        }
+    }
+    digest = wrapping_add(wrapping_mul(digest, 131), u64(names.lookups))
+    digest = wrapping_add(wrapping_mul(digest, 131), u64(names.hits))
+    return digest
+}
+
+fn main() {
+    let unique_count: i64 = (count + 3) / 4
+    var buckets: i64 = 8
+    for buckets < unique_count / 2 {
+        buckets *= 2
+    }
+    let mask: u64 = u64(buckets - 1)
+    let input_cap: i64 = count * 29 + 1024
+    let frame_cap: i64 = unique_count * 48 + buckets * 8 + 1024
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    var times: [measured_frames]i64 = zeroed()
+    var total: u64 = 0
+
+    arena input_mem(input_cap) {
+        var text: []u8 = alloc_zeroed(mut input_mem, count * 13)
+        var starts: []i64 = alloc_zeroed(mut input_mem, count)
+        var lengths: []i64 = alloc_zeroed(mut input_mem, count)
+        var pos: i64 = 0
+        var rng: i64 = 987654321 + bias
+        for i in 0..count {
+            var id: i64 = 0
+            if i % 4 == 0 {
+                id = i / 4
+            } else {
+                rng = (rng * 1103515245 + 12345) % 2147483647
+                let seen = i / 4 + 1
+                id = rng % seen
+            }
+            let wlen = 6 + ((id * 5 + bias) % 7)
+            starts[i] = pos
+            lengths[i] = wlen
+            var v = id
+            for k in 0..5 {
+                text[pos + k] = u8(97 + (v % 26))
+                v = v / 26
+            }
+            for k in 5..wlen {
+                text[pos + k] = u8(97 + ((id * 13 + k * 7 + bias) % 26))
+            }
+            text[pos + wlen] = ' '
+            pos += wlen + 1
+        }
+
+        for frame in 0..(warmup_frames + measured_frames) {
+            let salt: i64 = (frame % 97) + 1 + bias
+            let t0 = clock_ns()
+            arena frame_mem(frame_cap) {
+                var names = Names{
+                    rows: alloc_list(mut frame_mem, unique_count),
+                    heads: alloc_filled(mut frame_mem, buckets, -1),
+                    lookups: 0,
+                    hits: 0,
+                }
+                var row_sum: u64 = 0
+                for i in 0..count {
+                    let idx = intern(mut names, text, starts[i], lengths[i], mask)
+                    row_sum = wrapping_add(row_sum, u64(idx))
+                }
+                score_rows(mut names, salt)
+                adjust_rows(mut names, salt)
+                let digest = walk_buckets(names)
+                total = wrapping_add(wrapping_mul(total, 131), digest ^ row_sum)
+            }
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}
