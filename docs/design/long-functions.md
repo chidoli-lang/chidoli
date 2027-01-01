@@ -105,8 +105,8 @@ best of three, elapsed time, a busy machine, before and after:
 Above about 3,200 the time grows faster than the number again. Making the
 shared result `volatile` avoids most of that, but a call that returns 512 bytes
 then took three times as long, so it is not used. GCC 15.2 on
-x86-64 did not have the problem with 500 to 2,000 blocks; it takes 13 to 37%
-less time for the new C.
+x86-64 took about twice as long for each doubling from 500 to 2,000 blocks
+already before; it takes 13 to 37% less time for the new C.
 
 Two more shapes stay as they are (codebase review of v0.6.0, #1406):
 
