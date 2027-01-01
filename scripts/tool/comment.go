@@ -33,6 +33,7 @@ const (
   Tally: decision review, round <n>, <reviewer> <model>[ high]: <the same, without alone>
   Tally: tier <D|M|H>, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>
   Faults: <n> tried, <n> noticed, <n> not[ (<why>)]; cost <n> s, <n> s of computing[; later: <rules>]
+  Faults of run <id>: <n> tried, <n> noticed, <n> not (<n> missing tests, <n> equivalent, <n> outside the rules, <n> open); cost <n> s, <n> s of computing
 where <reviewer> is codex, claude-code session, claude-code subagent or antigravity.
 A cost that was not measured is "missing" (docs/costs.md)`
 	mark    = "[\\s\\p{Z}\\p{C}*_`]" // a space or a mark of Markdown
@@ -46,8 +47,11 @@ var (
 	copilotTally = regexp.MustCompile(`^Tally: tier [DMH], copilot: ` + count + ` comments` + answers + `$`)
 	// A series of trials of faults. Another line that begins with "Faults:" is
 	// left alone: a record of the codebase review has one of its own.
-	trialsLine = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed, ` + count + ` not(?: \([^()]*\))?; cost (?:` + count + `|missing) s, (?:` + count + `|missing) s of computing(?:; later: .+)?$`)
-	trialsLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*faults" + mark + "*[:\uff1a]" + mark + "*[0-9]+" + mark + "+(?:tried|of" + mark + "+[0-9]+" + mark + "+(?:tried|noticed|found))(?:[^\\p{L}\\p{N}]|$)")
+	trialsLine = regexp.MustCompile(`^Faults: ` + count + ` tried, ` + count + ` noticed, ` + count + ` not( \([^()]*\))?; cost (?:` + count + `|missing) s, (?:` + count + `|missing) s of computing(?:; later: .+)?$`)
+	// A run of trials at night, with what followed from each fault not noticed.
+	nightLine  = regexp.MustCompile(`^Faults of run ([1-9][0-9]*): ` + count + ` tried, ` + count + ` noticed, ` + count + ` not \(` + count + ` missing tests?, ` + count + ` equivalent, ` + count + ` outside the rules, ` + count + ` open\); cost (` + count[1:len(count)-1] + `|missing) s, (` + count[1:len(count)-1] + `|missing) s of computing$`)
+	ofRun      = regexp.MustCompile(`^\s*\(run ([1-9][0-9]*)[);,]`)
+	trialsLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*faults(?:" + mark + "+of" + mark + "+run" + mark + "+[0-9]+)?" + mark + "*[:\uff1a]" + mark + "*[0-9]+" + mark + "+(?:tried|of" + mark + "+[0-9]+" + mark + "+(?:tried|noticed|found))(?:[^\\p{L}\\p{N}]|$)")
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
 	// characters.
 	tallyLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*tally[\\s\\p{Z}\\p{C}*_`]*[:\uff1a]")
@@ -320,13 +324,23 @@ type tallyLine struct {
 }
 
 // checkTrials checks a line on trials of faults: its form, and that the
-// faults tried are those noticed and those not.
+// faults tried are those noticed and those not. Those of a run at night also
+// say what followed from each that was not noticed.
 func checkTrials(line string) error {
 	m := trialsLine.FindStringSubmatch(line)
 	if m == nil {
+		if m = nightLine.FindStringSubmatch(line); m != nil {
+			m = append(m[:1], m[2:9]...)
+		}
+	} else if ofRun.MatchString(m[4]) {
+		return fmt.Errorf("%q is about a run at night, so it begins with \"Faults of run <id>:\":%s", line, tallyForms)
+	} else {
+		m = m[:4]
+	}
+	if m == nil {
 		return fmt.Errorf("%q has not the form of a Faults: line:%s", line, tallyForms)
 	}
-	var n [3]uint64
+	n := make([]uint64, len(m)-1)
 	for i := range n {
 		var err error
 		if n[i], err = strconv.ParseUint(m[i+1], 10, 32); err != nil {
@@ -335,6 +349,9 @@ func checkTrials(line string) error {
 	}
 	if n[0] != n[1]+n[2] {
 		return fmt.Errorf("%q has %d faults but %d results", line, n[0], n[1]+n[2])
+	}
+	if len(n) == 7 && n[2] != n[3]+n[4]+n[5]+n[6] {
+		return fmt.Errorf("%q has %d faults not noticed but says of %d what followed", line, n[2], n[3]+n[4]+n[5]+n[6])
 	}
 	return nil
 }

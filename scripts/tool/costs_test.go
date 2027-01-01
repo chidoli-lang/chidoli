@@ -133,12 +133,16 @@ func TestCostReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"| Review | Reviewer | Reviews | Blocking | Other | Seconds | for each blocking | for each finding | Tokens | for each blocking | for each finding |\n",
-		"| Cost of the trials | In all | for each not noticed | for each tried |\n",
-		"| decision review, round 1 | codex m | 1 | 0 | 0 | 7 | none | none | 8 | none | none |\n",
-		"| tier H, round 1 | codex m | 3 | 3 | 3 | 150 (2 of 3) | 75 | 30 | 1000 (1 of 3) | 500 | 250 |\n",
-		"| Series | 4 |\n| Tried | 13 |\n| Noticed | 10 |\n| Not noticed | 3 |\n",
-		"| Seconds | 60 (1 of 4) | 60 | 12 |\n| Seconds of computing | 90 (1 of 4) | 90 | 18 |\n",
+		"| Review | Reviewer | Reviews | Blocking | Other | Alone |\n",
+		"| Seconds | Reviewer | In all | for each blocking | for each other | for each finding | for each alone |\n",
+		"| decision review, round 1 | codex m | 1 | 0 | 0 | missing |\n",
+		"| tier H, round 1 | codex m | 3 | 3 | 3 | 4 (1 of 3) |\n",
+		"| decision review, round 1 | codex m | 7 | none | none | none | missing |\n",
+		"| decision review, round 1 | codex m | 8 | none | none | none | missing |\n",
+		"| tier H, round 1 | codex m | 150 (2 of 3) | 75 | 50 | 30 | 25 (1 of 2) |\n",
+		"| tier H, round 1 | codex m | 1000 (1 of 3) | 500 | 500 | 250 | 250 |\n",
+		"| Series | 4 | 0 |\n| Tried | 13 | 0 |\n| Noticed | 10 | 0 |\n| Not noticed | 3 | 0 |\n",
+		"| Cost of the trials by hand | In all | for each tried | for each not noticed |\n| --- | ---: | ---: | ---: |\n| Seconds | 60 (1 of 4) | 12 | 60 |\n| Seconds of computing | 90 (1 of 4) | 18 | 90 |\n",
 		"could not be read: 7.\n",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -172,4 +176,83 @@ func TestReportOfRuns(t *testing.T) {
 	if err := runReport("gone", from, from.Add(time.Hour), &out); err == nil {
 		t.Error("no log could be read, but no error")
 	}
+}
+
+// reportOf is the report on one comment of the App with these lines.
+func reportOf(t *testing.T, lines ...string) string {
+	t.Helper()
+	data, err := json.Marshal([]map[string]any{{
+		"body": strings.Join(lines, "\n"), "created_at": "2026-12-31T10:00:00Z", "user": map[string]string{"login": "chidoli-agents[bot]"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, _ := time.Parse(time.RFC3339, "2026-12-31T10:00:00Z")
+	var out strings.Builder
+	if err := costReport(gateFixture{"issues/comments?per_page=100&since=2026-12-31T09:59:59Z": string(data)}, from, from.Add(time.Hour), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+func wantLines(t *testing.T, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w+"\n") {
+			t.Errorf("want %q in\n%s", w, got)
+		}
+	}
+}
+
+// A fault of the night that no test notices counts as a missing test only if
+// it was judged so, and never beside the trials by hand.
+func TestReportOfTrials(t *testing.T) {
+	const byHand = "Faults: 5 tried, 4 noticed, 1 not (finding 1); cost 60 s, 90 s of computing"
+	got := reportOf(t, byHand,
+		"Faults of run 7: 9 tried, 5 noticed, 4 not (1 missing test, 2 equivalent, 1 outside the rules, 0 open); cost 2400 s, 4800 s of computing",
+		"Faults of run 8: 3 tried, 3 noticed, 0 not (0 missing tests, 0 equivalent, 0 outside the rules, 0 open); cost 600 s, missing s of computing",
+		"Faults of run 8: 3 tried, 3 noticed, 1 not (1 missing tests, 0 equivalent, 0 outside the rules, 0 open); cost 600 s, 1 s of computing")
+	wantLines(t, got, "| Series | 1 | 2 |", "| Tried | 5 | 12 |", "| Noticed | 4 | 8 |", "| Not noticed | 1 | 4 |",
+		"| Missing test | 1 |", "| Equivalent | 2 |", "| Outside the rules | 1 |", "| Open | 0 |", "| Not recorded | 0 |",
+		"| Cost of the trials by hand | In all | for each tried | for each not noticed |\n| --- | ---: | ---: | ---: |\n| Seconds | 60 | 12 | 60 |\n| Seconds of computing | 90 | 18 | 90 |",
+		"| Cost of the trials at night | In all | for each tried | for each missing test |\n| --- | ---: | ---: | ---: |\n| Seconds | 3000 | 250 | 3000 |\n| Seconds of computing | 4800 (1 of 2) | 533 | 4800 |",
+		"Lines that could not be read: 1.")
+
+	// What is open or was never recorded is no missing test, and no 0 either.
+	const open = "Faults of run 9: 4 tried, 1 noticed, 3 not (1 missing test, 0 equivalent, 0 outside the rules, 2 open); cost 100 s, 200 s of computing"
+	got = reportOf(t, open, "Faults: 8 tried, 6 noticed, 2 not (run 5)")
+	wantLines(t, got, "| Series | 0 | 2 |", "| Not noticed | 0 | 5 |", "| Missing test | 1 |", "| Open | 2 |", "| Not recorded | 2 |",
+		"| Seconds | missing | missing | missing |", "| Seconds | 100 (1 of 2) | 25 | missing |")
+
+	// The last line on a run counts, and the older form never replaces it.
+	got = reportOf(t, "Faults: 4 tried, 1 noticed, 3 not (run 9)", open,
+		"Faults of run 9: 4 tried, 1 noticed, 3 not (0 missing tests, 3 equivalent, 0 outside the rules, 0 open); cost 100 s, 200 s of computing",
+		"Faults: 4 tried, 1 noticed, 3 not (run 9)")
+	wantLines(t, got, "| Series | 0 | 1 |", "| Missing test | 0 |", "| Equivalent | 3 |", "| Open | 0 |", "| Not recorded | 0 |", "| Seconds | 100 | 25 | none |")
+	// Nothing was left to judge in an old line with all noticed.
+	wantLines(t, reportOf(t, "Faults: 4 tried, 4 noticed, 0 not (run 9); cost 100 s, 200 s of computing"), "| Seconds | 100 | 25 | none |")
+}
+
+// The cost for each finding that only one reviewer had, and for each that is
+// not blocking: a number that nobody gave is missing, and 0 is none.
+func TestReportOfAlone(t *testing.T) {
+	line := func(who, found, rest string) string {
+		return "Tally: tier H, round 1, codex " + who + ": " + found + " nit; fixed 0, issue 0, won't fix 0" + rest
+	}
+	got := reportOf(t,
+		line("a", "1 blocking, 2 non-blocking, 1", "; alone 2; cost 100 s, 1000 tokens"),
+		line("a", "0 blocking, 1 non-blocking, 0", "; alone 0; cost 50 s, 500 tokens"),
+		line("a", "0 blocking, 0 non-blocking, 1", "; cost 30 s, 300 tokens"), // the only reviewer
+		line("a", "0 blocking, 0 non-blocking, 3", "; alone 3; cost missing s, 200 tokens"),
+		line("b", "2 blocking, 0 non-blocking, 0", "; alone 0; cost 10 s, 20 tokens"),
+		line("c", "2 blocking, 0 non-blocking, 1", "; cost 10 s, 20 tokens"),
+		line("d", "1 blocking, 0 non-blocking, 1", "; alone 1; cost missing s, missing tokens"),
+		line("e", "1 blocking, 0 non-blocking, 1", "; alone 3; cost 1 s, 1 tokens"),
+		line("e", "1 blocking, 0 non-blocking, 1", "; alone  1; cost 1 s, 1 tokens"))
+	wantLines(t, got, "| tier H, round 1 | codex a | 4 | 1 | 8 | 5 (3 of 4) |", "| tier H, round 1 | codex b | 1 | 2 | 0 | 0 |",
+		"| tier H, round 1 | codex c | 1 | 2 | 1 | missing |", "| tier H, round 1 | codex d | 1 | 1 | 1 | 1 |",
+		"| tier H, round 1 | codex a | 180 (3 of 4) | 180 | 36 | 30 | 75 (2 of 3) |", "| tier H, round 1 | codex a | 2000 | 2000 | 250 | 222 | 340 (3 of 4) |",
+		"| Seconds | Reviewer | In all | for each blocking | for each other | for each finding | for each alone |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n| tier H, round 1 | codex a | 180 (3 of 4) | 180 | 36 | 30 | 75 (2 of 3) |",
+		"| tier H, round 1 | codex b | 10 | 5 | none | 5 | none |", "| tier H, round 1 | codex c | 10 | 5 | 10 | 3 | missing |",
+		"| tier H, round 1 | codex d | missing | missing | missing | missing | missing |", "Lines that could not be read: 2.")
 }

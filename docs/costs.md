@@ -15,14 +15,17 @@ every series of trials has the line
 Faults: 12 tried, 11 noticed, 1 not (finding 2); cost 95 s, 410 s of computing; later: 8.7
 ```
 
-`later` is left out if there is nothing. `scripts/as-app.sh` refuses such a
-line without its cost; that a line is missing altogether it cannot tell. A part that was not measured is `missing`, never estimated.
+`later` is left out if there is nothing. A run at night has a [line of its
+own](fault-trials.md). `scripts/as-app.sh` refuses such a line without its
+cost; that a line is missing altogether it cannot tell. A part that was not
+measured is `missing`, never estimated.
 
 | Reviewer | Where the cost comes from |
 | --- | --- |
 | Codex, Antigravity | `scripts/costs.sh runs "<number> round 1" "<agent> <model>"`, as in `runs.tsv`: the runs of `run-agent.sh` with that model and `CHIDOLI_RUN_FOR` set to that text, also failed ones |
 | Subagent | `scripts/costs.sh transcript <file>`, its transcript below `~/.claude/projects/` |
 | Session | the same with its own transcript and `<from> <to>`, the times (`date -u +%Y-%m-%dT%H:%M:%SZ`) at which its reading began and ended |
+| Trials at night | the report of the run, in the line below |
 | Trials with `scripts/tool faults` | the last line that it prints, also when it was stopped |
 | Trials by hand | `time` before the command that runs them all: `total` is the time, `user` and `system` together the computing |
 
@@ -40,12 +43,25 @@ another.
 
 ## In the workflow review
 
-`scripts/costs.sh report <from> <to>` reads these lines in the App's comments
-and prints the findings, the cost, and the cost for each blocking and for each
-finding, by kind of review and reviewer, and the same for the trials of faults
-(for each fault not noticed, since those are the gaps they find). Where some
-costs are missing, it says how many reviews the sum is from, and divides only
-by the findings of these. Lines from before #1388 have no cost.
+`scripts/costs.sh report <from> <to>` reads these lines in the App's comments.
+By kind of review and reviewer it prints the findings and the cost: in all,
+for each blocking finding, for each other one (non-blocking and nit), for each
+of both, and for each `alone`, which no other reviewer of the round had.
+
+- **`missing` is not `none`.** `missing`: nobody measured it, or no review says
+  `alone`, as in a round with one reviewer. `none`: it was measured, and there
+  was no such finding.
+- **Parts.** Each average uses only reviews that say both the cost and the
+  findings; "(2 of 3)" says how many those are. Lines from before #1388 have no
+  cost.
+
+**Trials by hand and trials at night are never added up.** By hand, somebody
+chose each fault since a test should notice it. At night chance chooses, so a
+fault that no test notices may be equivalent or outside the rules. That one is
+no gain. The report therefore counts for the night what
+[followed](fault-trials.md), and gives the cost for each missing test found, not
+for each fault not noticed. While a fault of a run is open, that run is left
+out of this average. Of a run with several lines the last counts.
 
 Its last table has all runs of `run-agent.sh` in that time by agent, model and
 mode: how many, how many failed or name nothing they were for, seconds and

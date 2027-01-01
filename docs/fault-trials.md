@@ -54,11 +54,15 @@ runs of `trials` on `main`, passed or failed, that no comment of the App on
    test, one for each kind, with its [source](review-tiers.md#blocking-or-not).
 
 Then the comment on #905 names the run, its figures and what followed from
-each fault, and has the line `Faults:` of a [review](costs.md), with the run
-in brackets.
+each fault, and has this line. Its four numbers are the answers above (3, 1,
+2), and the faults not judged yet; once they are, a comment repeats the line:
+
+```text
+Faults of run 52827335391: 8 tried, 7 noticed, 1 not (1 missing test, 0 equivalent, 0 outside the rules, 0 open); cost 2400 s, 4680 s of computing
+```
 
 Each workflow review reports for the runs since the last one: the share of
-faults noticed, how many were tried, the time and computing time they took,
-and whether fewer issues labeled `found-in-review` come back with a kind of
-finding that is known already. From this it judges whether both ideas are
+faults noticed, how many were tried, how many missing tests they showed, the
+time and computing time they took, and whether fewer issues labeled
+`found-in-review` come back with a kind of finding that is known already. From this it judges whether both ideas are
 worth their cost.

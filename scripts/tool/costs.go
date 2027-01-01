@@ -227,47 +227,113 @@ func transcriptCost(path string, from, to time.Time, out io.Writer) error {
 	return nil
 }
 
+const reportCost = `(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) `
+
 var (
 	// Without the cost, as before #1388, or with it.
-	reportTally  = regexp.MustCompile(`^Tally: (?:tier ([DMH])|(decision review)), (round [1-9][0-9]*|extra review), (` + reviewer + `): ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit;.*?(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) tokens)?$`)
-	reportFaults = regexp.MustCompile(`^Faults:\s+` + count + `\s+tried,\s+` + count + `\s+noticed\b(?:,\s+` + count + `\s+not\b)?(.*?)(?:; cost ([0-9]+|missing) s, ([0-9]+|missing) s of computing)?(?:; later: .*)?$`)
+	reportTally  = regexp.MustCompile(`^Tally: (?:tier ([DMH])|(decision review)), (round [1-9][0-9]*|extra review), (` + reviewer + `): ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit;(.*?)(?:; alone ` + count + `)?` + reportCost + `tokens)?$`)
+	reportFaults = regexp.MustCompile(`^Faults:\s+` + count + `\s+tried,\s+` + count + `\s+noticed\b(?:,\s+` + count + `\s+not\b)?(.*?)` + reportCost + `s of computing)?(?:; later: .*)?$`)
 	oddResult    = regexp.MustCompile(`[0-9]\s+not\b`)
 )
 
-// costRow adds up the reviews of one kind. The findings are counted again
-// for the reviews whose cost is known, since only those can be divided.
+// share divides a cost by a number of findings. It adds up only reviews that
+// say both, so "missing" (none says both) differs from "none" (they found 0).
+type share struct{ cost, found, reviews int }
+
+func (s *share) add(cost, found string) {
+	c, err := strconv.Atoi(cost)
+	if err != nil {
+		return
+	}
+	if n, err := strconv.Atoi(found); err == nil {
+		s.cost += c
+		s.found += n
+		s.reviews++
+	}
+}
+
+// each is the cost for each finding, total the whole cost. Both say how many
+// of the reviews they are from, if not from all.
+func (s share) each(of int) string {
+	if s.reviews > 0 && s.found == 0 {
+		return "none" + s.part(of)
+	}
+	return s.over(max(1, s.found), of)
+}
+
+func (s share) total(of int) string { return s.over(1, of) }
+
+func (s share) over(n, of int) string {
+	if s.reviews == 0 {
+		return "missing"
+	}
+	return strconv.Itoa((s.cost+n/2)/n) + s.part(of)
+}
+
+func (s share) part(of int) string {
+	if s.reviews == of {
+		return ""
+	}
+	return fmt.Sprintf(" (%d of %d)", s.reviews, of)
+}
+
+// costRow adds up the reviews of one kind.
 type costRow struct {
 	reviews, blocking, others int
-	seconds, tokens           measured
+	alone                     share // the findings no other reviewer had; its cost is not used
+	seconds, tokens           findingCost
 }
 
-type measured struct{ sum, reviews, blocking, findings int }
+type findingCost struct{ blocking, others, all, alone share }
 
-func (m *measured) add(s string, blocking, findings int) {
-	if n, err := strconv.Atoi(s); err == nil {
-		m.sum += n
-		m.reviews++
-		m.blocking += blocking
-		m.findings += findings
+func (c *findingCost) add(cost string, blocking, others int, alone string) {
+	c.blocking.add(cost, strconv.Itoa(blocking))
+	c.others.add(cost, strconv.Itoa(others))
+	c.all.add(cost, strconv.Itoa(blocking+others))
+	c.alone.add(cost, alone)
+}
+
+func (c findingCost) cells(reviews int) string {
+	n := c.all.reviews // the total says how many of all
+	return strings.Join([]string{c.all.total(reviews), c.blocking.each(n), c.others.each(n), c.all.each(n), c.alone.each(n)}, " | ")
+}
+
+func (r costRow) aloneCell() string {
+	if r.alone.reviews == 0 {
+		return "missing"
+	}
+	return strconv.Itoa(r.alone.found) + r.alone.part(r.reviews)
+}
+
+// trialSum adds up series of trials of one kind: by hand or at night.
+type trialSum struct {
+	series, tried, noticed, not int
+	seconds, computing          struct{ tried, not, gaps share }
+}
+
+func (s *trialSum) add(tried, noticed int, seconds, computing, gaps string) {
+	s.series++
+	s.tried += tried
+	s.noticed += noticed
+	s.not += tried - noticed
+	for _, c := range []struct {
+		to   *struct{ tried, not, gaps share }
+		cost string
+	}{{&s.seconds, seconds}, {&s.computing, computing}} {
+		c.to.tried.add(c.cost, strconv.Itoa(tried))
+		c.to.not.add(c.cost, strconv.Itoa(tried-noticed))
+		c.to.gaps.add(c.cost, gaps)
 	}
 }
 
-func each(sum, n int) string {
-	if n == 0 {
-		return "none"
-	}
-	return strconv.Itoa((sum + n/2) / n)
-}
-
-func (m measured) cells(reviews int) string {
-	if m.reviews == 0 {
-		return "missing | missing | missing"
-	}
-	total := strconv.Itoa(m.sum)
-	if m.reviews < reviews {
-		total += fmt.Sprintf(" (%d of %d)", m.reviews, reviews)
-	}
-	return fmt.Sprintf("%s | %s | %s", total, each(m.sum, m.blocking), each(m.sum, m.findings))
+// nightRun is the line of one run of trials at night. judged has what
+// followed from the faults not noticed, by the order in the line: missing
+// tests, equivalent, outside the rules, open. It is nil in a line from before
+// #1388.
+type nightRun struct {
+	tried, noticed     int
+	judged             []int
+	seconds, computing string
 }
 
 // costReport reads the comments of the App from <from> until <to>.
@@ -278,9 +344,9 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 		return err
 	}
 	rows := map[string]*costRow{}
-	var series, unread int
-	var faults [3]int
-	var seconds, computing measured
+	var unread int
+	var hand trialSum
+	nights := map[string]nightRun{}
 	d := json.NewDecoder(strings.NewReader(string(data)))
 	for {
 		var page []struct {
@@ -299,7 +365,12 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 			}
 			for _, line := range strings.Split(strings.ReplaceAll(c.Body, "\r", ""), "\n") {
 				if m := reportTally.FindStringSubmatch(line); m != nil {
-					kind := m[2]
+					kind, n := m[2], atoiAll(m[5:8])
+					alone, err := strconv.Atoi(m[9])
+					if err == nil && alone > n[0]+n[1]+n[2] || strings.Contains(m[8], "alone") {
+						unread++
+						continue
+					}
 					if kind == "" {
 						kind = "tier " + m[1]
 					}
@@ -307,39 +378,92 @@ func costReport(src gateSource, from, to time.Time, out io.Writer) error {
 					if rows[key] == nil {
 						rows[key] = &costRow{}
 					}
-					r, n := rows[key], atoiAll(m[5:8])
+					r := rows[key]
 					r.reviews++
 					r.blocking += n[0]
 					r.others += n[1] + n[2]
-					r.seconds.add(m[8], n[0], n[0]+n[1]+n[2])
-					r.tokens.add(m[9], n[0], n[0]+n[1]+n[2])
+					r.alone.add("0", m[9])
+					r.seconds.add(m[10], n[0], n[1]+n[2], m[9])
+					r.tokens.add(m[11], n[0], n[1]+n[2], m[9])
+				} else if m := nightLine.FindStringSubmatch(line); m != nil {
+					if checkTrials(line) != nil {
+						unread++
+						continue
+					}
+					n := atoiAll(m[2:9]) // a later line on a run replaces an earlier one
+					nights[m[1]] = nightRun{n[0], n[1], n[3:7], m[9], m[10]}
 				} else if m := reportFaults.FindStringSubmatch(line); m != nil {
 					n := atoiAll(m[1:4])
 					if n[1] > n[0] || m[3] != "" && n[1]+n[2] != n[0] || oddResult.MatchString(m[4]) {
 						unread++
-						continue
+					} else if run := ofRun.FindStringSubmatch(m[4]); run != nil {
+						if nights[run[1]].judged == nil {
+							nights[run[1]] = nightRun{n[0], n[1], nil, m[5], m[6]}
+						}
+					} else {
+						hand.add(n[0], n[1], m[5], m[6], "")
 					}
-					series++
-					faults[0] += n[0]
-					faults[1] += n[1]
-					faults[2] += n[0] - n[1]
-					seconds.add(m[5], n[0]-n[1], n[0])
-					computing.add(m[6], n[0]-n[1], n[0])
 				} else if strings.HasPrefix(line, "Tally: ") && !copilotTally.MatchString(line) || trialsLike.MatchString(line) {
 					unread++
 				}
 			}
 		}
 	}
-	fmt.Fprint(out, "| Review | Reviewer | Reviews | Blocking | Other | Seconds | for each blocking | for each finding | Tokens | for each blocking | for each finding |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
-	for _, k := range slices.Sorted(maps.Keys(rows)) {
+	keys := slices.Sorted(maps.Keys(rows))
+	fmt.Fprint(out, "| Review | Reviewer | Reviews | Blocking | Other | Alone |\n| --- | --- | ---: | ---: | ---: | ---: |\n")
+	for _, k := range keys {
 		r := rows[k]
-		fmt.Fprintf(out, "| %s | %d | %d | %d | %s | %s |\n", k, r.reviews, r.blocking, r.others, r.seconds.cells(r.reviews), r.tokens.cells(r.reviews))
+		fmt.Fprintf(out, "| %s | %d | %d | %d | %s |\n", k, r.reviews, r.blocking, r.others, r.aloneCell())
 	}
-	fmt.Fprintf(out, "\n| Trials of faults | |\n| --- | ---: |\n| Series | %d |\n| Tried | %d |\n| Noticed | %d |\n| Not noticed | %d |\n", series, faults[0], faults[1], faults[2])
-	fmt.Fprint(out, "\n| Cost of the trials | In all | for each not noticed | for each tried |\n| --- | ---: | ---: | ---: |\n")
-	fmt.Fprintf(out, "| Seconds | %s |\n| Seconds of computing | %s |\n\nLines that could not be read: %d.\n", seconds.cells(series), computing.cells(series), unread)
+	for _, unit := range []string{"Seconds", "Tokens"} {
+		fmt.Fprintf(out, "\n| %s | Reviewer | In all | for each blocking | for each other | for each finding | for each alone |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n", unit)
+		for _, k := range keys {
+			c := rows[k].seconds
+			if unit == "Tokens" {
+				c = rows[k].tokens
+			}
+			fmt.Fprintf(out, "| %s | %s |\n", k, c.cells(rows[k].reviews))
+		}
+	}
+	writeTrials(hand, nights, out)
+	fmt.Fprintf(out, "\nLines that could not be read: %d.\n", unread)
 	return nil
+}
+
+// writeTrials keeps the trials by hand and those at night apart. At night
+// chance picks the faults, so one that no test notices may change no meaning,
+// or nothing that a rule covers: only the missing tests count as a result.
+func writeTrials(hand trialSum, nights map[string]nightRun, out io.Writer) {
+	var night trialSum
+	var judged [4]int
+	notJudged := 0
+	for _, r := range nights {
+		gaps := ""
+		if r.judged == nil {
+			notJudged += r.tried - r.noticed
+		} else {
+			for i, n := range r.judged {
+				judged[i] += n
+			}
+			if r.judged[3] == 0 { // with open ones its missing tests are not known
+				gaps = strconv.Itoa(r.judged[0])
+			}
+		}
+		if r.tried == r.noticed {
+			gaps = "0" // also in an old line: nothing was left to judge
+		}
+		night.add(r.tried, r.noticed, r.seconds, r.computing, gaps)
+	}
+	fmt.Fprintf(out, "\n| Trials of faults | By hand | At night |\n| --- | ---: | ---: |\n| Series | %d | %d |\n| Tried | %d | %d |\n| Noticed | %d | %d |\n| Not noticed | %d | %d |\n",
+		hand.series, night.series, hand.tried, night.tried, hand.noticed, night.noticed, hand.not, night.not)
+	fmt.Fprintf(out, "\n| Not noticed at night | Faults |\n| --- | ---: |\n| Missing test | %d |\n| Equivalent | %d |\n| Outside the rules | %d |\n| Open | %d |\n| Not recorded | %d |\n",
+		judged[0], judged[1], judged[2], judged[3], notJudged)
+	fmt.Fprintf(out, "\n| Cost of the trials by hand | In all | for each tried | for each not noticed |\n| --- | ---: | ---: | ---: |\n| Seconds | %s | %s | %s |\n| Seconds of computing | %s | %s | %s |\n",
+		hand.seconds.tried.total(hand.series), hand.seconds.tried.each(hand.seconds.tried.reviews), hand.seconds.not.each(hand.seconds.tried.reviews),
+		hand.computing.tried.total(hand.series), hand.computing.tried.each(hand.computing.tried.reviews), hand.computing.not.each(hand.computing.tried.reviews))
+	fmt.Fprintf(out, "\n| Cost of the trials at night | In all | for each tried | for each missing test |\n| --- | ---: | ---: | ---: |\n| Seconds | %s | %s | %s |\n| Seconds of computing | %s | %s | %s |\n",
+		night.seconds.tried.total(night.series), night.seconds.tried.each(night.seconds.tried.reviews), night.seconds.gaps.each(night.seconds.tried.reviews),
+		night.computing.tried.total(night.series), night.computing.tried.each(night.computing.tried.reviews), night.computing.gaps.each(night.computing.tried.reviews))
 }
 
 func atoiAll(s []string) []int {
