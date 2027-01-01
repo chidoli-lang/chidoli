@@ -2897,7 +2897,7 @@ var stopAnchorPrefixes = map[string][]string{
 	"R0401": {"down", "recurse", "do_deep"},
 	"R0501": {"arena", "alloc_pool"},
 	"R0502": {"arena"},
-	"R0503": {"alloc_pool", "alloc_zeroed"},
+	"R0503": {"alloc_pool", "alloc_zeroed", "alloc_filled", "alloc_list"},
 	"R0504": {"append"},
 	"R0505": {"copy_string"},
 	"R0506": {"insert"},

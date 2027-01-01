@@ -11,3 +11,5 @@ export "names_open" fn open(storage: mut Arena) -> Names {
     var local = Names{list: alloc_list(mut storage, 2), heads: alloc_zeroed(mut storage, 2)}
     return local
 }
+
+fn main() {}
