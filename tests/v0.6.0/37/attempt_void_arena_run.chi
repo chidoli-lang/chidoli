@@ -1,7 +1,7 @@
 // rule: 37.6, 34.4
 // expect: run
-// caught: stop R0503 line 16 column 21
-// caught: stop R0503 line 16 column 21
+// caught: stop R0503 line 19 column 23
+// caught: stop R0503 line 17 column 23
 // stdout:
 // kept
 // 503
@@ -9,20 +9,26 @@
 // 503
 // end
 
-// Takes want * 8 bytes of store.
-fn reserve(store: mut Arena, want: i64) {
-    // store has 32 bytes: 16 are taken and kept; 24 more do not fit and leave
-    // it as it was; 16 more fill it, and then not even 8 fit.
-    let xs: []i64 = alloc_filled(mut store, want, 5)
-    assert(xs[want - 1] == 5)
+// Takes first * 8 bytes, then second * 8 bytes, of store.
+fn reserve(store: mut Arena, first: i64, second: i64) {
+    // store has 32 bytes: (1, 1) takes 16 and is kept; (1, 2) takes 8 then
+    // fails on 16 more and must put store back to 16; (1, 1) then fills it
+    // (would fail if the 8 bytes leaked); (1, 0) fails on the first allocation.
+    let head: []i64 = alloc_filled(mut store, first, 9)
+    assert(head[first - 1] == 9)
+    let tail: []i64 = alloc_filled(mut store, second, 5)
+    if second > 0 {
+        assert(tail[second - 1] == 5)
+    }
 }
 
 fn main() {
-    let wants: [4]i64 = [2, 3, 2, 1]
+    let firsts: [4]i64 = [1, 1, 1, 1]
+    let seconds: [4]i64 = [1, 2, 1, 0]
     arena room(256) {
         arena store(32) {
             for i in 0..4 {
-                match attempt(mut room, reserve(mut store, wants[i])) {
+                match attempt(mut room, reserve(mut store, firsts[i], seconds[i])) {
                     Ok {
                         print("kept")
                     }

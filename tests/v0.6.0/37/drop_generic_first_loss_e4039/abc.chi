@@ -1,0 +1,7 @@
+fn id[T](v: T) -> T {
+    return copy(v)
+}
+
+pub fn low[T](v: T) {
+    drop id(copy(v))
+}

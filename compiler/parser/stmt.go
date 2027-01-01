@@ -176,15 +176,12 @@ func (p *parser) ifStmt() *ast.If {
 		if p.peek().Kind == lexer.NL && p.afterNL().Kind == "is" {
 			p.misplacedIs(p.afterNL())
 		}
+		start := p.conditionStart
 		p.conditionStart = 0
 		if move || p.peek().Kind == "is" {
 			is := p.expect("is")
 			if b, ok := branch.Cond.(*ast.Binary); ok && binaryPrecedence[b.Op.Kind] <= comparePrec {
-				help := helpIs
-				if hasKind(b.Op.Kind, "and", "or") {
-					help = helpLogic
-				}
-				fail(is, "E2012", "expected one operand before is", help)
+				fail(is, "E2012", "expected one operand before is", p.conditionHelp(start))
 			}
 			if u, ok := branch.Cond.(*ast.Unary); ok && u.Op.Kind == "not" {
 				fail(is, "E2012", "unexpected not before is", helpLogic)
@@ -291,18 +288,43 @@ const helpLogic = "`e is Some(x)` is a whole condition. Write a second `if` arou
 
 // A misplaced is inside parentheses may fail before the condition is built.
 func (p *parser) misplacedIs(at lexer.Token) {
-	help := helpIs
-	if p.tokens[p.conditionStart-1].Kind == "for" {
-		help = "Write `for {` with a `match` in it, and `break` in one arm."
-	} else {
-		for _, token := range p.tokens[p.conditionStart:p.next] {
-			if hasKind(token.Kind, "and", "or", "not") {
-				help = helpLogic
-				break
+	fail(at, "E2012", "misplaced is", p.conditionHelp(p.conditionStart))
+}
+
+// Scan once on failure. An NL ends the search even inside broken brackets.
+func (p *parser) conditionHelp(start int) string {
+	if p.tokens[start-1].Kind == "for" {
+		return "Write `for {` with a `match` in it, and `break` in one arm."
+	}
+	var closes []lexer.Kind
+	for i := start; i < len(p.tokens); i++ {
+		switch k := p.tokens[i].Kind; k {
+		case "and", "or", "not":
+			return helpLogic
+		case lexer.NL:
+			return helpIs
+		case "(":
+			closes = append(closes, ")")
+		case "[":
+			closes = append(closes, "]")
+		case "{":
+			// Only a nested literal can continue the condition.
+			prev := p.tokens[i-1]
+			if len(closes) == 0 || prev.Kind != lexer.Identifier || !typeName(prev.Text) {
+				return helpIs
 			}
+			if p.tokens[i+1].Kind != "}" && (p.tokens[i+1].Kind != lexer.Identifier || p.tokens[i+2].Kind != ":") {
+				return helpIs
+			}
+			closes = append(closes, "}")
+		case ")", "]", "}":
+			if len(closes) == 0 || closes[len(closes)-1] != k {
+				return helpIs
+			}
+			closes = closes[:len(closes)-1]
 		}
 	}
-	fail(at, "E2012", "misplaced is", help)
+	return helpIs
 }
 
 func (p *parser) pattern(name lexer.Token) ast.Pattern {
