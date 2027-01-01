@@ -322,7 +322,7 @@ func (c *checker) allocationHelp(n *ast.Call, kind typeKind, elem *checkedType) 
 			if ungroup(field.Value) == n {
 				record := c.lookup(literal.Name).(*ast.Struct)
 				declared := c.types[c.fields[record][i].Type]
-				if declared.kind != listKind && declared.kind != sliceKind {
+				if declared.kind != listKind && declared.kind != sliceKind && declared.kind != poolKind {
 					return ""
 				}
 				variable, keyword := "t", "var"
