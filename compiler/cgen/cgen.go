@@ -449,7 +449,6 @@ func (g *generator) cType(t check.Type) string {
 		case check.StructKind:
 			if f.next < g.program.FieldCount(f.typ) {
 				_, child = g.program.Field(f.typ, f.next)
-				g.savedViews = g.savedViews || child.Kind() == check.ListKind || child.Kind() == check.SliceKind
 			}
 		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind, check.SavesKind:
 			if f.next == 0 {
@@ -550,6 +549,7 @@ func (g *generator) nameType(t check.Type) string {
 		g.poolCount++
 	case check.SavesKind:
 		g.hasSaves = true
+		g.registerWorldViews(t.Elem())
 		name = "chd_saves"
 	case check.MapKind:
 		if g.code != nil {

@@ -70,6 +70,7 @@ typedef struct { const void *args; const chd_attempt_site *site; } chd_attempt_f
 						g.attemptWorlds = make(map[check.Type]bool)
 					}
 					g.attemptWorlds[t] = true
+					g.registerWorldViews(t)
 				}
 			}
 		}
