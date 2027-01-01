@@ -181,8 +181,8 @@ statement (7.9) or as the block of 35.3, and is passed on as `mut`.
 | Position | Types allowed |
 | --- | --- |
 | Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
-| Struct field | Value types and pools |
-| `T` in `Saves[T]` | Managed types |
+| Struct field | Value types, pools, and lists and slices `[]T` (38) |
+| `T` in `Saves[T]` | Managed types with a pool (38.5) |
 | After `distinct` | Primitive types |
 | Parameter or result of an external function | See 27.1 |
 | Parameter or result of an exported function | See 35.2 |
@@ -198,7 +198,7 @@ Accepted: `fn total(scores: ref []i32) -> i32 {`, `fn load(a: mut Arena) {`,
 `fn heal(health: mut i32) {`, `var rows: [][3]f32 = alloc_zeroed(mut a, 8)`.
 Rejected (E4020): `fn total(scores: []i32) {`, `fn f(a: ref Arena) {`,
 `fn f(s: mut str) {`, `fn make() -> List[i32] {`, a struct field
-`near: List[i64]`, and `var grid: [][]i32 = alloc_zeroed(mut a, 8)` at the
+`near: Map[i64, i64]`, and `var grid: [][]i32 = alloc_zeroed(mut a, 8)` at the
 second `[`.
 
 Accepted, with `World` a pool struct: `fn plan(bodies: ref Pool[Body]) {`,

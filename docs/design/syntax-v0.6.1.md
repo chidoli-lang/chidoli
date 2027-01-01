@@ -1,6 +1,6 @@
 # Syntax of v0.6.1: lists and slices as fields of a struct
 
-The design for #1355 and #1354, confirmed in #1364 (D39): `A` for all four questions at the end. Nothing here is in a specification yet.
+The design for #1355 and #1354, confirmed in #1364 (D39): `A` for all four questions at the end. The rules are in [section 38](../../spec/v0.6.1/38-lists-and-slices-in-structs.md).
 Error codes and exact rules belong to the specification.
 
 ## What the programs showed
