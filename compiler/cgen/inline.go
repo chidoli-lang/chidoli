@@ -8,27 +8,29 @@ import (
 	"strings"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/check"
 )
 
-// Rule 11.8, item 3. Only a small function can be marked at multiple call sites.
+// Rule 11.8, item 3.
 const (
-	inlineMaxPlaces = 2
-	inlineMaxTokens = 100
+	inlineMaxTokens       = 100
+	inlineMaxCallerTokens = 4000
 )
 
 type inlineGraph map[string]*inlineFunction
 
 type inlineFunction struct {
-	blocked    bool
-	name       string
-	cost, need int64
-	parts      int64
-	tokens     int
-	places     int
-	firstCall  *ast.Call
-	distinct   bool
-	unmarked   int // Distinct callees that have yet to earn the mark.
-	callers    []inlineCaller
+	blocked           bool
+	name              string
+	cost, need        int64
+	parts             int64
+	tokens            int
+	places            int
+	sources           map[*ast.Call]struct{}
+	repeated          bool
+	smallCalleeTokens int
+	unmarked          int // Distinct callees that have yet to earn the mark.
+	callers           []inlineCaller
 }
 
 type inlineCaller struct {
@@ -56,10 +58,16 @@ func (graph inlineGraph) add(name string, tokens int, cost, parts int64, calls [
 	fn.cost, fn.need, fn.tokens = cost, cost, min(tokens, inlineMaxTokens+1)
 	for _, call := range calls {
 		callee := graph.function(call.symbol)
-		if callee.places == 0 {
-			callee.firstCall = call.source
-		} else if callee.places == 1 {
-			callee.distinct = callee.firstCall != call.source
+		if !callee.repeated {
+			if callee.sources == nil {
+				callee.sources = make(map[*ast.Call]struct{})
+			}
+			if _, seen := callee.sources[call.source]; seen {
+				callee.repeated = true
+				callee.sources = nil
+			} else {
+				callee.sources[call.source] = struct{}{}
+			}
 		}
 		callee.places++
 		n := len(callee.callers)
@@ -84,31 +92,44 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 	}
 	for i := 0; i < len(ready); i++ {
 		fn := ready[i]
-		// Marking both copies of one call in a doubled loop slowed particles_columns.
-		if fn.blocked || fn.name == mainSymbol || fn.places > inlineMaxPlaces ||
-			(fn.places > 1 && (!fn.distinct || fn.tokens > inlineMaxTokens)) {
+		small := fn.tokens <= inlineMaxTokens
+		if fn.blocked || fn.name == mainSymbol || (fn.places > 1 && (fn.repeated || !small)) {
 			continue
+		}
+		addedNeed := fn.need
+		if small {
+			addedNeed -= check.FixedFrameCost
 		}
 		if slices.ContainsFunc(fn.callers, func(caller inlineCaller) bool {
 			g := caller.fn
-			return g.need+fn.need > 2*g.cost || g.parts+int64(caller.places)*fn.parts > maxInlineParts
+			return g.need+addedNeed > 2*g.cost ||
+				(fn.places > 2 && g.smallCalleeTokens+caller.addedTokens(fn.tokens) > inlineMaxCallerTokens) ||
+				g.parts+int64(caller.places)*fn.parts > maxInlineParts
 		}) {
 			continue
 		}
 		marked[fn.name] = true
 		for _, caller := range fn.callers {
 			g := caller.fn
-			// Frame storage can be reused across sites. Tokens and byte
-			// parts count once per site, even in the same caller.
-			g.need += fn.need
+			// Frame storage can be reused across sites.
+			g.need += addedNeed
 			g.parts += int64(caller.places) * fn.parts
-			g.tokens = min(g.tokens+caller.places*fn.tokens, inlineMaxTokens+1)
+			addedTokens := caller.addedTokens(fn.tokens)
+			g.tokens = min(g.tokens+addedTokens, inlineMaxTokens+1)
+			if small {
+				g.smallCalleeTokens = min(g.smallCalleeTokens+addedTokens, inlineMaxCallerTokens+1)
+			}
 			g.unmarked--
 			if g.unmarked == 0 && g.places != 0 {
 				ready = append(ready, g)
 			}
 		}
 	}
+}
+
+func (caller inlineCaller) addedTokens(tokens int) int {
+	// Bound the product before adding it to either saturated total.
+	return min(caller.places, inlineMaxCallerTokens+1) * tokens
 }
 
 // WriteInline copies generated C with the selected functions marked for inlining.
