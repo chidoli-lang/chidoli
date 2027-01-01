@@ -292,7 +292,8 @@ mere merge of `main`.
   an item is known to need the maintainer; `ready-for-human` when it is
   the maintainer's turn. The orchestrator adds it to a pull request when
   the review rounds, the decision review and Copilot's review (but for the
-  case that [Reviews](#reviews) names) are answered, the threads resolved and every check except `human-gate`
+  case that [Reviews](#reviews) names) are answered, the threads resolved and
+  every check except `human-gate`
   passes; to an issue, an `escalated` pull request or a twice-failed or
   content-stopped run when it stops there. It removes it when it pushes again. Only `ready-for-human`
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer

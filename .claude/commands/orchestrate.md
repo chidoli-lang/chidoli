@@ -77,8 +77,8 @@ For every pass:
    and `.../comments`; the `Tier:` line may be in the body),
    answer every point, resolve all threads (GraphQL `reviewThreads`,
    `resolveReviewThread`), check none is left, then enable auto-merge. Wait on it, or on
-   any open pull request found with auto-merge on (its waiver, if any, must still hold), with `scripts/wait-merge.sh <token> <n>` (statuses in
-   its header). While a fix for `main` waits, do independent work.
+   any found with auto-merge on (if its waiver still holds), with
+   `scripts/wait-merge.sh <token> <n>` (statuses in its header). While a fix for `main` waits, do independent work.
 5. Move the board item (*Done* only once merged or closed), then start
    the next pass.
 
