@@ -184,6 +184,11 @@ fn main() {
 			code: "E2013",
 		},
 		{
+			name: "E2013_arg_before_second_call",
+			src:  "fn one(x: i64) -> i64 {\n    return x\n}\nfn show(x: i64) {}\nfn main() {\n    parallel part in parts(1, 1) {\n        show(one(1))\n        show(2)\n    }\n}\n",
+			code: "E2013: call is not allowed in parallel argument at 7:14",
+		},
+		{
 			name: "E2013_two_calls",
 			src:  "fn tick() {}\nfn main() {\n    parallel part in parts(1, 1) {\n        tick()\n        tick()\n    }\n}\n",
 			code: "E2013",
@@ -1129,12 +1134,18 @@ struct Dot {
 		{"second_of_three", "", "1, 1", "tick()\n\n        let a = 1\n        tick()", "E2013: parallel block must hold only one call at 18:9"},
 		{"n_type", "let n: i32 = 4", "n, 1", "tick()", "E4001: parts needs i64 at 15:28"},
 		{"size_type", "let n: i32 = 4", "1, (n)", "tick()", "E4001: parts needs i64 at 15:32"},
+		{"n_float", "", "4.0, 1", "tick()", "E4001: parts needs i64 at 15:28"},
+		{"size_float", "", "1, -(4.0)", "tick()", "E4001: parts needs i64 at 15:31"},
 		{"part_called", "", "1, 1", "part(1)", "E4042: invalid use of part name at 16:9"},
 		{"piece_element_type", "var grid: [2][2]u8 = zeroed()", "2, 1", "change_u16(mut grid[0][part])", "E4001: piece element type mismatch at 16:24"},
 		{"piece_column_element_type", "var ps: soa [2]Dot = zeroed()", "2, 1", "change_u16(mut ps.x[part])", "E4001: piece element type mismatch at 16:24"},
 		{"piece_for_type_parameter", "let xs: [2]i64 = zeroed()", "2, 1", "take_any(xs[part])", "E4001: piece argument requires ref or mut slice parameter at 16:18"},
 		{"piece_for_type_parameter_value", "let xs: [2]i64 = zeroed()", "2, 1", "take_value((xs[part]))", "E4001: piece argument requires ref or mut slice parameter at 16:21"},
 		{"piece_column_for_type_parameter", "let ps: soa [2]Dot = zeroed()", "2, 1", "take_any(ps.x[part])", "E4001: piece argument requires ref or mut slice parameter at 16:18"},
+		{"piece_of_str_for_type_parameter", "let s = \"ab\"", "2, 1", "take_any(s[part])", "E4042: cannot take piece of type \"str\" at 16:20"},
+		{"piece_of_soa_for_type_parameter", "let ps: soa [2]Dot = zeroed()", "2, 1", "take_any(ps[part])", "E4042: cannot take piece of type"},
+		{"piece_of_lanes_for_type_parameter", "let v: f32x4 = zeroed()", "4, 1", "take_value(v[part])", "E4042: cannot take piece of type"},
+		{"piece_of_number_for_type_parameter", "let n = 2", "2, 1", "take_any(n[part])", "E4006: cannot index type \"i64\" at 16:19"},
 		{"piece_column_len", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part].len)", "E4042: piece of a column must be a whole argument at 16:19"},
 		{"piece_column_index", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[(part)][0])", "E4042: piece of a column must be a whole argument at 16:20"},
 		{"column_index_stays_e4005", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part.index])", "E4005: cannot index column at 16:18"},
@@ -1160,11 +1171,11 @@ func TestParallelWatchesTheWholePlace(t *testing.T) {
     y: i64
 }
 
-fn set(out: mut i64, n: i64) {
+fn put_one(out: mut i64, n: i64) {
     out = n
 }
 
-fn set_all(out: mut []i64, n: i64) {
+fn put_all(out: mut []i64, n: i64) {
     for i in 0..out.len {
         out[i] = n
     }
@@ -1197,19 +1208,19 @@ fn add_one(out: mut []i64, xs: ref i64) {
 		name, decl, call string
 		stop             bool
 	}{
-		{"element_array", array, "set(mut xs[part.index], xs[part.index + 1])", true},
-		{"element_list", list, "set(mut xs[part.index], xs[1 - part.index])", true},
-		{"element_rows", pool, "set(mut b.rows[part.index], b.rows[1 - part.index])", true},
-		{"element_values", dict, "set(mut m.values[part.index], m.values[1 - part.index])", true},
-		{"piece_array", "var xs: [2]i64 = [1, 2]", "set_all(mut xs[part], xs[1 - part.index])", true},
-		{"piece_list", list, "set_all(mut xs[part], xs[1 - part.index])", true},
-		{"piece_rows", pool, "set_all(mut b.rows[part], b.rows[1 - part.index])", true},
-		{"piece_values", dict, "set_all(mut m.values[part], m.values[1 - part.index])", true},
-		{"piece_column", soa, "set_all(mut ps.x[part], ps[1 - part.index].x)", true},
-		{"other_column", soa, "set_all(mut ps.x[part], ps[1 - part.index].y)", false},
+		{"element_array", array, "put_one(mut xs[part.index], xs[part.index + 1])", true},
+		{"element_list", list, "put_one(mut xs[part.index], xs[1 - part.index])", true},
+		{"element_rows", pool, "put_one(mut b.rows[part.index], b.rows[1 - part.index])", true},
+		{"element_values", dict, "put_one(mut m.values[part.index], m.values[1 - part.index])", true},
+		{"piece_array", "var xs: [2]i64 = [1, 2]", "put_all(mut xs[part], xs[1 - part.index])", true},
+		{"piece_list", list, "put_all(mut xs[part], xs[1 - part.index])", true},
+		{"piece_rows", pool, "put_all(mut b.rows[part], b.rows[1 - part.index])", true},
+		{"piece_values", dict, "put_all(mut m.values[part], m.values[1 - part.index])", true},
+		{"piece_column", soa, "put_all(mut ps.x[part], ps[1 - part.index].x)", true},
+		{"other_column", soa, "put_all(mut ps.x[part], ps[1 - part.index].y)", false},
 		{"ref_of_the_same", "var xs: [2]i64 = [1, 2]", "add_one(mut xs[part], xs[1 - part.index])", true},
-		{"keys_and_values", dict, "set_all(mut m.values[part], m.keys[1 - part.index])", false},
-		{"other_row", "var grid: [2][2]i64 = zeroed()", "set_all(mut grid[0][part], grid[1][1 - part.index])", false},
+		{"keys_and_values", dict, "put_all(mut m.values[part], m.keys[1 - part.index])", false},
+		{"other_row", "var grid: [2][2]i64 = zeroed()", "put_all(mut grid[0][part], grid[1][1 - part.index])", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) { run(t, tc.decl, tc.call, tc.stop) })
 	}
@@ -1258,13 +1269,13 @@ func TestParallelFrameCostLimits(t *testing.T) {
 // 39.6, 34.4: a stop in a part leaves no borrow behind, neither for the next
 // part nor for what follows the attempt around it.
 func TestParallelStopLeavesNoBorrow(t *testing.T) {
-	src := `fn set(out: mut i64, n: i64) {
+	src := `fn put_one(out: mut i64, n: i64) {
     out = n
 }
 
 fn step(xs: mut []i64, zs: ref []i64) {
     parallel part in parts(2, 1) {
-        set(mut xs[part.index], 10 / zs[part.index])
+        put_one(mut xs[part.index], 10 / zs[part.index])
     }
 }
 
@@ -1281,7 +1292,7 @@ fn main() {
             }
         }
     }
-    set(mut xs[0], 7)
+    put_one(mut xs[0], 7)
     print(xs[0])
 }
 `

@@ -1,10 +1,10 @@
 // rule: 39.3, 28.3
-// expect: compile-error E5008 line 8 column 17
-fn set(x: mut f32) {}
+// expect: compile-error E5008 line 8 column 21
+fn put_one(x: mut f32) {}
 
 fn main() {
     var v: f32x4 = zeroed()
     parallel part in parts(4, 1) {
-        set(mut v[part.index])
+        put_one(mut v[part.index])
     }
 }

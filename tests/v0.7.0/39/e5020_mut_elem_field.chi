@@ -1,14 +1,14 @@
 // rule: 39.3
-// expect: compile-error E5020 line 12 column 13
+// expect: compile-error E5020 line 12 column 17
 struct Dot {
     x: i64
 }
 
-fn set(x: mut i64) {}
+fn put_one(x: mut i64) {}
 
 fn main() {
     var rows: [4]Dot = zeroed()
     parallel part in parts(rows.len, 1) {
-        set(mut rows[part.index].x)
+        put_one(mut rows[part.index].x)
     }
 }

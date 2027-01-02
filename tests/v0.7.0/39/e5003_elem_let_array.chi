@@ -1,10 +1,10 @@
 // rule: 39.3, 6.20
-// expect: compile-error E5003 line 8 column 17
-fn set(x: mut i64) {}
+// expect: compile-error E5003 line 8 column 21
+fn put_one(x: mut i64) {}
 
 fn main() {
     let xs: [4]i64 = zeroed()
     parallel part in parts(xs.len, 1) {
-        set(mut xs[part.index])
+        put_one(mut xs[part.index])
     }
 }

@@ -4344,6 +4344,7 @@ v0.7.0/39/order_size_before_parts_r0102.chi
 v0.7.0/39/order_two_wrong_lengths_r0511.chi
 v0.7.0/39/parens_pieces_and_elems_run.chi
 v0.7.0/39/part_fields_run.chi
+v0.7.0/39/parts_trailing_comma_run.chi
 v0.7.0/39/piece_array_slice_list_run.chi
 v0.7.0/39/piece_fields_and_indices_run.chi
 v0.7.0/39/piece_generic_fn_run.chi
