@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.6.1. Targets:
+Chidoli v0.7.0. Targets:
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
 [`docs/design/performance.md`](../docs/design/performance.md) (D19).
 

@@ -35,10 +35,10 @@ const (
 )
 
 // sampleVersion is the version whose newest sample has target3Sample; an older
-// version may have added that sample (v0.6.0 and v0.6.1 added none). It is
+// version may have added that sample (v0.6.0, v0.6.1 and v0.7.0 added none). It is
 // raised once the compiler can build the sample; until then the report says so
 // (newerVersion).
-const sampleVersion = "v0.6.1"
+const sampleVersion = "v0.7.0"
 
 var reListedVersion = regexp.MustCompile(`(?m)^v\d+\.\d+\.\d+/`)
 
