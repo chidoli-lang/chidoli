@@ -309,6 +309,38 @@ func TestDiscoverTestsMultipleVersions(t *testing.T) {
 	}
 }
 
+func TestDiscoverTestsStrayChiInVersionDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stray := filepath.Join(dir, "v0.6.1", "x.chi")
+	if err := os.MkdirAll(filepath.Dir(stray), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stray, []byte("fn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := discoverTests(filepath.Join(dir, "v0.6.1"))
+	wantErr := filepath.ToSlash(stray) + ": test file must stand in a section directory (15.1)"
+	if err == nil || err.Error() != wantErr {
+		t.Fatalf("discoverTests = %v, want %q", err, wantErr)
+	}
+}
+
+func TestCheckExecOKWantOut(t *testing.T) {
+	t.Parallel()
+	r := testRunner{}
+	want := "expected\n"
+	if err := r.checkExecOK(execResult{exitCode: 0, stdout: "anything\n"}, 0, "run", nil); err != nil {
+		t.Fatalf("nil wantOut: got %v, want nil", err)
+	}
+	if err := r.checkExecOK(execResult{exitCode: 0, stdout: want}, 0, "run", &want); err != nil {
+		t.Fatalf("matching stdout: got %v, want nil", err)
+	}
+	err := r.checkExecOK(execResult{exitCode: 0, stdout: "actual\n"}, 0, "run", &want)
+	checkErrSubstr(t, err, "run: stdout mismatch")
+	checkErrSubstr(t, err, "stdout diff:")
+}
+
 func TestRunnerCompileError(t *testing.T) {
 	t.Parallel()
 	bin := makeFakeBin(t)
@@ -327,6 +359,7 @@ func TestRunnerCompileError(t *testing.T) {
 		{"wrong_path", "1", "error[E3001] other.chi:4:15: wrong\n", "does not start with"},
 		{"wrong_col", "1", "error[E3001] sample.chi:4:16: wrong\n", "does not start with"},
 		{"no_message", "1", "error[E3001] sample.chi:4:15:\n", "no space and message"},
+		{"trailing_cr", "1", "error[E3001] sample.chi:4:15: undefined name\r\n", "carriage return"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -433,6 +466,7 @@ func TestRunnerStopAndRun(t *testing.T) {
 		{"stop_wrong_exit", stopSrc, stopHdr, "0", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", "exited with 0, want 101"},
 		{"stop_bad_prefix", stopSrc, stopHdr, "101", "1\n", "stop[R0101] sample.chi:9:12: wrong\n", "does not start with"},
 		{"stop_no_message", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12:\n", "no space and message"},
+		{"stop_trailing_cr", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12: bounds\r\n", "carriage return"},
 		{"stop_stdout_mismatch", stopSrc, stopHdr, "101", "2\n", "stop[R0201] sample.chi:9:12: bounds\n", "stdout diff:"},
 		{"run_pass", runSrc, runHdr, "0", "a\n\nb\n", "", ""},
 		{"run_nonempty_stderr", runSrc, runHdr, "0", "a\n\nb\n", "warning\n", "expected empty stderr"},
@@ -1106,6 +1140,7 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 		"layout a.chi:2:   \n",
 		"layout a.chi:2:\tmsg\n",
 		"layout a.chi:2:msg\n",
+		"layout a.chi:2: msg\r\n",
 	} {
 		if err := checkSingleLayoutLine(execResult{stderr: bad}, layoutPrefix); err == nil {
 			t.Errorf("checkSingleLayoutLine(%q) unexpectedly passed", bad)

@@ -58,10 +58,12 @@ build say `--no-cache` themselves.
   `compiler/conformance.txt` lists tests of a `21/` and a `22/` section (some of its cases use vectors), and
   `TestCompilerLayoutListVectors` (vectors) when it lists a test of a
   `22/` section; both also run under `CHIDOLI_ALL=1`.
-  `TestGameSample` (`game_test.go`) checks the v0.6.0 (Appendices H, I and J)
-  game sample: header, C11/C23, `--sanitize`, replay, `@noalloc`, no screen, the
-  pictures, the going-back limits and refused save bytes; it runs when a test of
-  a `27/` section is listed, or under `CHIDOLI_ALL=1`.
+  `TestGameSample` (`game_test.go`) checks the game sample (Appendices H, I and
+  J) of the newest version whose `27/` section `compiler/conformance.txt` names
+  (or the current version under `CHIDOLI_ALL=1`): header, C11/C23,
+  `--sanitize`, replay, `@noalloc`, no screen, the pictures, the going-back
+  limits and refused save bytes; it runs when a test of a `27/` section is
+  listed, or under `CHIDOLI_ALL=1`.
   `TestCompilerLibraryCommands` (`library_test.go`) checks section 35
   (`tests/v0.6.0/35/` and `tests/v0.6.1/35/`) command rules for `export` without `main` and
   `build --library`; it runs when a test of a `35/` section is listed, or under
@@ -236,6 +238,22 @@ checks determinism and verifies that every construct and stop appears in a sampl
 of 64 programs. `TestRandomSavesBytes` follows the same three variables below,
 is skipped with `-short`, and runs at most 20 programs for counts up to 400 and a
 twentieth of the count above that (`CHIDOLI_RANDOM_ONLY` is not affected).
+
+`TestRandomManagedStructs` (`random_managed_test.go`) and `TestRandomManagedWide`
+(`random_managed_wide_test.go`) cover section 38 (managed structs with list and
+slice fields). The first checks worlds with and without a pool, varied field
+orders, `soa` loops, saves, and attempts against an independent model; the
+second compares compiler and interpreter over varied element types (`i64`, `u8`,
+`i16`, `bool`, `f32`, `f64`, padded structs, `[3]u8`, `Option[i64]`, and
+`f64x4`), 0 to 2 pools, generic managed structs, two arenas, `defer`, saves and
+restores across places, `mut Saves[World]` in attempts, nested attempts, stops,
+and exact versus one-byte-short arenas for the saves and attempts of `World`
+(38.5, 38.6; `Box` and `mut Saves[World]` get exact-size arenas only). Both
+check `chidoli fmt --check`, run a subset under `--sanitize` and
+`-fsanitize=address` when `CHIDOLI_SANITIZE` is unset or `0`, are skipped with
+`-short`, follow the three variables and count cap of `TestRandomSavesBytes`,
+and have generator tests (`TestRandomManagedStructsGenerator`,
+`TestRandomManagedWideGenerator`).
 
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).

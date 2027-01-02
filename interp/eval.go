@@ -66,34 +66,34 @@ type typePair struct {
 }
 
 type evaluator struct {
-	globals         []localSlot
-	frames          []frame
-	operands        []Value
-	places          []placeRef
-	callArgs        []localSlot
-	openArenas      []*arenaObj
-	attempts        []activeAttempt
-	virtualClock    bool
-	replay          *Record
-	clockCalls      uint64
-	startTime       time.Time
-	stackUsed       int64
-	arenaBudgetUsed int64
-	poolsMade       uint32
-	initialSlotGen  uint32 // 0 means 1 (default); tests may set a higher starting generation
-	pendingBorrows  []borrowRec
-	mutBorrows      borrowIndex
-	refBorrows      borrowIndex
-	borrowChecks    uint64
-	indexSteps      uint64 // tree nodes visited adding and removing borrows
-	poolFieldVisits uint64 // pool struct fields visited checking and lending
-	typeEqCalls     uint64 // Type.Equal calls made by the evaluator
-	equalTypes      map[typePair]struct{}
-	writeLine       func([]byte) error
-	onStop          func(*StopError)
-	printBuf        []byte
-	allocArenaMem   func(int64) ([]byte, error)
-	freeArenaMem    func([]byte)
+	globals            []localSlot
+	frames             []frame
+	operands           []Value
+	places             []placeRef
+	callArgs           []localSlot
+	openArenas         []*arenaObj
+	attempts           []activeAttempt
+	virtualClock       bool
+	replay             *Record
+	clockCalls         uint64
+	startTime          time.Time
+	stackUsed          int64
+	arenaBudgetUsed    int64
+	poolsMade          uint32
+	initialSlotGen     uint32 // 0 means 1 (default); tests may set a higher starting generation
+	pendingBorrows     []borrowRec
+	mutBorrows         borrowIndex
+	refBorrows         borrowIndex
+	borrowChecks       uint64
+	indexSteps         uint64 // tree nodes visited adding and removing borrows
+	managedFieldVisits uint64 // managed struct fields visited checking and lending
+	typeEqCalls        uint64 // Type.Equal calls made by the evaluator
+	equalTypes         map[typePair]struct{}
+	writeLine          func([]byte) error
+	onStop             func(*StopError)
+	printBuf           []byte
+	allocArenaMem      func(int64) ([]byte, error)
+	freeArenaMem       func([]byte)
 }
 
 func stopf(code string, pos Pos, msg string) {
@@ -118,10 +118,10 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (*StopError, uint64) {
 // the pending borrows compared in overlap queries, indexSteps the work of
 // adding and removing them.
 type runStats struct {
-	borrowChecks    uint64
-	indexSteps      uint64
-	poolFieldVisits uint64
-	typeEqCalls     uint64
+	borrowChecks       uint64
+	indexSteps         uint64
+	managedFieldVisits uint64
+	typeEqCalls        uint64
 }
 
 func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st runStats) {
@@ -154,7 +154,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		freeArenaMem:   freeFn,
 	}
 	defer func() {
-		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits, typeEqCalls: ev.typeEqCalls}
+		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, managedFieldVisits: ev.managedFieldVisits, typeEqCalls: ev.typeEqCalls}
 		// A stop runs no registered call (7.12); the memory goes back.
 		for len(ev.openArenas) > 0 {
 			ev.closeLastArena()
@@ -188,7 +188,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 	if ev.replay != nil {
 		ev.replay.finish(cp.Main.Pos)
 	}
-	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits, typeEqCalls: ev.typeEqCalls}
+	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, managedFieldVisits: ev.managedFieldVisits, typeEqCalls: ev.typeEqCalls}
 }
 
 func newConstEvaluator(numGlobals int) *evaluator {

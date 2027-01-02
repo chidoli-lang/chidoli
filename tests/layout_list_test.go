@@ -47,9 +47,6 @@ func runLayoutListCases(t *testing.T, runner testRunner, listed bool, cases []la
 			if res.stderr != "" {
 				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.want)))
 			}
-			if res.stdout != tc.want {
-				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.want)))
-			}
 		})
 	}
 }
@@ -1204,12 +1201,9 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 				{"combined", []string{"check", "--checks", "--layout", "main.chi"}, tc.wantCombined},
 			} {
 				res := runner.execCmd(dir, runner.bin, mode.args...)
-				failListed(t, listed, runner.checkExecOK(res, 0, strings.Join(mode.args, " "), &mode.want))
+				failListed(t, listed, runner.checkExecOK(res, 0, mode.name+" ("+strings.Join(mode.args, " ")+")", &mode.want))
 				if res.stderr != "" {
 					failListed(t, listed, errors.New(formatFailure(mode.name+": expected empty stderr", res, &mode.want)))
-				}
-				if res.stdout != mode.want {
-					failListed(t, listed, errors.New(formatFailure(mode.name+": stdout mismatch", res, &mode.want)))
 				}
 			}
 

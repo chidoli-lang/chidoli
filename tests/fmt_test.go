@@ -1102,7 +1102,10 @@ func checkSingleLayoutLine(res execResult, wantPrefix string) error {
 	if strings.Count(res.stderr, "\n") != 1 || !strings.HasSuffix(res.stderr, "\n") {
 		return errors.New(formatFailure("expected exactly one stderr line", res, nil))
 	}
-	line := strings.TrimSuffix(strings.TrimSuffix(res.stderr, "\n"), "\r")
+	line := strings.TrimSuffix(res.stderr, "\n")
+	if strings.HasSuffix(line, "\r") {
+		return errors.New(formatFailure("stderr line ends with carriage return (16.4)", res, nil))
+	}
 	if !strings.HasPrefix(line, wantPrefix) {
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not start with %q", wantPrefix), res, nil))
 	}

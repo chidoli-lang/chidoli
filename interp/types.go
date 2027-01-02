@@ -475,7 +475,7 @@ func roundUp(n, align int64) int64 {
 func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
 	var align int64 = 1
-	var isPoolStruct bool
+	var isManagedStruct bool
 	var poolFieldIdx []int
 	var listFieldIdx []int
 	var sliceFieldIdx []int
@@ -487,13 +487,13 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	for i, f := range fields {
 		switch f.Type.Kind {
 		case TyPool:
-			isPoolStruct = true
+			isManagedStruct = true
 			poolFieldIdx = append(poolFieldIdx, i)
 		case TyList:
-			isPoolStruct = true
+			isManagedStruct = true
 			listFieldIdx = append(listFieldIdx, i)
 		case TySlice:
-			isPoolStruct = true
+			isManagedStruct = true
 			sliceFieldIdx = append(sliceFieldIdx, i)
 		}
 		a := f.Type.Align
@@ -519,7 +519,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		Size:          checkSize(roundUp(offset, align)),
 		Align:         align,
 		Fields:        laid,
-		IsPoolStruct:  isPoolStruct,
+		IsPoolStruct:  isManagedStruct,
 		poolFieldIdx:  poolFieldIdx,
 		listFieldIdx:  listFieldIdx,
 		sliceFieldIdx: sliceFieldIdx,
@@ -629,7 +629,7 @@ const (
 	// storeBytes: Value.ref is a []byte of exactly Size bytes.
 	storeBytes
 	// storeRef: Value.ref is a *sliceView, *soaSliceView, *listHeader,
-	// *strView, *arenaObj, *poolObj, *poolStructObj, *mapObj or *savesObj;
+	// *strView, *arenaObj, *poolObj, *managedStructObj, *mapObj or *savesObj;
 	// nothing is stored in bytes.
 	storeRef
 )

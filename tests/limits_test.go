@@ -1948,7 +1948,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 }
 
 const (
-	typeDepthV4ValidTail = "struct World {\n    p: Pool[S1000]\n    v: S999\n}\n\n" +
+	typeDepthV4ValidTail = "struct World {\n    p: Pool[S1000]\n    l: List[S1000]\n    s: []S1000\n    v: S999\n}\n\n" +
 		"fn probe(h: Handle[S1000], p: ref Pool[S1000], w: ref World, ps: mut Pool[S999], hs: Handle[S999]) {\n" +
 		"    let g = get(ps, hs)\n" +
 		"    let s = set(mut ps, hs, zeroed())\n" +
@@ -1956,6 +1956,8 @@ const (
 		"}\n\nfn main() {}\n"
 	typeDepthV4HandleOverTail     = "fn probe(h: Handle[[1]S1000]) {}\n\nfn main() {}\n"
 	typeDepthV4PoolOverTail       = "fn probe(p: ref Pool[[1]S1000]) {}\n\nfn main() {}\n"
+	typeDepthV4ListFieldOverTail  = "struct World {\n    l: List[[1]S1000]\n}\n\nfn main() {}\n"
+	typeDepthV4SliceFieldOverTail = "struct World {\n    s: []Option[S1000]\n}\n\nfn main() {}\n"
 	typeDepthV4PoolStructOverTail = "struct World {\n    p: Pool[i32]\n    v: S1000\n}\n\nfn main() {}\n"
 	typeDepthV4PoolGetOverTail    = "fn probe(p: ref Pool[S1000], h: Handle[S1000]) {\n    let a = get(p, h)\n}\n\nfn main() {}\n"
 	typeDepthV4PoolSetOverTail    = "fn probe(p: mut Pool[S1000], h: Handle[S1000]) {\n    let a = set(mut p, h, zeroed())\n}\n\nfn main() {}\n"
@@ -1979,9 +1981,9 @@ func genTypeDepthV4HandleZeroTail() string {
 	return buf.String()
 }
 
-// generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
-// Handle, Pool, a pool struct, the Option that get, set and
-// remove give, and that an element's depth does not count through a handle (5.6, 5.17).
+// generateTypeDepthV4LimitCases returns the rule 5.6, 5.17 and 38.1 depth cases for
+// Handle, Pool, list and slice struct fields, a pool struct, the Option that get, set and
+// remove give, and that an element's depth does not count through a handle (5.6, 5.17, 38.1).
 func generateTypeDepthV4LimitCases() []limitCase {
 	const code = "E4012"
 	src, anchor := genTypeDepthV3(typeDepthV4ValidTail, "")
@@ -1993,6 +1995,10 @@ func generateTypeDepthV4LimitCases() []limitCase {
 	c3 := makeLimitCaseWithCode("rule_5_6/v4_handle_over_limit", "limit_type_depth_v4_handle_over.chi", code, src, anchor)
 	src, anchor = genTypeDepthV3(typeDepthV4PoolOverTail, "[1]S1000")
 	c4 := makeLimitCaseWithCode("rule_5_6/v4_pool_over_limit", "limit_type_depth_v4_pool_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4ListFieldOverTail, "[1]S1000")
+	c4a := makeLimitCaseWithCode("rule_5_6/v4_list_field_over_limit", "limit_type_depth_v4_list_field_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4SliceFieldOverTail, "Option[S1000]")
+	c4b := makeLimitCaseWithCode("rule_5_6/v4_slice_field_over_limit", "limit_type_depth_v4_slice_field_over.chi", code, src, anchor)
 	src, anchor = genTypeDepthV3(typeDepthV4PoolStructOverTail, "World")
 	c5 := makeLimitCaseWithCode("rule_5_6/v4_pool_struct_over_limit", "limit_type_depth_v4_pool_struct_over.chi", code, src, anchor)
 	src, anchor = genTypeDepthV3(typeDepthV4PoolGetOverTail, "get(p, h)")
@@ -2002,15 +2008,15 @@ func generateTypeDepthV4LimitCases() []limitCase {
 	src, anchor = genTypeDepthV3(typeDepthV4PoolRemoveOverTail, "remove(mut p, h)")
 	c8 := makeLimitCaseWithCode("rule_5_6/v4_pool_remove_option_over_limit", "limit_type_depth_v4_pool_remove_over.chi", code, src, anchor)
 
-	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8}
+	return []limitCase{c1, c2, c3, c4, c4a, c4b, c5, c6, c7, c8}
 }
 
 func TestLimitGeneratorsV4(t *testing.T) {
 	t.Parallel()
 
 	cases := generateTypeDepthV4LimitCases()
-	if len(cases) != 8 {
-		t.Fatalf("got %d cases, want 8", len(cases))
+	if len(cases) != 10 {
+		t.Fatalf("got %d cases, want 10", len(cases))
 	}
 	byName := map[string]limitCase{}
 	for _, c := range cases {
@@ -2032,6 +2038,8 @@ func TestLimitGeneratorsV4(t *testing.T) {
 	}{
 		{"v4_handle_over_limit", "[1]S1000", base, 20},
 		{"v4_pool_over_limit", "[1]S1000", base, 22},
+		{"v4_list_field_over_limit", "[1]S1000", base + 1, 13},
+		{"v4_slice_field_over_limit", "Option[S1000]", base + 1, 10},
 		{"v4_pool_struct_over_limit", "World", base, 8},
 		{"v4_pool_get_option_over_limit", "get(p, h)", base + 1, 13},
 		{"v4_pool_set_option_over_limit", "set(mut p, h, zeroed())", base + 1, 13},

@@ -10938,6 +10938,7 @@ v0.6.1/38/saves_list_states_run.chi
 v0.6.1/38/saves_no_pool_type_e4020.chi
 v0.6.1/38/saves_order_older_newer_run.chi
 v0.6.1/38/saves_restore_no_pool_e4001.chi
+v0.6.1/38/saves_same_place_shorter_list_run.chi
 v0.6.1/38/saves_wrong_world_r0510.chi
 v0.6.1/38/size_limit_list_exact_run.chi
 v0.6.1/38/size_limit_list_over_e4012.chi

@@ -323,14 +323,14 @@ func TestSavesPlaceLayoutAndTypeSize(t *testing.T) {
 	ev := &evaluator{}
 	pos := Pos{Line: 1, Col: 1}
 	pU8 := ev.allocPool(ar, 3, TypeU8, pos)
-	layoutU8 := computeManagedPlaceLayout(NewPoolType(TypeU8), []*poolObj{pU8}, nil, nil)
+	layoutU8 := computeManagedPlaceLayout(NewPoolType(TypeU8), nil, pU8)
 	if layoutU8.placeSize != 88 || len(layoutU8.rowsOff) != 1 || layoutU8.rowsOff[0] != 80 {
 		t.Fatalf("Saves[Pool[u8](3)] layout = (place=%d, rowsOff=%v), want (88, [80])", layoutU8.placeSize, layoutU8.rowsOff)
 	}
 
 	// 32.3: Pool[i64] cap 0 -> place size 40 + 0 + 0 = 40.
 	pZero := ev.allocPool(ar, 0, TypeI64, pos)
-	layoutZero := computeManagedPlaceLayout(NewPoolType(TypeI64), []*poolObj{pZero}, nil, nil)
+	layoutZero := computeManagedPlaceLayout(NewPoolType(TypeI64), nil, pZero)
 	if layoutZero.placeSize != 40 || len(layoutZero.rowsOff) != 1 || layoutZero.rowsOff[0] != 40 {
 		t.Fatalf("Saves[Pool[i64](0)] layout = (place=%d, rowsOff=%v), want (40, [40])", layoutZero.placeSize, layoutZero.rowsOff)
 	}
@@ -924,8 +924,8 @@ func TestAllocSavesZeroPlacesNoWorldMemory(t *testing.T) {
 	}
 
 	// The world is checked with 0 places too.
-	expectInternal(t, "0 places of a world that is not there", "pool", func() {
-		ev.allocSaves(ar, st, (*poolStructObj)(nil), 0, pos)
+	expectInternal(t, "0 places of a world that is not there", "managed struct", func() {
+		ev.allocSaves(ar, st, (*managedStructObj)(nil), 0, pos)
 	})
 
 	allocs := testing.AllocsPerRun(50, func() {
@@ -1158,7 +1158,7 @@ fn main() {
 	})
 }
 
-func makeWidePoolStruct(numPools int) (*Type, *poolStructObj) {
+func makeWidePoolStruct(numPools int) (*Type, *managedStructObj) {
 	ar := &arenaObj{capacity: int64(numPools)*64 + 4096}
 	ar.mem = &memObj{arena: ar, buf: make([]byte, ar.capacity)}
 	ev := &evaluator{}
@@ -1171,7 +1171,7 @@ func makeWidePoolStruct(numPools int) (*Type, *poolStructObj) {
 		pools[i] = ev.allocPool(ar, 1, TypeU8, pos)
 	}
 	st := ComputeStructLayout("WideWorld", fields)
-	ps := &poolStructObj{
+	ps := &managedStructObj{
 		typ:   st,
 		mem:   &memObj{buf: make([]byte, st.Size)},
 		pools: pools,

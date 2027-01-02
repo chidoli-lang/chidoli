@@ -4213,6 +4213,7 @@ v0.6.1/38/saves_alignments_short_r0503.chi
 v0.6.1/38/saves_list_of_handles_run.chi
 v0.6.1/38/saves_list_states_run.chi
 v0.6.1/38/saves_order_older_newer_run.chi
+v0.6.1/38/saves_same_place_shorter_list_run.chi
 v0.6.1/38/saves_wrong_world_r0510.chi
 v0.6.1/38/size_limit_list_exact_run.chi
 v0.6.1/38/size_limit_slice_exact_run.chi
