@@ -1,0 +1,27 @@
+// rule: 39.6, 39.7
+// expect: run
+// stdout:
+// 1
+// end
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn deep() {
+    down(3435)
+}
+
+fn main() {
+    let a: [4194304]i32 = zeroed()
+    let b: [4063166]i32 = zeroed()
+    parallel part in parts(8, 1) {
+        deep()
+    }
+    ok()
+}
+
+fn ok() {
+    print(1)
+}

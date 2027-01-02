@@ -1,0 +1,15 @@
+// rule: 39.7
+// expect: run
+// stdout:
+// 1
+// end
+
+fn take(n: i64, x: ref Option[[300000]i32]) {}
+
+fn main() {
+    var z: i64 = 0
+    parallel part in parts(0, 1) {
+        take(1 / z, None)
+    }
+    print(1)
+}

@@ -209,6 +209,7 @@ var knownCopySizes = map[string][]int{
 	"38/generic_struct_fields_run.chi":                           {8},
 	"38/hole_generic_managed_saves_attempt_run.chi":              {8, 8, 8, 8},
 	"39/piece_generic_fn_run.chi":                                {8},
+	"39/multi_generic_fn_run.chi":                                {8},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {

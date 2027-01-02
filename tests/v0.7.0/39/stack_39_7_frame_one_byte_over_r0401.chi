@@ -1,0 +1,10 @@
+// rule: 39.7
+// expect: stop R0401 line 7 column 5
+fn take(n: i64, x: ref Option[[1048252]u8], more: bool) {}
+
+fn main() {
+    var z: i64 = 0
+    parallel part in parts(1, 1) {
+        take(1 / z, None, true)
+    }
+}

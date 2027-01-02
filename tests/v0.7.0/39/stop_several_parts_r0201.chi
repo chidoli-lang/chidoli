@@ -1,0 +1,15 @@
+// rule: 39.6
+// expect: stop R0201 line 5 column 17
+fn work(out: mut i64, xs: ref []i64, idx: i64) {
+    if idx != 0 {
+        out = xs[xs.len]
+    }
+}
+
+fn main() {
+    let xs: [3]i64 = [10, 20, 30]
+    var out: [3]i64 = zeroed()
+    parallel part in parts(3, 1) {
+        work(mut out[part.index], xs[part], part.index)
+    }
+}

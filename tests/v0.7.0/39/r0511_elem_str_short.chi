@@ -1,0 +1,10 @@
+// rule: 39.6
+// expect: stop R0511 line 8 column 15
+fn work(b: u8) {}
+
+fn main() {
+    let s: str = "ab"
+    parallel part in parts(10, 4) {
+        work(s[part.index])
+    }
+}

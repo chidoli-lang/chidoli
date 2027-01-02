@@ -1,0 +1,9 @@
+// rule: 39.6
+// expect: stop R0511 line 6 column 22
+fn tick(n: i64) {}
+
+fn main() {
+    parallel part in parts(0, -1) {
+        tick(part.start)
+    }
+}

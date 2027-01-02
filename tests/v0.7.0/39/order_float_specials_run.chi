@@ -1,0 +1,29 @@
+// rule: 39.6, 39.12
+// expect: run
+// stdout:
+// nan
+// -0
+// inf
+// end
+fn put_one(out: mut f64, n: i64) {
+    let x = f64(n)
+    if n == 0 {
+        out = x / x
+    }
+    if n == 1 {
+        out = -0.0
+    }
+    if n > 1 {
+        out = x / 0.0
+    }
+}
+
+fn main() {
+    var out: [3]f64 = zeroed()
+    parallel part in parts(3, 1) {
+        put_one(mut out[part.index], part.index)
+    }
+    for i in 0..out.len {
+        print(out[i])
+    }
+}

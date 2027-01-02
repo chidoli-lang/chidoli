@@ -1,0 +1,13 @@
+// rule: 39.7
+// expect: stop R0401 line 5 column 9
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn main() {
+    parallel part in parts(1, 1) {
+        down(3437)
+    }
+}

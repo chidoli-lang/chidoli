@@ -1,0 +1,17 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 0
+// end
+fn fail(xs: mut []i64, out: mut i64) {
+    assert(false)
+}
+
+fn main() {
+    var xs: [0]i64 = []
+    var sums: [0]i64 = []
+    parallel part in parts(0, 4) {
+        fail(mut xs[part], mut sums[part.index])
+    }
+    print(0)
+}
