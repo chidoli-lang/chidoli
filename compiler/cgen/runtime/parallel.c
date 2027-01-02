@@ -68,6 +68,7 @@ static __attribute__((noinline)) chd_part_stop chd_run_part(
     return chd_run.stop;
 }
 
+/* CHD_PARALLEL_SEQUENTIAL */
 static __attribute__((noinline)) void chd_parallel(const chd_parallel_site *site,
         const void *captures, int64_t n, int64_t size, int64_t count) {
     if (chd_used[0] + CHD_PART_BUDGET > CHD_BUDGET)

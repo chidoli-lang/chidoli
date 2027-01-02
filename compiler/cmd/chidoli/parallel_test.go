@@ -66,9 +66,11 @@ fn main() {
 }
 `
 	t.Setenv("CHIDOLI_PARTS", "reverse")
+	t.Setenv("CHIDOLI_THREADS", "2")
 	recordRun(t, bin, source, 0, "0\n2\n1000\n", "", "--virtual-clock", "--record", "r")
 	requireFileContents(t, "r", header(source)+"clock 0\nclock 1000\n")
 	t.Setenv("CHIDOLI_PARTS", "mixed")
+	t.Setenv("CHIDOLI_THREADS", "4")
 	recordRun(t, bin, source, 0, "0\n2\n1000\n", "", "--replay", "r")
 }
 

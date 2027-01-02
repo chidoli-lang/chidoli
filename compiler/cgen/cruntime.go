@@ -20,7 +20,13 @@ var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", 
 var cParallel string
 
 var cParallelState, cParallelStopAndRun = cutRuntimeMarker(cParallel, "CHD_PARALLEL_CAPTURE")
-var cParallelStop, cParallelRun = cutRuntimeMarker(cParallelStopAndRun, "CHD_PARALLEL_RUN")
+var cParallelStop, cParallelDispatch = cutRuntimeMarker(cParallelStopAndRun, "CHD_PARALLEL_RUN")
+var cParallelRun, cParallelSequential = cutRuntimeMarker(cParallelDispatch, "CHD_PARALLEL_SEQUENTIAL")
+
+//go:embed runtime/parallel_threads.c
+var cParallelThreadsSource string
+
+var cParallelPlatform, cParallelThreads = cutRuntimeMarker(cParallelThreadsSource, "CHD_THREAD_RUNTIME")
 
 //go:embed runtime/attempt.c
 var attemptSource string
@@ -187,6 +193,7 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		handles = cHandle
 	}
 	var entry, environment, arena, options, decimal string
+	threaded := g.program.HasParallel() && !g.library
 	arenaBase, outputFailure, stopExit := "chd_region", "_Exit(103)", "    _Exit(101);"
 	if g.library {
 		environment = cLibraryRuntime
@@ -208,7 +215,26 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 		entry = fillRuntimePlaceholder(cProcess, "    /* CHD_REPLAY_FINISH */\n", finish, 1)
 		entry = fillRuntimePlaceholder(entry, "CHD_MAIN_PARAMS", mainParams, 1)
 		entry = fillRuntimePlaceholder(entry, "    /* CHD_TRACE_BEGIN */\n", begin, 1)
+		mask := "sigemptyset"
+		guard := "chd_low <= chd_address && chd_address < chd_high"
+		if threaded {
+			mask = "sigfillset"
+			guard = "(" + guard + ") || chd_worker_guard(chd_address)"
+			environment += cParallelPlatform
+		}
+		entry = fillRuntimePlaceholder(entry, "CHD_HANDLER_MASK", mask, 1)
+		entry = fillRuntimePlaceholder(entry, "CHD_GUARD_TEST", guard, 1)
+		entry = optionalRuntime(entry, threaded,
+			"    /* CHD_FATAL_SIGNAL */\n", "    chd_claim_fatal();\n",
+			"    /* CHD_WORKER_GUARD_CHECK */\n", "    chd_check_worker_guards();\n",
+			"    /* CHD_POOL_START */\n", "    chd_pool_start();\n",
+			"    /* CHD_POOL_FINISH */\n", "    chd_pool_finish();\n")
 	}
+	preamble = optionalRuntime(preamble, threaded, "    /* CHD_FATAL_FAIL */\n", `    sigset_t mask;
+    sigfillset(&mask);
+    pthread_sigmask(SIG_BLOCK, &mask, NULL);
+    chd_claim_fatal();
+`)
 	preamble = fillRuntimePlaceholder(preamble, "/* CHD_ENVIRONMENT */", environment, 1)
 	preamble = fillRuntimePlaceholder(preamble, "    /* CHD_ARENA_CHECK */", strings.TrimRight(arena, "\n"), 1)
 	preamble = fillRuntimePlaceholder(preamble, "CHD_ARENA_BASE", arenaBase, 1)
@@ -273,18 +299,18 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 	abi := cABIPrologue
 	stopPath := "    " + path
 	if g.program.HasParallel() {
-		initialBudget, order := "0", ""
-		if !g.library {
-			initialBudget = fmt.Sprint(check.StackBudget)
-			order = `const char *parts = getenv("CHIDOLI_PARTS");
-    if (parts && strcmp(parts, "reverse") == 0) order = 1;
-    if (parts && strcmp(parts, "mixed") == 0) order = 2;`
-		}
 		state := fillRuntimePlaceholder(cParallelState, "CHD_PART_BYTES", fmt.Sprintf("UINT64_C(%d)", check.PartBudget), 1)
-		state = fillRuntimePlaceholder(state, "CHD_INITIAL_BUDGET", initialBudget, 1)
+		stateRuntime += cParallelRun
+		if threaded {
+			state = fillRuntimePlaceholder(state, "static chd_run_state chd_run = { .budget = CHD_INITIAL_BUDGET };",
+				"static chd_run_state *chd_current_run(void);\n#define chd_run (*chd_current_run())", 1)
+			stateRuntime += fillRuntimePlaceholder(cParallelThreads, "CHD_MAIN_BUDGET", fmt.Sprint(check.StackBudget), 1)
+		} else {
+			state = fillRuntimePlaceholder(state, "CHD_INITIAL_BUDGET", "0", 1)
+			stateRuntime += fillRuntimePlaceholder(cParallelSequential, "/* CHD_PART_ORDER */", "", 1)
+		}
 		abi = fillRuntimePlaceholder(abi, "static uint64_t chd_used[1];\n", state, 1)
 		stopPath = cParallelStop + stopPath
-		stateRuntime += fillRuntimePlaceholder(cParallelRun, "/* CHD_PART_ORDER */", order, 1)
 	}
 	preamble = fillRuntimePlaceholder(preamble, "    CHD_STOP_PATH", stopPath, 1)
 	var earlyTrace string

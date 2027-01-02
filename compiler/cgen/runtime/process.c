@@ -8,6 +8,7 @@ static alignas(max_align_t) unsigned char chd_altstack[64 * 1024];
 static void chd_signal_handler(int chd_sig, siginfo_t *chd_info, void *chd_context) {
     (void)chd_sig;
     (void)chd_context;
+    /* CHD_FATAL_SIGNAL */
     uintptr_t chd_address = (uintptr_t)chd_info->si_addr;
     uintptr_t chd_region_start = atomic_load_explicit(&chd_region_low, memory_order_relaxed);
     uintptr_t chd_region_end = atomic_load_explicit(&chd_region_high, memory_order_relaxed);
@@ -15,7 +16,7 @@ static void chd_signal_handler(int chd_sig, siginfo_t *chd_info, void *chd_conte
     uintptr_t chd_low = atomic_load_explicit(&chd_guard_low, memory_order_relaxed);
     uintptr_t chd_high = atomic_load_explicit(&chd_guard_high, memory_order_relaxed);
     ssize_t chd_written;
-    if (chd_low <= chd_address && chd_address < chd_high) {
+    if (CHD_GUARD_TEST) {
         static const char chd_message[] = "internal error: stack overflow\n";
         chd_written = write(STDERR_FILENO, chd_message, sizeof chd_message - 1);
     } else {
@@ -32,7 +33,7 @@ static void chd_setup_handler(void) {
     struct sigaction chd_action = {0};
     chd_action.sa_sigaction = chd_signal_handler;
     chd_action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    if (sigemptyset(&chd_action.sa_mask) != 0 || sigaltstack(&chd_alternate, NULL) != 0 ||
+    if (CHD_HANDLER_MASK(&chd_action.sa_mask) != 0 || sigaltstack(&chd_alternate, NULL) != 0 ||
         sigaction(SIGSEGV, &chd_action, NULL) != 0 || sigaction(SIGBUS, &chd_action, NULL) != 0)
         chd_fail("internal error: could not install stack signal handler\n");
 }
@@ -45,8 +46,10 @@ static void *chd_start(void *chd_unused) {
 #endif
     chd_init_globals();
     chd_begin_run(CHD_MAIN_COST);
+    /* CHD_POOL_START */
     chdu_main();
     /* CHD_REPLAY_FINISH */
+    /* CHD_POOL_FINISH */
     return NULL;
 }
 
@@ -84,6 +87,7 @@ int main(CHD_MAIN_PARAMS) {
 #endif
 
 #if !CHD_ASAN
+    /* CHD_WORKER_GUARD_CHECK */
     if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high) ||
         !atomic_is_lock_free(&chd_region_low) || !atomic_is_lock_free(&chd_region_high))
         chd_fail("internal error: signal address atomics are not lock-free\n");
