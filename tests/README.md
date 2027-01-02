@@ -73,9 +73,8 @@ build say `--no-cache` themselves.
   deep `read_bytes` in a part): `TestLibraryParallelHeaderCasesValid` and
   `TestLibraryParallelCallCasesValid` always run against the interpreter and C11,
   while `TestCompilerLibraryParallelHeader`, `TestCompilerLibraryParallelCalls`,
-  and `TestCompilerLibraryParallelCallsSanitized` run once `parallelTranslated`
-  is set to `true` (when a test of a `35/` section is listed, or under
-  `CHIDOLI_ALL=1`).
+  and `TestCompilerLibraryParallelCallsSanitized` run the compiler when a test
+  of a `35/` section is listed, or under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that
