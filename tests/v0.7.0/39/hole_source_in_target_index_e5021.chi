@@ -1,0 +1,16 @@
+// rule: 39.5, 29.2
+// expect: compile-error E5021 line 14 column 9
+fn pick(n: i64) -> i64 {
+    return clock_ns() % n
+}
+
+fn work(xs: mut []i64) {
+    xs[pick(xs.len)] = 1
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part])
+    }
+}

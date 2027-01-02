@@ -4331,8 +4331,8 @@ v0.7.0/39/exclusivity_non_overlapping_run.chi
 v0.7.0/39/hole_attempt_world_multi_stop_run.chi
 v0.7.0/39/hole_column_piece_and_other_col_elem_run.chi
 v0.7.0/39/hole_defer_in_part_run.chi
-v0.7.0/39/hole_float_order_of_sums_run.chi
 v0.7.0/39/hole_float_partial_sums_run.chi
+v0.7.0/39/hole_float_sums_put_together_run.chi
 v0.7.0/39/hole_generic_mut_t_elem_array_run.chi
 v0.7.0/39/hole_indexed_struct_other_field_run.chi
 v0.7.0/39/hole_lanes_store4_piece_run.chi
