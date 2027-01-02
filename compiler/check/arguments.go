@@ -3,6 +3,7 @@ package check
 import (
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 var anyList = &checkedType{kind: listKind}
@@ -39,10 +40,33 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 }
 
 func (c *checker) uncheckedArgument(arg ast.Argument) expression {
+	if c.stmt.part != nil {
+		return c.parallelArgument(arg, nil, unknown, "", false)
+	}
 	if arg.Mut.Line != 0 {
 		return c.mutArgumentPlace(arg.Value, unknown, unknownSliceArgument)
 	}
 	return c.expr(arg.Value, unknown)
+}
+
+func (c *checker) functionArgument(arg ast.Argument, param, want *checkedType, mode lexer.Kind, inferring bool) expression {
+	if c.stmt.part != nil {
+		return c.parallelArgument(arg, param, want, mode, inferring)
+	}
+	return c.ordinaryArgument(arg, param, want, mode, inferring)
+}
+
+func (c *checker) ordinaryArgument(arg ast.Argument, param, want *checkedType, mode lexer.Kind, inferring bool) expression {
+	switch {
+	case mode == "":
+		return c.unmarkedArgument(arg, want, !inferring)
+	case mode == "move" && !inferring:
+		return c.moveArgument(arg, want)
+	case want == nil:
+		return c.inferBorrow(arg, param, mode == "mut")
+	default:
+		return c.borrowArgument(arg, want, want, mode == "mut", defaultBorrowHelp)
+	}
 }
 
 func (c *checker) unexpectedMode(arg ast.Argument) {

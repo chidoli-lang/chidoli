@@ -91,7 +91,10 @@ func (f *flowCheck) checkBorrows() {
 		}
 		for _, arg := range f.muts {
 			if !f.sharedArena[ungroup(arg.Value)] && f.borrowPath(&root, arg.Value, false) {
-				if moving(arg.Value) {
+				if f.parallel {
+					f.errorWithHelp(arg.Mut, "E5009", "parallel mut argument overlaps another place",
+						"Another part may be writing there. Copy what you need before the statement, or write into a second array.")
+				} else if moving(arg.Value) {
 					f.errorWithHelp(arg.Position(), "E5009", "moved place used elsewhere in statement", "Nothing else in the statement may use what is given away. Do that in a statement before it.")
 				} else if f.attemptConflict[arg.Mut] {
 					f.errorWithHelp(arg.Mut, "E5009", "attempt arena used in its call", "The attempt keeps its copy in this arena. Use another arena for one of the two.")
@@ -137,7 +140,11 @@ collect:
 			}
 			node = n.Base
 		case *ast.Index:
-			steps = append(steps, placeStep{}) // All indices match.
+			// All indices match. A piece of a column has the path of the
+			// column (39.4), which the path of a field of an element continues.
+			if f.expression(ungroup(n.Base)).place != ColumnPlace {
+				steps = append(steps, placeStep{})
+			}
 			node = n.Base
 		case *ast.Name:
 			steps = append(steps, placeStep{root: f.placeRoot(n)})

@@ -342,6 +342,9 @@ func checkFrameSyntaxCoverage(t *testing.T, covered map[string]bool) {
 			if !ok {
 				t.Fatalf("unexpected syntax receiver %T", receiver)
 			}
+			if name.Name == "Parallel" {
+				continue // Until the translation to C exists (#1495).
+			}
 			if !covered[name.Name] {
 				t.Errorf("no frame row covers %s", name.Name)
 			}

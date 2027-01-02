@@ -51,6 +51,11 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 
 func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted bool) expression {
 	name := n.Callee.Unqualified()
+	if c.stmt.part != nil && name == c.stmt.part.Text {
+		c.badPart(n.Callee.Position, false)
+		c.uncheckedArguments(n)
+		return invalid()
+	}
 	role := callName
 	if attempted {
 		role = attemptedName
@@ -66,6 +71,12 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 	}
 	b := builtin.Lookup(name)
 	conversion := c.conversionType(n.Callee)
+	if c.stmt.part != nil {
+		if _, external := decl.(*ast.Extern); external || b.Op != builtin.Unknown || conversion != nil {
+			c.error(n.Callee.Position, "E4041", "parallel requires a function of the program", "Write a function of your own, and call it here.")
+			return invalid()
+		}
+	}
 	if !userFunction && b.Op == builtin.Unknown && conversion == nil {
 		if t := namedBuiltinTypes[name]; t.vector() {
 			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, vectorCallHelp(t))
@@ -100,10 +111,17 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 	if c.noAllocCalls != nil {
 		c.noAllocCalls.noAllocCall(body.fn, n.Callee, target)
 	}
+	if c.parallelCalls != nil {
+		c.parallelCalls.parallelCall(body.fn, n.Callee, target)
+	}
 	body.calls = append(body.calls, target)
 	info.index = uint32(len(body.calls))
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
+	if c.stmt.part != nil && !noResult {
+		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", c.discardHelp(fn, b))
+		return invalid()
+	}
 	opening := userFunction && c.opening(fn)
 	unknownOpening := userFunction && c.unknownOpening(fn)
 	if opening {
@@ -145,13 +163,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 		for i, node := range n.Args {
 			param := fn.Params[i]
 			want := types[param.Type].valueContext()
-			if param.Mode.Kind == "" {
-				c.unmarkedArgument(node, want, true)
-			} else if param.Mode.Kind == "move" {
-				c.moveArgument(node, want)
-			} else {
-				c.borrowArgument(node, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
-			}
+			c.functionArgument(node, want, want, param.Mode.Kind, false)
 		}
 		if c.expressionTypeErrors() != before {
 			return invalid()

@@ -5,7 +5,7 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.6.1 specification](../spec/v0.6.1/README.md).
+Section numbers refer to the [v0.7.0 specification](../spec/v0.7.0/README.md).
 
 | Package | Rules |
 | --- | --- |
@@ -28,7 +28,8 @@ Section numbers refer to the [v0.6.1 specification](../spec/v0.6.1/README.md).
 | `check/body_calls.go` | Function calls, allocation, and built-ins (§§6.14, 6.20, 7.4, 10, 20–22, 25–29, 32–34) |
 | `check/borrows.go` | Borrow lifetimes and overlap (§8) |
 | `check/bytes.go` | Byte type eligibility and diagnostics (§33) |
-| `check/call_graph.go` | Call graph, source reachability and diagnostic routes (§29, §34.7) |
+| `check/call_graph.go` | Call graph, source reachability and diagnostic routes (§§29, 34.7, 39.5) |
+| `check/parallel.go` | Part names, pieces, elements and sources in a parallel statement (§39) |
 | `check/check.go` | Declaration and type checking, including type position and name rules (§§4–5, 13.3) |
 | `check/column_loops.go` | Column loop optimization plans (§21.9) |
 | `check/composite.go` | Constant calls, conversions, and aggregate literals (§§5.13–5.15, 6.14–6.19, 10, 21.5) |

@@ -30,6 +30,9 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 }
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock, library bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
+	if checked.HasParallel() {
+		return StackFrames{}, fmt.Errorf("translation of parallel statements is not implemented")
+	}
 	frames := StackFrames{
 		Symbols: make(map[string]Frame),
 		Inline:  make(map[string]bool),
@@ -1127,6 +1130,8 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			}
 		case *ast.If:
 			g.ifCode(n)
+		case *ast.Parallel:
+			panic("parallel statement reached C generation")
 		case *ast.For:
 			g.loopCode(n)
 		case *ast.Defer:

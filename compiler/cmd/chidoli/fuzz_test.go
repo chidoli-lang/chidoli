@@ -62,6 +62,9 @@ func FuzzSourceToC(f *testing.F) {
 			if code != 0 {
 				t.Fatalf("unexpected internal error: %s", &internal)
 			}
+			if err != nil && strings.Contains(err.Error(), "translation of parallel statements is not implemented") {
+				return // Until the translation exists (#1495).
+			}
 			if err != nil {
 				t.Fatalf("in-memory translation failed: %v", err)
 			}

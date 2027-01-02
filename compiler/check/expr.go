@@ -152,6 +152,10 @@ func (c *checker) inferExprType(e ast.Expr, want *checkedType) expression {
 	case *ast.CaseValue:
 		return c.caseValue(n, want)
 	case *ast.Name:
+		if c.partName(n) != nil {
+			c.badPart(n.Position(), false)
+			return invalid()
+		}
 		if !c.available(n.Ref, valueName) {
 			return invalid()
 		}
@@ -429,7 +433,11 @@ func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expr
 			c.keepExpressionType()
 			e.bad = true
 		case copyExplicit:
-			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
+			help := "Write `copy(x)` to copy it."
+			if c.stmt.part != nil {
+				help = "Pass it to a `ref` parameter."
+			}
+			c.error(anchor(node), "E6001", "implicit copy", help)
 			c.keepExpressionType()
 			e.bad = true
 		case copyOrdinary, copyUnknown:
