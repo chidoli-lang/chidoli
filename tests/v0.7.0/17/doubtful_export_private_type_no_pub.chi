@@ -1,0 +1,17 @@
+// rule: 17.2, 35.2, 13.3
+// expect: compile-error E3001 line 7 column 8
+// expect: compile-error E4017 line 15 column 19
+export "begin"
+
+struct Bad {
+    x: missing
+}
+
+export "a_g" fn g(a: ref Bad) {
+    print(1)
+}
+
+fn main() {
+    let x: bool = g(1)
+    print(x)
+}

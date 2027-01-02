@@ -1,0 +1,10 @@
+// rule: 17.2, 13.3, 2.6, 5.16, 6.9
+// expect: compile-error E3002 line 4 column 8
+// expect: compile-error E3001 line 8 column 14
+struct Some {
+    x: i64
+}
+
+let r = Some(missing)
+
+fn main() {}

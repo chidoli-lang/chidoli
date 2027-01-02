@@ -1252,6 +1252,9 @@ var helpNotDueEntries = map[string]bool{
 	"23/anchor_pair_wrong_arg_count_e4007/main.chi":                 true,
 	"23/doubtful_predeclared_other_module_e4007_e3002/main.chi:7:5": true,
 
+	// E4017: a call without a value used as one (no row in 37.8)
+	"17/doubtful_export_private_type_no_pub.chi:15:19": true,
+
 	// v0.6.0: E4007 with Ok that is not a bare Ok / Result[E] mismatch, and E4017 void-as-value (no 37.8 row)
 	"05/ok_no_argument_e4007.chi":                    true,
 	"06/call_void_as_value.chi":                      true,

@@ -1,0 +1,42 @@
+// rule: 11.3, 11.4, 5.5, 5.11
+// expect: run
+// stdout:
+// 4
+// 3
+// 2
+// 1
+// 0
+// end
+// size(Option[Big]) = 4 + 16,776,692 = 16,776,696
+// cost(main) = 256 + 24 (arena) + 40 (b) + 8 (0) + 40 (literal)
+//            + 40 (alloc_pool) + 16 (mut a) + 8 (0) + 8 (n) + 16 (mut b) + 8 (0)
+//            = 464
+// cost(dive) = 256 + 8 (n) + 16 (b) + 17 (n < 0) + 16 (mut b.items) + 12 (insert) + 12 (h)
+//            + 16,776,696 (None) + 8 (n) + 17 (n > 1) + 24 (n - 1) + 16 (mut b)
+//            = 16,777,098
+// 464 + 4 * 16,777,098 = 67,108,856 <= 67,108,864. The pair one_over has 4 bytes more in each dive.
+struct Big {
+    data: [16776692]u8
+}
+
+struct PoolBox[T] {
+    items: Pool[Option[T]]
+}
+
+fn dive(n: i64, b: mut PoolBox[Big]) {
+    if n < 0 {
+        let h = insert(mut b.items, None)
+    }
+    print(n)
+    if n > 1 {
+        dive(n - 1, mut b)
+    }
+}
+
+fn main() {
+    arena a(0) {
+        var b: PoolBox[Big] = PoolBox{items: alloc_pool(mut a, 0)}
+        dive(4, mut b)
+    }
+    print(0)
+}

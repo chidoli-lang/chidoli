@@ -1,0 +1,13 @@
+// rule: 17.2, 13.3, 2.6, 5.16, 6.9
+// expect: compile-error E3002 line 5 column 8
+// expect: compile-error E3001 line 9 column 14
+// expect: compile-error E3001 line 12 column 18
+struct None {
+    x: i64
+}
+
+let r = None(missing)
+
+fn main() {
+    let x = None(missing)
+}
