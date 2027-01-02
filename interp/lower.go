@@ -57,6 +57,12 @@ const (
 	opReturnVoid
 	opBuiltin
 	opMatch
+	opParallelRange
+	opParallelCheckBase
+	opParallelRun
+	opPushParallelPiece
+	opPushParallelElem
+	opParallelPartDone
 )
 
 // matchTarget is where opMatch goes for one case: the first instruction of
@@ -79,6 +85,7 @@ type instrExtra struct {
 	bytes    []byte
 	name     string
 	arms     []matchTarget
+	parallel *parallelPlan
 }
 
 type instr struct {
@@ -338,6 +345,8 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		for _, j := range ends {
 			l.patch(j, len(l.code))
 		}
+	case *ParallelStmt:
+		l.lowerParallelStmt(s)
 	default:
 		panic(fmt.Sprintf("unexpected Stmt: %T", st))
 	}
@@ -404,6 +413,10 @@ func (l *lowerer) lowerPostfix(e Expr) {
 		case *ParenExpr:
 			cur = x.Inner
 		case *FieldExpr:
+			if x.IsPartField {
+				l.emit(instr{op: opLoadIdent, arg: x.PartSlot, isScalar: true, typ: TypeI64})
+				goto emitChain
+			}
 			if x.IsLen {
 				if isPlace(x.Base, l.placeVisits) {
 					l.lowerPlace(x.Base)
@@ -438,6 +451,10 @@ emitChain:
 	for i := len(chain) - 1; i >= 0; i-- {
 		switch x := chain[i].(type) {
 		case *FieldExpr:
+			if x.IsPartField {
+				l.emit(instr{op: opLoadIdent, arg: x.PartSlot, isScalar: true, typ: TypeI64})
+				goto emitChain
+			}
 			if x.IsLen {
 				l.emit(instr{op: opValLen, typ: x.Base.GetType()})
 			} else if x.IsSwizzle {

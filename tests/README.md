@@ -243,7 +243,7 @@ twentieth of the count above that (`CHIDOLI_RANDOM_ONLY` is not affected).
 slice fields). The first checks worlds with and without a pool, varied field
 orders, `soa` loops, saves, and attempts against an independent model; the
 second compares compiler and interpreter over varied element types (`i64`, `u8`,
-`i16`, `bool`, `f32`, `f64`, padded structs, `[3]u8`, `Option[i64]`, `f64x4`,
+`i16`, `bool`, `f32`, `f64`, padded structs, `[3]u8`, `Option[i64]`, `f64x4`, `i32x4`,
 unions, `Vec3`, and `Handle[i64]`), varied `World` field orders, 0 to 2 pools,
 generic managed structs, two arenas, `defer`, saves and
 restores across places, `mut Saves[World]` in attempts, nested attempts, stops,

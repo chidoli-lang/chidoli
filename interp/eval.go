@@ -78,6 +78,12 @@ type evaluator struct {
 	clockCalls         uint64
 	startTime          time.Time
 	stackUsed          int64
+	stackBudget        int64
+	minAttempts        int
+	parallelFixed      []placeRef
+	parallelIndex      int64
+	parallelStart      int64
+	parallelLen        int64
 	arenaBudgetUsed    int64
 	poolsMade          uint32
 	initialSlotGen     uint32 // 0 means 1 (default); tests may set a higher starting generation
@@ -94,6 +100,13 @@ type evaluator struct {
 	printBuf           []byte
 	allocArenaMem      func(int64) ([]byte, error)
 	freeArenaMem       func([]byte)
+}
+
+func (ev *evaluator) effectiveStackBudget() int64 {
+	if ev.stackBudget > 0 {
+		return ev.stackBudget
+	}
+	return StackBudget
 }
 
 func stopf(code string, pos Pos, msg string) {
@@ -146,6 +159,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		replay:         opts.Replay,
 		startTime:      time.Now(),
 		stackUsed:      cp.Main.FrameCost,
+		stackBudget:    StackBudget,
 		poolsMade:      startPoolsMade,
 		initialSlotGen: startSlotGen,
 		writeLine:      opts.WriteLine,
@@ -192,7 +206,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 }
 
 func newConstEvaluator(numGlobals int) *evaluator {
-	return &evaluator{globals: make([]localSlot, numGlobals)}
+	return &evaluator{globals: make([]localSlot, numGlobals), stackBudget: StackBudget}
 }
 
 func (ev *evaluator) setGlobal(slot int, typ *Type, v Value) {

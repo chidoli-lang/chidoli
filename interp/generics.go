@@ -1181,6 +1181,16 @@ func cloneStmt(st Stmt) Stmt {
 		}
 	case *DeferStmt:
 		return &DeferStmt{Pos: s.Pos, Call: cloneCallExpr(s.Call)}
+	case *ParallelStmt:
+		return &ParallelStmt{
+			Pos:      s.Pos,
+			PartName: s.PartName,
+			PartPos:  s.PartPos,
+			PartsPos: s.PartsPos,
+			N:        cloneExpr(s.N),
+			Size:     cloneExpr(s.Size),
+			Call:     cloneCallExpr(s.Call),
+		}
 	default:
 		panic(fmt.Sprintf("unexpected Stmt: %T", st))
 	}

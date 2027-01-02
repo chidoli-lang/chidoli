@@ -475,6 +475,10 @@ func (p *parser) parseStmt() Stmt {
 		}
 		return &ReturnStmt{Pos: tok.Pos, Value: val}
 	default:
+		if p.peek().Kind == TokIdent && p.peek().Text == "parallel" &&
+			p.peekAt(1).Kind == TokIdent && p.peekAt(1).Pos.Line == p.peek().Pos.Line {
+			return p.parseParallelStmt()
+		}
 		lhs := p.parseExpr()
 		if isAssignOp(p.peek().Kind) {
 			opTok := p.next()
@@ -607,6 +611,93 @@ func (p *parser) parseArenaStmt() *ArenaStmt {
 	capExpr := p.parseExprAllowStructLit()
 	p.expect(TokRParen)
 	return &ArenaStmt{Name: nameTok.Text, Pos: arenaTok.Pos, Capacity: capExpr, Body: p.parseBlock()}
+}
+
+func (p *parser) parseParallelStmt() *ParallelStmt {
+	kw := p.next()
+	partTok := p.expect(TokIdent)
+	p.expect(TokIn)
+	partsTok := p.peek()
+	if partsTok.Kind != TokIdent || partsTok.Text != "parts" {
+		failf("E2001: expected parts at %d:%d", partsTok.Pos.Line, partsTok.Pos.Col)
+	}
+	p.next()
+	p.expect(TokLParen)
+	nExpr := p.parseExprAllowStructLit()
+	p.expect(TokComma)
+	sizeExpr := p.parseExprAllowStructLit()
+	if p.peek().Kind == TokComma {
+		p.next()
+	}
+	p.expect(TokRParen)
+	lbracePos := p.peek().Pos
+	body := p.parseBlock()
+	if len(body.Stmts) == 0 {
+		failf("E2013: parallel block must hold one call at %d:%d", lbracePos.Line, lbracePos.Col)
+	}
+	cs, ok := body.Stmts[0].(*CallStmt)
+	if !ok {
+		failf("E2013: parallel block must hold one plain call at %d:%d", lbracePos.Line, lbracePos.Col)
+	}
+	if len(body.Stmts) != 1 {
+		failf("E2013: parallel block must hold only one call at %d:%d", lbracePos.Line, lbracePos.Col)
+	}
+	for _, arg := range cs.Call.Args {
+		checkParallelArgSyntax(arg)
+	}
+	return &ParallelStmt{
+		Pos:      kw.Pos,
+		PartName: partTok.Text,
+		PartPos:  partTok.Pos,
+		PartsPos: partsTok.Pos,
+		N:        nExpr,
+		Size:     sizeExpr,
+		Call:     cs.Call,
+	}
+}
+
+func checkParallelArgSyntax(e Expr) {
+	if e == nil {
+		return
+	}
+	switch x := e.(type) {
+	case *CallExpr:
+		failf("E2013: call is not allowed in parallel argument at %d:%d", x.NamePos.Line, x.NamePos.Col)
+	case *MoveExpr:
+		failf("E2013: move is not allowed in parallel argument at %d:%d", x.Pos.Line, x.Pos.Col)
+	case *QuestionExpr:
+		failf("E2013: ? is not allowed in parallel argument at %d:%d", x.Pos.Line, x.Pos.Col)
+	case *CaseValueExpr:
+		if isCallExpr(x) {
+			failf("E2013: call is not allowed in parallel argument at %d:%d", x.Pos.Line, x.Pos.Col)
+		}
+		for _, a := range x.Args {
+			checkParallelArgSyntax(a)
+		}
+	case *ParenExpr:
+		checkParallelArgSyntax(x.Inner)
+	case *UnaryExpr:
+		checkParallelArgSyntax(x.Operand)
+	case *BinaryExpr:
+		checkParallelArgSyntax(x.Left)
+		checkParallelArgSyntax(x.Right)
+	case *FieldExpr:
+		checkParallelArgSyntax(x.Base)
+	case *IndexExpr:
+		checkParallelArgSyntax(x.Base)
+		checkParallelArgSyntax(x.Index)
+	case *StructLitExpr:
+		for _, f := range x.Fields {
+			checkParallelArgSyntax(f.Value)
+		}
+	case *ArrayLitExpr:
+		for _, el := range x.Elems {
+			checkParallelArgSyntax(el)
+		}
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *IdentExpr:
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
 }
 
 // parseMatchStmt reads `match e {` and its arms (3.18): each a pattern
