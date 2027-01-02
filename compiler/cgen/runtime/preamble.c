@@ -84,6 +84,7 @@ static _Noreturn __attribute__((noinline)) void chd_stop(const char *chd_code,
 }
 
 static _Noreturn void chd_fail(const char *chd_message) {
+    /* CHD_FATAL_FAIL */
     chd_write(STDERR_FILENO, chd_message, strlen(chd_message));
     _Exit(3);
 }

@@ -168,7 +168,7 @@ a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
 `, snapshotArgs, stop, stackCounterElement, walk)
-	chargeCall(c, stackCounterElement, names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
+	chargeCall(c, stackCounterElement, "CHD_BUDGET", names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
 		fmt.Fprint(out, "    ")
 		fmt.Fprintf(out, format, args...)
 		fmt.Fprintln(out)

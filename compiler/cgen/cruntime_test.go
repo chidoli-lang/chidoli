@@ -60,7 +60,7 @@ func TestRuntimeParts(t *testing.T) {
 	}{
 		{"ordinary", "", "", entry},
 		{"parallel", "fn step() {}\n\nfn main() {\n    parallel p in parts(1, 1) {\n        step()\n    }\n}\n",
-			"", "parallel.c " + entry},
+			"", "parallel.c parallel_threads.c " + entry},
 		{"attempt", "fn step() -> i64 {\n    return 0\n}\n\n" + arena + "let r = attempt(mut work, step())" + endArena, "attempt.c", "attempt.c " + entry},
 		{"attempt pool", "fn step(p: mut Pool[u8]) -> i64 {\n    return 0\n}\n\n" + arena + "var p: Pool[u8] = alloc_pool(mut work, 0)\n        let r = attempt(mut work, step(mut p))" + endArena, "handle.c pool.c saves.c attempt.c attempt_pools.c", "pool.c saves.c attempt.c attempt_pools.c " + entry},
 		{"fixed bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "", entry},
@@ -87,7 +87,11 @@ func TestRuntimeParts(t *testing.T) {
 		if tc.name == "parallel" {
 			wantBefore = strings.Fields("preamble.c abi.c parallel.c abi.c")
 		}
-		wantAfter := strings.Fields("process_arena.c preamble.c process_arena.c preamble.c process_arena.c " + tc.after)
+		environment := "process_arena.c "
+		if tc.name == "parallel" {
+			environment += "parallel_threads.c "
+		}
+		wantAfter := strings.Fields(environment + "preamble.c process_arena.c preamble.c process_arena.c " + tc.after)
 		for _, file := range slices.Concat(wantBefore, wantAfter) {
 			delete(files, file)
 		}
@@ -134,12 +138,17 @@ func TestRuntimeParts(t *testing.T) {
 				params = "int argc, char **argv"
 				begin = "    if (argc != 2) _Exit(103);\n    (void)argv;\n    chd_begin();\n"
 			}
+			mainCall := "    chdu_main();\n"
+			if tc.name == "parallel" {
+				mainCall = "    chd_pool_start();\n" + mainCall
+				finish += "    chd_pool_finish();\n"
+			}
 			for _, part := range []struct {
 				name, text string
 			}{
 				{"main parameters", "\nint main(" + params + ") {\n    if (signal("},
 				{"trace beginning after output signals", "        chd_fail(\"internal error: could not ignore output signals\\n\");\n" + begin + "#ifdef __APPLE__\n"},
-				{"replay finish", "    chdu_main();\n" + finish + "    return NULL;\n"},
+				{"main and shutdown", mainCall + finish + "    return NULL;\n"},
 			} {
 				if !strings.Contains(after, part.text) {
 					t.Errorf("missing %s in entry point: %q", part.name, part.text)
@@ -167,7 +176,7 @@ func TestRuntimeParts(t *testing.T) {
 				t.Errorf("library lacks %s: %v", want, parts)
 			}
 		}
-		for _, process := range []string{"process.c", "process_arena.c"} {
+		for _, process := range []string{"process.c", "process_arena.c", "parallel_threads.c"} {
 			if slices.Contains(parts, process) {
 				t.Errorf("library contains %s: %v", process, parts)
 			}

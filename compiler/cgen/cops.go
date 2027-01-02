@@ -1077,15 +1077,21 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 	}
 	counter := stackCounterElement
 	if !external {
+		budget := "CHD_BUDGET"
 		g.callees = append(g.callees, inlineCall{symbol: names.symbol, source: source})
-		if shared {
+		if g.program.HasParallel() && !g.library {
+			// Resolve TLS once per frame. On targets where it needs a call,
+			// the budget check must not hold the counter across that call.
+			g.stackCounterAlias = true
+			counter, budget = "chd_local_run->used[0]", "chd_local_run->budget"
+		} else if shared {
 			// At -O0 on ARM64, Clang can spill the global's address
 			// once per call. The alias bounds those spills with one
 			// local pointer, which optimization folds away.
 			g.stackCounterAlias = true
 			counter = "*chd_used_ptr"
 		}
-		chargeCall(at, counter, cost, g.stopLine(at), at.Column, g.emit)
+		chargeCall(at, counter, budget, cost, g.stopLine(at), at.Column, g.emit)
 	}
 	call := fmt.Sprintf("%s(%s)", names.symbol, g.bodyArguments(fn, arg))
 	var r string
@@ -1101,8 +1107,8 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 }
 
 // Charge the callee's frame before entering it (11.4).
-func chargeCall(at lexer.Position, counter, cost string, line, column any, emit func(lexer.Position, string, ...any)) {
-	emit(at, "if (%s + %s > CHD_BUDGET) chd_stop(\"R0401\", %v, %v, \"stack budget exceeded\");", counter, cost, line, column)
+func chargeCall(at lexer.Position, counter, budget, cost string, line, column any, emit func(lexer.Position, string, ...any)) {
+	emit(at, "if (%s + %s > %s) chd_stop(\"R0401\", %v, %v, \"stack budget exceeded\");", counter, cost, budget, line, column)
 	emit(at, "%s += %s;", counter, cost)
 }
 

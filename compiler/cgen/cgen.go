@@ -345,7 +345,11 @@ func (g *generator) emitBodyStorage(at lexer.Position, pass bodyState) {
 		g.emit(at, "const void *volatile chd_ref[%d];", pass.peak.ref)
 	}
 	if pass.stackCounterAlias {
-		g.emit(at, "uint64_t *chd_used_ptr = chd_used;")
+		if g.program.HasParallel() && !g.library {
+			g.emit(at, "chd_run_state *chd_local_run = chd_current_run;")
+		} else {
+			g.emit(at, "uint64_t *chd_used_ptr = chd_used;")
+		}
 	}
 	for width, typ := range pass.vectorUpdates {
 		if typ != "" {

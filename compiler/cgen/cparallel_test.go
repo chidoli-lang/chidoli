@@ -44,7 +44,7 @@ fn main() {
 			}
 			debug[name] = true
 		}
-		if strings.Contains(name, "drive") || strings.Contains(name, "work") {
+		if frame.Kind == FrameUser && (strings.Contains(name, "drive") || strings.Contains(name, "work")) {
 			if frames.Inline[name] || !strings.Contains(code.String(), noinlinePrefix+"void "+name+"(") {
 				t.Errorf("%s should be noinline", name)
 			}
