@@ -90,10 +90,35 @@ func findIdentPos(e Expr, name string) (Pos, bool) {
 	}
 }
 
-func (c *checker) checkParallelStmt(s *ParallelStmt) {
-	c.checkExpr(s.N, TypeI64)
-	c.checkExpr(s.Size, TypeI64)
+// partNameExpr reports whether e is the name of the part alone, possibly in
+// parentheses.
+func (c *checker) partNameExpr(e Expr) (*IdentExpr, bool) {
+	id, ok := unparen(e).(*IdentExpr)
+	if !ok || id.Module != "" {
+		return nil, false
+	}
+	lv, ok := c.lookupLocal(id.Name)
+	return id, ok && lv.typ.Kind == TyPart
+}
 
+// isPieceExpr reports whether e is a piece x[part] as a whole argument (39.3).
+func isPieceExpr(e Expr) bool {
+	x, ok := unparen(e).(*IndexExpr)
+	return ok && x.IsPartPiece
+}
+
+func (c *checker) checkParallelStmt(s *ParallelStmt) {
+	for _, e := range []Expr{s.N, s.Size} {
+		if t := c.checkExpr(e, TypeI64); t != nil && !t.Equal(TypeI64) {
+			pos := exprPos(e)
+			failf("E4001: parts needs i64 at %d:%d", pos.Line, pos.Col)
+		}
+	}
+
+	// 39.2: the name of the part is no function.
+	if s.Call.Module == "" && s.Call.Name == s.PartName {
+		failf("E4042: invalid use of part name at %d:%d", s.Call.NamePos.Line, s.Call.NamePos.Col)
+	}
 	// 39.2: the function must be a user function of the program.
 	if s.Call.Module == "" && PrimitiveType(s.Call.Name) != nil {
 		failf("E4041: parallel cannot call conversion %q at %d:%d", s.Call.Name, s.Call.NamePos.Line, s.Call.NamePos.Col)
@@ -183,6 +208,10 @@ func (c *checker) checkParallelStmt(s *ParallelStmt) {
 				pos := exprPos(s.Call.Args[i])
 				failf("E4001: piece argument requires ref or mut slice parameter at %d:%d", pos.Line, pos.Col)
 			}
+			if !s.Call.Args[i].GetType().Elem.Equal(pt.Elem) {
+				pos := exprPos(s.Call.Args[i])
+				failf("E4001: piece element type mismatch at %d:%d", pos.Line, pos.Col)
+			}
 			if s.ArgBases[i].GetType().Kind == TyMapKeys && mode == ModeMut {
 				pos := exprPos(s.Call.Args[i])
 				failf("E5003: map keys cannot be mutated at %d:%d", pos.Line, pos.Col)
@@ -190,8 +219,11 @@ func (c *checker) checkParallelStmt(s *ParallelStmt) {
 		}
 		if s.ArgKinds[i] == pArgElement && mode == ModeMut {
 			bt := s.ArgBases[i].GetType()
-			if bt.Kind == TyMapKeys || bt.Kind == TyStr || bt.IsLanesOrMask() {
-				pos := exprPos(s.Call.Args[i])
+			pos := exprPos(s.Call.Args[i])
+			if bt.IsLanesOrMask() {
+				failf("E5008: lane is not a place at %d:%d", pos.Line, pos.Col)
+			}
+			if bt.Kind == TyMapKeys || bt.Kind == TyStr {
 				failf("E5003: cannot mutate read-only element at %d:%d", pos.Line, pos.Col)
 			}
 		}
@@ -463,50 +495,16 @@ func (ev *evaluator) checkParallelBasePlace(p placeRef, isPiece bool, n, numPart
 	}
 }
 
+// pushParallelPiece passes the piece of a fixed place (39.3). The borrow is that
+// of the whole place: another part may be writing anywhere in it (39.4).
 func (ev *evaluator) pushParallelPiece(ins instr) {
-	p := ev.parallelFixed[ins.arg]
-	isMut := ins.flag
-	var mem *memObj
-	var baseOff int64
-	var elemType *Type
-	readOnly := p.readOnly
-	switch p.typ.Kind {
-	case TyArray:
-		mem, baseOff, elemType = p.mem, p.off, p.typ.Elem
-	case TySlice:
-		sv := p.ref.(*sliceView)
-		mem, baseOff, elemType = sv.mem, sv.off, sv.elemType
-		readOnly = readOnly || sv.readOnly
-	case TyList:
-		lh := p.ref.(*listHeader)
-		mem, baseOff, elemType = lh.mem, lh.off, lh.elemType
-	case TyPoolRows:
-		sv := p.ref.(*poolObj).rowsSlice()
-		mem, baseOff, elemType = sv.mem, sv.off, sv.elemType
-	case TyMapKeys:
-		sv := p.ref.(*mapObj).keysSlice()
-		mem, baseOff, elemType = sv.mem, sv.off, sv.elemType
-		readOnly = true
-	case TyMapValues:
-		sv := p.ref.(*mapObj).valsSlice()
-		mem, baseOff, elemType = sv.mem, sv.off, sv.elemType
-	case TySoaColumn:
-		mem, baseOff, elemType = p.mem, p.off, p.typ.Elem
-	default:
-		internalf("unexpected parallel piece base type kind %d", p.typ.Kind)
-	}
-	if isMut && readOnly {
-		internalf("cannot borrow read-only place as mut")
-	}
-	sv := &sliceView{
-		mem:      mem,
-		off:      baseOff + ev.parallelStart*elemType.Size,
-		elemType: elemType,
-		length:   ev.parallelLen,
-		readOnly: readOnly,
-	}
-	ev.pushPendingBorrow(sliceBorrowRec(sv, isMut), ins.extra.name)
-	ev.pushArg(localSlot{ref: sv, readOnly: readOnly})
+	whole, rec := ev.makeBorrow(ev.parallelFixed[ins.arg], ins.typ, ins.flag)
+	sv := *whole.ref.(*sliceView)
+	sv.off += ev.parallelStart * sv.elemType.Size
+	sv.length = ev.parallelLen
+	sv.owner = nil
+	ev.pushPendingBorrow(rec, ins.extra.name)
+	ev.pushArg(localSlot{ref: &sv, readOnly: whole.readOnly})
 }
 
 func (ev *evaluator) pushParallelElem(ins instr) {
@@ -590,6 +588,10 @@ func (ev *evaluator) pushParallelElem(ins instr) {
 		return
 	}
 	slot, rec := ev.makeBorrow(elem, ins.typ, isMut)
+	if isMut {
+		// Another part may be writing to any other element (39.4).
+		_, rec = ev.makeBorrow(base, NewSliceType(base.typ.Elem), true)
+	}
 	ev.pushPendingBorrow(rec, ins.extra.name)
 	ev.pushArg(slot)
 }

@@ -64,7 +64,7 @@ var validStopCodeList = []string{
 	"R0101", "R0102", "R0103", "R0104",
 	"R0201", "R0301", "R0401",
 	"R0501", "R0502", "R0503", "R0504", "R0505",
-	"R0506", "R0507", "R0508", "R0509", "R0510",
+	"R0506", "R0507", "R0508", "R0509", "R0510", "R0511",
 }
 
 var validStopCodes = func() map[string]bool {
