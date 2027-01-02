@@ -1,0 +1,11 @@
+// rule: 39.2, 7.4
+// expect: compile-error E4017 line 9 column 9
+fn check(n: i64) -> Result[Stop] {
+    return Ok
+}
+
+fn main() {
+    parallel part in parts(4, 2) {
+        check(part.start)
+    }
+}
