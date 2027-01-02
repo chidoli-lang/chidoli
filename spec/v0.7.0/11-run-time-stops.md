@@ -14,7 +14,7 @@ error (13.2). If no attempt catches the stop, it then exits with code **101**, a
 | R0104 | Conversion out of range, or NaN/infinity to integer | The type name of the conversion |
 | R0201 | Index out of bounds | The `[` token, or the name `handle_at`, `load4`, `load8`, `store4`, `store8`, `save` or `restore` |
 | R0301 | Assertion failed | The name `assert` |
-| R0401 | Stack budget exceeded | The callee's name at the call |
+| R0401 | Stack budget exceeded | The callee's name at the call, or `parallel` (39.6, 39.7) |
 | R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10, 25.4, 32.3) | `arena`, or the name of the built-in |
 | R0502 | Arena budget exceeded (11.6) | `arena` |
 | R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4, 32.3, 34.3) | The name of the built-in |
@@ -25,6 +25,7 @@ error (13.2). If no attempt catches the stop, it then exits with code **101**, a
 | R0508 | `put` of a new key into a full map (25.3) | The name `put` |
 | R0509 | `restore` from an empty place (32.2) | The name `restore` |
 | R0510 | `save` or `restore` with another world (32.2) | The name `save` or `restore` |
+| R0511 | A range that cannot be divided so, or a length that does not fit it (39.6) | `parts`, or the `[` before the part |
 | R0601 | A call that differs from the record (18.4) | The name of the function at the call, or the name `clock_ns` |
 | R0602 | A record that is not used up (18.4) | The name `main` in its declaration |
 
@@ -69,6 +70,7 @@ counted, so no expression can make a real frame much larger than its cost. Paren
 arguments are evaluated: if `used + cost(g)` exceeds the budget, the program
 stops with **R0401** (in a library with a budget of its own, 35.6); otherwise `used` grows by `cost(g)` for the duration of
 the call and shrinks again when it returns or an attempt ends it (34.5). Built-in and external functions have no cost.
+For a `parallel` statement and its parts, 39.7 says what counts.
 
 Accepted:
 

@@ -14,7 +14,7 @@ start_line   = "export" string_lit ;       (* section 35 *)
 
 fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
-type_params  = "[" ident { "," ident } "]" ;    (* section 24 *)
+type_params  = "[" ident { "," ident } "]" ; (* section 24 *)
 param        = ident ":" [ "ref" | "mut" | "move" ] type ;
 
 struct_decl  = "struct" ident [ type_params ] "{" { field NL } "}" ;
@@ -25,12 +25,12 @@ case         = ident [ "(" type ")" ] ;
 
 distinct_decl = "type" ident "=" "distinct" type ;
 
-resource_decl = "resource" ident ;         (* section 26 *)
+resource_decl = "resource" ident ;    (* section 26 *)
 
 extern_decl  = "extern" string_lit "fn" ident
                "(" [ extern_param { "," extern_param } [ "," ] ] ")"
                [ "->" type ] ;
-extern_param = param ;                     (* types: 27.1 *)
+extern_param = param ;    (* types: 27.1 *)
 export_decl  = "export" string_lit "fn" ident "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;       (* types: 35.2 *)
 
@@ -45,7 +45,7 @@ list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
 result_type  = "Result" "[" type [ "," type ] "]" ;
 pool_type    = "Pool" "[" type "]" ;
-saves_type   = "Saves" "[" type "]" ;      (* section 32 *)
+saves_type   = "Saves" "[" type "]" ;    (* section 32 *)
 map_type     = "Map" "[" type "," type "]" ;
 handle_type  = "Handle" "[" type "]" ;
 
@@ -53,6 +53,7 @@ block        = "{" { stmt NL } "}" ;
 stmt         = let_decl | var_decl | assign | call_stmt
              | if_stmt | for_stmt | arena_stmt | match_stmt
              | defer_stmt | drop_stmt | "break" | "continue"
+             | parallel_stmt (* 39.1 *)
              | "return" [ source ] ;
 global_let   = "let" ident [ ":" type ] [ "=" expr ] ;
 let_decl     = "let" ident [ ":" type ] [ "=" source ] ;
@@ -61,18 +62,16 @@ source       = [ "move" ] expr ;           (* after "move", see 26.2 *)
 assign       = expr assign_op expr ;      (* target restricted by 3.7 *)
 assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%="
              | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
-call_stmt    = call [ "?" ] ;             (* 37.4 *)
+call_stmt    = call [ "?" ] ;    (* 37.4 *)
 if_stmt      = "if" expr block [ "else" ( if_stmt | block ) ]
              | "if" [ "move" ] bor_expr "is" pattern block ;    (* 37.5 *)
 for_stmt     = "for" [ ident "in" expr ".." expr | expr ] block ;
-
 arena_stmt   = "arena" ident "(" expr ")" block ;
-
 match_stmt   = "match" source "{" { arm NL } "}" ;
 arm          = pattern block ;
 pattern      = [ qual ] ident [ "." ident ] [ "(" ident ")" ] ;
 defer_stmt   = "defer" call ;
-drop_stmt    = "drop" call [ "?" ] ;       (* 37.2 *)
+drop_stmt    = "drop" call [ "?" ] ;    (* 37.2 *)
 
 expr         = or_expr ;
 or_expr      = and_expr { "or" and_expr } ;
@@ -93,7 +92,7 @@ primary      = int_lit | float_lit | string_lit | byte_lit | "true" | "false"
              | [ qual ] ident
              | "(" expr ")" ;
 call         = [ qual ] ident "(" [ arg { "," arg } [ "," ] ] ")" ;
-arg          = [ "mut" | "move" ] expr ;  (* see 3.14 and 26.2 *)
+arg          = [ "mut" | "move" ] expr ; (* see 3.14 and 26.2 *)
 case_value   = [ qual ] ident "." ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
                                           (* 3.6 *)
 struct_lit   = [ qual ] ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;

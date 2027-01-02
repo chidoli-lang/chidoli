@@ -4,7 +4,7 @@ The types of pools and handles are in 5.17, their operations in 10.10, the check
 
 **20.1** Rows. The only field of a pool `b` is `rows`, its elements in row order (5.17); any
 other field, `len` included, is E4005. `b.rows` is a place rooted where `b`
-is (9.2, 6.20), with no type of its own, written only in these three ways:
+is (9.2, 6.20), with no type of its own, written only in these three ways and in that of 39.3:
 
 - `b.rows[i]`, the element at row `i`, a place of type `E` for `b: Pool[E]`
   (6.12);
