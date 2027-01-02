@@ -27,6 +27,17 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
   in the smoke check of pull requests, and for (4), its size and its
   linearity; their build times are recorded with no target
   ([`long-functions.md`](long-functions.md)).
+- TryChain 100, 200 and 3,000 each have a function with that number of
+  statements `s = step(s)?`. ArrayLiteral 500 and 2,000 each have an array
+  literal with that number of written elements. ManagedStructs 15 and 45 each
+  have that number of structs with a list and a slice field, and for each struct
+  a function that uses `drop`, `is Some`, `is None` and `Result[E]`. The
+  forms of ManagedStructs came with v0.6.0 and v0.6.1; `?` and written array
+  literals are older, but in no other workload. The three are used for (3), but
+  not in the smoke check of pull requests, and for (4), its size and its
+  linearity; their build times are recorded with no target. TryChain 3,000 has
+  a ratio of 24.6 under (4), close to the limit of 25. So the bytes of generated
+  C for each statement `s = step(s)?` are recorded too, with no target.
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
@@ -39,7 +50,7 @@ pull request that adds the part it needs.
 | (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | The programs of 1,000 to 50,000 lines and the long functions, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
-| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000, Lanes 1,000, LaneKinds 1,000 and AllocFilled 200 |
+| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, SliceLoops 125 and 250, Modules 10,000, Lanes 1,000, LaneKinds 1,000, AllocFilled 200, TryChain 100, 200 and 3,000, ArrayLiteral 500 and 2,000, and ManagedStructs 15 and 45 |
 | (4) Generated C size: short relative file name, fixed part = the C of `fn main() {}` | C output | Every workload built | Every workload |
 | (5) Warm `go build`: build, change one line in a file of the largest compiler package, build again | The first compiler code | Yes | Yes, and a clean build recorded with no target |
 
