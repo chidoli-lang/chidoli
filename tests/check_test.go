@@ -211,6 +211,11 @@ var knownCopySizes = map[string][]int{
 	"39/hole_generic_mut_t_elem_array_run.chi":                   {16},
 	"39/piece_generic_fn_run.chi":                                {8},
 	"39/multi_generic_fn_run.chi":                                {8},
+	"39/threads_copy_self_and_ref_run.chi":                       {8, 7},
+	"39/threads_generic_and_all_captures_run.chi":                {8},
+	"39/threads_lanes_masks_copy_run.chi":                        {5},
+	"39/threads_saves_readbytes_run.chi":                         {32},
+	"39/threads_unaligned_grid_generic_run.chi":                  {3, 3, 3},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {
