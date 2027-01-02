@@ -14,7 +14,8 @@ import (
 // These macros add no C block or function call on the successful path.
 // The repeated operands are the already evaluated index and the frame cost.
 // CHD_INDEX keeps the explicit negative check for signed indices from rule 14.5.
-// The frame charges (11.4) preserve the tokens of the check and increment.
+// The frame charges (11.4), CHD_ENTER and its two other forms, are two
+// statements each: never the body of an if or a loop without braces.
 const operationMacros = `
 static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
 #define CHD_INDEX(i, n, sign, line, col) if (((sign) && (int64_t)(i) < 0) || (uint64_t)(i) >= (uint64_t)(n)) chd_stop("R0201", (line), (col), chd_oob)
@@ -22,9 +23,9 @@ static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
 #define CHD_ADD(a, b, r, line, col) if (__builtin_add_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
 #define CHD_SUB(a, b, r, line, col) if (__builtin_sub_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
 #define CHD_MUL(a, b, r, line, col) if (__builtin_mul_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
-#define CHD_ENTER(cost, line, col) if (chd_used[0] + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); chd_used[0] += cost
-#define CHD_ENTER_PTR(cost, line, col) if (*chd_used_ptr + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); *chd_used_ptr += cost
-#define CHD_ENTER_LOCAL(cost, line, col) if (chd_local_run->used[0] + cost > chd_local_run->budget) chd_stop("R0401", line, col, "stack budget exceeded"); chd_local_run->used[0] += cost
+#define CHD_ENTER(cost, line, col) if (` + stackCounterElement + ` + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); ` + stackCounterElement + ` += cost
+#define CHD_ENTER_PTR(cost, line, col) if (` + stackCounterPointer + ` + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); ` + stackCounterPointer + ` += cost
+#define CHD_ENTER_LOCAL(cost, line, col) if (` + stackCounterLocal + ` + cost > chd_local_run->budget) chd_stop("R0401", line, col, "stack budget exceeded"); ` + stackCounterLocal + ` += cost
 `
 
 // These operands have no effects and retain their type at the use site.
@@ -1087,13 +1088,13 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 			// Resolve TLS once per frame. On targets where it needs a call,
 			// the budget check must not hold the counter across that call.
 			g.stackCounterAlias = true
-			counter, enter = "chd_local_run->used[0]", "CHD_ENTER_LOCAL"
+			counter, enter = stackCounterLocal, "CHD_ENTER_LOCAL"
 		} else if shared {
 			// At -O0 on ARM64, Clang can spill the global's address
 			// once per call. The alias bounds those spills with one
 			// local pointer, which optimization folds away.
 			g.stackCounterAlias = true
-			counter, enter = "*chd_used_ptr", "CHD_ENTER_PTR"
+			counter, enter = stackCounterPointer, "CHD_ENTER_PTR"
 		}
 		g.emit(at, "%s(%s, %d, %d);", enter, cost, g.stopLine(at), at.Column)
 	}
