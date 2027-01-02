@@ -140,10 +140,11 @@ collect:
 			}
 			node = n.Base
 		case *ast.Index:
-			// All indices match. For a piece or an element of a part, the
-			// step says no more than the path of its base, as 39.4 wants:
-			// every other place under the base begins with an index too.
-			steps = append(steps, placeStep{})
+			// All indices match. A piece of a column has the path of the
+			// column (39.4), which the path of a field of an element continues.
+			if f.expression(ungroup(n.Base)).place != ColumnPlace {
+				steps = append(steps, placeStep{})
+			}
 			node = n.Base
 		case *ast.Name:
 			steps = append(steps, placeStep{root: f.placeRoot(n)})

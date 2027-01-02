@@ -283,3 +283,55 @@ fn main() {
 		t.Fatalf("expected E4012 at take, got %+v", d)
 	}
 }
+
+// A piece of a column overlaps a field below an element of that column (39.4).
+func TestParallelColumnPieceAndFieldBelow(t *testing.T) {
+	const head = `struct Box {
+    ys: [4]i64
+}
+
+struct Dot {
+    b: Box
+    other: i64
+}
+
+fn into(out: mut i64, bs: ref []Box) {
+    out = bs[0].ys[0] + 1
+}
+
+fn into_all(out: mut []i64, bs: ref []Box) {
+    out[0] = bs[0].ys[0] + 1
+}
+
+fn from(bs: mut []Box, n: i64) {
+    bs[0].ys[0] = n
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(4, 1) {
+        %s
+    }
+}
+`
+	for _, test := range []struct {
+		call string
+		ok   bool
+	}{
+		{"into(mut ps[0].b.ys[part.index], ps.b[part])", false},
+		{"into_all(mut ps[0].b.ys[part], ps.b[part])", false},
+		{"from(mut ps.b[part], ps[0].b.ys[1])", false},
+		{"from(mut ps.b[(part)], ps[part.start].b.ys[1])", false},
+		{"from(mut ps.b[part], ps[0].other)", true},
+	} {
+		t.Run(test.call, func(t *testing.T) {
+			_, d := analyzeAll(parse(t, fmt.Sprintf(head, test.call)))
+			switch {
+			case test.ok && d != nil:
+				t.Fatalf("got %+v, want no error", d)
+			case !test.ok && (d == nil || d.Code != "E5009" || d.Line != 25 || d.Column != int32(9+strings.Index(test.call, "mut"))):
+				t.Fatalf("got %+v, want E5009 at 25:%d", d, 9+strings.Index(test.call, "mut"))
+			}
+		})
+	}
+}
