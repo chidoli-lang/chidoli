@@ -87,7 +87,7 @@ func TestBucketLongMinutes(t *testing.T) {
 		{ElapsedNs: 80_000, EndNs: 81_000, VSZKB: 2100, RSSKB: 550, ClockMaxKHz: 800},
 		{ElapsedNs: 120_000, EndNs: 121_000, VSZKB: 2300, RSSKB: 600, ClockMaxKHz: 500},
 		{ElapsedNs: 180_000, EndNs: 181_000, VSZKB: 2400, RSSKB: 700, ClockMaxKHz: 700},
-		{ElapsedNs: 190_000, Failed: true, Error: "ps failed"},
+		{ElapsedNs: 190_000, Failed: true, Error: "no figures"},
 	}
 	mins, inc := bucketLongMinutes(times, 100*time.Microsecond, samples)
 	if len(mins) != 2 {
@@ -175,7 +175,7 @@ func TestCheckMemGrowth(t *testing.T) {
 		samples := []longSample{
 			s(30, 100),
 			s(70, 200),
-			{ElapsedNs: int64(100 * time.Second), Failed: true, Error: "ps failed"},
+			{ElapsedNs: int64(100 * time.Second), Failed: true, Error: "no figures"},
 			s(185, 200),
 		}
 		g := checkMemGrowth(samples, minDur, totDur)

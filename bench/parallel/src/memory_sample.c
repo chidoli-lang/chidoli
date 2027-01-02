@@ -12,9 +12,9 @@
 #endif
 
 static int read_memory(int pid, unsigned long long *reserved, unsigned long long *resident) {
+    errno = 0;
 #if defined(__APPLE__)
     struct proc_taskinfo info;
-    errno = 0;
     if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, (int)sizeof(info)) != (int)sizeof(info)) {
         return -1;
     }
