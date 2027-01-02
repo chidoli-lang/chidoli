@@ -2,7 +2,7 @@
 // expect: stop R0103 line 5 column 17
 fn work(out: mut i64, idx: i64) {
     if idx == 1 {
-        out = 1 << (63 + idx)
+        out = 1 << u32(63 + idx)
     }
 }
 
