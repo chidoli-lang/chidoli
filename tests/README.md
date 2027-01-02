@@ -263,28 +263,36 @@ independent units in varied order with an independent Go model, covering every
 legal combination of place, piece or element, and `ref` or `mut` (arrays,
 slices, lists, list fields, pool rows, map values, indexed places and nested
 structs as `ref`/`mut` pieces and elements; map keys as `ref` pieces and
-elements; `soa` columns as `ref`/`mut` pieces); element types `i64`, `u8`,
-`i32`, `f32`, `f64` (checking `-0.0`, `0.0` and `NaN` via canonical bytes and
-comparisons), `bool`, structs, unions, handles and lanes; `parts(n, size)` with
-literals, variables, `.len` and sums over empty, single, dividing, non-dividing
-and oversized ranges; `part.start`, `part.len` and `part.index`; additive
+elements; `soa` columns as `ref`/`mut` pieces); element types by form — pieces
+(`x[part]`) over `i64`, `u8` (array and `List[u8]`), `i32`, `f32`, `f64`
+(checking `-0.0`, `0.0` and `NaN` via canonical bytes and comparisons), `bool`,
+structs (`Pair`), unions (`Item`), handles (`Handle[i64]`) and lanes (`i32x4`),
+and elements (`x[part.index]`) over `i64`, `u8`, `f32`, structs (`Pair`) and
+grid rows (`[8]i64` passed to `mut []i64`), plus `i32x4` lane indexing as a
+value argument; `parts(n, size)` with literals, variables, `.len` and sums over
+empty, single, dividing, non-dividing, oversized, and size-1 (up to 12 parts)
+ranges; `part.start`, `part.len` and `part.index`; additive and swapping
 updates (also in single-part cases); helper and generic calls with loops,
 chained statements, statements in loops and functions; and `R0511` (piece
-length, element length, non-positive size, negative `n`) and part stops
+length, element length, two wrong lengths checked left to right, non-positive
+size, negative `n`), a caught `R0201` while evaluating part arguments
+(`limits[part.index + 1]` in the last part), and part stops
 (`R0101`–`R0104`, `R0201`, `R0301`) with single-part and distinct competing
 multi-part stops, winner and loser codes, first/middle/last winner positions,
-caught in `attempt` and uncaught winners by code (writes made by parts after
-another part stops are checked by library tests per 39.10, not here).
+caught in `attempt` and uncaught winners by code (including one length and one
+range `R0511` per 20-program block; writes made by parts after another part
+stops are checked by library tests per 39.10, not here).
 `TestRandomParallelInterp` runs each program on the interpreter with
 `CHIDOLI_PARTS` unset and set to `reverse` and compares exit code, stdout, and
 the code, line and column of every caught and uncaught stop against the model
 (using a smaller count with `-short`, and following the three variables below
 with `CHIDOLI_RANDOM_ONLY` generating only the requested index).
-`TestRandomParallelOverlap` runs the model with parts extended by one element
-at each non-final part's end and checks that the output differs for every
-program in which a part has a neighbor. `TestRandomParallelCovers` verifies
+`TestRandomParallelOverlap` checks each non-stopping statement on its own:
+extending each non-final part by one element in any statement with a `mut`
+piece and at least two parts must change stdout, and running part 0 twice in
+any non-empty statement must change stdout. `TestRandomParallelCovers` verifies
 determinism, index-overflow safety, structural variation, and counts every
-covered combination and stop category over one default run.
+covered combination, range shape and stop category over one default run.
 `TestRandomParallelFaults` injects single faults (`E2013`, `E4017`, `E4041`,
 `E4042`, `E5003`, `E5009`, `E5020`, `E5021`) with expected code, line and
 column into a valid generated program and checks every diagnostic the

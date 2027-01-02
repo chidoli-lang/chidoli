@@ -149,9 +149,11 @@ func TestRandomParallelInterp(t *testing.T) {
 	}
 }
 
-// TestRandomParallelOverlap checks 39.12: running the model with parts that
-// overlap by one element at each non-final part's end must produce different
-// output for every program in which a part has a neighbor.
+// TestRandomParallelOverlap checks 39.12 per statement:
+//   - for every non-stopping statement with a mut piece and >= 2 parts, extending
+//     each non-final part by one element in that statement alone must change stdout;
+//   - for every non-stopping statement with >= 1 part, running part 0 twice in
+//     that statement alone must change stdout.
 func TestRandomParallelOverlap(t *testing.T) {
 	t.Parallel()
 	cfg, err := parseRandomConfig()
@@ -159,23 +161,30 @@ func TestRandomParallelOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	selected := selectRandomParallelCases(cfg)
-	withNeighbor := 0
+	overlapChecked := 0
+	repeatChecked := 0
 	for _, c := range selected {
-		ov, hasNeighbor := randomParallelOverlapModel(c.Seed, c.Index)
-		if hasNeighbor != c.HasNeighbor {
-			t.Fatalf("seed=%d index=%d: HasNeighbor mismatch (%v vs %v)", c.Seed, c.Index, hasNeighbor, c.HasNeighbor)
-		}
-		if !hasNeighbor {
-			continue
-		}
-		withNeighbor++
-		if ov.Stdout == c.Want.Stdout {
-			t.Fatalf("seed=%d index=%d: overlapping-by-one partition produced identical output to right partition\nunits=%s\nstdout:\n%s",
-				c.Seed, c.Index, c.UnitOrder, c.Want.Stdout)
+		for _, st := range c.Stmts {
+			if st.HasMutPiece && st.NumParts >= 2 {
+				overlapChecked++
+				ov := randomParallelOverlapStmtModel(c.Seed, c.Index, st.ID)
+				if ov.Stdout == c.Want.Stdout {
+					t.Fatalf("seed=%d index=%d stmt=%d (%s): overlapping-by-one partition produced identical output\nunits=%s\nstdout:\n%s",
+						c.Seed, c.Index, st.ID, st.Name, c.UnitOrder, c.Want.Stdout)
+				}
+			}
+			if st.NumParts >= 1 {
+				repeatChecked++
+				rep := randomParallelRepeatStmtModel(c.Seed, c.Index, st.ID)
+				if rep.Stdout == c.Want.Stdout {
+					t.Fatalf("seed=%d index=%d stmt=%d (%s): running part 0 twice produced identical output\nunits=%s\nstdout:\n%s",
+						c.Seed, c.Index, st.ID, st.Name, c.UnitOrder, c.Want.Stdout)
+				}
+			}
 		}
 	}
-	if !cfg.hasOnly && withNeighbor == 0 {
-		t.Fatalf("seed=%d: no program had a part with a neighbor", cfg.seed)
+	if !cfg.hasOnly && (overlapChecked == 0 || repeatChecked == 0) {
+		t.Fatalf("seed=%d: expected checked statements (overlap=%d, repeat=%d)", cfg.seed, overlapChecked, repeatChecked)
 	}
 }
 
@@ -296,9 +305,9 @@ func randomParallelFaultPrograms(seed uint64) []randomParallelFaultCase {
 	}
 
 	const chainCall = "par_i64_via_generic(mut s1_list[part], s1_dst[part], "
-	const loopCall = "par_i64_via_generic(mut s1_box.xs[part], s1_list[part], step + 1)"
+	const loopCall = "par_i64_add_from(mut s1_box.xs[part], s1_list[part], step + 1)"
 	const elemCall = "par_i64_elem_add(mut s2_outer.inner.arr[part.index], "
-	const arrCopyCall = "generic_copy(mut s2_arr1[part], s2_arr2[part])"
+	const arrCopyCall = "generic_swap(mut s2_arr1[part], mut s2_arr2[part])"
 	const mapCall = "par_map_kv(mut s4_map.values[part], s4_map.keys[part],"
 	const soaCall = "par_soa_cols(mut s4_dots.x[part], mut s4_dots.y[part], mut s4_dots.tag[part], s4_rtag[part], part.start)"
 
@@ -309,9 +318,9 @@ func randomParallelFaultPrograms(seed uint64) []randomParallelFaultCase {
 			"par_i64_via_generic(mut s1_list[part], s1_list[part], ", "", "mut",
 		),
 		mkCase(
-			"mut_piece_and_len", "E5009", "none",
-			replaceOnce(loopCall, "par_i64_via_generic(mut s1_box.xs[part], s1_list[part], s1_box.xs.len)"),
-			"par_i64_via_generic(mut s1_box.xs[part], s1_list[part], s1_box.xs.len)", "", "mut",
+			"mut_piece_and_len", "E5009", "run_borrow",
+			replaceOnce(loopCall, "par_i64_add_from(mut s1_box.xs[part], s1_list[part], s1_box.xs.len)"),
+			"par_i64_add_from(mut s1_box.xs[part], s1_list[part], s1_box.xs.len)", "", "mut",
 		),
 		mkCase(
 			"mut_whole_place", "E5020", "check",
@@ -357,8 +366,8 @@ func randomParallelFaultPrograms(seed uint64) []randomParallelFaultCase {
 		),
 		mkCase(
 			"part_name_alone", "E4042", "check",
-			replaceOnce(loopCall, "par_i64_via_generic(mut s1_box.xs[part], s1_list[part], part)"),
-			"par_i64_via_generic(mut s1_box.xs[part], s1_list[part], part)", ", part)", "part",
+			replaceOnce(loopCall, "par_i64_add_from(mut s1_box.xs[part], s1_list[part], part)"),
+			"par_i64_add_from(mut s1_box.xs[part], s1_list[part], part)", ", part)", "part",
 		),
 		mkCase(
 			"piece_of_whole_soa", "E4042", "check",
@@ -376,8 +385,8 @@ func randomParallelFaultPrograms(seed uint64) []randomParallelFaultCase {
 		),
 		mkCase(
 			"call_in_arg", "E2013", "parse",
-			replaceOnce(loopCall, "par_i64_via_generic(mut s1_box.xs[part], s1_list[part], i64(part.start))"),
-			"par_i64_via_generic(mut s1_box.xs[part], s1_list[part], i64(part.start))", "s1_list[part], ", "i64",
+			replaceOnce(loopCall, "par_i64_add_from(mut s1_box.xs[part], s1_list[part], i64(part.start))"),
+			"par_i64_add_from(mut s1_box.xs[part], s1_list[part], i64(part.start))", "s1_list[part], ", "i64",
 		),
 		mkCase(
 			"builtin_callee", "E4041", "check",
