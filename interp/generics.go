@@ -874,6 +874,14 @@ func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []strin
 			// Step 4: type without expected type and lay parameter type over it.
 			argPos := exprPos(arg)
 			var argTyp *Type
+			if isPieceExpr(arg) {
+				// A piece is for a slice parameter only, and gives no E4020
+				// (39.3). What can have no piece at all gives its own error.
+				if _, isSlice := ptExpr.(*SliceTypeExpr); !isSlice || mode == ModeNone {
+					c.checkExpr(arg, nil)
+					failf("E4001: piece argument requires ref or mut slice parameter at %d:%d", argPos.Line, argPos.Col)
+				}
+			}
 			if mode != ModeNone {
 				if _, isSlice := ptExpr.(*SliceTypeExpr); isSlice {
 					raw := c.checkExprAllowRows(arg, nil)
@@ -1181,6 +1189,16 @@ func cloneStmt(st Stmt) Stmt {
 		}
 	case *DeferStmt:
 		return &DeferStmt{Pos: s.Pos, Call: cloneCallExpr(s.Call)}
+	case *ParallelStmt:
+		return &ParallelStmt{
+			Pos:      s.Pos,
+			PartName: s.PartName,
+			PartPos:  s.PartPos,
+			PartsPos: s.PartsPos,
+			N:        cloneExpr(s.N),
+			Size:     cloneExpr(s.Size),
+			Call:     cloneCallExpr(s.Call),
+		}
 	default:
 		panic(fmt.Sprintf("unexpected Stmt: %T", st))
 	}
