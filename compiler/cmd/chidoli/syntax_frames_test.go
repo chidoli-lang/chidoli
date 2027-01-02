@@ -160,7 +160,7 @@ func TestSyntaxFrames(t *testing.T) {
 `, ""},
 		{"parallel", "(n: i64)", "", "    parallel p in parts(n, 1) {\n        nop()\n    }\n", ""},
 		{"parallel-pieces", "(w: mut []W, xs: ref []u8, ys: ref []u8, k: u8, n: i64)", "", `    parallel p in parts(n, span(2)) {
-        part_work(mut w[k].grid[p.index][k], xs[p], ys[p], k, n)
+        part_work(mut w[k].grid[k][p.index], xs[p], ys[p], k, n)
     }
 `, ""},
 		{"lane-arithmetic", "(xs: mut []f32x8, k: u8, b: f32x8)", "", "    xs[ix(k)] += lane(-b) / lane(b)\n", ""},

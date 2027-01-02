@@ -28,7 +28,7 @@ type Body struct {
 	columnValues  int // What maxColumnLoopValues limits, in the loops of columnLoops.
 	calls         []CallTarget
 	attempts      []*ast.Call
-	splitIndices  map[*ast.Index]bool
+	splitIndices  map[*ast.Index]bool // For C generation.
 	parallelSites []*ast.Parallel
 	partFrames    map[*ast.Parallel]partFrame
 	copies        map[lexer.Position]*checkedType

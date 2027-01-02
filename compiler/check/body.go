@@ -417,6 +417,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		e.stringElement = base.known() && base.typ.kind == stringKind
 		return e
 	}
+	// The element of a part is checked once, before the parts (39.6).
 	if i.known() {
 		if c.stmt.splitIndex == n && base.place() {
 			c.function.body.splitIndex(n)

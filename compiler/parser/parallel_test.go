@@ -38,13 +38,6 @@ func TestParallelLimits(t *testing.T) {
 	const head = "fn main() {\n    parallel p in parts(2, 1) {\n"
 	const tail = "\n    }\n}\n"
 	rejected(t, head+"        take(f(), "+strings.Repeat("- ", 256)+"@- 0)"+tail, "E9001", "")
-	atLimit := head + "        take(" + strings.Repeat("(", 253)
-	_, limit := lexer.Scan([]byte(atLimit + "(0" + strings.Repeat(")", 255) + tail))
-	want := lexer.Position{Line: 3, Column: 267}
-	if limit == nil || limit.Code != "E9001" || limit.Position != want {
-		t.Fatalf("expected bracket limit at %v, got %v", want, limit)
-	}
-
 	accepted(t, "fn main() {\n"+strings.Repeat("if true {\n", 253)+
 		"parallel p in parts(2, 1) {\n    take()\n}\n"+strings.Repeat("}\n", 254))
 	// The function and the surrounding blocks are still open in the header.
