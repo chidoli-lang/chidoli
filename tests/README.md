@@ -301,7 +301,8 @@ with `CHIDOLI_RANDOM_ONLY` generating only the requested index).
 compares the same with the model, and stderr with that of the first run, text
 included; it has the count cap of `TestRandomSavesBytes`.
 `TestRandomParallelCompareFaults` and `TestRandomParallelStripEnv` check that
-comparison and the environment of the runs. `TestRandomParallelOverlap` checks each non-stopping statement on its own:
+comparison and the environment of the runs.
+`TestRandomParallelOverlap` checks each non-stopping statement on its own:
 extending each non-final part by one element in any statement with a `mut`
 piece and at least two parts must change stdout, and running part 0 twice in
 any non-empty statement must change stdout. `TestRandomParallelCovers` verifies
