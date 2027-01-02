@@ -230,7 +230,7 @@ the cost of `fill_all` is 256 + 16 + 8 + 8 + 256 + 16 + 8 = 568, and the header 
 | A block that is not one call | E2013 | Write a function that does the work of one part, and call only that. |
 | A call, `move` or `?` in an argument | E2013 | Do it before the statement, with `let`, or in the function. |
 | E4041 | E4041 | Write a function of your own, and call it here. |
-| The call of the block, if its function has a result | E4017 | Write a function without a result that calls it and uses the result, and call that here. |
+| The call in the block, if its function has a result | E4017 | Write a function without a result that calls it and uses the result, and call that here. |
 | A piece of a whole `soa` array or slice | E4042 | Pass its columns one by one: `mut ps.x[part]`. |
 | Any other E4042 | E4042 | Use `part.start`, `part.len` or `part.index`, or pass a piece as a whole argument: `xs[part]`. |
 | A place with E6001 in an argument of the call in the block | E6001 | Pass it to a `ref` parameter. |
