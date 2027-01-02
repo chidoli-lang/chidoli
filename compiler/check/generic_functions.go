@@ -156,8 +156,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	}
 	if incomplete {
 		if c.countBodyTokens(g, n.Callee.Position) {
-			layouts := c.genericCallLayouts(head.types[fn.Result], values, settled)
-			if message := c.layoutGivenTypes(layouts); message != "" {
+			if message := c.layoutGenericCall(g, head, settled, nil); message != "" {
 				c.error(n.Callee.Position, "E4012", message, "")
 			}
 		}
@@ -171,8 +170,9 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		use = c.instance(g, settled)
 	}
 	if use.generic.call == nil {
-		layouts := c.genericCallLayouts(head.types[fn.Result], values, settled)
-		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGivenTypes(layouts)}
+		memo := make(map[*checkedType]*checkedType)
+		layouts := c.genericCallLayouts(head.types[fn.Result], values, settled, memo)
+		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGenericCall(g, head, settled, memo)}
 	}
 	shape := use.generic.call
 	if shape.layoutError != "" {
@@ -194,14 +194,71 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	return expression{typ: result}
 }
 
-func (c *checker) genericCallLayouts(result *checkedType, values []inferenceArgument, settled []*checkedType) []*checkedType {
-	memo := make(map[*checkedType]*checkedType)
+func (c *checker) genericCallLayouts(result *checkedType, values []inferenceArgument, settled []*checkedType, memo map[*checkedType]*checkedType) []*checkedType {
 	layouts := make([]*checkedType, 0, len(values)+1)
 	layouts = append(layouts, c.substitute(result, settled, memo))
 	for _, value := range values {
 		layouts = append(layouts, c.substitute(value.param, settled, memo))
 	}
 	return layouts
+}
+
+// An unknown written type can still contain a type that the call gives
+// by substitution, even when the unknown name was already in the head.
+func (g *genericDecl) callLayoutSources(head *Body) []*checkedType {
+	if g.callTypes != nil {
+		return g.callTypes
+	}
+	g.callTypes = make([]*checkedType, 0, len(g.fn.Params)+1)
+	todo := []ast.Type{g.fn.Result}
+	for _, p := range g.fn.Params {
+		todo = append(todo, p.Type)
+	}
+	for len(todo) != 0 {
+		i := len(todo) - 1
+		node := todo[i]
+		todo = todo[:i]
+		if node == nil {
+			continue
+		}
+		if t := head.types[node]; t != nil && t.valueContext() != unknown {
+			g.callTypes = append(g.callTypes, t)
+			continue
+		}
+		switch n := node.(type) {
+		case *ast.NamedType:
+		case *ast.ArrayType:
+			todo = append(todo, n.Elem)
+		case *ast.SliceType:
+			todo = append(todo, n.Elem)
+		case *ast.AppliedType:
+			for j := len(n.Args) - 1; j >= 0; j-- {
+				todo = append(todo, n.Args[j])
+			}
+		default:
+			panic("unexpected signature type syntax")
+		}
+	}
+	slices.Reverse(g.callTypes)
+	return g.callTypes
+}
+
+func (c *checker) layoutGenericCall(g *genericDecl, head *Body, args []*checkedType, memo map[*checkedType]*checkedType) string {
+	if memo == nil {
+		memo = make(map[*checkedType]*checkedType)
+	}
+	var parts []*checkedType
+	// Keep substitution's unknown result for typing. For layout, descend
+	// through an erased type to find the parts that can still be checked.
+	walkTypeArguments(g.callLayoutSources(head), func(source *checkedType) bool {
+		if t := c.substitute(source, args, memo); t != unknown {
+			parts = append(parts, t)
+			return false
+		}
+		return true
+	})
+	slices.Reverse(parts)
+	return c.layoutGivenTypes(parts)
 }
 
 // Keep the actual expression facts for C. Only the type compared by inference

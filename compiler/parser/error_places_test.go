@@ -11,6 +11,7 @@ func TestErrorPlacesDropCallShape(t *testing.T) {
 		{"drop @f()[0](1)", "E2011", help},
 		{"drop @a + b[0](1)", "E2011", help},
 		{"drop @h? x", "E2011", help},
+		{"drop @not h? x", "E2011", help},
 		{"drop @(h)? x", "E2011", help},
 		{"drop @h?[0]", "E2011", help},
 		{"drop @a + b? x", "E2011", help},
@@ -33,6 +34,7 @@ func TestErrorPlacesModeOperandShape(t *testing.T) {
 		"return move @a? b",
 		"f(move @a?[0])",
 		"return move @a[0](1)",
+		"return move @-a[0](1)",
 		"f(move @a[0](1))",
 		"let x = move @a[0](1)",
 		"match move @a[0](1) {}",
@@ -50,6 +52,18 @@ func TestErrorPlacesModeOperandShape(t *testing.T) {
 	} {
 		t.Run(stmt, func(t *testing.T) {
 			rejected(t, "fn main() {\n    "+stmt+"\n}\n", "E2001", "")
+		})
+	}
+}
+
+func TestErrorPlacesHeaderOperands(t *testing.T) {
+	// The first brace opens the body. Its first item must begin a new line.
+	for _, tc := range []struct{ stmt, help string }{
+		{"if not Key{@id: 1} {}", "Put each statement on its own line."},
+		{"match move Key{@id: 1} {}", ""},
+	} {
+		t.Run(tc.stmt, func(t *testing.T) {
+			rejected(t, "fn main() {\n    "+tc.stmt+"\n}\n", "E2006", tc.help)
 		})
 	}
 }

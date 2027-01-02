@@ -154,6 +154,14 @@ func TestInlineGraphCallerTokens(t *testing.T) {
 			requireInlineMarks(t, graph, tc.want...)
 		})
 	}
+	t.Run("large-after-full-caller", func(t *testing.T) {
+		graph := make(inlineGraph)
+		graph.add("base", 100, 256, 0, nil)
+		graph.add("zbig", 101, 256, 0, nil)
+		calls := append(distinctInlineCalls("base", 40), distinctInlineCalls("zbig", 1)...)
+		graph.add(mainSymbol, 6, 1024, 0, calls)
+		requireInlineMarks(t, graph, "base", "zbig")
+	})
 	t.Run("multiplication-cannot-overflow", func(t *testing.T) {
 		graph := make(inlineGraph)
 		graph.add("leaf", 100, 256, 0, nil)
