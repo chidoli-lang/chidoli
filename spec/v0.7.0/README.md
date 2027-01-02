@@ -18,7 +18,7 @@ code a conforming compiler reports. The rules of
 [`docs/design/parallel.md`](../../docs/design/parallel.md) explains the choices.
 No program of v0.6.1 changes its meaning.
 
-Until v0.7.0 has a quick reference, [that of v0.6.1](../v0.6.1-quick-reference.md) sums up the rest.
+The [quick reference](../v0.7.0-quick-reference.md) sums it up.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
