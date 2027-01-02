@@ -1,0 +1,41 @@
+// rule: 39.4, 39.5
+// expect: run
+// stdout:
+// 10
+// 11
+// 12
+// 13
+// end
+struct World {
+    enemies: Pool[i64]
+    bullets: Pool[i64]
+}
+
+fn hit(enemies: mut []i64, bullets: ref Pool[i64], h: Handle[i64]) {
+    var dmg: i64 = 0
+    if get(bullets, h) is Some(v) {
+        dmg = v
+    }
+    for i in 0..enemies.len {
+        enemies[i] += dmg
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var world = World{
+            enemies: alloc_pool(mut a, 4),
+            bullets: alloc_pool(mut a, 4),
+        }
+        for i in 0..4 {
+            drop insert(mut world.enemies, i)
+        }
+        let h = insert(mut world.bullets, 10)
+        parallel part in parts(world.enemies.rows.len, 2) {
+            hit(mut world.enemies.rows[part], world.bullets, h)
+        }
+        for i in 0..world.enemies.rows.len {
+            print(world.enemies.rows[i])
+        }
+    }
+}

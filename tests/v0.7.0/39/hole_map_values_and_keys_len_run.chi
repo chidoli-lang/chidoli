@@ -1,0 +1,28 @@
+// rule: 39.4, 25.5, 8.7
+// expect: run
+// stdout:
+// 4
+// 5
+// 6
+// 7
+// end
+fn add_len(vs: mut []i64, n: i64) {
+    for i in 0..vs.len {
+        vs[i] += n
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        for i in 0..4 {
+            drop put(mut m, i, i)
+        }
+        parallel part in parts(m.values.len, 2) {
+            add_len(mut m.values[part], m.keys.len)
+        }
+        for i in 0..m.values.len {
+            print(m.values[i])
+        }
+    }
+}

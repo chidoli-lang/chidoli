@@ -1,0 +1,32 @@
+// rule: 39.4, 39.5
+// expect: run
+// stdout:
+// 0
+// 1
+// 12
+// 13
+// end
+fn mark(rows: mut []i64, h: Handle[i64], same: Handle[i64]) {
+    let bonus = select(h == same, 10, 0)
+    for i in 0..rows.len {
+        rows[i] += bonus
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        let other = insert(mut p, 0)
+        let first = insert(mut p, 1)
+        for i in 2..4 {
+            drop insert(mut p, i)
+        }
+        let handles: [2]Handle[i64] = [other, first]
+        parallel part in parts(p.rows.len, 2) {
+            mark(mut p.rows[part], handles[part.index], first)
+        }
+        for i in 0..p.rows.len {
+            print(p.rows[i])
+        }
+    }
+}
