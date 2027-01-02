@@ -372,7 +372,7 @@ type rmwProgram struct {
 // sanitizer coverage target.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 4, 5, 6, 7, 10, 11, 12, 13, 16:
+	case 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 19:
 		return true
 	}
 	return false
@@ -469,12 +469,12 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	u := uint64(idx)
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ (u+1)*0xbf58476d1ce4e5b9 | 1)
 	nElems := uint64(len(rmwElems))
-	// Offset elemAIdx by 9 and pair it with (u/nElems + u*2 + 3) % nElems so
-	// that all 13 kinds cycle uniformly while Item, Vec3 and Handle[i64] each
-	// reach both save/restore and discarded attempts as list and slice fields
-	// within the default 20 programs (and in the default sanitizer sample).
-	elemAIdx := int((u + 9) % nElems)
-	elemBIdx := int((u/nElems + u*2 + 3) % nElems)
+	// These factors and offsets were found by trying. All 169 pairs occur, and
+	// within the default 20 programs of seed 1 every kind reaches a save with
+	// restore and a discarded attempt; Item, Vec3 and Handle[i64] reach both as
+	// a list and as a slice field. TestRandomManagedWideGenerator checks it.
+	elemAIdx := int((u*4 + 7) % nElems)
+	elemBIdx := int((u/nElems + u*9 + 2) % nElems)
 	c := rmwConfig{
 		rng:           rng,
 		numPools:      int(u % 3),
@@ -1150,19 +1150,16 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	var defOrders [3]map[string]int
 	var sanOrders [3]map[string]int
 	var defWorldSizes [3]map[int]int
-	var totWorldSizes [3]map[int]int
 	var defP0Pos [3]map[int]int
 	defP1Pos := make(map[int]int)
 	for np := range 3 {
 		defOrders[np] = make(map[string]int)
 		sanOrders[np] = make(map[string]int)
 		defWorldSizes[np] = make(map[int]int)
-		totWorldSizes[np] = make(map[int]int)
 		defP0Pos[np] = make(map[int]int)
 	}
 	for i := range sampleN {
 		p := genManagedWideProgram(1, i)
-		totWorldSizes[p.numPools][p.worldSize]++
 		if i < defaultRandomCount {
 			defOrders[p.numPools][p.fieldOrder]++
 			defWorldSizes[p.numPools][p.worldSize]++
@@ -1255,9 +1252,6 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 		if len(sanOrders[np]) < 2 {
 			t.Errorf("default sanitizer sample with %d pool(s) covered only %d World field order(s), want >= 2", np, len(sanOrders[np]))
 		}
-		if len(totWorldSizes[np]) < 2 {
-			t.Errorf("sample of %d programs with %d pool(s) covered only %d World size(s), want >= 2", sampleN, np, len(totWorldSizes[np]))
-		}
 		if len(defWorldSizes[np]) < 2 {
 			t.Errorf("default seed=1 count=%d with %d pool(s) covered only %d World size(s), want >= 2", defaultRandomCount, np, len(defWorldSizes[np]))
 		}
@@ -1300,6 +1294,10 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 		}
 	}
 	for e, spec := range rmwElems {
+		if op := defElemOps[e]; op.listSaveRestore+op.sliceSaveRestore < 1 || op.listDiscardAttempt+op.sliceDiscardAttempt < 1 {
+			t.Errorf("default seed=1 count=%d never saved and restored, or never discarded, %s: save=%d, discard=%d",
+				defaultRandomCount, spec.name, op.listSaveRestore+op.sliceSaveRestore, op.listDiscardAttempt+op.sliceDiscardAttempt)
+		}
 		if sanElemReached[e] == 0 {
 			t.Errorf("default sanitizer sample never ran %s to a save or attempt", spec.name)
 		}
