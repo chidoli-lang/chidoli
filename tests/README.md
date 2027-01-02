@@ -67,6 +67,14 @@ build say `--no-cache` themselves.
   (`tests/v0.6.1/35/` and `tests/v0.7.0/35/`) command rules for `export` without `main` and
   `build --library`; it runs when a test of a `35/` section is listed, or under
   `CHIDOLI_ALL=1`.
+  `library_parallel_test.go` checks rule 39.10 and the library points of 39.12
+  (`CHIDOLI_PARALLEL_<start>` headers, stack limits, pieces and elements, stops
+  in parts including `store4` and `defer`, guarded-stack worker threads, and
+  deep `read_bytes` in a part): `TestLibraryParallelHeaderCasesValid` and
+  `TestLibraryParallelCallCasesValid` always run against the interpreter and C11,
+  while `TestCompilerLibraryParallelHeader`, `TestCompilerLibraryParallelCalls`,
+  and `TestCompilerLibraryParallelCallsSanitized` run the compiler when a test
+  of a `35/` section is listed, or under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that
