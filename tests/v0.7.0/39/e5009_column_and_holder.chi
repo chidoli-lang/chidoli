@@ -1,0 +1,18 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 16 column 14
+struct Dot {
+    x: f32
+}
+
+struct Holder {
+    dots: soa [4]Dot
+}
+
+fn fill(xs: mut []f32, h: ref Holder) {}
+
+fn main() {
+    var h: Holder = zeroed()
+    parallel part in parts(4, 1) {
+        fill(mut h.dots.x[part], h)
+    }
+}
