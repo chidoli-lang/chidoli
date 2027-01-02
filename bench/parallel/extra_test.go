@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -337,8 +338,9 @@ func TestMemoryLoadProgram(t *testing.T) {
 	}
 }
 
+// Not parallel: on Linux a script cannot be started while a process that
+// another test forked still has it open for writing.
 func TestMemoryLoadEarlyExitFails(t *testing.T) {
-	t.Parallel()
 	tmpDir := t.TempDir()
 	early := filepath.Join(tmpDir, "early.sh")
 	// Ends at once, without a result: an error whether that is seen at once or
@@ -442,7 +444,7 @@ func TestLongFailures(t *testing.T) {
 
 func TestExtraStatusAndPartialResults(t *testing.T) {
 	t.Parallel()
-	rep := extraReport{Measure: "delays", Delays: []delaysRun{{Variant: "c_checked", Threads: 3}}}
+	rep := extraReport{Measure: "delays", Delays: []delaysRun{{Variant: "c_checked", Threads: 3, Started: "2027-01-03T04:00:00+09:00"}}}
 	for _, tc := range []struct {
 		err  error
 		want int
@@ -463,8 +465,17 @@ func TestExtraStatusAndPartialResults(t *testing.T) {
 		if err := json.Unmarshal(raw, &got); err != nil || len(got.Delays) != 1 || got.Delays[0].Threads != 3 {
 			t.Errorf("error %v: JSON has %+v, %v", tc.err, got.Delays, err)
 		}
-		if !strings.Contains(out.String(), "| c_checked | 3 |") {
-			t.Errorf("error %v: the report lacks the run:\n%s", tc.err, out.String())
+		if !strings.Contains(out.String(), "| c_checked | 3 |") || !strings.Contains(out.String(), "| 2027-01-03T04:00:00+09:00 |") {
+			t.Errorf("error %v: the report lacks the run or its start:\n%s", tc.err, out.String())
+		}
+	}
+	noDir := config{jsonOut: filepath.Join(t.TempDir(), "missing", "out.json")}
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{nil, 2}, {errMismatch, 1}} {
+		if got := writeExtraResults(noDir, io.Discard, rep, tc.err); got != tc.want {
+			t.Errorf("error %v and no JSON: status %d, want %d", tc.err, got, tc.want)
 		}
 	}
 }

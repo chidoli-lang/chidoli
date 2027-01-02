@@ -204,7 +204,9 @@ func writeExtraResults(cfg config, stdout io.Writer, rep extraReport, err error)
 	if cfg.jsonOut != "" {
 		if jerr := writeExtraJSON(cfg.jsonOut, rep); jerr != nil {
 			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", jerr)
-			status = 2
+			if status == 0 {
+				status = 2
+			}
 		}
 	}
 	if perr := printExtraReport(stdout, rep); perr != nil {
@@ -651,11 +653,16 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 	}
 
 	// From here on an error keeps what was measured before it.
+	var entries []extraResultEntry
 	abort := func(err error) (extraReport, error) {
 		rep.Aborted = err.Error()
+		if len(entries) > 0 {
+			if merr := checkExtraResults(entries); merr != nil {
+				rep.Mismatch = merr.Error()
+			}
+		}
 		return rep, err
 	}
-	var entries []extraResultEntry
 	switch cfg.measure {
 	case "delays":
 		frames := opts.delaysFrames
@@ -826,22 +833,22 @@ func printExtraReport(w io.Writer, rep extraReport) error {
 
 	switch rep.Measure {
 	case "delays":
-		fmt.Fprintf(&buf, "\n## Rare delays\n\n| Variant | Threads | Frames | Median | 99%% | 99.9%% | Max | Max frame | Hash |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
+		fmt.Fprintf(&buf, "\n## Rare delays\n\n| Variant | Threads | Frames | Median | 99%% | 99.9%% | Max | Max frame | Started | Hash |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |\n")
 		for _, r := range rep.Delays {
-			fmt.Fprintf(&buf, "| %s | %d | %d | %s | %s | %s | %s | %d | `%s` |\n",
-				r.Variant, r.Threads, r.Frames, fmtFrameUs(r.MedianUs), fmtFrameUs(r.P99Us), fmtFrameUs(r.P999Us), fmtFrameUs(r.MaxUs), r.MaxFrame, r.Hash)
+			fmt.Fprintf(&buf, "| %s | %d | %d | %s | %s | %s | %s | %d | %s | `%s` |\n",
+				r.Variant, r.Threads, r.Frames, fmtFrameUs(r.MedianUs), fmtFrameUs(r.P99Us), fmtFrameUs(r.P999Us), fmtFrameUs(r.MaxUs), r.MaxFrame, r.Started, r.Hash)
 		}
 	case "load":
-		fmt.Fprintf(&buf, "\n## Flock beside memory load\n\n| Variant | Threads | Alone med | Alone 99%% | Alone 99.9%% | Alone max | Loaded med | Loaded 99%% | Loaded 99.9%% | Loaded max | Med ratio | Load BW |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+		fmt.Fprintf(&buf, "\n## Flock beside memory load\n\n| Variant | Threads | Alone med | Alone 99%% | Alone 99.9%% | Alone max | Loaded med | Loaded 99%% | Loaded 99.9%% | Loaded max | Med ratio | Load BW | Started |\n| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
 		for _, p := range rep.Load {
-			fmt.Fprintf(&buf, "| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %.3fx | %s |\n",
+			fmt.Fprintf(&buf, "| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %.3fx | %s | %s |\n",
 				p.Variant, p.Threads, fmtFrameUs(p.Alone.MedianUs), fmtFrameUs(p.Alone.P99Us), fmtFrameUs(p.Alone.P999Us), fmtFrameUs(p.Alone.MaxUs),
-				fmtFrameUs(p.Loaded.MedianUs), fmtFrameUs(p.Loaded.P99Us), fmtFrameUs(p.Loaded.P999Us), fmtFrameUs(p.Loaded.MaxUs), p.MedianRatio, fmtBandwidth(p.LoadGBs))
+				fmtFrameUs(p.Loaded.MedianUs), fmtFrameUs(p.Loaded.P99Us), fmtFrameUs(p.Loaded.P999Us), fmtFrameUs(p.Loaded.MaxUs), p.MedianRatio, fmtBandwidth(p.LoadGBs), p.Started)
 		}
 	case "long":
 		for _, r := range rep.Long {
-			fmt.Fprintf(&buf, "\n## Long run: %s (%d threads, %d frames)\n\n- Calibration: %d frames, median %s, hash `%s`\n- Complete minutes: %d (requested %d)\n- Reserved memory: %s\n- Samples: %d total, %d failed\n",
-				r.Variant, r.Threads, r.Frames, r.CalibFrames, fmtFrameUs(r.CalibMedianUs), r.CalibHash, len(r.Minutes), r.RequestedMinutes, r.MemGrowth.Detail, len(r.Samples), r.FailedSamples)
+			fmt.Fprintf(&buf, "\n## Long run: %s (%d threads, %d frames)\n\n- Started: %s\n- Result: hash `%s`\n- Calibration: %d frames, median %s, hash `%s`\n- Complete minutes: %d (requested %d)\n- Reserved memory: %s\n- Samples: %d total, %d failed\n",
+				r.Variant, r.Threads, r.Frames, r.Started, r.Hash, r.CalibFrames, fmtFrameUs(r.CalibMedianUs), r.CalibHash, len(r.Minutes), r.RequestedMinutes, r.MemGrowth.Detail, len(r.Samples), r.FailedSamples)
 			if r.ClockAvailable {
 				var cmin, cmax int64
 				for _, s := range r.Samples {
