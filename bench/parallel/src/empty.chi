@@ -1,0 +1,38 @@
+extern "bench_sleep_ns_c" fn bench_sleep_ns(ns: i64)
+
+let parts_count: i64 = 4
+let empty_iters: i64 = 20000
+let idle_iters: i64 = 200
+let idle_wait_ns: i64 = 2000000
+
+fn noop() {}
+
+fn main() {
+    let arena_bytes = idle_iters * 8 + 4096
+    arena mem(arena_bytes) {
+        var idle_ns: []i64 = alloc_zeroed(mut mem, idle_iters)
+
+        let e0 = clock_ns()
+        for i in 0..empty_iters {
+            parallel part in parts(parts_count, 1) {
+                noop()
+            }
+        }
+        let empty_total_ns = clock_ns() - e0
+
+        for i in 0..idle_iters {
+            bench_sleep_ns(idle_wait_ns)
+            let q0 = clock_ns()
+            parallel part in parts(parts_count, 1) {
+                noop()
+            }
+            idle_ns[i] = clock_ns() - q0
+        }
+
+        print(empty_total_ns)
+        for i in 0..idle_iters {
+            print(idle_ns[i])
+        }
+        print(parts_count)
+    }
+}

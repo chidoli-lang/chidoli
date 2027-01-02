@@ -1,0 +1,217 @@
+let num_birds: i64 = 100000
+let part_size: i64 = 1024
+let frames: i64 = 200
+let seed: u64 = 1
+
+let grid_size: i64 = 128
+let grid_cells: i64 = 16384
+
+fn bird_cell(px: ref []f32, py: ref []f32, i: i64) -> i64 {
+    var x = i64(px[i] * f32(grid_size))
+    var y = i64(py[i] * f32(grid_size))
+    if x < 0 {
+        x = 0
+    } else if x >= grid_size {
+        x = grid_size - 1
+    }
+    if y < 0 {
+        y = 0
+    } else if y >= grid_size {
+        y = grid_size - 1
+    }
+    return y * grid_size + x
+}
+
+fn floor_f32(x: f32) -> f32 {
+    let t = f32(i64(x))
+    return select(x < t, t - 1.0, t)
+}
+
+fn steer_part(
+    fx_part: mut []f32,
+    fy_part: mut []f32,
+    out_sum: mut f64,
+    px: ref []f32,
+    py: ref []f32,
+    vx: ref []f32,
+    vy: ref []f32,
+    grid_start: ref []i64,
+    grid_item: ref []i64,
+    first: i64,
+) {
+    var sum: f64 = 0.0
+    for local in 0..fx_part.len {
+        let i = first + local
+        let c = bird_cell(px, py, i)
+        let cx = c % grid_size
+        let cy = c / grid_size
+        var ax: f32 = 0.0
+        var ay: f32 = 0.0
+        let pxi = px[i]
+        let pyi = py[i]
+        let vxi = vx[i]
+        let vyi = vy[i]
+        for y in (cy - 1)..(cy + 2) {
+            if y < 0 or y >= grid_size {
+                continue
+            }
+            for x in (cx - 1)..(cx + 2) {
+                if x < 0 or x >= grid_size {
+                    continue
+                }
+                let cell_idx = y * grid_size + x
+                let j0 = grid_start[cell_idx]
+                let j1 = grid_start[cell_idx + 1]
+                for j in j0..j1 {
+                    let o = grid_item[j]
+                    let dx = pxi - px[o]
+                    let dy = pyi - py[o]
+                    let d = dx * dx + dy * dy
+                    if d < 6.0e-5 and d > 0.0 {
+                        let w: f32 = 1.0e-10 / (d + 1.0e-5)
+                        ax += dx * w + (vx[o] - vxi) * 0.001
+                        ay += dy * w + (vy[o] - vyi) * 0.001
+                    }
+                }
+            }
+        }
+        fx_part[local] = ax
+        fy_part[local] = ay
+        sum += sqrt(f64(ax) * f64(ax) + f64(ay) * f64(ay))
+    }
+    out_sum = sum
+}
+
+fn move_part(
+    px: mut []f32,
+    py: mut []f32,
+    vx: mut []f32,
+    vy: mut []f32,
+    fx: ref []f32,
+    fy: ref []f32,
+) {
+    for i in 0..px.len {
+        vx[i] += fx[i]
+        vy[i] += fy[i]
+        px[i] += vx[i]
+        py[i] += vy[i]
+        px[i] -= floor_f32(px[i])
+        py[i] -= floor_f32(py[i])
+    }
+}
+
+fn fnv_f32(h: u64, v: f32, buf: mut List[u8]) -> u64 {
+    clear(mut buf)
+    append_bytes(mut buf, v)
+    let bits = u64(buf[0]) | (u64(buf[1]) << 8) | (u64(buf[2]) << 16) | (u64(buf[3]) << 24)
+    return wrapping_mul(h ^ bits, 1099511628211)
+}
+
+fn f64_bits(v: f64, buf: mut List[u8]) -> u64 {
+    clear(mut buf)
+    append_bytes(mut buf, v)
+    let lo = u64(buf[0]) | (u64(buf[1]) << 8) | (u64(buf[2]) << 16) | (u64(buf[3]) << 24)
+    let hi = u64(buf[4]) | (u64(buf[5]) << 8) | (u64(buf[6]) << 16) | (u64(buf[7]) << 24)
+    return lo | (hi << 32)
+}
+
+fn main() {
+    let parts = 1 + (num_birds - 1) / part_size
+    let arena_bytes = num_birds * 32 + (grid_cells * 2 + 1 + parts + frames) * 8 + 4096
+    arena mem(arena_bytes) {
+        var px: []f32 = alloc_zeroed(mut mem, num_birds)
+        var py: []f32 = alloc_zeroed(mut mem, num_birds)
+        var vx: []f32 = alloc_zeroed(mut mem, num_birds)
+        var vy: []f32 = alloc_zeroed(mut mem, num_birds)
+        var fx: []f32 = alloc_zeroed(mut mem, num_birds)
+        var fy: []f32 = alloc_zeroed(mut mem, num_birds)
+        var grid_start: []i64 = alloc_zeroed(mut mem, grid_cells + 1)
+        var grid_pos: []i64 = alloc_zeroed(mut mem, grid_cells)
+        var grid_item: []i64 = alloc_zeroed(mut mem, num_birds)
+        var part_sum: []f64 = alloc_zeroed(mut mem, parts)
+        var frame_ns: []i64 = alloc_zeroed(mut mem, frames)
+        var buf: List[u8] = alloc_list(mut mem, 8)
+
+        var r = seed
+        for i in 0..num_birds {
+            r = wrapping_add(wrapping_mul(r, 6364136223846793005), 1442695040888963407)
+            px[i] = f32(r >> 40) / 16777216.0
+            r = wrapping_add(wrapping_mul(r, 6364136223846793005), 1)
+            py[i] = f32(r >> 40) / 16777216.0
+            vx[i] = f32(i64((r >> 20) & 1023) - 512) * 1.0e-7
+            vy[i] = f32(i64((r >> 10) & 1023) - 512) * 1.0e-7
+        }
+
+        var sum: f64 = 0.0
+        for f in 0..frames {
+            let t0 = clock_ns()
+            for i in 0..(grid_cells + 1) {
+                grid_start[i] = 0
+            }
+            for i in 0..num_birds {
+                let slot = bird_cell(px, py, i) + 1
+                grid_start[slot] += 1
+            }
+            for i in 0..grid_cells {
+                grid_start[i + 1] += grid_start[i]
+            }
+            for i in 0..grid_cells {
+                grid_pos[i] = grid_start[i]
+            }
+            for i in 0..num_birds {
+                let cell = bird_cell(px, py, i)
+                let pos = grid_pos[cell]
+                grid_item[pos] = i
+                grid_pos[cell] = pos + 1
+            }
+
+            parallel part in parts(num_birds, part_size) {
+                steer_part(
+                    mut fx[part],
+                    mut fy[part],
+                    mut part_sum[part.index],
+                    px,
+                    py,
+                    vx,
+                    vy,
+                    grid_start,
+                    grid_item,
+                    part.start,
+                )
+            }
+
+            for k in 0..parts {
+                sum += part_sum[k]
+            }
+
+            parallel part in parts(num_birds, part_size) {
+                move_part(
+                    mut px[part],
+                    mut py[part],
+                    mut vx[part],
+                    mut vy[part],
+                    fx[part],
+                    fy[part],
+                )
+            }
+
+            let t1 = clock_ns()
+            frame_ns[f] = t1 - t0
+        }
+
+        var h: u64 = 14695981039346656037
+        for i in 0..num_birds {
+            h = fnv_f32(h, px[i], mut buf)
+            h = fnv_f32(h, py[i], mut buf)
+            h = fnv_f32(h, vx[i], mut buf)
+            h = fnv_f32(h, vy[i], mut buf)
+        }
+        let sbits = f64_bits(sum, mut buf)
+
+        for f in 0..frames {
+            print(frame_ns[f])
+        }
+        print(h)
+        print(sbits)
+    }
+}
