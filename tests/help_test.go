@@ -963,7 +963,7 @@ var helpNotDueEntries = map[string]bool{
 	"27/extern_result_union_e4020.chi":                true,
 	"39/hole_generic_copies_piece_e4020.chi":          true,
 	"39/hole_option_keeps_piece_e4020.chi":            true,
-	"39/last_generic_mut_t_option_e4020.chi":          true,
+	"39/last_generic_mut_t_slice_e4020.chi":           true,
 	"39/last_generic_option_keeps_piece_e4020.chi":    true,
 	// E3005: a pair in the wrong role: no row (23.13)
 	"23/pair_pattern_no_case_const_e3005/main.chi":  true,

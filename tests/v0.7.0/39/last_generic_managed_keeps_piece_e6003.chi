@@ -1,4 +1,4 @@
-// rule: 39.3, 5.10, 9.6, 24.5
+// rule: 39.3, 5.10, 38.2, 9.6, 24.5
 // expect: compile-error E6003 line 8 column 28
 struct Holder[T] {
     xs: []T

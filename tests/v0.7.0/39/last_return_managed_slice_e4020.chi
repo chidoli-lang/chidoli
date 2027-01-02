@@ -1,4 +1,4 @@
-// rule: 39.3, 5.10, 9.6
+// rule: 39.3, 5.10, 38.1, 13.3, 17.2
 // expect: compile-error E4020 line 7 column 27
 struct SliceBox {
     xs: []i64
