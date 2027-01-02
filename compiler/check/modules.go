@@ -7,7 +7,7 @@ import (
 
 // Public interfaces inspect named types and their arguments, but leave the
 // members of a named type to that type's own declaration.
-func (c *checker) checkModuleInterfaces(p *ast.Program) {
+func (c *checker) checkModuleInterfaces(p *ast.Program, publicExportTypes map[ast.Type]*checkedType) {
 	if len(p.Modules) <= 1 && len(p.Public) == 0 {
 		return
 	}
@@ -46,6 +46,9 @@ func (c *checker) checkModuleInterfaces(p *ast.Program) {
 			}
 		case *ast.Function:
 			types := c.bodies[d].types
+			if c.exported(d) {
+				types = publicExportTypes
+			}
 			for _, param := range d.Params {
 				checkWritten(types, param.Type)
 			}

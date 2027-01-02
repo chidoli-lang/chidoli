@@ -2,8 +2,11 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 )
 
 func TestSeveralErrors(t *testing.T) {
@@ -436,6 +439,83 @@ fn main() {
 			checkDiagnostics(t, tt.source, tt.want)
 		})
 	}
+}
+
+func TestDoubtfulPublicExport(t *testing.T) {
+	// 13.3, 17.2, 23.6 and 35.2. Visibility checks the resolved head,
+	// including types whose layout cannot be used for the C signature.
+	const exported = `export "begin"
+
+struct Bad {
+    x: missing
+}
+
+pub export "a_g" fn g(a: ref Bad) {
+    print(1)
+}
+
+fn f() {
+    let x: bool = g(1)
+    print(x)
+}
+`
+	for _, tc := range []struct{ name, source, want string }{
+		{"public export", exported, "E3001@4:8"},
+		{"public function", `struct Bad {
+    x: missing
+}
+
+pub fn g(a: ref Bad) {
+    print(1)
+}
+
+fn main() {
+    let x: bool = g(1)
+    print(x)
+}
+`, "E3001@2:8"},
+		{"export alone", strings.Replace(exported, "pub export", "export", 1), "E3001@4:8 E4017@12:19"},
+		{"private slice element", strings.Replace(exported, "ref Bad", "ref []Bad", 1), "E3001@4:8"},
+		{"known private parameter", strings.Replace(exported, "missing", "i32", 1), "E3011@7:30"},
+		{"private result", `export "begin"
+
+struct World {
+    items: Pool[i64]
+}
+
+pub export "a_open" fn open(storage: mut Arena) -> World {
+    return World{items: alloc_pool(mut storage, 1)}
+}
+
+fn f(storage: mut Arena) {
+    let world = open(mut storage)
+}
+`, "E3011@7:52"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkDiagnostics(t, tc.source, tc.want)
+		})
+	}
+}
+
+func TestDoubtfulPredeclaredCallArguments(t *testing.T) {
+	// 2.6 and 17.2. A missing argument name is checked even when
+	// the callee is doubtful.
+	for _, name := range append([]string{builtin.NoneCase}, slices.Sorted(builtin.Names())...) {
+		t.Run(name+" in constant", func(t *testing.T) {
+			source := fmt.Sprintf("fn %s() {}\n\nlet r = %s(missing)\n\nfn main() {}\n", name, name)
+			want := fmt.Sprintf("E3002@1:4 E3001@3:%d", 10+len(name))
+			checkDiagnostics(t, source, want)
+		})
+	}
+	t.Run("None in function", func(t *testing.T) {
+		checkDiagnostics(t, `fn None() {}
+
+fn main() {
+    let r = None(missing)
+}
+`, "E3002@1:4 E3001@4:18")
+	})
 }
 
 func checkDiagnostics(t *testing.T, source, want string) {
