@@ -312,7 +312,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.extra.bytes}, off: 0, length: int64(len(ins.extra.bytes))}})
 
 		case opLoadIdent:
-			if ins.typ.isRowsView() || ins.typ.Kind == TySoaColumn || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
+			if ins.typ.isRowsView() || ins.typ.Kind == TySoaColumn || (ins.typ.Kind == TyStruct && ins.typ.IsManagedStruct) {
 				internalf("cannot load value of type kind %d", ins.typ.Kind)
 			}
 			if ins.typ.IsResourceType() {
@@ -461,7 +461,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 				p.whole = false
 				p.soaLen = 0
 				p.soaIndex = 0
-			} else if p.typ.IsPoolStruct {
+			} else if p.typ.IsManagedStruct {
 				ms, _ := p.ref.(*managedStructObj)
 				if ms == nil {
 					internalf("access through uninitialized managed struct")
@@ -771,7 +771,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			}
 
 		case opNewComposite:
-			if ins.typ.IsPoolStruct {
+			if ins.typ.IsManagedStruct {
 				ms := &managedStructObj{
 					typ: ins.typ,
 					mem: &memObj{buf: make([]byte, ins.typ.Size)},
@@ -824,7 +824,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 
 		case opPushArgBorrow:
 			p := ev.popPlace()
-			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsPoolStruct && ins.typ.Kind == TyStruct && ev.sameType(p.typ, ins.typ) {
+			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsManagedStruct && ins.typ.Kind == TyStruct && ev.sameType(p.typ, ins.typ) {
 				ms, _ := p.ref.(*managedStructObj)
 				if ms == nil {
 					internalf("access through uninitialized managed struct")

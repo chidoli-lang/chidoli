@@ -358,8 +358,8 @@ fn main() {}
 		t.Fatalf("Body layout = (%d, %d), want (24, 8)", bodyTyp.Size, bodyTyp.Align)
 	}
 	// World: flag (u8, off 0, size 1), bodies (Pool, off 8, size 40, align 8), score (i64, off 48, size 8). Total 56, align 8.
-	if worldTyp.Size != 56 || worldTyp.Align != 8 || !worldTyp.IsPoolStruct {
-		t.Fatalf("World layout = (%d, %d, isPoolStruct=%v), want (56, 8, true)", worldTyp.Size, worldTyp.Align, worldTyp.IsPoolStruct)
+	if worldTyp.Size != 56 || worldTyp.Align != 8 || !worldTyp.IsManagedStruct {
+		t.Fatalf("World layout = (%d, %d, isPoolStruct=%v), want (56, 8, true)", worldTyp.Size, worldTyp.Align, worldTyp.IsManagedStruct)
 	}
 	if worldTyp.Fields[1].Offset != 8 || worldTyp.Fields[2].Offset != 48 {
 		t.Fatalf("World field offsets = (%d, %d, %d), want (0, 8, 48)",

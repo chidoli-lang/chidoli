@@ -514,13 +514,13 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	case *SoaArrayTypeExpr:
 		n := c.resolveArrayLen(t.Len, t.Pos)
 		elem := c.resolveType(t.Elem)
-		if elem.Kind != TyStruct || elem.IsPoolStruct {
+		if elem.Kind != TyStruct || elem.IsManagedStruct {
 			failf("E4020: column array element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewSoaArrayType(elem, n))
 	case *SoaSliceTypeExpr:
 		elem := c.resolveType(t.Elem)
-		if elem.Kind != TyStruct || elem.IsPoolStruct {
+		if elem.Kind != TyStruct || elem.IsManagedStruct {
 			failf("E4020: column slice element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
 		return c.recordType(NewSoaSliceType(elem))

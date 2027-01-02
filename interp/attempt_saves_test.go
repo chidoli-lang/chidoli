@@ -639,23 +639,53 @@ func TestManagedArgRoomUsesPlaceSize(t *testing.T) {
 			layoutPoolOnly, wantPoolOnlySize, wantPoolOnlyRows)
 	}
 
-	// Nil list slot stops via internalf.
-	msNilList := &managedStructObj{
-		typ:    typ,
-		mem:    &memObj{buf: make([]byte, typ.Size)},
-		pools:  []*poolObj{p, nil, nil, nil},
-		lists:  []*listHeader{nil, nil, nil, nil},
-		slices: []*sliceView{nil, nil, sv, nil},
-	}
-	func() {
-		defer func() {
-			se, ok := recover().(*StopError)
-			if !ok || !se.IsInternal || !strings.Contains(se.Msg, "nil list field") {
-				t.Fatalf("nil list managedArgRoom: want internal nil list field stop, got %v", se)
+	// Nil pool, list or slice slot stops via internalf.
+	for _, tc := range []struct {
+		name    string
+		pools   []*poolObj
+		lists   []*listHeader
+		slices  []*sliceView
+		wantMsg string
+	}{
+		{
+			name:    "nil_pool",
+			pools:   []*poolObj{nil, nil, nil, nil},
+			lists:   []*listHeader{nil, lh, nil, nil},
+			slices:  []*sliceView{nil, nil, sv, nil},
+			wantMsg: "nil pool field",
+		},
+		{
+			name:    "nil_list",
+			pools:   []*poolObj{p, nil, nil, nil},
+			lists:   []*listHeader{nil, nil, nil, nil},
+			slices:  []*sliceView{nil, nil, sv, nil},
+			wantMsg: "nil list field",
+		},
+		{
+			name:    "nil_slice",
+			pools:   []*poolObj{p, nil, nil, nil},
+			lists:   []*listHeader{nil, lh, nil, nil},
+			slices:  []*sliceView{nil, nil, nil, nil},
+			wantMsg: "nil slice field",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msNil := &managedStructObj{
+				typ:    typ,
+				mem:    &memObj{buf: make([]byte, typ.Size)},
+				pools:  tc.pools,
+				lists:  tc.lists,
+				slices: tc.slices,
 			}
-		}()
-		ev.managedArgRoom(typ, localSlot{ref: msNilList})
-	}()
+			defer func() {
+				se, ok := recover().(*StopError)
+				if !ok || !se.IsInternal || !strings.Contains(se.Msg, tc.wantMsg) {
+					t.Fatalf("%s managedArgRoom: want internal %q stop, got %v", tc.name, tc.wantMsg, se)
+				}
+			}()
+			ev.managedArgRoom(typ, localSlot{ref: msNil})
+		})
+	}
 
 	// Overflow on huge list capacity never wraps in managedArgRoom, and stops
 	// in computeManagedPlaceLayout (both uint64 overflow and total > MaxInt64).

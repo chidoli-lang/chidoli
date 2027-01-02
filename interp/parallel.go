@@ -585,7 +585,7 @@ func (ev *evaluator) pushParallelElem(ins instr) {
 		return
 	}
 
-	if !elem.readOnly && elem.typ.Kind == TyStruct && elem.typ.IsPoolStruct && ins.typ.Kind == TyStruct && ev.sameType(elem.typ, ins.typ) {
+	if !elem.readOnly && elem.typ.Kind == TyStruct && elem.typ.IsManagedStruct && ins.typ.Kind == TyStruct && ev.sameType(elem.typ, ins.typ) {
 		ms, _ := elem.ref.(*managedStructObj)
 		if ms == nil {
 			internalf("access through uninitialized managed struct")

@@ -2352,7 +2352,7 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 			}
 			arg := st.Call.Args[i]
 			t := arg.GetType()
-			if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+			if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsManagedStruct) {
 				return true
 			}
 		}
@@ -2378,7 +2378,7 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 				}
 				arg := c.Args[i]
 				t := arg.GetType()
-				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsManagedStruct) {
 					return true
 				}
 			}
@@ -2395,7 +2395,7 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 				}
 				arg := c.Args[i]
 				t := arg.GetType()
-				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+				if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsManagedStruct) {
 					return true
 				}
 			}

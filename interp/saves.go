@@ -228,17 +228,11 @@ func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any,
 		for i := range ms.listCount() {
 			lh := ms.listAt(i)
 			place.listLens[i] = lh.length
-			nBytes := lh.length * lh.elemType.Size
-			if nBytes > 0 {
-				copy(s.mem.buf[base+s.layout.listOff[i]:base+s.layout.listOff[i]+nBytes], lh.mem.buf[lh.off:lh.off+nBytes])
-			}
+			copy(s.mem.buf[base+s.layout.listOff[i]:], listLiveBytes(lh))
 		}
 		for i := range ms.sliceCount() {
 			sv := ms.sliceAt(i)
-			nBytes := sv.length * sv.elemType.Size
-			if nBytes > 0 {
-				copy(s.mem.buf[base+s.layout.sliceOff[i]:base+s.layout.sliceOff[i]+nBytes], sv.mem.buf[sv.off:sv.off+nBytes])
-			}
+			copy(s.mem.buf[base+s.layout.sliceOff[i]:], sliceLiveBytes(sv))
 		}
 	}
 }
@@ -269,17 +263,11 @@ func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bo
 		for i := range ms.listCount() {
 			lh := ms.listAt(i)
 			lh.length = saved.listLens[i]
-			nBytes := lh.length * lh.elemType.Size
-			if nBytes > 0 {
-				copy(lh.mem.buf[lh.off:lh.off+nBytes], s.mem.buf[base+s.layout.listOff[i]:base+s.layout.listOff[i]+nBytes])
-			}
+			copy(listLiveBytes(lh), s.mem.buf[base+s.layout.listOff[i]:])
 		}
 		for i := range ms.sliceCount() {
 			sv := ms.sliceAt(i)
-			nBytes := sv.length * sv.elemType.Size
-			if nBytes > 0 {
-				copy(sv.mem.buf[sv.off:sv.off+nBytes], s.mem.buf[base+s.layout.sliceOff[i]:base+s.layout.sliceOff[i]+nBytes])
-			}
+			copy(sliceLiveBytes(sv), s.mem.buf[base+s.layout.sliceOff[i]:])
 		}
 	}
 }
