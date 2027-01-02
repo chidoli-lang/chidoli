@@ -45,6 +45,7 @@ var nonCanonicalConformanceTests = []struct {
 	{"03/match_arm_empty_forms_valid.chi", 17, "rule 16.2 Block braces ({ } instead of {}, the point of the test); line 18: rule 16.2 Block braces ({ and } on two lines for a body with nothing in it)"},
 	{"03/union_empty_space_braces.chi", 3, "rule 16.2 Block braces (union Empty { } instead of {}, the point of the test)"},
 	{"06/literal_range_valid.chi", 18, "rule 16.2 Spaces (a space after a unary -, the point of the test)"},
+	{"39/parts_trailing_comma_run.chi", 13, "rule 16.2 Lists (a final , in a list on one line, the point of the test)"},
 }
 
 // nonCanonicalEntryExists reports whether a file of nonCanonicalConformanceTests
