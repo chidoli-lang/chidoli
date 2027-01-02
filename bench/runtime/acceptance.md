@@ -33,7 +33,8 @@ cannot begin within 24 hours of being needed, the maintainer is asked.
 2. Every other workload is measured again, with `-only NAME,NAME` added, when
    nothing else of the project runs and the load average of one minute is below
    2.5 just before the five runs begin. That result counts, whatever it is: the
-   median against `1.05x`. Other work of the project discards these runs too;
+   workload meets `1.05x` if the unrounded median of these five is at most 1.05,
+   and misses it otherwise. Other work of the project discards these runs too;
    other activity after the start does not.
 3. The goals are judged from the first measurement.
 4. The load is noted before and after each run of the second measurement. The
