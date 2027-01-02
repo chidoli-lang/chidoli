@@ -19,10 +19,10 @@ fn sum(out: mut i64, b: Box, s: Shape, xs: [2]i64, o: Option[i64]) {
         n += 1
     }
     match s {
-        Circle(r) {
+        Shape.Circle(r) {
             n += r
         }
-        Dot {}
+        Shape.Dot {}
     }
     out = n
 }
