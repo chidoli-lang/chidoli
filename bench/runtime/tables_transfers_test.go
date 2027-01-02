@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
@@ -224,10 +226,36 @@ func TestTablesAndTransfersStackBudget(t *testing.T) {
 }
 
 // TestTablesAndTransfersCheckedChecks verifies bounds checks (chk_idx),
-// signed-overflow checks (chk_add_i64, chk_sub_i64, chk_mul_i64), full list
-// (R0504), full pool (R0506), and arena budget checks (R0502) in
-// table_pool_checked.c, table_list_checked.c, and transfers_checked.c by
-// calling the workloads' own functions directly.
+// signed-overflow checks (chk_add_i64, chk_sub_i64, chk_mul_i64), narrowing
+// conversions (chk_u64_to_i64, chk_i64_to_u64, chk_i64_to_u8), allocator
+// capacity and negative-length checks, full list (R0504), full pool (R0506),
+// and arena budget checks (R0502) in table_pool_checked.c,
+// table_list_checked.c, and transfers_checked.c by calling the workloads' own
+// functions directly.
+//
+// Checks that no test can tell apart (deleting them cannot change any
+// observable outcome):
+//   - Indices already bounded by the enclosing loop (i < n in score_rows and
+//     adjust_rows; b < nb in walk_buckets): chk_idx cannot fail.
+//   - depth + 1 in walk_buckets: depth starts at 0 and increases by 1 per row,
+//     so int64_t overflow is unreachable.
+//   - uses + i % 3 in score_rows: preceded by chk_mul_i64(u, 3), which bounds
+//     |u| <= INT64_MAX / 3, so adding 0..2 cannot overflow.
+//   - uses + 1 in adjust_rows: preceded by chk_mul_i64(u, 2), which bounds
+//     |u| <= INT64_MAX / 2, so adding 1 cannot overflow.
+//   - sum - MAX_BALANCE in deposit: guarded by sum > MAX_BALANCE (1800), so
+//     the subtraction is always positive and in range.
+//   - Repeated checks of the same index and length (the second chk_idx on cur
+//     and bucket in intern, on i in deposit and note, and on order.from in
+//     run_orders): the first check already stops on any out-of-bounds index.
+//   - start + k, a + k, and b + k in hash_bytes and bytes_equal: chk_idx at an
+//     earlier k stops before the addition can overflow.
+//   - The first capacity check in pool_alloc (slots region): for any n >= 0,
+//     exceeding the slot region implies exceeding the row region, so the second
+//     capacity check stops as well (the first prevents signed overflow in
+//     s + n * sizeof(chd_slot)).
+//   - Checks inside bench_main: bench_main constructs its own bounded inputs
+//     and is not parameterized by caller-supplied out-of-range values.
 func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
@@ -236,8 +264,13 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 
 	runMode := func(t *testing.T, bin, mode string) int {
 		t.Helper()
-		cmd := exec.Command(bin, mode)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, mode)
 		err := cmd.Run()
+		if ctx.Err() != nil {
+			t.Fatalf("run %s %s: %v", filepath.Base(bin), mode, ctx.Err())
+		}
 		if err == nil {
 			return 0
 		}
@@ -267,6 +300,10 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			file:   "table_pool_checked.c",
 			isPool: true,
 			extraMode: []modeCase{
+				{"pool_alloc_slots_over", 101},
+				{"pool_alloc_rows_over", 101},
+				{"pool_alloc_neg", 101},
+				{"pool_alloc_count_limit", 101},
 				{"r0506_full_pool", 101},
 				{"r0506_last_gen", 101},
 			},
@@ -276,6 +313,8 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			file:   "table_list_checked.c",
 			isPool: false,
 			extraMode: []modeCase{
+				{"alloc_list_name_over", 101},
+				{"alloc_list_name_neg", 101},
 				{"r0504_full_list", 101},
 			},
 		},
@@ -288,7 +327,22 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			}
 			allocRows := "alloc_list_name(a, cap)"
 			rowField := "names.rows.p"
+			extraValid := `
+        {
+            Arena sl = {smem, 2 * (int64_t)sizeof(Name), 0};
+            if (alloc_list_name(&sl, 2).cap != 2 || sl.used != 2 * (int64_t)sizeof(Name)) return 28;
+        }`
 			extraCases := `
+    if (strcmp(m, "alloc_list_name_over") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(Name), 0};
+        (void)alloc_list_name(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "alloc_list_name_neg") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(Name), 0};
+        (void)alloc_list_name(&sa, -1);
+        return 0;
+    }
     if (strcmp(m, "r0504_full_list") == 0) {
         Names names = make_names(&a, 1, 4);
         (void)intern(&names, text, 0, 6, 3);
@@ -298,7 +352,40 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			if tc.isPool {
 				allocRows = "pool_alloc(a, cap)"
 				rowField = "names.rows.rows"
+				extraValid = `
+        {
+            int64_t exact_pool = align_up(2 * (int64_t)sizeof(chd_slot), 8) + 2 * (int64_t)sizeof(Name);
+            Arena sp = {smem, exact_pool, 0};
+            if (pool_alloc(&sp, 2).cap != 2 || sp.used != exact_pool) return 28;
+            uint32_t saved_pc = chd_pool_count;
+            chd_pool_count = UINT32_MAX - 1;
+            Arena sp2 = {smem, exact_pool, 0};
+            if (pool_alloc(&sp2, 2).id != UINT32_MAX) return 29;
+            chd_pool_count = saved_pc;
+        }`
 				extraCases = `
+    if (strcmp(m, "pool_alloc_slots_over") == 0) {
+        Arena sa = {smem, (int64_t)sizeof(chd_slot) - 1, 0};
+        (void)pool_alloc(&sa, 1);
+        return 0;
+    }
+    if (strcmp(m, "pool_alloc_rows_over") == 0) {
+        int64_t exact_pool = align_up(2 * (int64_t)sizeof(chd_slot), 8) + 2 * (int64_t)sizeof(Name);
+        Arena sa = {smem, exact_pool, 0};
+        (void)pool_alloc(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "pool_alloc_neg") == 0) {
+        Arena sa = {smem, 120, 0};
+        (void)pool_alloc(&sa, -1);
+        return 0;
+    }
+    if (strcmp(m, "pool_alloc_count_limit") == 0) {
+        chd_pool_count = UINT32_MAX;
+        Arena sa = {smem, 120, 0};
+        (void)pool_alloc(&sa, 1);
+        return 0;
+    }
     if (strcmp(m, "r0506_full_pool") == 0) {
         Names names = make_names(&a, 1, 4);
         (void)intern(&names, text, 0, 6, 3);
@@ -316,6 +403,8 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 #include %q
 #undef main
 
+#define ROW(i) (%s[i])
+
 static Names make_names(Arena *a, int64_t cap, int64_t buckets) {
     Names names;
     names.rows = %s;
@@ -328,7 +417,8 @@ static Names make_names(Arena *a, int64_t cap, int64_t buckets) {
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const char *m = argv[1];
-    static uint8_t mem[4096];
+    static _Alignas(8) uint8_t mem[4096];
+    static _Alignas(8) uint8_t smem[256];
     Arena a = {mem, (int64_t)sizeof(mem), 0};
     /* Two 6-byte words differing only at byte 5, plus single-byte "b" (odd hash). */
     uint8_t raw[13] = {'a','b','c','d','e','a','a','b','c','d','e','b','b'};
@@ -342,6 +432,18 @@ int main(int argc, char **argv) {
         if (chk_sub_i64(INT64_MAX - 1, -1) != INT64_MAX) return 14;
         if (chk_mul_i64(INT64_MAX / 2, 2) != INT64_MAX - 1) return 15;
         if (chk_mul_i64(INT64_MIN / 2, 2) != INT64_MIN) return 16;
+        if (chk_u64_to_i64(0) != 0 || chk_u64_to_i64((uint64_t)INT64_MAX) != INT64_MAX) return 22;
+        if (chk_i64_to_u64(0) != 0 || chk_i64_to_u64(INT64_MAX) != (uint64_t)INT64_MAX) return 23;
+        if (chk_i64_to_u8(0) != 0 || chk_i64_to_u8(255) != 255) return 24;
+
+        {
+            Arena su8 = {smem, 4, 0};
+            if (alloc_zeroed_u8(&su8, 4).len != 4 || su8.used != 4) return 25;
+            Arena si64 = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+            if (alloc_zeroed_i64(&si64, 2).len != 2 || si64.used != 2 * (int64_t)sizeof(int64_t)) return 26;
+            Arena sf64 = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+            if (alloc_filled_i64(&sf64, 2, -1).len != 2 || sf64.used != 2 * (int64_t)sizeof(int64_t)) return 27;
+        }%s
 
         (void)hash_bytes(text, 0, 13);
         if (!bytes_equal(text, 0, 0, 6)) return 17;
@@ -353,22 +455,22 @@ int main(int argc, char **argv) {
         if (idx != 0 || names.lookups != INT64_MAX) return 19;
 
         names.lookups = 0;
-        %s[0].uses = INT64_MAX - 1;
+        ROW(0).uses = INT64_MAX - 1;
         names.hits = INT64_MAX - 1;
         if (intern(&names, text, 0, 6, 3) != 0) return 20;
-        if (%s[0].uses != INT64_MAX || names.hits != INT64_MAX) return 21;
+        if (ROW(0).uses != INT64_MAX || names.hits != INT64_MAX) return 21;
 
-        %s[0].uses = INT64_MAX / 3;
-        %s[0].length = 0;
-        %s[0].hash = 0;
+        ROW(0).uses = INT64_MAX / 3;
+        ROW(0).length = 0;
+        ROW(0).hash = 0;
         score_rows(&names, 0);
 
-        %s[0].uses = INT64_MAX / 2;
-        %s[0].rank = 0;
+        ROW(0).uses = INT64_MAX / 2;
+        ROW(0).rank = 0;
         adjust_rows(&names, 0);
 
-        %s[0].uses = INT64_MAX - 1;
-        %s[0].rank = 0;
+        ROW(0).uses = INT64_MAX - 1;
+        ROW(0).rank = 0;
         (void)walk_buckets(&names);
         return 0;
     }
@@ -381,6 +483,41 @@ int main(int argc, char **argv) {
     if (strcmp(m, "chk_sub_hi") == 0) { (void)chk_sub_i64(INT64_MAX, -1); return 0; }
     if (strcmp(m, "chk_mul_hi") == 0) { (void)chk_mul_i64(INT64_MAX / 2 + 1, 2); return 0; }
     if (strcmp(m, "chk_mul_min") == 0) { (void)chk_mul_i64(INT64_MIN, -1); return 0; }
+    if (strcmp(m, "chk_u64_to_i64_hi") == 0) { (void)chk_u64_to_i64((uint64_t)INT64_MAX + 1ULL); return 0; }
+    if (strcmp(m, "chk_i64_to_u64_neg") == 0) { (void)chk_i64_to_u64(-1); return 0; }
+    if (strcmp(m, "chk_i64_to_u8_neg") == 0) { (void)chk_i64_to_u8(-1); return 0; }
+    if (strcmp(m, "chk_i64_to_u8_hi") == 0) { (void)chk_i64_to_u8(256); return 0; }
+
+    if (strcmp(m, "alloc_zeroed_u8_over") == 0) {
+        Arena sa = {smem, 4, 0};
+        (void)alloc_zeroed_u8(&sa, 5);
+        return 0;
+    }
+    if (strcmp(m, "alloc_zeroed_u8_neg") == 0) {
+        Arena sa = {smem, 4, 0};
+        (void)alloc_zeroed_u8(&sa, -1);
+        return 0;
+    }
+    if (strcmp(m, "alloc_zeroed_i64_over") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_zeroed_i64(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "alloc_zeroed_i64_neg") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_zeroed_i64(&sa, -1);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_i64_over") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_filled_i64(&sa, 3, -1);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_i64_neg") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_filled_i64(&sa, -1, -1);
+        return 0;
+    }
 
     if (strcmp(m, "hash_idx_neg") == 0) { (void)hash_bytes(text, -1, 1); return 0; }
     if (strcmp(m, "hash_idx_end") == 0) { (void)hash_bytes(text, 13, 1); return 0; }
@@ -397,13 +534,17 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(m, "intern_heads_end") == 0) {
-        Names names = make_names(&a, 2, 1);
-        /* raw[12] == 'b' has odd FNV-1a hash, so (h & 1) == 1 == heads.len. */
-        (void)intern(&names, text, 12, 1, 1);
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 12, 1, 3);
+        names.heads.len = 1;
+        /* raw[12] == 'b' has odd FNV-1a hash, so (h & 3) is 1 or 3 >= heads.len;
+         * without the first chk_idx the row is found and intern returns 0. */
+        (void)intern(&names, text, 12, 1, 3);
         return 0;
     }
     if (strcmp(m, "intern_rows_end") == 0) {
         Names names = make_names(&a, 2, 4);
+        ROW(0).next = -1;
         for (int64_t b = 0; b < 4; b++) names.heads.p[b] = 0;
         (void)intern(&names, text, 0, 6, 3);
         return 0;
@@ -411,7 +552,7 @@ int main(int argc, char **argv) {
     if (strcmp(m, "intern_uses_ovf") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = INT64_MAX;
+        ROW(0).uses = INT64_MAX;
         (void)intern(&names, text, 0, 6, 3);
         return 0;
     }
@@ -425,37 +566,55 @@ int main(int argc, char **argv) {
     if (strcmp(m, "score_mul_hi") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = INT64_MAX / 3 + 1;
+        ROW(0).uses = INT64_MAX / 3 + 1;
+        score_rows(&names, 0);
+        return 0;
+    }
+    if (strcmp(m, "score_inner_add_ovf") == 0) {
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 0, 6, 3);
+        ROW(0).uses = INT64_MAX / 3;
+        ROW(0).length = 10;
+        ROW(0).hash = 0;
         score_rows(&names, 0);
         return 0;
     }
     if (strcmp(m, "score_add_ovf") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = 0;
-        %s[0].length = INT64_MAX;
-        %s[0].hash = 1;
+        ROW(0).uses = 0;
+        ROW(0).length = INT64_MAX;
+        ROW(0).hash = 1;
         score_rows(&names, 0);
         return 0;
     }
     if (strcmp(m, "adjust_mul_hi") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = INT64_MAX / 2 + 1;
-        %s[0].rank = 0;
+        ROW(0).uses = INT64_MAX / 2 + 1;
+        ROW(0).rank = 0;
         adjust_rows(&names, 0);
         return 0;
     }
     if (strcmp(m, "adjust_add_ovf") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = 1;
-        %s[0].rank = INT64_MAX;
+        ROW(0).uses = 1;
+        ROW(0).rank = INT64_MAX;
         adjust_rows(&names, 0);
+        return 0;
+    }
+    if (strcmp(m, "adjust_outer_add_ovf") == 0) {
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 0, 6, 3);
+        ROW(0).uses = 1;
+        ROW(0).rank = INT64_MAX - 2;
+        adjust_rows(&names, 1);
         return 0;
     }
     if (strcmp(m, "walk_rows_end") == 0) {
         Names names = make_names(&a, 2, 4);
+        ROW(0).next = -1;
         names.heads.p[0] = 0;
         (void)walk_buckets(&names);
         return 0;
@@ -463,16 +622,39 @@ int main(int argc, char **argv) {
     if (strcmp(m, "walk_add_ovf") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
-        %s[0].uses = INT64_MAX;
+        ROW(0).uses = INT64_MAX;
+        (void)walk_buckets(&names);
+        return 0;
+    }
+    if (strcmp(m, "walk_rank_neg") == 0) {
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 0, 6, 3);
+        ROW(0).rank = -1;
+        (void)walk_buckets(&names);
+        return 0;
+    }
+    if (strcmp(m, "walk_uses_neg") == 0) {
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 0, 6, 3);
+        ROW(0).uses = -2;
+        (void)walk_buckets(&names);
+        return 0;
+    }
+    if (strcmp(m, "walk_lookups_neg") == 0) {
+        Names names = make_names(&a, 2, 4);
+        names.lookups = -1;
+        (void)walk_buckets(&names);
+        return 0;
+    }
+    if (strcmp(m, "walk_hits_neg") == 0) {
+        Names names = make_names(&a, 2, 4);
+        names.hits = -1;
         (void)walk_buckets(&names);
         return 0;
     }%s
     return 3;
 }
-`, incPath, allocRows,
-				rowField, rowField, rowField, rowField, rowField, rowField, rowField, rowField, rowField,
-				rowField, rowField, rowField, rowField, rowField, rowField, rowField, rowField, rowField, rowField,
-				extraCases)
+`, incPath, rowField, allocRows, extraValid, extraCases)
 
 			bin := compileC(t, dir, tc.name+"_checks", []byte(driver))
 			cases := append([]modeCase{
@@ -485,6 +667,16 @@ int main(int argc, char **argv) {
 				{"chk_sub_hi", 101},
 				{"chk_mul_hi", 101},
 				{"chk_mul_min", 101},
+				{"chk_u64_to_i64_hi", 101},
+				{"chk_i64_to_u64_neg", 101},
+				{"chk_i64_to_u8_neg", 101},
+				{"chk_i64_to_u8_hi", 101},
+				{"alloc_zeroed_u8_over", 101},
+				{"alloc_zeroed_u8_neg", 101},
+				{"alloc_zeroed_i64_over", 101},
+				{"alloc_zeroed_i64_neg", 101},
+				{"alloc_filled_i64_over", 101},
+				{"alloc_filled_i64_neg", 101},
 				{"hash_idx_neg", 101},
 				{"hash_idx_end", 101},
 				{"eq_idx_a_neg", 101},
@@ -497,11 +689,17 @@ int main(int argc, char **argv) {
 				{"intern_uses_ovf", 101},
 				{"intern_hits_ovf", 101},
 				{"score_mul_hi", 101},
+				{"score_inner_add_ovf", 101},
 				{"score_add_ovf", 101},
 				{"adjust_mul_hi", 101},
 				{"adjust_add_ovf", 101},
+				{"adjust_outer_add_ovf", 101},
 				{"walk_rows_end", 101},
 				{"walk_add_ovf", 101},
+				{"walk_rank_neg", 101},
+				{"walk_uses_neg", 101},
+				{"walk_lookups_neg", 101},
+				{"walk_hits_neg", 101},
 			}, tc.extraMode...)
 			for _, mc := range cases {
 				t.Run(mc.mode, func(t *testing.T) {
@@ -519,16 +717,34 @@ int main(int argc, char **argv) {
 		if err := os.WriteFile(incPath, patched, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		driver := fmt.Sprintf(`#define main old_main
+		driver := fmt.Sprintf(`#define CHD_CUSTOM_STOP
+#define main old_main
 #include %q
 #undef main
+
+static int64_t *chd_seen_lo = NULL;
+static int64_t *chd_seen_hi = NULL;
+
+static _Noreturn void stop_now(void) {
+    fflush(stdout);
+    if ((chd_seen_lo != NULL && *chd_seen_lo != 0) ||
+        (chd_seen_hi != NULL && *chd_seen_hi != 0)) {
+        _Exit(102);
+    }
+    _Exit(101);
+}
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const char *m = argv[1];
-    int64_t bal[2] = {100, 100};
+    static _Alignas(8) uint8_t smem[256];
+    int64_t bal_buf[4] = {MAX_BALANCE, 100, 100, MAX_BALANCE};
+    int64_t *bal = bal_buf + 1;
     int64_t lim[2] = {50, -1};
-    int64_t seen[2] = {0, 0};
+    int64_t seen_buf[4] = {0, 0, 0, 0};
+    chd_seen_lo = &seen_buf[0];
+    chd_seen_hi = &seen_buf[3];
+    int64_t *seen = seen_buf + 1;
     Bank bank = {{bal, 2}, {lim, 2}, {seen, 2}, 0};
 
     if (strcmp(m, "valid_edges") == 0) {
@@ -539,6 +755,14 @@ int main(int argc, char **argv) {
         if (chk_sub_i64(INT64_MAX - 1, -1) != INT64_MAX) return 14;
         if (chk_mul_i64(INT64_MAX / 2, 2) != INT64_MAX - 1) return 15;
         if (chk_mul_i64(INT64_MIN / 2, 2) != INT64_MIN) return 16;
+
+        {
+            Arena si64 = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+            if (alloc_zeroed_i64(&si64, 2).len != 2 || si64.used != 2 * (int64_t)sizeof(int64_t)) return 23;
+            Order zero = {0, 0, 0};
+            Arena sord = {smem, 2 * (int64_t)sizeof(Order), 0};
+            if (alloc_filled_order(&sord, 2, zero).len != 2 || sord.used != 2 * (int64_t)sizeof(Order)) return 24;
+        }
 
         Result r = check_amount(INT64_MAX, 0);
         if (r.ok || r.v != INT64_MAX) return 17;
@@ -582,6 +806,29 @@ int main(int argc, char **argv) {
     if (strcmp(m, "chk_mul_hi") == 0) { (void)chk_mul_i64(INT64_MAX / 2 + 1, 2); return 0; }
     if (strcmp(m, "chk_mul_min") == 0) { (void)chk_mul_i64(INT64_MIN, -1); return 0; }
 
+    if (strcmp(m, "alloc_zeroed_i64_over") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_zeroed_i64(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "alloc_zeroed_i64_neg") == 0) {
+        Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
+        (void)alloc_zeroed_i64(&sa, -1);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_order_over") == 0) {
+        Order zero = {0, 0, 0};
+        Arena sa = {smem, 2 * (int64_t)sizeof(Order), 0};
+        (void)alloc_filled_order(&sa, 3, zero);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_order_neg") == 0) {
+        Order zero = {0, 0, 0};
+        Arena sa = {smem, 2 * (int64_t)sizeof(Order), 0};
+        (void)alloc_filled_order(&sa, -1, zero);
+        return 0;
+    }
+
     if (strcmp(m, "check_amount_sub_hi") == 0) { (void)check_amount(INT64_MAX, -1); return 0; }
     if (strcmp(m, "check_amount_sub_lo") == 0) { (void)check_amount(1, INT64_MIN); return 0; }
 
@@ -598,15 +845,15 @@ int main(int argc, char **argv) {
     if (strcmp(m, "note_add_hi") == 0) { seen[0] = INT64_MAX; (void)note(&bank, 0); return 0; }
 
     if (strcmp(m, "run_orders_idx_neg") == 0) {
-        Order ord = {0, 1, 1};
-        OrderSlice os = {&ord, 1};
+        Order ords[2] = {{0, 1, 1}, {0, 1, 1}};
+        OrderSlice os = {&ords[1], 1};
         int64_t at = -1;
         (void)run_orders(&bank, os, &at);
         return 0;
     }
     if (strcmp(m, "run_orders_bal_end") == 0) {
         bank.balances.len = 1;
-        Order ord = {1, 0, 1};
+        Order ord = {1, 0, 101};
         OrderSlice os = {&ord, 1};
         int64_t at = 0;
         (void)run_orders(&bank, os, &at);
@@ -659,6 +906,10 @@ int main(int argc, char **argv) {
 			{"chk_sub_hi", 101},
 			{"chk_mul_hi", 101},
 			{"chk_mul_min", 101},
+			{"alloc_zeroed_i64_over", 101},
+			{"alloc_zeroed_i64_neg", 101},
+			{"alloc_filled_order_over", 101},
+			{"alloc_filled_order_neg", 101},
 			{"check_amount_sub_hi", 101},
 			{"check_amount_sub_lo", 101},
 			{"limit_of_idx_neg", 101},
