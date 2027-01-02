@@ -1084,6 +1084,8 @@ type testRunner struct {
 	maxOutput     int64         // 0 means maxOutputBytes per stream
 	sanitize      sanitizeMode
 	env           []string
+	// stripEnv names variables that programs do not inherit; env and the variables of one run come after it.
+	stripEnv []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 	// knownWarnings stands for knownCCWarnings in the tests of the runner, if not nil.
@@ -1430,14 +1432,21 @@ func (r testRunner) buildCompiledExeFor(workDir, baseName, relPath string) (stri
 }
 
 func (r testRunner) runCompiledExe(workDir, exePath string) execResult {
+	return r.runCompiledExeEnv(workDir, exePath, nil)
+}
+
+func (r testRunner) runCompiledExeEnv(workDir, exePath string, extraEnv []string) execResult {
 	if r.sanitize == sanitizeAddress {
 		asanOpt := "detect_leaks=0"
 		if cur := os.Getenv("ASAN_OPTIONS"); cur != "" {
 			asanOpt = cur + ":detect_leaks=0"
 		}
-		return r.execCmdEnv(workDir, []string{"ASAN_OPTIONS=" + asanOpt}, exePath)
+		env := make([]string, 0, len(extraEnv)+1)
+		env = append(env, extraEnv...)
+		env = append(env, "ASAN_OPTIONS="+asanOpt)
+		return r.execCmdEnv(workDir, env, exePath)
 	}
-	return r.execCmd(workDir, exePath)
+	return r.execCmdEnv(workDir, extraEnv, exePath)
 }
 
 // outputLate tells from the times alone, not from the moment the runner looks,
@@ -1561,6 +1570,9 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		return err
 	}
 	env := stripEnvVar(os.Environ(), "CHIDOLI_FRAMES")
+	for _, name := range r.stripEnv {
+		env = stripEnvVar(env, name)
+	}
 	env = append(env, r.env...)
 	env = append(env, extraEnv...)
 	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome, "GOTRACEBACK=single")
