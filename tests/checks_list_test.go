@@ -690,6 +690,58 @@ func TestCompilerChecksList(t *testing.T) {
 				"a.chi:22:8: shift check\n" +
 				"a.chi:23:21: shift check\n",
 		},
+		{
+			// Rule 38.3, 30.2 item 7, 12.10: a list or slice field of a managed
+			// struct is no name of a slice or list, so R0201 of names.list[i] and
+			// names.heads[i] is kept in 0..names.list.len and 0..names.heads.len,
+			// while passing the field as a slice parameter omits R0201 in 0..xs.len.
+			name: "rule_38_3/managed_struct_functions",
+			src: "struct Names {\n" +
+				"    list: List[i64]\n" +
+				"    heads: []i64\n" +
+				"    lookups: i64\n" +
+				"}\n" +
+				"\n" +
+				"fn sum_slice(xs: ref []i64) {\n" +
+				"    for i in 0..xs.len {\n" +
+				"        print(xs[i])\n" +
+				"    }\n" +
+				"}\n" +
+				"\n" +
+				"fn read_managed(names: ref Names) {\n" +
+				"    for i in 0..names.list.len {\n" +
+				"        print(names.list[i])\n" +
+				"    }\n" +
+				"    for i in 0..names.heads.len {\n" +
+				"        print(names.heads[i])\n" +
+				"    }\n" +
+				"    sum_slice(names.list)\n" +
+				"    sum_slice(names.heads)\n" +
+				"}\n" +
+				"\n" +
+				"fn bump_managed(names: mut Names) {\n" +
+				"    names.lookups += 1\n" +
+				"    for i in 0..names.heads.len {\n" +
+				"        names.heads[i] = i\n" +
+				"    }\n" +
+				"    if names.list.len > 0 {\n" +
+				"        print(names.list[0])\n" +
+				"    }\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    arena a(256) {\n" +
+				"        var names = Names{list: alloc_list(mut a, 4), heads: alloc_zeroed(mut a, 2), lookups: 0}\n" +
+				"        bump_managed(mut names)\n" +
+				"        read_managed(names)\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:15:25: bounds check\n" +
+				"a.chi:18:26: bounds check\n" +
+				"a.chi:25:19: overflow check\n" +
+				"a.chi:27:20: bounds check\n" +
+				"a.chi:30:25: bounds check\n",
+		},
 	}
 
 	for _, tc := range cases {

@@ -33,6 +33,7 @@ const (
 	rmwCovElemUnion
 	rmwCovElemVec
 	rmwCovElemHandle
+	rmwCovElemI32x4
 	rmwCovFieldOrderVaried
 	rmwCovPools0
 	rmwCovPools1
@@ -77,7 +78,7 @@ const (
 var rmwCovNames = [rmwCovCount]string{
 	"elem_i64", "elem_u8", "elem_i16", "elem_bool", "elem_f32", "elem_f64",
 	"elem_pad", "elem_arr", "elem_opt", "elem_lane",
-	"elem_union", "elem_vec", "elem_handle", "field_order_varied",
+	"elem_union", "elem_vec", "elem_handle", "elem_i32x4", "field_order_varied",
 	"pools_0", "pools_1", "pools_2", "generic_box",
 	"alloc_filled", "alloc_zeroed", "list_cap0", "slice_len0", "two_arenas",
 	"loop_ops", "defer_mut", "mut_two_levels",
@@ -109,7 +110,7 @@ type rmwElemSpec struct {
 
 // Element types for list and slice fields (5.5, 5.9, 5.10, 5.13, 5.17, 22.2,
 // 28.1, 38.1), covering alignments 1, 2, 4 and 8, padding, arrays, Option,
-// f64x4, unions, vectors and handles.
+// f64x4, i32x4, unions, vectors and handles.
 var rmwElems = []rmwElemSpec{
 	{
 		name: "i64", size: 8, align: 8, cov: rmwCovElemI64,
@@ -254,6 +255,17 @@ var rmwElems = []rmwElemSpec{
 				ind, e, ind, ind, ind, ind, ind, ind, ind)
 		},
 	},
+	{
+		// i32x4 integer lane type from section 28: size 16, align 4 (28.1).
+		name: "i32x4", size: 16, align: 4, cov: rmwCovElemI32x4,
+		initLit:    func(k int) string { return fmt.Sprintf("filled(%d)", k) },
+		boxSeedLit: "filled(1)", boxTryLit1: "filled(113)", boxTryLit2: "filled(123)",
+		exprFromV:  func(v string) string { return fmt.Sprintf("filled(i32(%s * 10 + 3))", v) },
+		mutateExpr: func(_, v string) string { return fmt.Sprintf("filled(i32(%s * 10 + 3))", v) },
+		printElem: func(ind, e string) string {
+			return fmt.Sprintf("%sprint(%s[0])\n%sprint(%s[1])\n%sprint(%s[2])\n%sprint(%s[3])\n", ind, e, ind, e, ind, e, ind, e)
+		},
+	},
 }
 
 type rmwElemOpCov struct {
@@ -365,14 +377,14 @@ type rmwProgram struct {
 	p1Pos        int
 }
 
-// rmwSanitizeIndex chooses 11 indices per defaultRandomCount to run under both
+// rmwSanitizeIndex chooses 12 indices per defaultRandomCount to run under both
 // UBSan and ASan when CHIDOLI_SANITIZE is unset or 0. For the default seed
-// (CHIDOLI_RANDOM_SEED=1), this sample covers all 13 element kinds (with Item,
+// (CHIDOLI_RANDOM_SEED=1), this sample covers all 14 element kinds (with Item,
 // Vec3 and Handle[i64] each reached as both a list and a slice field) and every
 // sanitizer coverage target.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 19:
+	case 1, 2, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15:
 		return true
 	}
 	return false
@@ -469,12 +481,14 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	u := uint64(idx)
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ (u+1)*0xbf58476d1ce4e5b9 | 1)
 	nElems := uint64(len(rmwElems))
-	// These factors and offsets were found by trying. All 169 pairs occur, and
-	// within the default 20 programs of seed 1 every kind reaches a save with
-	// restore and a discarded attempt; Item, Vec3 and Handle[i64] reach both as
-	// a list and as a slice field. TestRandomManagedWideGenerator checks it.
-	elemAIdx := int((u*4 + 7) % nElems)
-	elemBIdx := int((u/nElems + u*9 + 2) % nElems)
+	// These factors and offsets were found by trying. Since 5*12 - 3*3 = 51 is
+	// coprime to 14, all 196 pairs occur, and within the default 20 programs of
+	// seed 1 every kind reaches a save with restore and a discarded attempt;
+	// Item, Vec3 and Handle[i64] reach both as a list and as a slice field.
+	// TestRandomManagedWideGenerator checks it.
+	q, r := (u/nElems)%nElems, u%nElems
+	elemAIdx := int((q*3 + r*5 + 7) % nElems)
+	elemBIdx := int((q*12 + r*3 + 6) % nElems)
 	c := rmwConfig{
 		rng:           rng,
 		numPools:      int(u % 3),

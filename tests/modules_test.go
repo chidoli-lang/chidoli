@@ -1727,3 +1727,148 @@ func TestUnusableModuleNameExport(t *testing.T) {
 	})
 	checkErrSubstr(t, validateMultiModuleDir(filepath.Join(v060Root, "23/bad_drop")), "cannot be reached by any import")
 }
+
+// TestModuleManagedStructSaves checks rules 38.1, 38.3, 38.5, 23.5 and 23.6:
+// a managed struct with pool, list and slice fields declared in one module
+// (`state.chi`) and used in another (`main.chi`) — constructed there, passed as
+// `ref` and `mut` to functions in both modules, its fields read and changed,
+// and saved and restored — on both the compiler and the reference interpreter.
+func TestModuleManagedStructSaves(t *testing.T) {
+	t.Parallel()
+	const (
+		compilerDir = "../compiler/cmd/chidoli"
+		interpDir   = "../interp/cmd/interp"
+	)
+	requireImplDir(t, "compiler", compilerDir)
+	requireImplDir(t, "interpreter", interpDir)
+
+	compBin := buildImpl(t, compilerDir, "chidoli")
+	interpBin := buildImpl(t, interpDir, "interp")
+	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
+	interpRunner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
+
+	const stateSrc = `pub struct Entry {
+    value: i64
+}
+
+pub struct World {
+    entries: Pool[Entry]
+    log: List[i64]
+    marks: []i32
+    step: i64
+}
+
+pub fn touch(world: mut World, delta: i64) {
+    world.step += delta
+    append(mut world.log, world.step)
+    world.marks[0] += i32(delta)
+}
+
+pub fn summary(world: ref World) -> i64 {
+    var total: i64 = world.step + i64(world.marks[0]) + i64(world.marks[1])
+    for i in 0..world.log.len {
+        total += world.log[i]
+    }
+    return total
+}
+
+pub fn checkpoint(saves: mut Saves[World], i: i64, world: ref World) {
+    save(mut saves, i, world)
+}
+
+pub fn rollback(world: mut World, saves: ref Saves[World], i: i64) {
+    restore(mut world, saves, i)
+}
+`
+	const mainSrc = `import state
+
+fn read_local(world: ref state.World) -> i64 {
+    return world.step + world.log[0] + i64(world.marks[1])
+}
+
+fn change_local(world: mut state.World) {
+    world.step += 5
+    append(mut world.log, 20)
+    world.marks[1] = 9
+}
+
+fn main() {
+    arena a(1024) {
+        var world = state.World{
+            entries: alloc_pool(mut a, 4),
+            log: alloc_list(mut a, 4),
+            marks: alloc_filled(mut a, 2, 1),
+            step: 2,
+        }
+        var saves: Saves[state.World] = alloc_saves(mut a, world, 2)
+        let h = insert(mut world.entries, state.Entry{value: 100})
+        state.touch(mut world, 2)
+        world.marks[1] = 3
+        print(read_local(world))
+        state.checkpoint(mut saves, 0, world)
+
+        change_local(mut world)
+        state.touch(mut world, 3)
+        drop remove(mut world.entries, h)
+        print(state.summary(world))
+
+        state.rollback(mut world, saves, 0)
+        print(read_local(world))
+        print(world.log.len)
+        print(world.log[0])
+        print(world.marks[1])
+        match get(world.entries, h) {
+            Some(e) {
+                print(e.value)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}
+`
+	const wantStdout = "11\n63\n11\n1\n4\n3\n100\n"
+
+	dir := t.TempDir()
+	writeCLIFile(t, filepath.Join(dir, "state.chi"), stateSrc)
+	writeCLIFile(t, filepath.Join(dir, "main.chi"), mainSrc)
+
+	for _, f := range []struct {
+		name string
+		src  string
+	}{
+		{"state.chi", stateSrc},
+		{"main.chi", mainSrc},
+	} {
+		if err := checkFmtCheckClean(compRunner, dir, f.name, []byte(f.src)); err != nil {
+			t.Fatalf("%s non-canonical layout: %v", f.name, err)
+		}
+	}
+
+	exePath, err := compRunner.buildCompiledExe(dir, "main.chi")
+	if err != nil {
+		t.Fatalf("compiler build failed: %v", err)
+	}
+	cRes := compRunner.runCompiledExe(dir, exePath)
+	if err := compRunner.checkExecOK(cRes, 0, "compiler run", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cRes.stdout != wantStdout {
+		t.Fatalf("compiler stdout = %q, want %q", cRes.stdout, wantStdout)
+	}
+	if cRes.stderr != "" {
+		t.Fatalf("compiler stderr = %q, want none", cRes.stderr)
+	}
+
+	iRes := interpRunner.execCmd(dir, interpRunner.bin, "main.chi")
+	if err := interpRunner.checkExecOK(iRes, 0, "interp run", nil); err != nil {
+		t.Fatal(err)
+	}
+	if iRes.stdout != wantStdout {
+		t.Fatalf("interp stdout = %q, want %q", iRes.stdout, wantStdout)
+	}
+	if iRes.stderr != "" {
+		t.Fatalf("interp stderr = %q, want none", iRes.stderr)
+	}
+}
