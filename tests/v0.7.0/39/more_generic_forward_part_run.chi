@@ -1,0 +1,37 @@
+// rule: 39.3, 39.6
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 40
+// 50
+// 10
+// 30
+// 50
+// end
+fn copy_and_mark[T](dst: mut []T, mark: mut T, src: ref []T) {
+    for i in 0..dst.len {
+        dst[i] = copy(src[i])
+    }
+    mark = copy(src[0])
+}
+
+fn forward_part[T](dst: mut []T, mark: mut T, src: ref []T) {
+    copy_and_mark(mut dst, mut mark, src)
+}
+
+fn main() {
+    let src: [5]i64 = [10, 20, 30, 40, 50]
+    var dst: [5]i64 = zeroed()
+    var marks: [3]i64 = zeroed()
+    parallel part in parts(src.len, 2) {
+        forward_part(mut dst[part], mut marks[part.index], src[part])
+    }
+    for i in 0..dst.len {
+        print(dst[i])
+    }
+    for i in 0..marks.len {
+        print(marks[i])
+    }
+}

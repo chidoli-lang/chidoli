@@ -1,0 +1,18 @@
+// rule: 39.6, 28.4
+// expect: stop R0201 line 9 column 11
+fn write_part(dst: mut []i32, idx: i64) {
+    let v: i32x4 = filled(i32(idx + 1))
+    var pos: i64 = 0
+    if idx >= 1 {
+        pos = 1
+    }
+    defer store4(mut dst, pos, v)
+    dst[0] = 99
+}
+
+fn main() {
+    var dst: [12]i32 = zeroed()
+    parallel part in parts(dst.len, 4) {
+        write_part(mut dst[part], part.index)
+    }
+}

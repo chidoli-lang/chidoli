@@ -1,0 +1,15 @@
+// rule: 39.3, 39.6
+// expect: stop R0201 line 6 column 12
+fn fill_row(row: mut []i64, idx: i64) {
+    row[0] = idx
+    if idx >= 1 {
+        row[row.len] = idx
+    }
+}
+
+fn main() {
+    var grid: [4][3]i64 = zeroed()
+    parallel part in parts(4, 1) {
+        fill_row(mut grid[part.index], part.index)
+    }
+}

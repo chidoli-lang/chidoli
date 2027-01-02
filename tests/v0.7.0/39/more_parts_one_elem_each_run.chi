@@ -1,0 +1,33 @@
+// rule: 39.2, 39.3, 39.6
+// expect: run
+// stdout:
+// 256
+// 16
+// end
+fn one_elem(dst: mut []i64, tag: mut i64, src: ref []i64, plen: i64, idx: i64) {
+    assert(dst.len == 1)
+    assert(src.len == 1)
+    assert(plen == 1)
+    dst[0] = src[0] + idx + 1
+    tag = plen
+}
+
+fn main() {
+    var src: [16]i64 = zeroed()
+    for i in 0..src.len {
+        src[i] = i
+    }
+    var dst: [16]i64 = zeroed()
+    var tag: [16]i64 = zeroed()
+    parallel part in parts(src.len, 1) {
+        one_elem(mut dst[part], mut tag[part.index], src[part], part.len, part.index)
+    }
+    var sum_dst: i64 = 0
+    var sum_tag: i64 = 0
+    for i in 0..dst.len {
+        sum_dst += dst[i]
+        sum_tag += tag[i]
+    }
+    print(sum_dst)
+    print(sum_tag)
+}

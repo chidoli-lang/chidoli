@@ -1,0 +1,35 @@
+// rule: 39.4, 8.7
+// expect: run
+// stdout:
+// 10
+// 15
+// 100
+// 105
+// end
+struct Pair {
+    a: []i64
+    b: []i64
+}
+
+fn fill_both(a: mut []i64, b: mut []i64, start: i64) {
+    for i in 0..a.len {
+        a[i] = 10 + start + i
+        b[i] = 100 + start + i
+    }
+}
+
+fn main() {
+    arena room(256) {
+        var pair = Pair{
+            a: alloc_zeroed(mut room, 6),
+            b: alloc_zeroed(mut room, 6),
+        }
+        parallel part in parts(6, 2) {
+            fill_both(mut pair.a[part], mut pair.b[part], part.start)
+        }
+        print(pair.a[0])
+        print(pair.a[5])
+        print(pair.b[0])
+        print(pair.b[5])
+    }
+}

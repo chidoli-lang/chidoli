@@ -1,0 +1,37 @@
+// rule: 39.6, 28.4
+// expect: run
+// caught: stop R0201 line 14 column 11
+// stdout:
+// 201
+// 5
+// end
+fn write_part(dst: mut []f64, idx: i64) {
+    let v: f64x8 = filled(2.0)
+    var pos: i64 = 0
+    if idx == 1 {
+        pos = dst.len - 7
+    }
+    defer store8(mut dst, pos, v)
+    dst[0] = 9.0
+}
+
+fn step(dst: mut []f64) {
+    parallel part in parts(dst.len, 8) {
+        write_part(mut dst[part], part.index)
+    }
+}
+
+fn main() {
+    var dst: [16]f64 = filled(5.0)
+    arena room(256) {
+        match attempt(mut room, step(mut dst)) {
+            Ok {
+                print(dst[0])
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    print(dst[0])
+}

@@ -1,0 +1,37 @@
+// rule: 39.3, 39.6
+// expect: run
+// stdout:
+// 300
+// 28
+// end
+fn read_wrap(out: mut i64, table: ref []i64, idx: i64) {
+    out = table[idx % table.len]
+}
+
+fn read_empty(out: mut i64, empty: ref []i64, idx: i64) {
+    out = empty.len + idx
+}
+
+fn main() {
+    let table: [4]i64 = [10, 20, 30, 40]
+    var out: [12]i64 = zeroed()
+    parallel part in parts(12, 1) {
+        read_wrap(mut out[part.index], table, part.index)
+    }
+    var sum: i64 = 0
+    for i in 0..out.len {
+        sum += out[i]
+    }
+    print(sum)
+
+    let empty: [0]i64 = zeroed()
+    var out2: [8]i64 = zeroed()
+    parallel part in parts(8, 1) {
+        read_empty(mut out2[part.index], empty, part.index)
+    }
+    var sum2: i64 = 0
+    for i in 0..out2.len {
+        sum2 += out2[i]
+    }
+    print(sum2)
+}

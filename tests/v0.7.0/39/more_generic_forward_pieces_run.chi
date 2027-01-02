@@ -1,0 +1,39 @@
+// rule: 39.3, 39.6
+// expect: run
+// stdout:
+// 100
+// 200
+// 1
+// 2
+// 9
+// 8
+// end
+fn swap_pieces[T](a: mut []T, b: mut []T) {
+    for i in 0..a.len {
+        let tmp = copy(a[i])
+        a[i] = copy(b[i])
+        b[i] = copy(tmp)
+    }
+}
+
+fn forward_swap[T](a: mut []T, b: mut []T, size: i64) {
+    parallel part in parts(a.len, size) {
+        swap_pieces(mut a[part], mut b[part])
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = [1, 2, 3, 4]
+    var ys: [4]i64 = [100, 200, 300, 400]
+    forward_swap(mut xs, mut ys, 2)
+    print(xs[0])
+    print(xs[1])
+    print(ys[0])
+    print(ys[1])
+
+    var bs: [3]u8 = [1, 2, 3]
+    var cs: [3]u8 = [9, 8, 7]
+    forward_swap(mut bs, mut cs, 2)
+    print(bs[0])
+    print(bs[1])
+}

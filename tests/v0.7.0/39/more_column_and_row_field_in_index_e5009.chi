@@ -1,0 +1,20 @@
+// rule: 39.4, 8.7, 21.10
+// expect: compile-error E5009 line 18 column 20
+struct Row {
+    slot: i64
+    val: i64
+}
+
+fn write_slot(slots: mut []i64, weight: i64) {
+    for i in 0..slots.len {
+        slots[i] = weight
+    }
+}
+
+fn main() {
+    let weights: [4]i64 = [10, 20, 30, 40]
+    var rows: soa [4]Row = zeroed()
+    parallel part in parts(rows.len, 2) {
+        write_slot(mut rows.slot[part], weights[rows[part.start].slot])
+    }
+}

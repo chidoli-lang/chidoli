@@ -1,0 +1,32 @@
+// rule: 39.6, 39.8
+// expect: run
+// stdout:
+// 8004060
+// 2001000
+// 1
+// end
+fn unequal(out: mut i64, idx: i64) {
+    var steps: i64 = 1
+    if idx % 16 == 0 {
+        steps = 2000
+    }
+    var acc: i64 = 0
+    for k in 0..steps {
+        acc += k + 1
+    }
+    out = acc
+}
+
+fn main() {
+    var out: [64]i64 = zeroed()
+    parallel part in parts(64, 1) {
+        unequal(mut out[part.index], part.index)
+    }
+    var total: i64 = 0
+    for i in 0..out.len {
+        total += out[i]
+    }
+    print(total)
+    print(out[0])
+    print(out[1])
+}
