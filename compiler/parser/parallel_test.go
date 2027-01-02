@@ -15,7 +15,7 @@ func TestParallelSyntaxPriority(t *testing.T) {
 	const badArgument = "Do it before the statement, with `let`, or in the function."
 	for _, test := range []struct{ body, code, help string }{
 		{"        take((@f()))", "E2013", badArgument},
-		{"        take(@Choice.Some(0))", "E2013", badArgument},
+		{"        take(Choice.Some(@f()))", "E2013", badArgument},
 		{"        take(f(), mut @(xs)[p])", "E5008", ""},
 		{"        take(mut xs[f() + @])", "E2001", ""},
 		{"        take(f(), 0 < 1 @< 2)", "E2005", ""},
@@ -27,6 +27,11 @@ func TestParallelSyntaxPriority(t *testing.T) {
 			rejected(t, head+test.body+tail, test.code, test.help)
 		})
 	}
+}
+
+// A case_value of 3.6 is no call.
+func TestParallelTakesCaseValue(t *testing.T) {
+	accepted(t, "fn main() {\n    parallel p in parts(2, 1) {\n        take(Choice.Some(p.start), Choice.None)\n    }\n}\n")
 }
 
 func TestParallelLimits(t *testing.T) {

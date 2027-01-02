@@ -214,14 +214,10 @@ func checkParallelItem(stmt ast.Stmt, index int) {
 		var first lexer.Position
 		ast.WalkExpr(arg.Value, func(e ast.Expr) bool {
 			var at lexer.Position
-			// exhaustiveness: omit *ArrayLiteral *Binary *Field *Group *Index *Literal *StructLiteral *Unary
+			// exhaustiveness: omit *ArrayLiteral *Binary *CaseValue *Field *Group *Index *Literal *StructLiteral *Unary
 			switch n := e.(type) {
 			case *ast.Call:
 				at = n.Position()
-			case *ast.CaseValue:
-				if n.Open.Line != 0 {
-					at = n.Position()
-				}
 			case *ast.Name:
 				at = n.Move
 			case *ast.Propagate:
