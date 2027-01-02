@@ -20,8 +20,8 @@ const (
 	helpDue
 )
 
-// helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4, 37.8, 38.9 or 39.11.
+// helpAlwaysDue lists the codes of which every trigger has a row in a
+// table that TestHelpClassificationComplete reads.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true, "E2011": true, "E2012": true, "E2013": true,
@@ -2371,7 +2371,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 }
 
 type helpContentCase struct {
-	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
+	rule     string             // spec rule of the help table, such as 13.5
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
 	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.7.0/...") when the help is new in that version; mutually exclusive with src
