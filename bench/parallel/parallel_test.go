@@ -859,6 +859,14 @@ func TestCriteriaEvaluation(t *testing.T) {
 		})
 	})
 
+	t.Run("four_rounds", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds = in.Rounds[:4]
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusIncomplete, statusIncomplete, statusIncomplete, statusIncomplete, statusIncomplete,
+		})
+	})
+
 	// Criterion 2: just inside and just outside for flock and picture.
 	for _, wl := range []string{"flock", "picture"} {
 		t.Run("c2_"+wl+"_inside", func(t *testing.T) {
