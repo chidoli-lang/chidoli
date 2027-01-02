@@ -333,6 +333,7 @@ type Arena struct {
 type Parallel struct {
 	At
 	Part        lexer.Token
+	Parts       lexer.Position
 	Count, Size Expr
 	Body        *Block
 }

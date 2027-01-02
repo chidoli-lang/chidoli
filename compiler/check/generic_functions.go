@@ -436,6 +436,17 @@ func (c *checker) layoutFunction(use *checkedType, origin lexer.Position) (strin
 	if body.frameCost > stackBudget {
 		return "", true
 	}
+	if len(template.partFrames) != 0 {
+		body.partFrames = make(map[*ast.Parallel]partFrame, len(template.partFrames))
+		for _, site := range template.parallelSites {
+			frame := template.partFrames[site]
+			for _, t := range frame.types {
+				frame.cost += c.layout(specialize(t))
+			}
+			frame.types = nil
+			body.partFrames[site] = frame
+		}
+	}
 	// Keep the typed body and its check plan shared. Fill the substitution
 	// table before exposing it to C, and register types in source order.
 	register := func(t *checkedType) {
