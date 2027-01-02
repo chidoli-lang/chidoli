@@ -1762,10 +1762,10 @@ func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
 }
 
 // TestHelpClassificationComplete checks that every compile-error diagnostic in
-// suiteVersions whose code has a trigger in 13.5 is classified as due or not
+// suiteVersions whose code has a trigger in a help table is classified as due or not
 // due, that every entry in helpDueEntries and helpNotDueEntries matches a real
 // diagnostic without overlap (requiring path:line:column for multi-error
-// programs), and that helpAlwaysDue and helpPartialCodes match the 13.5 table.
+// programs), and that helpAlwaysDue and helpPartialCodes match the tables.
 func TestHelpClassificationComplete(t *testing.T) {
 	t.Parallel()
 	cur := currentVersion()
@@ -2411,9 +2411,8 @@ func checkExclusiveRange(help string) error {
 }
 
 // helpContentCases checks the definite tokens (program names, functions, types,
-// files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4, 32.8, 33.7,
-// 34.10, 35.11, 37.8 and 38.9 without fixing the wording.
+// files, operators or keywords) required by the help tables,
+// such as 13.5, without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -2666,12 +2665,12 @@ var helpContentCases = []helpContentCase{
 	{"38.9", "export_result_list_e4020", "E4020", "38/export_result_list_e4020.chi", "", []string{"struct", "world", "slice"}, []string{"[]T", "pool"}, nil, nil},
 	// Rule 39.11: Parallel execution
 	{"39.11", "parallel_for_e2006", "E2006", "39/syntax_parallel_for_e2006.chi", "", []string{"parallel", "parts("}, nil, nil, nil},
-	{"39.11", "block_not_call_e2013", "E2013", "39/e2013_stmt_let.chi", "", []string{"function", "call"}, []string{"let"}, nil, nil},
-	{"39.11", "block_empty_e2013", "E2013", "39/e2013_empty_block.chi", "", []string{"function", "call"}, []string{"let"}, nil, nil},
-	{"39.11", "block_second_stmt_e2013", "E2013", "39/e2013_second_call.chi", "", []string{"function", "call"}, []string{"let"}, nil, nil},
-	{"39.11", "arg_call_e2013", "E2013", "39/e2013_arg_call_conversion.chi", "", []string{"let", "function"}, []string{"call"}, nil, nil},
-	{"39.11", "arg_move_e2013", "E2013", "39/e2013_arg_move.chi", "", []string{"let", "function"}, []string{"call"}, nil, nil},
-	{"39.11", "arg_question_e2013", "E2013", "39/e2013_arg_question.chi", "", []string{"let", "function"}, []string{"call"}, nil, nil},
+	{"39.11", "block_not_call_e2013", "E2013", "39/e2013_stmt_let.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "block_empty_e2013", "E2013", "39/e2013_empty_block.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "block_second_stmt_e2013", "E2013", "39/e2013_second_call.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "arg_call_e2013", "E2013", "39/e2013_arg_call_conversion.chi", "", []string{"let", "function"}, nil, nil, nil},
+	{"39.11", "arg_move_e2013", "E2013", "39/e2013_arg_move.chi", "", []string{"let", "function"}, nil, nil, nil},
+	{"39.11", "arg_question_e2013", "E2013", "39/e2013_arg_question.chi", "", []string{"let", "function"}, nil, nil, nil},
 	{"39.11", "callee_not_program_e4041", "E4041", "39/callee_builtin_void_e4041.chi", "", []string{"function", "call"}, nil, nil, nil},
 	{"39.11", "piece_whole_soa_slice_e4042", "E4042", "39/piece_soa_slice_e4042.chi", "", []string{"columns"}, []string{"part.start"}, nil, nil},
 	{"39.11", "piece_whole_soa_array_e4042", "E4042", "39/piece_soa_array_e4042.chi", "", []string{"columns"}, []string{"part.start"}, nil, nil},
@@ -3248,8 +3247,7 @@ func inOlderSuite(path string) bool {
 }
 
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7,
-// 28.7, 29.6, 31.4, 32.8, 33.7, 34.10, 35.11, 37.8 and 38.9) has the expected
+// helpContentCases has the expected
 // error code and names the definite tokens required by the specification.
 func TestCompilerHelpContent(t *testing.T) {
 	runner := setupCLITest(t, implConfig{

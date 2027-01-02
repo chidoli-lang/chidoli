@@ -1,0 +1,14 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 11 column 36
+fn take(x: mut i64) -> i64 {
+    return x
+}
+
+fn tick(n: i64) {}
+
+fn main() {
+    var n: i64 = 4
+    parallel part in parts(n, take(mut n)) {
+        tick(part.start)
+    }
+}

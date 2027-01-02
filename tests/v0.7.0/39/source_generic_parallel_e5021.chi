@@ -1,0 +1,19 @@
+// rule: 39.5
+// expect: compile-error E5021 line 17 column 9
+fn tick() {}
+
+fn inner[T](v: T) {
+    parallel part in parts(1, 1) {
+        tick()
+    }
+}
+
+fn work(n: i64) {
+    inner(n)
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        work(part.start)
+    }
+}
