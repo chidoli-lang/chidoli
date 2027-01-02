@@ -219,6 +219,7 @@ type rmwStopExpect struct {
 type rmwAttemptExpect struct {
 	tag      string
 	outcome  string // "ok", "err", "stop"
+	val      string // printed ok/err value; empty when not checked against generator
 	stopCode int    // non-zero when outcome == "stop"
 }
 
@@ -565,14 +566,14 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 		emitLine(&b, &line, fmt.Sprintf("            arena box_att(%d) {\n", c.computeBoxAttemptBytes()))
 		emitLine(&b, &line, fmt.Sprintf("                let br0 = attempt(mut box_att, box_try(mut box, %s, false))\n", c.elemA.boxTryLit1))
 		emitLine(&b, &line, "                show_attempt(\"att:box0\", br0)\n")
-		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box0", outcome: "err"})
+		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box0", outcome: "err", val: "1"})
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.head"))
 		emitLine(&b, &line, "                print(box.items.len)\n")
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[0]"))
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[2]"))
 		emitLine(&b, &line, fmt.Sprintf("                let br1 = attempt(mut box_att, box_try(mut box, %s, true))\n", c.elemA.boxTryLit2))
 		emitLine(&b, &line, "                show_attempt(\"att:box1\", br1)\n")
-		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box1", outcome: "ok"})
+		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box1", outcome: "ok", val: "1"})
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.head"))
 		emitLine(&b, &line, "                print(box.items.len)\n")
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.items[0]"))
@@ -808,9 +809,11 @@ func parseRMWAttempts(stdout string) ([]rmwAttemptExpect, error) {
 		}
 		outcome := strings.TrimSuffix(lines[i+1], "\r")
 		valLine := strings.TrimSuffix(lines[i+2], "\r")
+		var val string
 		var stopCode int
 		switch outcome {
 		case "ok", "err":
+			val = valLine
 		case "stop":
 			n, err := strconv.Atoi(valLine)
 			if err != nil {
@@ -820,7 +823,7 @@ func parseRMWAttempts(stdout string) ([]rmwAttemptExpect, error) {
 		default:
 			return nil, fmt.Errorf("unknown attempt outcome %q for %q", outcome, tag)
 		}
-		got = append(got, rmwAttemptExpect{tag: tag, outcome: outcome, stopCode: stopCode})
+		got = append(got, rmwAttemptExpect{tag: tag, outcome: outcome, val: val, stopCode: stopCode})
 		i += 2
 	}
 	return got, nil
@@ -828,7 +831,9 @@ func parseRMWAttempts(stdout string) ([]rmwAttemptExpect, error) {
 
 // checkRMWExpected verifies the program's exit code, every stderr stop line
 // (caught stops in order plus any final uncaught stop), and every printed
-// attempt outcome against the generator's expected outcomes.
+// attempt outcome against the generator's expected outcomes. Printed ok/err
+// values are checked where known (box0, box1); the other values are compared
+// between the implementations only.
 func checkRMWExpected(impl string, res execResult, fn string, p rmwProgram) error {
 	if p.wantStopCode == "" {
 		if res.exitCode != 0 {
@@ -874,7 +879,9 @@ func checkRMWExpected(impl string, res execResult, fn string, p rmwProgram) erro
 	}
 	for i, w := range p.wantAttempts {
 		g := gotAttempts[i]
-		if g.tag != w.tag || g.outcome != w.outcome || (w.outcome == "stop" && g.stopCode != w.stopCode) {
+		if g.tag != w.tag || g.outcome != w.outcome ||
+			(w.val != "" && g.val != w.val) ||
+			(w.outcome == "stop" && g.stopCode != w.stopCode) {
 			return fmt.Errorf("%s: attempt %d got %+v, want %+v", impl, i, g, w)
 		}
 	}
