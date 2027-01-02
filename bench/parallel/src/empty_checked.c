@@ -9,6 +9,8 @@
 #define COST_PART_NOOP ((int64_t)280)
 #define COST_NOOP ((int64_t)256)
 
+void chd_bench_sleep_ns(int64_t ns);
+
 __attribute__((noinline))
 static void noop_fn(void) {}
 
@@ -49,12 +51,8 @@ int main(int argc, char **argv) {
     }
     int64_t empty_total_ns = chk_sub_i64(chd_clock_ns(), e0);
 
-    struct timespec pause_ts;
-    pause_ts.tv_sec = (time_t)(idle_wait_v / 1000000000LL);
-    pause_ts.tv_nsec = (long)(idle_wait_v % 1000000000LL);
-
     for (int64_t i = 0; i < idle_v; i++) {
-        nanosleep(&pause_ts, NULL);
+        chd_bench_sleep_ns(idle_wait_v);
         int64_t q0 = chd_clock_ns();
         int64_t p = chd_parts_check(parts_v, 1);
         chd_pool_run(noop_thunk, parts_v, 1, p, COST_PART_NOOP);

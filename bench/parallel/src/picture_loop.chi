@@ -75,8 +75,6 @@ fn main() {
 
         var total_hash: u64 = 14695981039346656037
         for f in 0..frames {
-            let cr: f32 = base_cr + f32(f) * 0.001
-            let ci: f32 = base_ci - f32(f) * 0.0005
             let t0 = clock_ns()
             for p in 0..parts {
                 let start = p * part_pixels
@@ -88,10 +86,11 @@ fn main() {
                     height,
                     start,
                     end,
-                    cr,
-                    ci,
+                    base_cr,
+                    base_ci,
                 )
             }
+            total_hash = wrapping_mul(total_hash ^ u64(f), 1099511628211)
             for k in 0..parts {
                 total_hash = wrapping_mul(total_hash ^ part_hash[k], 1099511628211)
             }

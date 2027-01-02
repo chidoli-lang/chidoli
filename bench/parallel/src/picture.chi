@@ -74,8 +74,6 @@ fn main() {
 
         var total_hash: u64 = 14695981039346656037
         for f in 0..frames {
-            let cr: f32 = base_cr + f32(f) * 0.001
-            let ci: f32 = base_ci - f32(f) * 0.0005
             let t0 = clock_ns()
             parallel part in parts(total_pixels, part_pixels) {
                 render_rows(
@@ -84,10 +82,11 @@ fn main() {
                     width,
                     height,
                     part.start,
-                    cr,
-                    ci,
+                    base_cr,
+                    base_ci,
                 )
             }
+            total_hash = wrapping_mul(total_hash ^ u64(f), 1099511628211)
             for k in 0..parts {
                 total_hash = wrapping_mul(total_hash ^ part_hash[k], 1099511628211)
             }

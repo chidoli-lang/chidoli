@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,7 +17,43 @@ import (
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
+var reE2006 = regexp.MustCompile(`error\[E2006\]\s+([^\s:]+):(\d+):(\d+):`)
+
+// skipIfParallelUnsupported skips t only if err is the single diagnostic
+// E2006 pointing at a `parallel` statement in an embedded benchmark source.
+func skipIfParallelUnsupported(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	msg := err.Error()
+	matches := reE2006.FindAllStringSubmatch(msg, -1)
+	if len(matches) == 1 {
+		filePath := matches[0][1]
+		lineNum, lerr := strconv.Atoi(matches[0][2])
+		if lerr == nil && lineNum >= 1 {
+			base := filepath.Base(filePath)
+			srcName := base
+			if strings.HasPrefix(base, "empty_") && strings.HasSuffix(base, ".chi") {
+				srcName = "empty.chi"
+			} else if base == "flock_4t.chi" {
+				srcName = "flock.chi"
+			} else if base == "picture_4t.chi" {
+				srcName = "picture.chi"
+			}
+			if raw, rerr := suiteFS.ReadFile("src/" + srcName); rerr == nil {
+				lines := strings.Split(string(raw), "\n")
+				if lineNum <= len(lines) && strings.HasPrefix(strings.TrimSpace(lines[lineNum-1]), "parallel ") {
+					t.Skipf("skipping until compiler translates parallel (E2006 at parallel, %s:%d): %v", srcName, lineNum, err)
+				}
+			}
+		}
+	}
+	t.Fatalf("unexpected error: %v", err)
+}
+
 func TestFlockSmallReproducible(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	bin, err := buildFlock(benchutil.CCompiler(), tmpDir, "-Werror", "-Wpedantic")
 	if err != nil {
@@ -66,8 +103,16 @@ func TestFlockSmallReproducible(t *testing.T) {
 			runs = append(runs, r)
 		}
 	}
-	if err := checkResults(runs); err != nil {
-		t.Fatalf("checkResults: %v", err)
+	baseHash := runs[0].BirdHash
+	sumBySize := make(map[int]string)
+	for _, r := range runs {
+		if r.BirdHash != baseHash {
+			t.Fatalf("bird hash mismatch for W=%d size=%d: got %s, want %s", r.Threads, r.PartSize, r.BirdHash, baseHash)
+		}
+		if want, ok := sumBySize[r.PartSize]; ok && r.SumBits != want {
+			t.Fatalf("sum mismatch for W=%d size=%d: got %s, want %s", r.Threads, r.PartSize, r.SumBits, want)
+		}
+		sumBySize[r.PartSize] = r.SumBits
 	}
 
 	// Confirm the sum is non-zero and the hash depends on seed and frame count.
@@ -106,8 +151,8 @@ func TestFlockSmallReproducible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runFlock(spin=0): %v", err)
 	}
-	if err := checkResults(append(runs, rNoSpin)); err != nil {
-		t.Fatalf("checkResults with spin=0: %v", err)
+	if rNoSpin.BirdHash != baseHash || rNoSpin.SumBits != sumBySize[64] {
+		t.Fatalf("spin=0 mismatch: got (%s, %s), want (%s, %s)", rNoSpin.BirdHash, rNoSpin.SumBits, baseHash, sumBySize[64])
 	}
 
 	// Confirm C stderr is surfaced on failure.
@@ -162,113 +207,57 @@ func TestMedianAndP99(t *testing.T) {
 	}
 }
 
-func TestParseArgsBirdsLimit(t *testing.T) {
+func TestParseArgsDefaultsAndBounds(t *testing.T) {
+	defCfg, err := parseArgs(nil)
+	if err != nil {
+		t.Fatalf("parseArgs(nil): %v", err)
+	}
+	if !defCfg.hasDefaultSettings() {
+		t.Fatalf("default config should have hasDefaultSettings() == true: %+v", defCfg)
+	}
+	if defCfg.rounds != 5 || defCfg.flockTailFrames != 1000 || defCfg.pictureTailFrames != 1000 {
+		t.Fatalf("unexpected defaults: rounds=%d flockTail=%d picTail=%d", defCfg.rounds, defCfg.flockTailFrames, defCfg.pictureTailFrames)
+	}
+
+	// Any non-default flag disables time judging.
+	changedFlags := [][]string{
+		{"-small"},
+		{"-rounds", "3"},
+		{"-birds", "50000"},
+		{"-flock-part", "512"},
+		{"-frames", "100"},
+		{"-width", "512"},
+		{"-height", "512"},
+		{"-part-rows", "32"},
+		{"-picture-frames", "20"},
+		{"-triad-count", "1024"},
+		{"-triad-part", "256"},
+		{"-triad-frames", "10"},
+		{"-spin", "0"},
+		{"-empty", "1000"},
+		{"-idle", "50"},
+		{"-seed", "2"},
+	}
+	for _, args := range changedFlags {
+		c, err := parseArgs(args)
+		if err != nil {
+			t.Fatalf("parseArgs(%v): %v", args, err)
+		}
+		if c.hasDefaultSettings() {
+			t.Errorf("parseArgs(%v): hasDefaultSettings() = true, want false", args)
+		}
+	}
+
 	if _, err := parseArgs([]string{"-birds", "1000000"}); err != nil {
 		t.Fatalf("parseArgs(-birds 1000000): unexpected error %v", err)
 	}
 	if _, err := parseArgs([]string{"-birds", "1000001"}); err == nil {
 		t.Fatalf("parseArgs(-birds 1000001): expected error, got nil")
 	}
-}
-
-func TestCheckResultsDetectsMismatch(t *testing.T) {
-	base := []runResult{
-		{Threads: 1, PartSize: 64, BirdHash: "aaaa", SumBits: "1111"},
-		{Threads: 2, PartSize: 64, BirdHash: "aaaa", SumBits: "1111"},
-		{Threads: 2, PartSize: 256, BirdHash: "aaaa", SumBits: "2222"},
-	}
-	if err := checkResults(base); err != nil {
-		t.Fatalf("expected valid results, got %v", err)
+	if _, err := parseArgs([]string{"-rounds", "0"}); err == nil {
+		t.Fatalf("parseArgs(-rounds 0): expected error, got nil")
 	}
 
-	badBird := []runResult{
-		{Threads: 1, PartSize: 64, BirdHash: "aaaa", SumBits: "1111"},
-		{Threads: 2, PartSize: 256, BirdHash: "bbbb", SumBits: "2222"},
-	}
-	if err := checkResults(badBird); !errors.Is(err, errMismatch) {
-		t.Fatalf("bird mismatch: got %v, want errMismatch", err)
-	}
-
-	badSum := []runResult{
-		{Threads: 1, PartSize: 64, BirdHash: "aaaa", SumBits: "1111"},
-		{Threads: 2, PartSize: 64, BirdHash: "aaaa", SumBits: "2222"},
-	}
-	if err := checkResults(badSum); !errors.Is(err, errMismatch) {
-		t.Fatalf("sum mismatch: got %v, want errMismatch", err)
-	}
-}
-
-func TestReportAndJSON(t *testing.T) {
-	cfg := config{
-		birds:      400,
-		frames:     4,
-		spin:       1,
-		emptyIters: 20,
-		idleIters:  2,
-		seed:       1,
-		timeout:    time.Minute,
-	}
-	rep, err := execute(cfg, []int{1, 2, 3}, []int{64, 200})
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-
-	jsonPath := filepath.Join(t.TempDir(), "frames.json")
-	if err := writeJSON(jsonPath, rep); err != nil {
-		t.Fatalf("writeJSON: %v", err)
-	}
-	raw, err := os.ReadFile(jsonPath)
-	if err != nil {
-		t.Fatalf("read JSON: %v", err)
-	}
-	var decoded reportData
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatalf("unmarshal JSON: %v", err)
-	}
-	if decoded.Commit == "" || decoded.Compiler == "" || len(decoded.Flags) == 0 || decoded.HardwareThreads < 1 {
-		t.Fatalf("missing metadata in JSON: %+v", decoded)
-	}
-	if decoded.Spin != cfg.spin || decoded.EmptyIters != cfg.emptyIters || decoded.IdleIters != cfg.idleIters {
-		t.Fatalf("JSON workload settings = (spin=%d, empty=%d, idle=%d), want (%d, %d, %d)",
-			decoded.Spin, decoded.EmptyIters, decoded.IdleIters, cfg.spin, cfg.emptyIters, cfg.idleIters)
-	}
-	if len(decoded.Runs) != len(rep.Runs) {
-		t.Fatalf("JSON runs = %d, want %d", len(decoded.Runs), len(rep.Runs))
-	}
-	for _, r := range decoded.Runs {
-		if len(r.FrameTimesUs) != cfg.frames {
-			t.Fatalf("JSON run W=%d size=%d has %d frame times, want %d",
-				r.Threads, r.PartSize, len(r.FrameTimesUs), cfg.frames)
-		}
-		if r.Threads == 1 && r.WorkerParts != 0 {
-			t.Fatalf("JSON run W=1 size=%d has worker_parts=%d, want 0", r.PartSize, r.WorkerParts)
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := printReport(&buf, rep); err != nil {
-		t.Fatalf("printReport: %v", err)
-	}
-	out := buf.String()
-	for _, want := range []string{
-		"- Commit:",
-		"- Compiler:",
-		"- Flags:",
-		"- System:",
-		"- Cores / hardware threads:",
-		"spin 1, empty 20, idle 2",
-		"| Threads | Median frame | Speed-up | 99% of frames within | Empty statement | The same after 2 ms idle |",
-		"Speed-up is relative to 1 thread with part size 1024.",
-		"Empty statement is a mean; after-2-ms-idle is a median.",
-		"Force sum is compared across thread counts at part size 1024 only.",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("report missing %q\n%s", want, out)
-		}
-	}
-}
-
-func TestParseArgsInt32Bounds(t *testing.T) {
 	max32 := strconv.Itoa(math.MaxInt32)
 	over32 := strconv.FormatInt(int64(math.MaxInt32)+1, 10)
 	wrapped := strconv.FormatInt(1<<32+1, 10)
@@ -284,6 +273,35 @@ func TestParseArgsInt32Bounds(t *testing.T) {
 	}
 }
 
+func TestCheckSuiteResults(t *testing.T) {
+	if err := checkSuiteResults(nil); err == nil {
+		t.Fatalf("checkSuiteResults(nil) succeeded, want error")
+	}
+	base := []workloadRun{
+		{Round: 1, Workload: "flock", Variant: "chidoli_loop", Threads: 1, Hash: "aaaa", SumBits: "1111", FrameTimesUs: []float64{1, 2}},
+		{Round: 1, Workload: "flock", Variant: "c_checked", Threads: 1, Hash: "aaaa", SumBits: "1111", FrameTimesUs: []float64{1, 2}},
+		{Round: 1, Workload: "flock", Variant: "chidoli_parallel", Threads: 4, Hash: "bbbb", SumBits: "2222", FrameTimesUs: []float64{1, 2, 3}},
+		{Round: 1, Workload: "flock", Variant: "c_checked", Threads: 4, Hash: "bbbb", SumBits: "2222", FrameTimesUs: []float64{1, 2, 3}},
+		{Round: 1, Workload: "picture", Variant: "chidoli_parallel", Threads: 1, Hash: "cccc", FrameTimesUs: []float64{1, 2}},
+		{Round: 1, Workload: "picture", Variant: "c_checked", Threads: 1, Hash: "cccc", FrameTimesUs: []float64{1, 2}},
+	}
+	if err := checkSuiteResults(base); err != nil {
+		t.Fatalf("checkSuiteResults(valid): %v", err)
+	}
+
+	wrongHash := append([]workloadRun(nil), base...)
+	wrongHash[1].Hash = "dead"
+	if err := checkSuiteResults(wrongHash); !errors.Is(err, errMismatch) {
+		t.Fatalf("checkSuiteResults(wrongHash): got %v, want errMismatch", err)
+	}
+
+	wrongSum := append([]workloadRun(nil), base...)
+	wrongSum[1].SumBits = "9999"
+	if err := checkSuiteResults(wrongSum); !errors.Is(err, errMismatch) {
+		t.Fatalf("checkSuiteResults(wrongSum): got %v, want errMismatch", err)
+	}
+}
+
 func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 	tmpDir := t.TempDir()
 	bin, err := buildFlock(benchutil.CCompiler(), tmpDir, "-Werror", "-Wpedantic")
@@ -291,7 +309,6 @@ func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 		t.Fatalf("buildFlock: %v", err)
 	}
 
-	// Overflowing 32-bit values and trailing garbage must be rejected in C.
 	badArgs := []struct {
 		name string
 		args []string
@@ -319,7 +336,6 @@ func TestFlockCLIValidationAndLargePartSize(t *testing.T) {
 		})
 	}
 
-	// part_size = INT64_MAX must not overflow parts calculation and must match part_size = num_birds.
 	cfg := config{birds: 16, frames: 2, spin: 1, emptyIters: 5, idleIters: 1, seed: 7, timeout: time.Minute}
 	ref, err := runFlock(bin, 1, 16, cfg)
 	if err != nil {
@@ -413,6 +429,7 @@ func buildInterpForTest(t *testing.T, tmpDir string) string {
 }
 
 func TestWorkloadsInterpLoopAndC(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	interpBin := buildInterpForTest(t, tmpDir)
 	cc := benchutil.CCompiler()
@@ -438,7 +455,6 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 		t.Fatalf("buildCProgram(empty_checked): %v", err)
 	}
 
-	// Small sizes matching -small.
 	const (
 		birds      = 256
 		flockPart  = 64
@@ -494,7 +510,6 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 		return out
 	}
 
-	// 1. Flock: interp (in order + reverse), loop, checked C (1..4T), unchecked C (1..4T).
 	t.Run("flock", func(t *testing.T) {
 		_, wantHash, wantSum, err := parseUniformWorkloadOutput(
 			runInterp("flock.chi", "flock.chi", flockOverrides, nil), frames, true)
@@ -551,7 +566,6 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 		}
 	})
 
-	// 2. Picture: interp (in order + reverse), loop, checked C (1..4T).
 	t.Run("picture", func(t *testing.T) {
 		_, wantHash, _, err := parseUniformWorkloadOutput(
 			runInterp("picture.chi", "picture.chi", pictureOverrides, nil), picFrames, false)
@@ -589,9 +603,22 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 				t.Fatalf("picture_checked W=%d = %s, want %s", w, chHash, wantHash)
 			}
 		}
+		// Different frame counts must produce different hashes (frame index mixed into hash).
+		out3, err := runCmdWithEnv(time.Minute, nil, pictureCheckedBin,
+			"1", strconv.Itoa(partRows), strconv.Itoa(width),
+			strconv.Itoa(height), strconv.Itoa(picFrames+1), "1", strconv.FormatUint(seed, 10))
+		if err != nil {
+			t.Fatalf("picture_checked frames+1: %v", err)
+		}
+		_, hash3, _, err := parseUniformWorkloadOutput(out3, picFrames+1, false)
+		if err != nil {
+			t.Fatalf("parse picture_checked frames+1: %v", err)
+		}
+		if hash3 == wantHash {
+			t.Fatalf("picture hash did not change when frame count changed (%s)", hash3)
+		}
 	})
 
-	// 3. Triad: interp (in order + reverse), loop, checked C (1..4T).
 	t.Run("triad", func(t *testing.T) {
 		_, wantHash, _, err := parseUniformWorkloadOutput(
 			runInterp("triad.chi", "triad.chi", triadOverrides, nil), triadFrms, false)
@@ -631,16 +658,7 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 		}
 	})
 
-	// 4. Empty: interp (in order + reverse) and checked C (1..4T).
-	t.Run("empty", func(t *testing.T) {
-		if _, _, err := parseEmptyOutput(
-			runInterp("empty.chi", "empty.chi", emptyOverrides, nil), emptyIters, idleIters, 4); err != nil {
-			t.Fatalf("parse empty.chi: %v", err)
-		}
-		if _, _, err := parseEmptyOutput(
-			runInterp("empty.chi", "empty_rev.chi", emptyOverrides, []string{"CHIDOLI_PARTS=reverse"}), emptyIters, idleIters, 4); err != nil {
-			t.Fatalf("parse empty.chi reverse: %v", err)
-		}
+	t.Run("empty_checked", func(t *testing.T) {
 		for _, w := range []int{1, 2, 3, 4} {
 			out, err := runCmdWithEnv(time.Minute, nil, emptyCheckedBin,
 				strconv.Itoa(w), strconv.Itoa(w), strconv.Itoa(emptyIters),
@@ -653,6 +671,106 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("empty_chidoli", func(t *testing.T) {
+		repoRoot, err := benchutil.FindRepoRoot()
+		if err != nil {
+			t.Fatalf("FindRepoRoot: %v", err)
+		}
+		chidoliBin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
+		if err != nil {
+			t.Fatalf("BuildCompiler: %v", err)
+		}
+		emptyChi, err := writeChiFile(tmpDir, "empty.chi", "empty_4.chi", emptyOverrides)
+		if err != nil {
+			t.Fatalf("writeChiFile: %v", err)
+		}
+		emptyBin := filepath.Join(tmpDir, "empty_chi_bin")
+		sleepPath := filepath.Join(tmpDir, "bench_sleep.c")
+		if out, err := buildChiProgram(chidoliBin, emptyChi, emptyBin, "--link", sleepPath); err != nil {
+			skipIfParallelUnsupported(t, errors.New(out))
+		}
+		out, err := runCmdWithEnv(time.Minute, []string{"CHIDOLI_THREADS=4"}, emptyBin)
+		if err != nil {
+			t.Fatalf("run empty.chi: %v", err)
+		}
+		if _, _, err := parseEmptyOutput(out, emptyIters, idleIters, 4); err != nil {
+			t.Fatalf("parse empty.chi: %v", err)
+		}
+	})
+}
+
+func TestExecuteSuiteSmall(t *testing.T) {
+	t.Parallel()
+	cfg, err := parseArgs([]string{"-small"})
+	if err != nil {
+		t.Fatalf("parseArgs(-small): %v", err)
+	}
+	rep, err := executeSuite(cfg)
+	if err != nil {
+		skipIfParallelUnsupported(t, err)
+	}
+	if len(rep.ChidoliCFlags) == 0 {
+		t.Errorf("expected ChidoliCFlags to be captured")
+	}
+	if len(rep.Criteria) != 6 {
+		t.Fatalf("got %d criteria, want 6", len(rep.Criteria))
+	}
+	if rep.Criteria[0].Status != statusPass {
+		t.Errorf("criterion 1 = %s (%s), want pass", rep.Criteria[0].Status, rep.Criteria[0].Detail)
+	}
+	for i := 1; i < 6; i++ {
+		if rep.Criteria[i].Status != statusSkipped || rep.Criteria[i].Detail != "skipped: sizes changed" {
+			t.Errorf("criterion %d = (%s, %q), want (skipped, 'skipped: sizes changed')",
+				i+1, rep.Criteria[i].Status, rep.Criteria[i].Detail)
+		}
+	}
+	jsonPath := filepath.Join(t.TempDir(), "suite.json")
+	if err := writeSuiteJSON(jsonPath, rep); err != nil {
+		t.Fatalf("writeSuiteJSON: %v", err)
+	}
+	raw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read JSON: %v", err)
+	}
+	var decoded suiteReport
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal JSON: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := printSuiteReport(&buf, rep); err != nil {
+		t.Fatalf("printSuiteReport: %v", err)
+	}
+}
+
+func TestCaptureChidoliCFlags(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	repoRoot, err := benchutil.FindRepoRoot()
+	if err != nil {
+		t.Fatalf("FindRepoRoot: %v", err)
+	}
+	chidoliBin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
+	if err != nil {
+		t.Fatalf("BuildCompiler: %v", err)
+	}
+	chiPath, err := writeChiFile(tmpDir, "triad_loop.chi", "triad_loop.chi", map[string]string{
+		"count": "64", "part_size": "32", "frames": "1", "seed": "1",
+	})
+	if err != nil {
+		t.Fatalf("writeChiFile: %v", err)
+	}
+	outBin := filepath.Join(tmpDir, "triad_loop")
+	out, flags, err := buildChiProgramCaptureCFlags(chidoliBin, benchutil.CCompiler(), tmpDir, chiPath, outBin)
+	if err != nil {
+		t.Fatalf("buildChiProgramCaptureCFlags: %v\n%s", err, out)
+	}
+	joined := strings.Join(flags, " ")
+	for _, want := range []string{"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-fno-finite-loops"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("captured Chidoli C flags %q missing %q", joined, want)
+		}
+	}
 }
 
 func makeFrames(n int, base, tail float64, tailCount int) []float64 {
@@ -667,53 +785,67 @@ func makeFrames(n int, base, tail float64, tailCount int) []float64 {
 	return out
 }
 
-func TestCriteriaEvaluation(t *testing.T) {
-	good := func() criteriaInput {
-		return criteriaInput{
-			Small:                    false,
-			ChidoliParallelAvailable: true,
-			Cores:                    8,
-			EqualResults:             true,
-			Flock: workloadTimings{
-				LoopMedianUs: 1000,
-				ChidoliFramesUs: map[int][]float64{
-					1: makeFrames(1000, 1040, 1040, 0),
-					4: makeFrames(1000, 300, 375, 11), // 990th = 375, 500th = 300 -> 1.25x; speedup = 1040/300 = 3.47x
-					8: makeFrames(1000, 180, 180, 0),  // speedup = 1040/180 = 5.78x
-				},
-				CCheckedFramesUs: map[int][]float64{
-					4: makeFrames(1000, 290, 290, 0), // 300/290 = 1.034x
-					8: makeFrames(1000, 175, 175, 0), // 180/175 = 1.029x
-				},
-			},
-			Picture: workloadTimings{
-				LoopMedianUs: 500,
-				ChidoliFramesUs: map[int][]float64{
-					1: makeFrames(1000, 525, 525, 0), // 525/500 = 1.05x
-					4: makeFrames(1000, 150, 187.5, 11),
-					8: makeFrames(1000, 80, 80, 0),
-				},
-				CCheckedFramesUs: map[int][]float64{
-					4: makeFrames(1000, 145, 145, 0),
-					8: makeFrames(1000, 78, 78, 0),
-				},
-			},
-			Triad: workloadTimings{
-				LoopMedianUs: 2000,
-				ChidoliFramesUs: map[int][]float64{
-					4: makeFrames(1000, 600, 600, 0),
-					8: makeFrames(1000, 420, 420, 0),
-				},
-				CCheckedFramesUs: map[int][]float64{
-					4: makeFrames(1000, 580, 580, 0),
-					8: makeFrames(1000, 400, 400, 0), // 420/400 = 1.05x
-				},
-			},
-			EmptyMeanUs:       map[int]float64{1: 0.1, 2: 0.5, 4: 1.5, 8: 5.0, 16: 99.0},
-			EmptyIdleMedianUs: map[int]float64{1: 0.5, 2: 15.0, 4: 25.0, 8: 50.0, 16: 999.0},
-		}
+func allEqualityThreads() map[string]map[int]bool {
+	m := make(map[string]map[int]bool)
+	for _, wl := range []string{"flock", "picture", "triad"} {
+		m[wl] = map[int]bool{1: true, 2: true, 3: true, 4: true, 8: true}
+	}
+	return m
+}
+
+func goodRound(cores int) roundTimings {
+	rt := newRoundTimings()
+	rt.Flock.LoopMedianUs = 1000
+	rt.Flock.ChidoliFramesUs[1] = makeFrames(200, 1040, 1040, 0)
+	rt.Flock.ChidoliFramesUs[4] = makeFrames(1000, 300, 375, 11) // 990th=375, 500th=300 -> 1.25x; speedup=3.47x
+	rt.Flock.ChidoliFramesUs[8] = makeFrames(200, 180, 180, 0)   // speedup=5.78x
+	rt.Flock.CCheckedFramesUs[4] = makeFrames(1000, 290, 290, 0)
+	rt.Flock.CCheckedFramesUs[8] = makeFrames(200, 175, 175, 0)
+
+	rt.Picture.LoopMedianUs = 500
+	rt.Picture.ChidoliFramesUs[1] = makeFrames(50, 520, 520, 0)
+	rt.Picture.ChidoliFramesUs[4] = makeFrames(1000, 150, 187.5, 11)
+	rt.Picture.ChidoliFramesUs[8] = makeFrames(50, 80, 80, 0)
+	rt.Picture.CCheckedFramesUs[4] = makeFrames(1000, 145, 145, 0)
+	rt.Picture.CCheckedFramesUs[8] = makeFrames(50, 78, 78, 0)
+
+	rt.Triad.LoopMedianUs = 2000
+	rt.Triad.ChidoliFramesUs[4] = makeFrames(40, 600, 600, 0)
+	rt.Triad.ChidoliFramesUs[8] = makeFrames(40, 400, 400, 0)
+	rt.Triad.CCheckedFramesUs[4] = makeFrames(40, 580, 580, 0)
+	rt.Triad.CCheckedFramesUs[8] = makeFrames(40, 390, 390, 0)
+
+	if cores > 0 && cores != 4 && cores != 8 {
+		rt.Flock.ChidoliFramesUs[cores] = makeFrames(200, 220, 220, 0)
+		rt.Flock.CCheckedFramesUs[cores] = makeFrames(200, 215, 215, 0)
+		rt.Picture.ChidoliFramesUs[cores] = makeFrames(50, 100, 100, 0)
+		rt.Picture.CCheckedFramesUs[cores] = makeFrames(50, 98, 98, 0)
+		rt.Triad.ChidoliFramesUs[cores] = makeFrames(40, 500, 500, 0)
+		rt.Triad.CCheckedFramesUs[cores] = makeFrames(40, 490, 490, 0)
 	}
 
+	for w := 1; w <= cores; w++ {
+		rt.EmptyMeanUs[w] = 1.0
+		rt.EmptyIdleMedianUs[w] = 20.0
+	}
+	return rt
+}
+
+func goodCriteriaInput(cores int) criteriaInput {
+	rounds := make([]roundTimings, defaultRounds)
+	for i := range rounds {
+		rounds[i] = goodRound(cores)
+	}
+	return criteriaInput{
+		JudgeTimes:     true,
+		Cores:          cores,
+		EqualResults:   true,
+		ChidoliThreads: allEqualityThreads(),
+		Rounds:         rounds,
+	}
+}
+
+func TestCriteriaEvaluation(t *testing.T) {
 	assertStatus := func(t *testing.T, got []criterionResult, want [6]criterionStatus) {
 		t.Helper()
 		if len(got) != 6 {
@@ -729,81 +861,401 @@ func TestCriteriaEvaluation(t *testing.T) {
 		}
 	}
 
-	t.Run("all_pass", func(t *testing.T) {
-		assertStatus(t, evaluateCriteria(good()), [6]criterionStatus{
+	t.Run("all_pass_8cores", func(t *testing.T) {
+		got := evaluateCriteria(goodCriteriaInput(8))
+		assertStatus(t, got, [6]criterionStatus{
 			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
 		})
+		for i := 1; i < 6; i++ {
+			if len(got[i].Rounds) == 0 {
+				t.Errorf("criterion %d: expected per-round values in JSON Rounds map", i+1)
+			}
+			for k, vals := range got[i].Rounds {
+				if len(vals) != 5 {
+					t.Errorf("criterion %d key %q: got %d round values, want 5", i+1, k, len(vals))
+				}
+			}
+		}
 	})
 
-	t.Run("criterion1_fail", func(t *testing.T) {
-		in := good()
+	// Criterion 1: mismatch and missing thread count.
+	t.Run("c1_mismatch", func(t *testing.T) {
+		in := goodCriteriaInput(8)
 		in.EqualResults = false
 		in.MismatchDetail = "flock hash mismatch"
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
 			statusFail, statusPass, statusPass, statusPass, statusPass, statusPass,
 		})
 	})
-
-	t.Run("criterion2_fail", func(t *testing.T) {
-		in := good()
-		in.Picture.ChidoliFramesUs[1] = makeFrames(1000, 526, 526, 0) // 1.052x
+	t.Run("c1_missing_thread", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		delete(in.ChidoliThreads["triad"], 8)
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
-			statusPass, statusFail, statusPass, statusPass, statusPass, statusPass,
+			statusIncomplete, statusPass, statusPass, statusPass, statusPass, statusPass,
 		})
 	})
 
-	t.Run("criterion3_fail", func(t *testing.T) {
-		in := good()
-		in.Triad.ChidoliFramesUs[8] = makeFrames(1000, 421, 421, 0) // 1.0525x
-		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
-			statusPass, statusPass, statusFail, statusPass, statusPass, statusPass,
+	// Criterion 2: just inside and just outside for flock and picture.
+	for _, wl := range []string{"flock", "picture"} {
+		t.Run("c2_"+wl+"_inside", func(t *testing.T) {
+			in := goodCriteriaInput(8)
+			for i := range in.Rounds {
+				if wl == "flock" {
+					in.Rounds[i].Flock.LoopMedianUs = 1000
+					in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 1050, 1050, 0)
+				} else {
+					in.Rounds[i].Picture.LoopMedianUs = 1000
+					in.Rounds[i].Picture.ChidoliFramesUs[1] = makeFrames(50, 1050, 1050, 0)
+				}
+			}
+			assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+				statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+			})
 		})
-	})
-
-	t.Run("criterion4_fail_8t", func(t *testing.T) {
-		in := good()
-		in.Flock.ChidoliFramesUs[8] = makeFrames(1000, 210, 210, 0) // 1040/210 = 4.95x < 5.0
-		in.Flock.CCheckedFramesUs[8] = makeFrames(1000, 205, 205, 0)
-		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
-			statusPass, statusPass, statusPass, statusFail, statusPass, statusPass,
+		t.Run("c2_"+wl+"_outside", func(t *testing.T) {
+			in := goodCriteriaInput(8)
+			for i := range in.Rounds {
+				if wl == "flock" {
+					in.Rounds[i].Flock.LoopMedianUs = 1000
+					in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 1051, 1051, 0)
+				} else {
+					in.Rounds[i].Picture.LoopMedianUs = 1000
+					in.Rounds[i].Picture.ChidoliFramesUs[1] = makeFrames(50, 1051, 1051, 0)
+				}
+			}
+			assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+				statusPass, statusFail, statusPass, statusPass, statusPass, statusPass,
+			})
 		})
-	})
+	}
 
-	t.Run("criterion5_fail_idle", func(t *testing.T) {
-		in := good()
-		in.EmptyIdleMedianUs[4] = 50.1
+	// Criterion 3: just inside and just outside for each workload (flock, picture, triad) and thread count (4, 8).
+	for _, wl := range []string{"flock", "picture", "triad"} {
+		for _, w := range []int{4, 8} {
+			for _, tc := range []struct {
+				label string
+				chVal float64
+				want  criterionStatus
+			}{
+				{"inside", 105.0, statusPass},
+				{"outside", 105.1, statusFail},
+			} {
+				name := "c3_" + wl + "_" + strconv.Itoa(w) + "T_" + tc.label
+				t.Run(name, func(t *testing.T) {
+					in := goodCriteriaInput(8)
+					for i := range in.Rounds {
+						n := 200
+						if w == 4 && wl != "triad" {
+							n = 1000
+						}
+						switch wl {
+						case "flock":
+							in.Rounds[i].Flock.CCheckedFramesUs[w] = makeFrames(n, 100, 100, 0)
+							in.Rounds[i].Flock.ChidoliFramesUs[w] = makeFrames(n, tc.chVal, tc.chVal, 0)
+						case "picture":
+							in.Rounds[i].Picture.CCheckedFramesUs[w] = makeFrames(n, 100, 100, 0)
+							in.Rounds[i].Picture.ChidoliFramesUs[w] = makeFrames(n, tc.chVal, tc.chVal, 0)
+						case "triad":
+							in.Rounds[i].Triad.CCheckedFramesUs[w] = makeFrames(40, 100, 100, 0)
+							in.Rounds[i].Triad.ChidoliFramesUs[w] = makeFrames(40, tc.chVal, tc.chVal, 0)
+						}
+					}
+					assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+						statusPass, statusPass, tc.want, statusPass, statusPass, statusPass,
+					})
+				})
+			}
+		}
+	}
+
+	// Criterion 4: just inside and just outside for 4T (3.0x) and 8T (5.0x).
+	for _, tc := range []struct {
+		name string
+		w    int
+		val  float64
+		want criterionStatus
+	}{
+		{"c4_4T_inside", 4, 300.0, statusPass},  // 900/300 = 3.00x
+		{"c4_4T_outside", 4, 301.0, statusFail}, // 900/301 = 2.99x
+		{"c4_8T_inside", 8, 180.0, statusPass},  // 900/180 = 5.00x
+		{"c4_8T_outside", 8, 181.0, statusFail}, // 900/181 = 4.97x
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := goodCriteriaInput(8)
+			for i := range in.Rounds {
+				in.Rounds[i].Flock.LoopMedianUs = 900
+				in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 900, 900, 0)
+				if tc.w == 4 {
+					in.Rounds[i].Flock.ChidoliFramesUs[4] = makeFrames(1000, tc.val, tc.val, 0)
+					in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(1000, tc.val, tc.val, 0)
+				} else {
+					in.Rounds[i].Flock.ChidoliFramesUs[8] = makeFrames(200, tc.val, tc.val, 0)
+					in.Rounds[i].Flock.CCheckedFramesUs[8] = makeFrames(200, tc.val, tc.val, 0)
+				}
+			}
+			assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+				statusPass, statusPass, statusPass, tc.want, statusPass, statusPass,
+			})
+		})
+	}
+
+	// Criterion 5: just inside and just outside for empty (5.0 us) and idle (50.0 us) at multiple thread counts.
+	for _, w := range []int{1, 3, 8} {
+		for _, tc := range []struct {
+			label string
+			em    float64
+			id    float64
+			want  criterionStatus
+		}{
+			{"empty_inside", 5.0, 20.0, statusPass},
+			{"empty_outside", 5.01, 20.0, statusFail},
+			{"idle_inside", 1.0, 50.0, statusPass},
+			{"idle_outside", 1.0, 50.1, statusFail},
+		} {
+			t.Run("c5_"+strconv.Itoa(w)+"T_"+tc.label, func(t *testing.T) {
+				in := goodCriteriaInput(8)
+				for i := range in.Rounds {
+					in.Rounds[i].EmptyMeanUs[w] = tc.em
+					in.Rounds[i].EmptyIdleMedianUs[w] = tc.id
+				}
+				assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+					statusPass, statusPass, statusPass, statusPass, tc.want, statusPass,
+				})
+			})
+		}
+	}
+
+	// Criterion 6: just inside (1.250) and just outside (1.251) for flock and picture.
+	for _, wl := range []string{"flock", "picture"} {
+		for _, tc := range []struct {
+			label string
+			tail  float64
+			want  criterionStatus
+		}{
+			{"inside", 250.0, statusPass},  // 250/200 = 1.250
+			{"outside", 250.2, statusFail}, // 250.2/200 = 1.251
+		} {
+			t.Run("c6_"+wl+"_"+tc.label, func(t *testing.T) {
+				in := goodCriteriaInput(8)
+				for i := range in.Rounds {
+					if wl == "flock" {
+						in.Rounds[i].Flock.ChidoliFramesUs[4] = makeFrames(1000, 200, tc.tail, 11)
+						in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(1000, 200, 200, 0)
+					} else {
+						in.Rounds[i].Picture.ChidoliFramesUs[4] = makeFrames(1000, 200, tc.tail, 11)
+						in.Rounds[i].Picture.CCheckedFramesUs[4] = makeFrames(1000, 200, 200, 0)
+					}
+				}
+				assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+					statusPass, statusPass, statusPass, statusPass, statusPass, tc.want,
+				})
+			})
+		}
+	}
+
+	// Median of 5 rounds: 2 outside + 3 inside -> pass; 3 outside + 2 inside -> fail.
+	t.Run("median_of_5", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds[0].EmptyMeanUs[4] = 9.0
+		in.Rounds[1].EmptyMeanUs[4] = 8.0
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+		in.Rounds[2].EmptyMeanUs[4] = 6.0
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
 			statusPass, statusPass, statusPass, statusPass, statusFail, statusPass,
 		})
 	})
 
-	t.Run("criterion6_fail_tail", func(t *testing.T) {
-		in := good()
-		// 990th of 1000 frames is 376 vs 500th 300 -> 1.253x > 1.25
-		in.Flock.ChidoliFramesUs[4] = makeFrames(1000, 300, 376, 11)
+	// Missing data and too few frames are never "pass".
+	t.Run("missing_data", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds[0].Flock.LoopMedianUs = 0
+		delete(in.Rounds[0].Triad.CCheckedFramesUs, 8)
+		delete(in.Rounds[0].Flock.ChidoliFramesUs, 8)
+		delete(in.Rounds[0].EmptyMeanUs, 3)
+		delete(in.Rounds[0].Picture.ChidoliFramesUs, 4)
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
-			statusPass, statusPass, statusPass, statusPass, statusPass, statusFail,
+			statusPass, statusIncomplete, statusIncomplete, statusIncomplete, statusIncomplete, statusIncomplete,
+		})
+	})
+	t.Run("too_few_frames_c6", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		for i := range in.Rounds {
+			in.Rounds[i].Flock.ChidoliFramesUs[4] = makeFrames(999, 300, 300, 0)
+			in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(999, 295, 295, 0)
+		}
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusIncomplete,
 		})
 	})
 
-	t.Run("small_skips_times", func(t *testing.T) {
-		in := good()
-		in.Small = true
+	// 0, 2, and 6 cores.
+	t.Run("0_cores", func(t *testing.T) {
+		in := goodCriteriaInput(0)
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
-			statusPass, statusSkipped, statusSkipped, statusSkipped, statusSkipped, statusSkipped,
+			statusPass, statusPass, statusIncomplete, statusIncomplete, statusIncomplete, statusIncomplete,
 		})
 	})
-
-	t.Run("no_compiler_parallel_skips_times", func(t *testing.T) {
-		in := good()
-		in.ChidoliParallelAvailable = false
+	t.Run("2_cores", func(t *testing.T) {
+		in := goodCriteriaInput(2)
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusIncomplete, statusIncomplete, statusPass, statusIncomplete,
+		})
+	})
+	t.Run("6_cores", func(t *testing.T) {
+		in := goodCriteriaInput(6)
+		got := evaluateCriteria(in)
+		assertStatus(t, got, [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusIncomplete, statusPass, statusPass,
+		})
+		if !strings.Contains(got[3].Detail, "8T not measured") {
+			t.Errorf("6 cores criterion 4 detail = %q, want mention of 8T not measured", got[3].Detail)
+		}
+		// Missing 5T in criterion 5 on 6 cores -> incomplete.
+		delete(in.Rounds[0].EmptyMeanUs, 5)
+		got2 := evaluateCriteria(in)
+		if got2[4].Status != statusIncomplete {
+			t.Errorf("6 cores missing 5T criterion 5 = %s, want incomplete", got2[4].Status)
+		}
+	})
+
+	t.Run("sizes_changed_skips_times", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.JudgeTimes = false
+		got := evaluateCriteria(in)
+		assertStatus(t, got, [6]criterionStatus{
 			statusPass, statusSkipped, statusSkipped, statusSkipped, statusSkipped, statusSkipped,
 		})
+		for i := 1; i < 6; i++ {
+			if got[i].Detail != "skipped: sizes changed" {
+				t.Errorf("criterion %d detail = %q, want 'skipped: sizes changed'", i+1, got[i].Detail)
+			}
+		}
 	})
 }
 
+func TestParallelCommonChecksStopWith101(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	if err := extractCCommon(tmpDir); err != nil {
+		t.Fatalf("extractCCommon: %v", err)
+	}
+	harness := `#include "parallel_common.h"
+
+static void noop_job(int64_t k, int64_t start, int64_t len) {
+    (void)k; (void)start; (void)len;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    const char *c = argv[1];
+    volatile int64_t v = 0;
+    if (strcmp(c, "chk_idx_neg") == 0) {
+        v = chk_idx(-1, 10);
+    } else if (strcmp(c, "chk_idx_oob") == 0) {
+        v = chk_idx(10, 10);
+    } else if (strcmp(c, "chk_add_i64") == 0) {
+        v = chk_add_i64(INT64_MAX, 1);
+    } else if (strcmp(c, "chk_sub_i64") == 0) {
+        v = chk_sub_i64(INT64_MIN, 1);
+    } else if (strcmp(c, "chk_mul_i64") == 0) {
+        v = chk_mul_i64(INT64_MAX, 2);
+    } else if (strcmp(c, "chk_div_zero") == 0) {
+        v = chk_div_i64(10, 0);
+    } else if (strcmp(c, "chk_div_min") == 0) {
+        v = chk_div_i64(INT64_MIN, -1);
+    } else if (strcmp(c, "chk_rem_zero") == 0) {
+        v = chk_rem_i64(10, 0);
+    } else if (strcmp(c, "chk_rem_min") == 0) {
+        v = chk_rem_i64(INT64_MIN, -1);
+    } else if (strcmp(c, "chk_f32_nan") == 0) {
+        v = chk_f32_to_i64(NAN);
+    } else if (strcmp(c, "chk_f32_high") == 0) {
+        v = chk_f32_to_i64(9223372036854775808.0f);
+    } else if (strcmp(c, "chk_f32_low") == 0) {
+        v = chk_f32_to_i64(-1e20f);
+    } else if (strcmp(c, "chd_parts_neg_n") == 0) {
+        v = chd_parts_check(-1, 4);
+    } else if (strcmp(c, "chd_parts_zero_size") == 0) {
+        v = chd_parts_check(10, 0);
+    } else if (strcmp(c, "chd_check_piece_len") == 0) {
+        chd_check_piece_len(9, 10);
+    } else if (strcmp(c, "chd_check_elem_len") == 0) {
+        chd_check_elem_len(3, 4);
+    } else if (strcmp(c, "chd_enter_call") == 0) {
+        chd_used = chd_budget;
+        chd_enter_call(1);
+    } else if (strcmp(c, "chd_check_parallel_stack") == 0) {
+        chd_used = CHD_MAIN_BUDGET - CHD_PART_BUDGET + 1;
+        chd_check_parallel_stack();
+    } else if (strcmp(c, "chd_part_frame_cost") == 0) {
+        chd_pool_init(1, 0);
+        chd_pool_run(noop_job, 4, 4, 1, CHD_PART_BUDGET + 1);
+        chd_pool_destroy();
+    } else {
+        return 3;
+    }
+    return (int)(v & 1);
+}
+`
+	srcPath := filepath.Join(tmpDir, "check_stops.c")
+	binPath := filepath.Join(tmpDir, "check_stops")
+	if err := os.WriteFile(srcPath, []byte(harness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cc := benchutil.CCompiler()
+	args := append(append([]string(nil), cCompileFlags...), "-Werror", "-o", binPath, srcPath, "-lm")
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile check_stops.c: %v\n%s", err, out)
+	}
+
+	cases := []string{
+		"chk_idx_neg", "chk_idx_oob",
+		"chk_add_i64", "chk_sub_i64", "chk_mul_i64",
+		"chk_div_zero", "chk_div_min",
+		"chk_rem_zero", "chk_rem_min",
+		"chk_f32_nan", "chk_f32_high", "chk_f32_low",
+		"chd_parts_neg_n", "chd_parts_zero_size",
+		"chd_check_piece_len", "chd_check_elem_len",
+		"chd_enter_call", "chd_check_parallel_stack", "chd_part_frame_cost",
+	}
+	for _, tc := range cases {
+		t.Run(tc, func(t *testing.T) {
+			err := exec.Command(binPath, tc).Run()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 101 {
+				t.Fatalf("case %s: got err=%v, want exit code 101", tc, err)
+			}
+		})
+	}
+}
+
+func TestPhysicalCoresHelpers(t *testing.T) {
+	cpuinfo := "processor\t: 0\nphysical id\t: 0\ncore id\t\t: 0\n\nprocessor\t: 1\nphysical id\t: 0\ncore id\t\t: 1\n\nprocessor\t: 2\nphysical id\t: 0\ncore id\t\t: 0"
+	if got := physicalCoresFromCPUInfo(cpuinfo); got != 2 {
+		t.Errorf("physicalCoresFromCPUInfo = %d, want 2", got)
+	}
+	if got := physicalCoresFromCPUInfo("processor\t: 0\n"); got != 0 {
+		t.Errorf("physicalCoresFromCPUInfo(no ids) = %d, want 0", got)
+	}
+
+	tmpDir := t.TempDir()
+	var paths []string
+	for i, content := range []string{"0,2\n", "1,3\n", "0,2\n", "1,3\n"} {
+		p := filepath.Join(tmpDir, "cpu"+strconv.Itoa(i))
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	if got := physicalCoresFromSysfs(paths); got != 2 {
+		t.Errorf("physicalCoresFromSysfs = %d, want 2", got)
+	}
+}
+
 func TestThreadSanitizer(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	cc := benchutil.CCompiler()
 
@@ -858,27 +1310,37 @@ func TestSmallFlagAndSuiteReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseArgs(-small): %v", err)
 	}
-	if !cfg.small || cfg.birds != 256 || cfg.width != 32 || cfg.triadCount != 512 {
+	if !cfg.small || cfg.birds != 256 || cfg.width != 32 || cfg.triadCount != 512 || cfg.rounds != 1 {
 		t.Fatalf("unexpected -small config: %+v", cfg)
 	}
 	rep := suiteReport{
-		Date:                  "2027-01-01T00:00:00Z",
-		Commit:                "deadbeef",
-		CCompiler:             "clang",
-		CCompilerVersion:      "clang 21",
-		CFlags:                []string{"-std=c11"},
-		ChidoliCompiler:       "chidoli",
-		ChidoliFlags:          []string{"build", "--no-cache"},
-		ChidoliParallelStatus: "Chidoli parallel side skipped: compiler does not translate parallel yet.",
-		OS:                    "darwin",
-		Arch:                  "arm64",
-		System:                "Darwin",
-		CPU:                   "TestCPU",
-		Cores:                 8,
-		HardwareThreads:       8,
-		Small:                 true,
-		Seed:                  1,
-		Criteria:              evaluateCriteria(criteriaInput{Small: true, EqualResults: true}),
+		Date:             "2027-01-01T00:00:00Z",
+		Commit:           "deadbeef",
+		Dirty:            true,
+		CCompiler:        "clang",
+		CCompilerVersion: "clang 21",
+		CFlags:           append([]string(nil), cCompileFlags...),
+		ChidoliCompiler:  "chidoli",
+		ChidoliFlags:     []string{"build", "--no-cache"},
+		ChidoliCFlags:    []string{"-std=c11", "-O2", "-fwrapv"},
+		OS:               "darwin",
+		Arch:             "arm64",
+		System:           "Darwin",
+		CPU:              "TestCPU",
+		Cores:            8,
+		HardwareThreads:  8,
+		Small:            true,
+		Rounds:           1,
+		Seed:             1,
+		Workloads: []workloadRun{
+			{Round: 1, Workload: "triad", Variant: "c_checked", Threads: 1, MedianUs: 2000, P99Us: 2100, MaxUs: 2200, BandwidthGBs: 20, Hash: "aaaa", FrameTimesUs: []float64{2000}},
+			{Round: 1, Workload: "triad", Variant: "c_checked", Threads: 4, MedianUs: 1000, P99Us: 1100, MaxUs: 1200, BandwidthGBs: 40, Hash: "aaaa", FrameTimesUs: []float64{1000}},
+		},
+		Criteria: evaluateCriteria(criteriaInput{
+			JudgeTimes:     false,
+			EqualResults:   true,
+			ChidoliThreads: allEqualityThreads(),
+		}),
 	}
 	var buf bytes.Buffer
 	if err := printSuiteReport(&buf, rep); err != nil {
@@ -886,13 +1348,16 @@ func TestSmallFlagAndSuiteReport(t *testing.T) {
 	}
 	out := buf.String()
 	for _, want := range []string{
-		"- Commit:",
+		"- Commit: `deadbeef` (dirty (uncommitted changes))",
 		"- C compiler:",
 		"- Chidoli compiler:",
-		"- Chidoli parallel:",
+		"- Chidoli C flags:",
 		"- Cores / hardware threads:",
+		"Criteria 2 to 6 count only on the reference machine (D26).",
 		"## Point 13 Criteria",
 		"| 1 | Equal results across threads and implementations | pass |",
+		"| 2 | 1 thread within 1.05x of ordinary loops (flock, picture) | skipped | skipped: sizes changed |",
+		"| triad | c_checked | 4 | 1 | 1.0 ms | 2.00x |",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("suite report missing %q\n%s", want, out)

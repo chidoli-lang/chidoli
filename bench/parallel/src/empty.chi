@@ -1,3 +1,5 @@
+extern "chd_bench_sleep_ns" fn bench_sleep_ns(ns: i64)
+
 let parts_count: i64 = 4
 let empty_iters: i64 = 20000
 let idle_iters: i64 = 200
@@ -19,8 +21,7 @@ fn main() {
         let empty_total_ns = clock_ns() - e0
 
         for i in 0..idle_iters {
-            let w0 = clock_ns()
-            for clock_ns() - w0 < idle_wait_ns {}
+            bench_sleep_ns(idle_wait_ns)
             let q0 = clock_ns()
             parallel part in parts(parts_count, 1) {
                 noop()

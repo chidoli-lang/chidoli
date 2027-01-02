@@ -1,6 +1,7 @@
-// Command parallel builds and runs the C11 parallel flock trial across thread
-// counts and part sizes, checks bit-for-bit reproducibility, prints a Markdown
-// report, and optionally writes every frame time to a JSON file.
+// Command parallel builds and runs the parallel benchmark suite (flock,
+// picture, triad, and empty statement), checks bit-for-bit reproducibility,
+// evaluates the point 13 criteria over five rounds, prints a Markdown report,
+// and optionally writes every frame time to a JSON file.
 package main
 
 import (
@@ -29,24 +30,66 @@ import (
 //go:embed src/flock.c
 var flockSource []byte
 
-var cCompileFlags = []string{"-std=c11", "-O2", "-Wall", "-Wextra", "-ffp-contract=off", "-pthread"}
-var defaultPartSizes = []int{64, 1024, 4096, 50000}
+var cCompileFlags = []string{
+	"-std=c11", "-O2", "-Wall", "-Wextra",
+	"-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off", "-fno-finite-loops",
+	"-pthread",
+}
 
 const (
-	defaultPartSize = 1024
-	partSizeThreads = 8
-	maxBirds        = 1000000
+	defaultPartSize      = 1024
+	defaultRounds        = 5
+	defaultBirds         = 100000
+	defaultFrames        = 200
+	defaultWidth         = 1024
+	defaultHeight        = 1024
+	defaultPartRows      = 16
+	defaultPictureFrames = 50
+	defaultTriadCount    = 16777216
+	defaultTriadPart     = 65536
+	defaultTriadFrames   = 40
+	defaultSpin          = 1
+	defaultEmptyIters    = 20000
+	defaultIdleIters     = 200
+	defaultIdleWaitNs    = int64(2000000)
+	defaultSeed          = uint64(1)
+	tailFrames4T         = 1000
+	maxBirds             = 1000000
 )
 
 type config struct {
 	birds, flockPart, frames, spin, emptyIters, idleIters int
 	width, height, partRows, pictureFrames                int
 	triadCount, triadPart, triadFrames                    int
+	rounds                                                int
+	flockTailFrames, pictureTailFrames                    int
 	idleWaitNs                                            int64
 	small                                                 bool
 	seed                                                  uint64
 	jsonOut                                               string
 	timeout                                               time.Duration // of each run
+}
+
+func (c config) hasDefaultSettings() bool {
+	return !c.small &&
+		c.birds == defaultBirds &&
+		c.flockPart == defaultPartSize &&
+		c.frames == defaultFrames &&
+		c.flockTailFrames == tailFrames4T &&
+		c.width == defaultWidth &&
+		c.height == defaultHeight &&
+		c.partRows == defaultPartRows &&
+		c.pictureFrames == defaultPictureFrames &&
+		c.pictureTailFrames == tailFrames4T &&
+		c.triadCount == defaultTriadCount &&
+		c.triadPart == defaultTriadPart &&
+		c.triadFrames == defaultTriadFrames &&
+		c.spin == defaultSpin &&
+		c.emptyIters == defaultEmptyIters &&
+		c.idleIters == defaultIdleIters &&
+		c.idleWaitNs == defaultIdleWaitNs &&
+		c.seed == defaultSeed &&
+		c.rounds == defaultRounds
 }
 
 type runResult struct {
@@ -63,28 +106,6 @@ type runResult struct {
 	SumBits      string    `json:"sum_bits"`
 	WorkerParts  int64     `json:"worker_parts"`
 	FrameTimesUs []float64 `json:"frame_times_us"`
-}
-
-type reportData struct {
-	Date            string      `json:"date"`
-	Commit          string      `json:"commit"`
-	Compiler        string      `json:"compiler"`
-	CompilerVersion string      `json:"compiler_version"`
-	Flags           []string    `json:"flags"`
-	OS              string      `json:"os"`
-	Arch            string      `json:"arch"`
-	System          string      `json:"system"`
-	CPU             string      `json:"cpu"`
-	Cores           int         `json:"cores"`
-	HardwareThreads int         `json:"hardware_threads"`
-	Birds           int         `json:"birds"`
-	Frames          int         `json:"frames"`
-	Spin            int         `json:"spin"`
-	EmptyIters      int         `json:"empty"`
-	IdleIters       int         `json:"idle"`
-	Seed            uint64      `json:"seed"`
-	Mismatch        string      `json:"mismatch,omitempty"`
-	Runs            []runResult `json:"runs"`
 }
 
 var errMismatch = errors.New("result mismatch")
@@ -122,7 +143,7 @@ func main() {
 		os.Exit(1)
 	}
 	for _, c := range rep.Criteria {
-		if c.Status == statusFail {
+		if c.Status == statusFail || c.Status == statusIncomplete {
 			os.Exit(1)
 		}
 	}
@@ -131,24 +152,27 @@ func main() {
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("parallel", flag.ContinueOnError)
 	cfg := config{
-		idleWaitNs: 2000000,
-		timeout:    10 * time.Minute,
+		idleWaitNs:        defaultIdleWaitNs,
+		flockTailFrames:   tailFrames4T,
+		pictureTailFrames: tailFrames4T,
+		timeout:           10 * time.Minute,
 	}
 	fs.BoolVar(&cfg.small, "small", false, "use small sizes for CI without judging times")
-	fs.IntVar(&cfg.birds, "birds", 100000, "number of birds")
+	fs.IntVar(&cfg.rounds, "rounds", defaultRounds, "number of rounds (times judged only at default 5)")
+	fs.IntVar(&cfg.birds, "birds", defaultBirds, "number of birds")
 	fs.IntVar(&cfg.flockPart, "flock-part", defaultPartSize, "flock part size")
-	fs.IntVar(&cfg.frames, "frames", 200, "number of flock frames")
-	fs.IntVar(&cfg.width, "width", 1024, "picture width")
-	fs.IntVar(&cfg.height, "height", 1024, "picture height")
-	fs.IntVar(&cfg.partRows, "part-rows", 16, "picture rows per part")
-	fs.IntVar(&cfg.pictureFrames, "picture-frames", 50, "number of picture frames")
-	fs.IntVar(&cfg.triadCount, "triad-count", 16777216, "triad array length")
-	fs.IntVar(&cfg.triadPart, "triad-part", 65536, "triad part size")
-	fs.IntVar(&cfg.triadFrames, "triad-frames", 40, "number of triad frames")
-	fs.IntVar(&cfg.spin, "spin", 1, "spin before sleeping (1 or 0)")
-	fs.IntVar(&cfg.emptyIters, "empty", 20000, "empty statement iterations")
-	fs.IntVar(&cfg.idleIters, "idle", 200, "after-2ms-idle iterations")
-	fs.Uint64Var(&cfg.seed, "seed", 1, "PRNG seed")
+	fs.IntVar(&cfg.frames, "frames", defaultFrames, "number of flock frames (4 threads uses 1000 by default)")
+	fs.IntVar(&cfg.width, "width", defaultWidth, "picture width")
+	fs.IntVar(&cfg.height, "height", defaultHeight, "picture height")
+	fs.IntVar(&cfg.partRows, "part-rows", defaultPartRows, "picture rows per part")
+	fs.IntVar(&cfg.pictureFrames, "picture-frames", defaultPictureFrames, "number of picture frames (4 threads uses 1000 by default)")
+	fs.IntVar(&cfg.triadCount, "triad-count", defaultTriadCount, "triad array length")
+	fs.IntVar(&cfg.triadPart, "triad-part", defaultTriadPart, "triad part size")
+	fs.IntVar(&cfg.triadFrames, "triad-frames", defaultTriadFrames, "number of triad frames")
+	fs.IntVar(&cfg.spin, "spin", defaultSpin, "spin before sleeping in C baselines only (1 or 0)")
+	fs.IntVar(&cfg.emptyIters, "empty", defaultEmptyIters, "empty statement iterations")
+	fs.IntVar(&cfg.idleIters, "idle", defaultIdleIters, "after-2ms-idle iterations")
+	fs.Uint64Var(&cfg.seed, "seed", defaultSeed, "PRNG seed")
 	fs.StringVar(&cfg.jsonOut, "json", "", "write metadata and all frame times as JSON")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -156,9 +180,12 @@ func parseArgs(args []string) (config, error) {
 	if fs.NArg() != 0 {
 		return cfg, fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
+	setFlags := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if cfg.small {
-		setFlags := make(map[string]bool)
-		fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+		if !setFlags["rounds"] {
+			cfg.rounds = 1
+		}
 		if !setFlags["birds"] {
 			cfg.birds = 256
 		}
@@ -196,6 +223,18 @@ func parseArgs(args []string) (config, error) {
 			cfg.idleIters = 2
 		}
 		cfg.idleWaitNs = 1000
+		cfg.flockTailFrames = cfg.frames
+		cfg.pictureTailFrames = cfg.pictureFrames
+	} else {
+		if setFlags["frames"] {
+			cfg.flockTailFrames = cfg.frames
+		}
+		if setFlags["picture-frames"] {
+			cfg.pictureTailFrames = cfg.pictureFrames
+		}
+	}
+	if cfg.rounds < 1 {
+		return cfg, errors.New("rounds must be positive")
 	}
 	if cfg.birds < 1 || cfg.flockPart < 1 || cfg.frames < 1 || cfg.emptyIters < 1 || cfg.idleIters < 1 {
 		return cfg, errors.New("birds, flock-part, frames, empty, and idle must be positive")
@@ -219,15 +258,6 @@ func parseArgs(args []string) (config, error) {
 	return cfg, nil
 }
 
-func threadCounts(hwThreads int) []int {
-	counts := []int{1, 2, 4, 8}
-	if hwThreads > 0 && !slices.Contains(counts, hwThreads) {
-		counts = append(counts, hwThreads)
-	}
-	sort.Ints(counts)
-	return counts
-}
-
 func buildFlock(cc, tmpDir string, extraFlags ...string) (string, error) {
 	src, bin := filepath.Join(tmpDir, "flock.c"), filepath.Join(tmpDir, "flock")
 	if err := os.WriteFile(src, flockSource, 0o644); err != nil {
@@ -239,6 +269,17 @@ func buildFlock(cc, tmpDir string, extraFlags ...string) (string, error) {
 		return "", fmt.Errorf("%s %s: %v\n%s", cc, strings.Join(args, " "), err, out)
 	}
 	return bin, nil
+}
+
+// medianOf returns the median of a non-empty slice without mutating it.
+func medianOf(vals []float64) float64 {
+	sorted := slices.Clone(vals)
+	sort.Float64s(sorted)
+	n := len(sorted)
+	if n%2 == 1 {
+		return sorted[n/2]
+	}
+	return (sorted[n/2-1] + sorted[n/2]) / 2
 }
 
 // medianAndP99 returns the median and 99th-percentile of non-empty times.
@@ -363,83 +404,45 @@ func runFlock(bin string, threads, partSize int, cfg config) (runResult, error) 
 	return parseFlockOutput(string(out), threads, partSize, cfg)
 }
 
-func execute(cfg config, threadsList, partSizes []int) (reportData, error) {
-	tmpDir, err := os.MkdirTemp("", "chidoli-parallel-bench-*")
-	if err != nil {
-		return reportData{}, err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	cc := benchutil.CCompiler()
-	bin, err := buildFlock(cc, tmpDir)
-	if err != nil {
-		return reportData{}, err
-	}
-
-	var runs []runResult
-	seen := make(map[[2]int]bool)
-	addRun := func(w, sz int) error {
-		if seen[[2]int{w, sz}] {
-			return nil
+func physicalCoresFromCPUInfo(data string) int {
+	cores := make(map[string]struct{})
+	var physID, coreID string
+	flush := func() {
+		if physID != "" && coreID != "" {
+			cores[physID+":"+coreID] = struct{}{}
 		}
-		seen[[2]int{w, sz}] = true
-		r, rerr := runFlock(bin, w, sz, cfg)
-		if rerr != nil {
-			return rerr
-		}
-		runs = append(runs, r)
-		return nil
+		physID, coreID = "", ""
 	}
-	for _, w := range threadsList {
-		if err := addRun(w, defaultPartSize); err != nil {
-			return reportData{}, err
+	for _, line := range strings.Split(data, "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if !ok {
+			flush()
+			continue
+		}
+		switch strings.TrimSpace(k) {
+		case "physical id":
+			physID = strings.TrimSpace(v)
+		case "core id":
+			coreID = strings.TrimSpace(v)
 		}
 	}
-	for _, sz := range partSizes {
-		if err := addRun(partSizeThreads, sz); err != nil {
-			return reportData{}, err
-		}
-	}
-	commit := "unknown"
-	if root, err := benchutil.FindRepoRoot(); err == nil {
-		commit = benchutil.CmdFirstLine("git", "-C", root, "rev-parse", "HEAD")
-	}
-	rep := reportData{
-		Date: time.Now().Format(time.RFC3339), Commit: commit, Compiler: cc,
-		CompilerVersion: benchutil.CmdFirstLine(cc, "--version"),
-		Flags:           append(slices.Clone(cCompileFlags), "-lm"),
-		OS:              runtime.GOOS, Arch: runtime.GOARCH,
-		System: benchutil.CmdFirstLine("uname", "-sr"), CPU: benchutil.CPUModel(),
-		Cores: physicalCores(), HardwareThreads: runtime.NumCPU(),
-		Birds: cfg.birds, Frames: cfg.frames, Spin: cfg.spin,
-		EmptyIters: cfg.emptyIters, IdleIters: cfg.idleIters, Seed: cfg.seed,
-		Runs: runs,
-	}
-	err = checkResults(runs)
-	if err != nil {
-		rep.Mismatch = err.Error()
-	}
-	return rep, err
+	flush()
+	return len(cores)
 }
 
-func checkResults(runs []runResult) error {
-	if len(runs) == 0 {
-		return errors.New("no runs to check")
-	}
-	baseHash := runs[0].BirdHash
-	sumBySize := make(map[int]string)
-	for _, r := range runs {
-		if r.BirdHash != baseHash {
-			return fmt.Errorf("%w: bird hash for W=%d size=%d is %s, want %s",
-				errMismatch, r.Threads, r.PartSize, r.BirdHash, baseHash)
+func physicalCoresFromSysfs(paths []string) int {
+	seen := make(map[string]struct{})
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
 		}
-		if want, ok := sumBySize[r.PartSize]; ok && r.SumBits != want {
-			return fmt.Errorf("%w: sum for W=%d size=%d is %s, want %s",
-				errMismatch, r.Threads, r.PartSize, r.SumBits, want)
+		s := strings.TrimSpace(string(data))
+		if s != "" {
+			seen[s] = struct{}{}
 		}
-		sumBySize[r.PartSize] = r.SumBits
 	}
-	return nil
+	return len(seen)
 }
 
 func physicalCores() int {
@@ -449,35 +452,16 @@ func physicalCores() int {
 		}
 	}
 	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
-		cores := make(map[string]struct{})
-		var physID, coreID string
-		for _, line := range strings.Split(string(data), "\n") {
-			k, v, ok := strings.Cut(line, ":")
-			if !ok {
-				if physID != "" && coreID != "" {
-					cores[physID+":"+coreID] = struct{}{}
-				}
-				physID, coreID = "", ""
-				continue
-			}
-			switch strings.TrimSpace(k) {
-			case "physical id":
-				physID = strings.TrimSpace(v)
-			case "core id":
-				coreID = strings.TrimSpace(v)
-			}
+		if n := physicalCoresFromCPUInfo(string(data)); n > 0 {
+			return n
 		}
-		return len(cores)
+	}
+	if paths, err := filepath.Glob("/sys/devices/system/cpu/cpu*/topology/thread_siblings_list"); err == nil && len(paths) > 0 {
+		if n := physicalCoresFromSysfs(paths); n > 0 {
+			return n
+		}
 	}
 	return 0
-}
-
-func writeJSON(path string, rep reportData) error {
-	data, err := json.MarshalIndent(rep, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
 func writeSuiteJSON(path string, rep suiteReport) error {
@@ -492,94 +476,127 @@ func printSuiteReport(w io.Writer, rep suiteReport) error {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "# Parallel Benchmark Report\n\n")
 	fmt.Fprintf(&buf, "- Date: %s\n", rep.Date)
-	fmt.Fprintf(&buf, "- Commit: `%s`\n", rep.Commit)
+	dirtyStr := "clean"
+	if rep.Dirty {
+		dirtyStr = "dirty (uncommitted changes)"
+	}
+	fmt.Fprintf(&buf, "- Commit: `%s` (%s)\n", rep.Commit, dirtyStr)
 	fmt.Fprintf(&buf, "- C compiler: `%s` (%s)\n", rep.CCompiler, rep.CCompilerVersion)
 	fmt.Fprintf(&buf, "- C flags: `%s`\n", strings.Join(rep.CFlags, " "))
 	fmt.Fprintf(&buf, "- Chidoli compiler: `%s` (`%s`)\n", rep.ChidoliCompiler, strings.Join(rep.ChidoliFlags, " "))
-	fmt.Fprintf(&buf, "- Chidoli parallel: %s\n", rep.ChidoliParallelStatus)
+	if len(rep.ChidoliCFlags) > 0 {
+		fmt.Fprintf(&buf, "- Chidoli C flags: `%s`\n", strings.Join(rep.ChidoliCFlags, " "))
+	}
 	fmt.Fprintf(&buf, "- System: %s/%s (%s), %s\n", rep.OS, rep.Arch, rep.System, rep.CPU)
 	coresStr := "unknown"
 	if rep.Cores > 0 {
 		coresStr = strconv.Itoa(rep.Cores)
 	}
 	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n", coresStr, rep.HardwareThreads)
-	fmt.Fprintf(&buf, "- Mode: small=%t, seed=%d, spin=%d\n", rep.Small, rep.Seed, rep.Spin)
-	fmt.Fprintf(&buf, "- Sizes: flock=%d birds (part %d, %d frames), picture=%dx%d (%d rows/part, %d frames), triad=%d f64 (part %d, %d frames), empty=%d/%d iters\n",
-		rep.Birds, rep.FlockPart, rep.Frames, rep.Width, rep.Height, rep.PartRows, rep.PictureFrames,
+	fmt.Fprintf(&buf, "- Mode: small=%t, rounds=%d, seed=%d, spin=%d (C only)\n", rep.Small, rep.Rounds, rep.Seed, rep.Spin)
+	fmt.Fprintf(&buf, "- Sizes: flock=%d birds (part %d, %d frames; 4T %d), picture=%dx%d (%d rows/part, %d frames; 4T %d), triad=%d f64 (part %d, %d frames), empty=%d/%d iters\n",
+		rep.Birds, rep.FlockPart, rep.Frames, rep.FlockTailFrames,
+		rep.Width, rep.Height, rep.PartRows, rep.PictureFrames, rep.PictureTailFrames,
 		rep.TriadCount, rep.TriadPart, rep.TriadFrames, rep.EmptyIters, rep.IdleIters)
 
-	fmt.Fprintf(&buf, "\n## Workloads\n\n| Workload | Variant | Threads | Median frame | 99%% within | Max | Bandwidth | Hash |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |\n")
+	type aggKey struct {
+		workload string
+		variant  string
+		threads  int
+		frames   int
+	}
+	type aggRow struct {
+		key     aggKey
+		medians []float64
+		p99s    []float64
+		maxs    []float64
+		bws     []float64
+		hash    string
+	}
+	var order []aggKey
+	rows := make(map[aggKey]*aggRow)
 	for _, r := range rep.Workloads {
-		bw := "-"
-		if r.Workload == "triad" {
-			bw = fmtBandwidth(r.BandwidthGBs)
+		k := aggKey{r.Workload, r.Variant, r.Threads, len(r.FrameTimesUs)}
+		row, ok := rows[k]
+		if !ok {
+			row = &aggRow{key: k, hash: r.Hash}
+			rows[k] = row
+			order = append(order, k)
 		}
-		fmt.Fprintf(&buf, "| %s | %s | %d | %s | %s | %s | %s | `%s` |\n",
-			r.Workload, r.Variant, r.Threads, fmtFrameUs(r.MedianUs), fmtFrameUs(r.P99Us),
-			fmtFrameUs(r.MaxUs), bw, r.Hash)
+		row.medians = append(row.medians, r.MedianUs)
+		row.p99s = append(row.p99s, r.P99Us)
+		row.maxs = append(row.maxs, r.MaxUs)
+		if r.BandwidthGBs > 0 {
+			row.bws = append(row.bws, r.BandwidthGBs)
+		}
+	}
+
+	// Base 1-thread median per (workload, variant) for speed-up.
+	base1T := make(map[[2]string]float64)
+	for _, k := range order {
+		if k.threads == 1 {
+			base1T[[2]string{k.workload, k.variant}] = medianOf(rows[k].medians)
+		}
+	}
+
+	fmt.Fprintf(&buf, "\n## Workloads\n\n| Workload | Variant | Threads | Frames | Median frame | Speed-up | 99%% within | Max | Bandwidth | Hash |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n")
+	for _, k := range order {
+		row := rows[k]
+		med := medianOf(row.medians)
+		p99 := medianOf(row.p99s)
+		mx := slices.Max(row.maxs)
+		sp := "-"
+		if base, ok := base1T[[2]string{k.workload, k.variant}]; ok {
+			sp = fmtSpeedup(base, med)
+		}
+		bw := "-"
+		if k.workload == "triad" && len(row.bws) > 0 {
+			bw = fmtBandwidth(medianOf(row.bws))
+		}
+		fmt.Fprintf(&buf, "| %s | %s | %d | %d | %s | %s | %s | %s | %s | `%s` |\n",
+			k.workload, k.variant, k.threads, k.frames, fmtFrameUs(med), sp, fmtFrameUs(p99),
+			fmtFrameUs(mx), bw, row.hash)
+	}
+
+	type emptyKey struct {
+		variant string
+		threads int
+	}
+	type emptyAgg struct {
+		key   emptyKey
+		means []float64
+		idles []float64
+		p99s  []float64
+	}
+	var eOrder []emptyKey
+	eRows := make(map[emptyKey]*emptyAgg)
+	for _, er := range rep.Empty {
+		k := emptyKey{er.Variant, er.Threads}
+		row, ok := eRows[k]
+		if !ok {
+			row = &emptyAgg{key: k}
+			eRows[k] = row
+			eOrder = append(eOrder, k)
+		}
+		row.means = append(row.means, er.EmptyMeanUs)
+		row.idles = append(row.idles, er.IdleMedianUs)
+		row.p99s = append(row.p99s, er.IdleP99Us)
 	}
 
 	fmt.Fprintf(&buf, "\n## Empty statement (criterion 5)\n\n| Variant | Threads | Empty mean | After 2 ms idle median | Idle 99%% |\n| --- | ---: | ---: | ---: | ---: |\n")
-	for _, er := range rep.Empty {
+	for _, k := range eOrder {
+		row := eRows[k]
 		fmt.Fprintf(&buf, "| %s | %d | %s | %s | %s |\n",
-			er.Variant, er.Threads, fmtShortUs(er.EmptyMeanUs), fmtShortUs(er.IdleMedianUs), fmtShortUs(er.IdleP99Us))
+			k.variant, k.threads, fmtShortUs(medianOf(row.means)), fmtShortUs(medianOf(row.idles)), fmtShortUs(medianOf(row.p99s)))
 	}
 
-	fmt.Fprintf(&buf, "\n## Point 13 Criteria\n\n| # | Criterion | Status | Detail |\n| ---: | --- | --- | --- |\n")
+	fmt.Fprintf(&buf, "\n## Point 13 Criteria\n\nCriteria 2 to 6 count only on the reference machine (D26).\n\n| # | Criterion | Status | Detail |\n| ---: | --- | --- | --- |\n")
 	for _, c := range rep.Criteria {
 		fmt.Fprintf(&buf, "| %d | %s | %s | %s |\n", c.Number, c.Name, c.Status, c.Detail)
 	}
 	if rep.Mismatch != "" {
 		fmt.Fprintf(&buf, "\nResult mismatch: %s\n", rep.Mismatch)
 	}
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-func printReport(w io.Writer, rep reportData) error {
-	var buf bytes.Buffer
-	fmt.Fprintf(&buf, "# Parallel Flock C Trial Report\n\n- Date: %s\n- Commit: `%s`\n- Compiler: `%s` (%s)\n- Flags: `%s`\n- System: %s/%s (%s), %s\n",
-		rep.Date, rep.Commit, rep.Compiler, rep.CompilerVersion, strings.Join(rep.Flags, " "),
-		rep.OS, rep.Arch, rep.System, rep.CPU)
-	coresStr := "unknown"
-	if rep.Cores > 0 {
-		coresStr = strconv.Itoa(rep.Cores)
-	}
-	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n- Workload: %d birds, %d frames, spin %d, empty %d, idle %d, seed %d\n",
-		coresStr, rep.HardwareThreads, rep.Birds, rep.Frames, rep.Spin, rep.EmptyIters, rep.IdleIters, rep.Seed)
-
-	baseMedian := 0.0
-	for _, r := range rep.Runs {
-		if r.Threads == 1 && r.PartSize == defaultPartSize {
-			baseMedian = r.MedianUs
-			break
-		}
-	}
-
-	fmt.Fprintf(&buf, "\n## Threads (part size %d)\n\n| Threads | Median frame | Speed-up | 99%% of frames within | Empty statement | The same after 2 ms idle |\n| ---: | ---: | ---: | ---: | ---: | ---: |\n", defaultPartSize)
-	for _, r := range rep.Runs {
-		if r.PartSize == defaultPartSize {
-			fmt.Fprintf(&buf, "| %d | %s | %s | %s | %s | %s |\n",
-				r.Threads, fmtFrameUs(r.MedianUs), fmtSpeedup(baseMedian, r.MedianUs),
-				fmtFrameUs(r.P99Us), fmtShortUs(r.EmptyUs), fmtShortUs(r.IdleMedianUs))
-		}
-	}
-
-	fmt.Fprintf(&buf, "\n## Part sizes (%d threads)\n\n| Part size | Threads | Median frame | Speed-up | 99%% of frames within | Empty statement | The same after 2 ms idle |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n", partSizeThreads)
-	var sizeRuns []runResult
-	for _, r := range rep.Runs {
-		if r.Threads == partSizeThreads {
-			sizeRuns = append(sizeRuns, r)
-		}
-	}
-	sort.Slice(sizeRuns, func(i, j int) bool { return sizeRuns[i].PartSize < sizeRuns[j].PartSize })
-	for _, r := range sizeRuns {
-		fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %s | %s |\n",
-			r.PartSize, r.Threads, fmtFrameUs(r.MedianUs), fmtSpeedup(baseMedian, r.MedianUs),
-			fmtFrameUs(r.P99Us), fmtShortUs(r.EmptyUs), fmtShortUs(r.IdleMedianUs))
-	}
-	fmt.Fprintf(&buf, "\nBird hash (all runs): `%s`\n", rep.Runs[0].BirdHash)
-	fmt.Fprintf(&buf, "\nNotes:\n- Speed-up is relative to 1 thread with part size %d.\n- Empty statement is a mean; after-2-ms-idle is a median.\n- Force sum is compared across thread counts at part size %d only.\n", defaultPartSize, defaultPartSize)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -602,5 +619,5 @@ func fmtSpeedup(base, cur float64) string {
 	if base <= 0 || cur <= 0 {
 		return "n/a"
 	}
-	return fmt.Sprintf("%.1f", base/cur)
+	return fmt.Sprintf("%.2fx", base/cur)
 }

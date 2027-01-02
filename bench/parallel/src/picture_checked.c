@@ -122,15 +122,16 @@ int main(int argc, char **argv) {
     r = r * UINT64_C(6364136223846793005) + UINT64_C(1);
     float base_ci = 0.12f + (float)(r >> 40) / 16777216.0f * 0.08f;
 
+    g_cr = base_cr;
+    g_ci = base_ci;
     uint64_t total_hash = UINT64_C(14695981039346656037);
     for (int64_t f = 0; f < frames; f++) {
-        g_cr = base_cr + (float)f * 0.001f;
-        g_ci = base_ci - (float)f * 0.0005f;
         int64_t t0 = chd_clock_ns();
         int64_t p = chd_parts_check(total_pixels, part_pixels);
         chd_check_piece_len(g_pixels.len, total_pixels);
         chd_check_elem_len(g_part_hash.len, p);
         chd_pool_run(render_thunk, total_pixels, part_pixels, p, COST_PART_RENDER);
+        total_hash = chd_fnv_u64(total_hash, (uint64_t)f);
         for (int64_t k = 0; k < p; k++) {
             total_hash = chd_fnv_u64(total_hash, g_part_hash.ptr[chk_idx(k, g_part_hash.len)]);
         }
