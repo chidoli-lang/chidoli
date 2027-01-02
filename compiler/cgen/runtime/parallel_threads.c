@@ -121,6 +121,8 @@ static void *chd_worker_main(void *arg) {
             // sees the job published by that offer. The caller withdraws unclaimed
             // offers and waits for all running workers before retiring its job.
             chd_job *job = chd_active_job;
+            // Never null here. Without the check GCC warns about a null address
+            // in programs where no statement reaches its parts.
             if (job == NULL) chd_fail("internal error: parallel worker offer has no job\n");
             chd_work(job, true, &worker->result);
             if (atomic_exchange_explicit(&worker->state, CHD_IDLE, memory_order_release) == CHD_WAITED)
