@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -234,7 +235,7 @@ func TestTablesAndTransfersStackBudget(t *testing.T) {
 // functions directly.
 //
 // Checks that no test can tell apart (deleting them cannot change any
-// observable outcome):
+// observable outcome; TestTablesAndTransfersCheckCounts holds them in place):
 //   - Indices already bounded by the enclosing loop (i < n in score_rows and
 //     adjust_rows; b < nb in walk_buckets): chk_idx cannot fail.
 //   - depth + 1 in walk_buckets: depth starts at 0 and increases by 1 per row,
@@ -250,10 +251,17 @@ func TestTablesAndTransfersStackBudget(t *testing.T) {
 //     run_orders): the first check already stops on any out-of-bounds index.
 //   - start + k, a + k, and b + k in hash_bytes and bytes_equal: chk_idx at an
 //     earlier k stops before the addition can overflow.
-//   - The first capacity check in pool_alloc (slots region): for any n >= 0,
-//     exceeding the slot region implies exceeding the row region, so the second
-//     capacity check stops as well (the first prevents signed overflow in
-//     s + n * sizeof(chd_slot)).
+//   - start > a->cap in alloc_zeroed_u8: _Alignof(uint8_t) is 1 so align_up
+//     never advances start past a->used, and sizeof(uint8_t) is 1 so
+//     (a->cap - start) / 1 < 0 <= n already stops whenever start > a->cap.
+//   - The first capacity check in pool_alloc (slots region) and r > a->cap
+//     alone in its second capacity check: for any n >= 0, exceeding the slot
+//     region implies exceeding the row region, so the second capacity check
+//     stops as well (the first prevents signed overflow in
+//     s + n * sizeof(chd_slot)). For r > a->cap alone, n == 0 has r == s so
+//     s > a->cap still stops (pool_alloc_align_over tests that at least one of
+//     them is present), and n >= 1 with r > a->cap implies
+//     (a->cap - r) / sizeof(Name) <= 0 < n so the division half already stops.
 //   - chk_add_i64(row.uses, depth) in walk_buckets: an overflow wraps to a
 //     negative number, and the chk_i64_to_u64 conversion around it stops.
 //   - chk_u64_to_i64(h & mask) in intern: a value too large becomes a
@@ -307,6 +315,7 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			extraMode: []modeCase{
 				{"pool_alloc_slots_over", 101},
 				{"pool_alloc_rows_over", 101},
+				{"pool_alloc_align_over", 101},
 				{"pool_alloc_neg", 101},
 				{"pool_alloc_count_limit", 101},
 				{"r0506_full_pool", 101},
@@ -319,6 +328,7 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 			isPool: false,
 			extraMode: []modeCase{
 				{"alloc_list_name_over", 101},
+				{"alloc_list_name_align_over", 101},
 				{"alloc_list_name_neg", 101},
 				{"r0504_full_list", 101},
 			},
@@ -341,6 +351,11 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
     if (strcmp(m, "alloc_list_name_over") == 0) {
         Arena sa = {smem, 2 * (int64_t)sizeof(Name), 0};
         (void)alloc_list_name(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "alloc_list_name_align_over") == 0) {
+        Arena sa = {smem, 13, 13};
+        (void)alloc_list_name(&sa, 0);
         return 0;
     }
     if (strcmp(m, "alloc_list_name_neg") == 0) {
@@ -378,6 +393,11 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
         int64_t exact_pool = align_up(2 * (int64_t)sizeof(chd_slot), 8) + 2 * (int64_t)sizeof(Name);
         Arena sa = {smem, exact_pool, 0};
         (void)pool_alloc(&sa, 3);
+        return 0;
+    }
+    if (strcmp(m, "pool_alloc_align_over") == 0) {
+        Arena sa = {smem, 13, 13};
+        (void)pool_alloc(&sa, 0);
         return 0;
     }
     if (strcmp(m, "pool_alloc_neg") == 0) {
@@ -508,6 +528,11 @@ int main(int argc, char **argv) {
         (void)alloc_zeroed_i64(&sa, 3);
         return 0;
     }
+    if (strcmp(m, "alloc_zeroed_i64_align_over") == 0) {
+        Arena sa = {smem, 13, 13};
+        (void)alloc_zeroed_i64(&sa, 0);
+        return 0;
+    }
     if (strcmp(m, "alloc_zeroed_i64_neg") == 0) {
         Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
         (void)alloc_zeroed_i64(&sa, -1);
@@ -516,6 +541,11 @@ int main(int argc, char **argv) {
     if (strcmp(m, "alloc_filled_i64_over") == 0) {
         Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
         (void)alloc_filled_i64(&sa, 3, -1);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_i64_align_over") == 0) {
+        Arena sa = {smem, 13, 13};
+        (void)alloc_filled_i64(&sa, 0, -1);
         return 0;
     }
     if (strcmp(m, "alloc_filled_i64_neg") == 0) {
@@ -688,8 +718,10 @@ int main(int argc, char **argv) {
 				{"alloc_zeroed_u8_over", 101},
 				{"alloc_zeroed_u8_neg", 101},
 				{"alloc_zeroed_i64_over", 101},
+				{"alloc_zeroed_i64_align_over", 101},
 				{"alloc_zeroed_i64_neg", 101},
 				{"alloc_filled_i64_over", 101},
+				{"alloc_filled_i64_align_over", 101},
 				{"alloc_filled_i64_neg", 101},
 				{"hash_idx_neg", 101},
 				{"hash_idx_end", 101},
@@ -826,6 +858,11 @@ int main(int argc, char **argv) {
         (void)alloc_zeroed_i64(&sa, 3);
         return 0;
     }
+    if (strcmp(m, "alloc_zeroed_i64_align_over") == 0) {
+        Arena sa = {smem, 13, 13};
+        (void)alloc_zeroed_i64(&sa, 0);
+        return 0;
+    }
     if (strcmp(m, "alloc_zeroed_i64_neg") == 0) {
         Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
         (void)alloc_zeroed_i64(&sa, -1);
@@ -835,6 +872,12 @@ int main(int argc, char **argv) {
         Order zero = {0, 0, 0};
         Arena sa = {smem, 2 * (int64_t)sizeof(Order), 0};
         (void)alloc_filled_order(&sa, 3, zero);
+        return 0;
+    }
+    if (strcmp(m, "alloc_filled_order_align_over") == 0) {
+        Order zero = {0, 0, 0};
+        Arena sa = {smem, 13, 13};
+        (void)alloc_filled_order(&sa, 0, zero);
         return 0;
     }
     if (strcmp(m, "alloc_filled_order_neg") == 0) {
@@ -922,8 +965,10 @@ int main(int argc, char **argv) {
 			{"chk_mul_hi", 101},
 			{"chk_mul_min", 101},
 			{"alloc_zeroed_i64_over", 101},
+			{"alloc_zeroed_i64_align_over", 101},
 			{"alloc_zeroed_i64_neg", 101},
 			{"alloc_filled_order_over", 101},
+			{"alloc_filled_order_align_over", 101},
 			{"alloc_filled_order_neg", 101},
 			{"check_amount_sub_hi", 101},
 			{"check_amount_sub_lo", 101},
@@ -1254,5 +1299,234 @@ func TestTablesWordComparison(t *testing.T) {
 	}
 	if sums[0] != "" && sums[1] != "" && sums[0] != sums[1] {
 		t.Fatalf("table_pool=%s != table_list=%s", sums[0], sums[1])
+	}
+}
+
+// TestTablesAndTransfersCheckCounts pins, for common.h and the checked C of
+// table_pool, table_list, and transfers, the full set of functions, each
+// function's counts of chk_* calls and explicit stop checks (stop_now, _Exit,
+// exit, abort), and the condition halves listed in wantConds.
+func TestTablesAndTransfersCheckCounts(t *testing.T) {
+	type checkCounts map[string]int
+	type fileCounts map[string]checkCounts
+
+	want := map[string]fileCounts{
+		"common.h": {
+			"stop_now":     {"stop": 1},
+			"clock_ns":     {"stop": 1},
+			"chk_add_i64":  {"stop": 1},
+			"chk_sub_i64":  {"stop": 1},
+			"chk_mul_i64":  {"stop": 1},
+			"chk_rem_i64":  {"stop": 1},
+			"chk_idx":      {"stop": 1},
+			"run_on_stack": {},
+		},
+		"table_pool_checked.c": {
+			"chk_u64_to_i64":   {"stop": 1},
+			"chk_i64_to_u64":   {"stop": 1},
+			"chk_i64_to_u8":    {"stop": 1},
+			"align_up":         {},
+			"ensure_region":    {"stop": 1},
+			"alloc_zeroed_u8":  {"stop": 2},
+			"alloc_zeroed_i64": {"stop": 2},
+			"alloc_filled_i64": {"stop": 2},
+			"pool_alloc":       {"stop": 4},
+			"pool_insert":      {"stop": 2},
+			"hash_bytes":       {"chk_add_i64": 1, "chk_idx": 1},
+			"bytes_equal":      {"chk_add_i64": 2, "chk_idx": 2},
+			"intern":           {"chk_add_i64": 3, "chk_idx": 5, "chk_u64_to_i64": 1, "stop": 2},
+			"score_rows":       {"chk_add_i64": 4, "chk_idx": 5, "chk_mul_i64": 1},
+			"adjust_rows":      {"chk_add_i64": 3, "chk_idx": 4, "chk_mul_i64": 1},
+			"walk_buckets":     {"chk_add_i64": 2, "chk_i64_to_u64": 4, "chk_idx": 2},
+			// Outside the timed loop, bench_main differs from 30.2: it keeps 5
+			// needless checks (chk_mul_i64(k, 7), chk_rem_i64(rng, seen), both
+			// chk_i64_to_u8 calls, and chk_add_i64(wlen, 1)) and omits 3
+			// overflow checks in frame_cap. BASELINES.md asks for agreement
+			// only in the timed loops.
+			"bench_main": {
+				"chk_add_i64":    9,
+				"chk_i64_to_u64": 2,
+				"chk_i64_to_u8":  2,
+				"chk_idx":        8,
+				"chk_mul_i64":    5,
+				"chk_rem_i64":    1,
+				"chk_sub_i64":    2,
+				"stop":           6,
+			},
+			"main": {},
+		},
+		"table_list_checked.c": {
+			"chk_u64_to_i64":   {"stop": 1},
+			"chk_i64_to_u64":   {"stop": 1},
+			"chk_i64_to_u8":    {"stop": 1},
+			"align_up":         {},
+			"ensure_region":    {"stop": 1},
+			"alloc_zeroed_u8":  {"stop": 2},
+			"alloc_zeroed_i64": {"stop": 2},
+			"alloc_filled_i64": {"stop": 2},
+			"alloc_list_name":  {"stop": 2},
+			"list_append_name": {"stop": 1},
+			"hash_bytes":       {"chk_add_i64": 1, "chk_idx": 1},
+			"bytes_equal":      {"chk_add_i64": 2, "chk_idx": 2},
+			"intern":           {"chk_add_i64": 3, "chk_idx": 5, "chk_u64_to_i64": 1, "stop": 2},
+			"score_rows":       {"chk_add_i64": 4, "chk_idx": 5, "chk_mul_i64": 1},
+			"adjust_rows":      {"chk_add_i64": 3, "chk_idx": 4, "chk_mul_i64": 1},
+			"walk_buckets":     {"chk_add_i64": 2, "chk_i64_to_u64": 4, "chk_idx": 2},
+			// Same setup differences from 30.2 as table_pool_checked.c.
+			"bench_main": {
+				"chk_add_i64":    9,
+				"chk_i64_to_u64": 2,
+				"chk_i64_to_u8":  2,
+				"chk_idx":        8,
+				"chk_mul_i64":    5,
+				"chk_rem_i64":    1,
+				"chk_sub_i64":    2,
+				"stop":           6,
+			},
+			"main": {},
+		},
+		"transfers_checked.c": {
+			"align_up":           {},
+			"ensure_region":      {"stop": 1},
+			"alloc_zeroed_i64":   {"stop": 2},
+			"alloc_filled_order": {"stop": 2},
+			"check_amount":       {"chk_sub_i64": 1},
+			"limit_of":           {"chk_idx": 1},
+			"deposit":            {"chk_add_i64": 1, "chk_idx": 2, "chk_sub_i64": 1},
+			"note":               {"chk_add_i64": 1, "chk_idx": 2},
+			"run_orders":         {"chk_idx": 3, "chk_sub_i64": 1, "stop": 5},
+			"run_day":            {"chk_add_i64": 3, "stop": 1},
+			"mix":                {},
+			"bench_main": {
+				"chk_add_i64": 3,
+				"chk_idx":     8,
+				"chk_mul_i64": 3,
+				"chk_sub_i64": 1,
+				"stop":        7,
+			},
+			"main": {},
+		},
+	}
+
+	wantConds := map[string]map[string][]string{
+		"common.h": {
+			"chk_idx": {"i < 0"},
+		},
+		"table_pool_checked.c": {
+			"alloc_zeroed_u8": {"start > a->cap"},
+			"pool_alloc":      {"s > a->cap", "n > (a->cap - s) / (int64_t)sizeof(chd_slot)", "r > a->cap"},
+		},
+		"table_list_checked.c": {
+			"alloc_zeroed_u8": {"start > a->cap"},
+		},
+	}
+
+	stripCRe := regexp.MustCompile(`(?m)^[ \t]*#[^\n]*|/\*[\s\S]*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
+	funcRe := regexp.MustCompile(`(?ms)^(?:static|int) [^(;{}]*?(\w+)\([^;{}]*\) \{(?:\n(.*?)^\}|([^\n]*)\}$)`)
+	protoRe := regexp.MustCompile(`(?m)^static [^;={}]*\([^;={}]*\);$`)
+	chkCallRe := regexp.MustCompile(`\b(chk_[A-Za-z0-9_]+)\s*\(`)
+	stopCallRe := regexp.MustCompile(`\b(?:stop_now|_Exit|exit|abort)\s*\(`)
+
+	files := make([]string, 0, len(want))
+	for f := range want {
+		files = append(files, f)
+	}
+	slices.Sort(files)
+
+	for _, file := range files {
+		raw, err := workloadFS.ReadFile("workloads/" + file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		clean := stripCRe.ReplaceAllString(string(raw), "")
+		bodies := make(map[string]string)
+		for _, m := range funcRe.FindAllStringSubmatch(clean, -1) {
+			fn := m[1]
+			if _, dup := bodies[fn]; dup {
+				t.Fatalf("%s: duplicate function %q", file, fn)
+			}
+			bodies[fn] = m[2] + m[3]
+		}
+
+		got := make(fileCounts, len(bodies))
+		sumChk, sumStop := 0, 0
+		for fn, body := range bodies {
+			c := make(checkCounts)
+			for _, m := range chkCallRe.FindAllStringSubmatch(body, -1) {
+				c[m[1]]++
+				sumChk++
+			}
+			if n := len(stopCallRe.FindAllStringIndex(body, -1)); n > 0 {
+				c["stop"] = n
+				sumStop += n
+			}
+			got[fn] = c
+		}
+
+		// Compare whole-file totals (with matched function headers and static
+		// prototypes removed) against the sum over matched functions so a
+		// function with checks in another layout cannot be missed.
+		bodyOnly := protoRe.ReplaceAllString(funcRe.ReplaceAllString(clean, "$2$3"), "")
+		if wholeChk := len(chkCallRe.FindAllStringIndex(bodyOnly, -1)); wholeChk != sumChk {
+			t.Errorf("%s: whole-file chk_* calls = %d, sum over functions = %d", file, wholeChk, sumChk)
+		}
+		if wholeStop := len(stopCallRe.FindAllStringIndex(bodyOnly, -1)); wholeStop != sumStop {
+			t.Errorf("%s: whole-file stop calls = %d, sum over functions = %d", file, wholeStop, sumStop)
+		}
+
+		fnSet := make(map[string]struct{}, len(want[file])+len(got))
+		for fn := range want[file] {
+			fnSet[fn] = struct{}{}
+		}
+		for fn := range got {
+			fnSet[fn] = struct{}{}
+		}
+		fns := make([]string, 0, len(fnSet))
+		for fn := range fnSet {
+			fns = append(fns, fn)
+		}
+		slices.Sort(fns)
+
+		for _, fn := range fns {
+			wantCounts, inWant := want[file][fn]
+			gotCounts, inGot := got[fn]
+			if !inWant {
+				t.Errorf("%s: unexpected function %q (got %v)", file, fn, gotCounts)
+				continue
+			}
+			if !inGot {
+				t.Errorf("%s: missing function %q (want %v)", file, fn, wantCounts)
+				continue
+			}
+			keySet := make(map[string]struct{}, len(wantCounts)+len(gotCounts))
+			for k := range wantCounts {
+				keySet[k] = struct{}{}
+			}
+			for k := range gotCounts {
+				keySet[k] = struct{}{}
+			}
+			keys := make([]string, 0, len(keySet))
+			for k := range keySet {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				if gotCounts[k] != wantCounts[k] {
+					t.Errorf("%s: %s: %s = %d, want %d", file, fn, k, gotCounts[k], wantCounts[k])
+				}
+			}
+		}
+
+		for fn, conds := range wantConds[file] {
+			body, ok := bodies[fn]
+			if !ok {
+				continue
+			}
+			for _, cond := range conds {
+				if n := strings.Count(body, cond); n != 1 {
+					t.Errorf("%s: %s: %q appears %d times, want 1", file, fn, cond, n)
+				}
+			}
+		}
 	}
 }
