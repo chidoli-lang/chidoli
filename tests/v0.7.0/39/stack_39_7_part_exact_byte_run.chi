@@ -1,0 +1,15 @@
+// rule: 39.7
+// expect: run
+// stdout:
+// 1
+// end
+fn exact() {
+    let a: [131005]i32 = zeroed()
+}
+
+fn main() {
+    parallel part in parts(1, 1) {
+        exact()
+    }
+    print(1)
+}

@@ -1,0 +1,16 @@
+// rule: 39.7, 11.3
+// expect: run
+// stdout:
+// 1
+// end
+fn exact(xs: mut []i64, start: i64) {
+    let a: [130999]i32 = zeroed()
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    parallel part in parts(8, 1) {
+        exact(mut xs[part], part.start)
+    }
+    print(1)
+}

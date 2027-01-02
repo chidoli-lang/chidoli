@@ -1,0 +1,21 @@
+// rule: 39.7, 11.3
+// expect: stop R0401 line 5 column 9
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn put_all(xs: mut []i64, v: i64) {}
+
+fn main() {
+    let base = 0
+    var xs: [1]i64 = zeroed()
+    let pad: [163]u8 = zeroed()
+    let more: u8
+    parallel part in parts(1, 1) {
+        put_all(mut xs[part], base)
+    }
+    down(220025)
+    print(1)
+}

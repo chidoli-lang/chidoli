@@ -1,0 +1,14 @@
+// rule: 39.3, 39.6
+// expect: stop R0511 line 12 column 16
+struct Dot {
+    x: i64
+}
+
+fn work(d: Dot) {}
+
+fn main() {
+    let ps: soa [2]Dot = zeroed()
+    parallel part in parts(3, 1) {
+        work(ps[part.index])
+    }
+}

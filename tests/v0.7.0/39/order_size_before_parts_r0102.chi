@@ -1,0 +1,10 @@
+// rule: 39.6
+// expect: stop R0102 line 7 column 34
+fn tick(n: i64) {}
+
+fn main() {
+    var z: i64 = 0
+    parallel part in parts(-1, 1 / z) {
+        tick(part.start)
+    }
+}

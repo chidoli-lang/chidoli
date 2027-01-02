@@ -1,0 +1,14 @@
+// rule: 39.6
+// expect: stop R0511 line 11 column 24
+fn work(x: i64) {}
+
+fn main() {
+    arena a(4096) {
+        var m: Map[i64, i64] = alloc_map(mut a, 8)
+        drop put(mut m, 1, 1)
+        drop put(mut m, 2, 2)
+        parallel part in parts(3, 1) {
+            work(m.keys[part.index])
+        }
+    }
+}

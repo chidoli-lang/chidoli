@@ -1,0 +1,17 @@
+// rule: 39.7
+// expect: run
+// stdout:
+// 1
+// end
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn main() {
+    parallel part in parts(1, 1) {
+        down(3436)
+    }
+    print(1)
+}

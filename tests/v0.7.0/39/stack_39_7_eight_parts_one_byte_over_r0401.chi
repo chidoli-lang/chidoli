@@ -1,0 +1,13 @@
+// rule: 39.7, 11.3
+// expect: stop R0401 line 11 column 9
+fn over(xs: mut []i64, start: i64) {
+    let a: [130999]i32 = zeroed()
+    let b: u8
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    parallel part in parts(8, 1) {
+        over(mut xs[part], part.start)
+    }
+}

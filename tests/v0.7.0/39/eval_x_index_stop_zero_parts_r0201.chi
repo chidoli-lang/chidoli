@@ -1,0 +1,11 @@
+// rule: 39.6
+// expect: stop R0201 line 9 column 22
+fn work(xs: mut []i64) {}
+
+fn main() {
+    var grid: [2][4]i64 = zeroed()
+    var bad: i64 = 2
+    parallel part in parts(0, 1) {
+        work(mut grid[bad][part])
+    }
+}

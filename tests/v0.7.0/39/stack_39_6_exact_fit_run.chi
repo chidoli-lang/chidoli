@@ -1,0 +1,19 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 1
+// end
+fn tick() {}
+
+fn ok() {
+    print(1)
+}
+
+fn main() {
+    let a: [4194304]i32 = zeroed()
+    let b: [4063166]i32 = zeroed()
+    parallel part in parts(0, 1) {
+        tick()
+    }
+    ok()
+}

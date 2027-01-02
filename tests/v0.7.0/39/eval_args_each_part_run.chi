@@ -1,0 +1,21 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 21
+// 131
+// 241
+// end
+fn record(out: mut i64, v: i64) {
+    out = v
+}
+
+fn main() {
+    let limits: [4]i64 = [10, 20, 30, 40]
+    var out: [3]i64 = zeroed()
+    parallel part in parts(3, 1) {
+        record(mut out[part.index], limits[part.index + 1] + part.start * 100 + part.len)
+    }
+    for i in 0..3 {
+        print(out[i])
+    }
+}

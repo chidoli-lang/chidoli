@@ -1,0 +1,34 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0102 line 10 column 22
+// stdout:
+// 102
+// 0
+// end
+fn divide(out: mut []i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out[i] = 100 / xs[i]
+    }
+}
+
+fn step(out: mut []i64, xs: ref []i64) {
+    parallel part in parts(xs.len, 2) {
+        divide(mut out[part], xs[part])
+    }
+}
+
+fn main() {
+    let xs: [6]i64 = [1, 2, 3, 0, 0, 5]
+    var out: [6]i64 = zeroed()
+    arena room(48) {
+        match attempt(mut room, step(mut out, xs)) {
+            Ok {
+                print(out[0])
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    print(out[0])
+}
