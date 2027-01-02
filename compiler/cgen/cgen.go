@@ -53,6 +53,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
+	if checked.HasParallel() {
+		g.prepareParallel()
+	}
 	type function struct {
 		fn   *ast.Function
 		body *check.Body
@@ -121,7 +124,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.bodyState = bodyState{code: bufio.NewWriterSize(out, 32<<10)}
 	var budget string
-	if library {
+	if checked.HasParallel() {
+		if !library {
+			budget = fmt.Sprintf("#define CHD_MAIN_COST %d\n", checked.Body(checked.Main()).FrameCost())
+		}
+	} else if library {
 		budget = "#define CHD_BUDGET chd_budget\n"
 		g.resources.WriteString("static uint64_t chd_budget;\n")
 	} else {
@@ -179,6 +186,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		for _, n := range g.body.Attempts() {
 			g.emitAttempt(n)
 		}
+		for _, n := range g.body.ParallelSites() {
+			g.emitPart(n)
+		}
 		// Buffer one body to learn which shared storage and exits it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
@@ -199,40 +209,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.emitByteHelpers()
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
-		if pass.peak.mut != 0 {
-			g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
-		}
-		if pass.peak.ref != 0 {
-			g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
-		}
-		if pass.stackCounterAlias {
-			g.emit(fn.Position(), "uint64_t *chd_used_ptr = chd_used;")
-		}
-		for width, typ := range pass.vectorUpdates {
-			if typ != "" {
-				g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(pass.compoundScratch)) {
-			g.emit(fn.Position(), "%s %s;", pass.compoundScratch[name], name)
-		}
-		for i, scratch := range laneForms {
-			for _, name := range scratch.names[:pass.laneScratchUsed[i]] {
-				g.emit(fn.Position(), "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
-			}
-		}
-		if pass.laneScratchUsed[wideMaskLaneForm] == 3 {
-			g.emit(fn.Position(), "int32_t chd_mask2 __attribute__((vector_size(8)));")
-		}
-		if pass.byteCursor {
-			g.emit(fn.Position(), "chd_bytes %s;", byteCursorName)
-		}
-		for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
-			for _, slot := range pass.callSlots[callee].names {
-				g.emit(fn.Position(), "%s %s;", callee, slot)
-			}
-		}
-		g.endLine()
+		g.emitBodyStorage(fn.Position(), pass)
 		sharedReturn := pass.returnSites >= minSharedReturnSites
 		if overflow || len(pass.matchExits) != 0 || sharedReturn {
 			// Stream with the shared storage and exit plans from the first pass.
@@ -242,7 +219,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.code.Write(body.Bytes())
 		}
 		inline.add(names.symbol, fn.DeclTokens, g.body.FrameCost(), pass.inlineParts, pass.callees)
-		if library && fn.Export != nil {
+		if library && fn.Export != nil || g.parallelNoinline[names.symbol] {
 			inline.function(names.symbol).blocked = true
 		}
 		g.sourceLine = pass.sourceLine
@@ -275,6 +252,7 @@ type generator struct {
 	program            check.Program
 	tree               *ast.Program
 	body               *check.Body
+	parallelNoinline   map[string]bool
 	Recording
 	bodyState
 	lastLoopNumber int
@@ -354,6 +332,46 @@ type bodyState struct {
 	loopNumber               int
 
 	stackCounterAlias bool
+	part              *ast.Parallel
+	fixedPartElements map[*ast.Index]cPlace
+	fixedPartPieces   map[*ast.Index]string
+}
+
+func (g *generator) emitBodyStorage(at lexer.Position, pass bodyState) {
+	if pass.peak.mut != 0 {
+		g.emit(at, "void *volatile chd_mut[%d];", pass.peak.mut)
+	}
+	if pass.peak.ref != 0 {
+		g.emit(at, "const void *volatile chd_ref[%d];", pass.peak.ref)
+	}
+	if pass.stackCounterAlias {
+		g.emit(at, "uint64_t *chd_used_ptr = chd_used;")
+	}
+	for width, typ := range pass.vectorUpdates {
+		if typ != "" {
+			g.emit(at, "%s chd_vec_update%d;", typ, width)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(pass.compoundScratch)) {
+		g.emit(at, "%s %s;", pass.compoundScratch[name], name)
+	}
+	for i, scratch := range laneForms {
+		for _, name := range scratch.names[:pass.laneScratchUsed[i]] {
+			g.emit(at, "%s %s __attribute__((vector_size(%d)));", scratch.cType, name, laneVectorBytes)
+		}
+	}
+	if pass.laneScratchUsed[wideMaskLaneForm] == 3 {
+		g.emit(at, "int32_t chd_mask2 __attribute__((vector_size(8)));")
+	}
+	if pass.byteCursor {
+		g.emit(at, "chd_bytes %s;", byteCursorName)
+	}
+	for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
+		for _, slot := range pass.callSlots[callee].names {
+			g.emit(at, "%s %s;", callee, slot)
+		}
+	}
+	g.endLine()
 }
 
 const userPrefix = "chdu_"
@@ -828,7 +846,7 @@ func (g *generator) signature(fn *ast.Function, result check.Type, names functio
 		params = "const " + names.params + " *chd_args"
 	}
 	prefix := functionPrefix
-	if external || names.symbol == mainSymbol || g.library && fn.Export != nil {
+	if external || names.symbol == mainSymbol || g.library && fn.Export != nil || g.parallelNoinline[names.symbol] {
 		prefix = noinlinePrefix
 	}
 	if g.worldReturn(result) {
@@ -1127,6 +1145,8 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			}
 		case *ast.If:
 			g.ifCode(n)
+		case *ast.Parallel:
+			g.parallelCode(n)
 		case *ast.For:
 			g.loopCode(n)
 		case *ast.Defer:

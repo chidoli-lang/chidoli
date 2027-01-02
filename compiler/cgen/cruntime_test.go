@@ -59,6 +59,8 @@ func TestRuntimeParts(t *testing.T) {
 		name, source, before, after string
 	}{
 		{"ordinary", "", "", entry},
+		{"parallel", "fn step() {}\n\nfn main() {\n    parallel p in parts(1, 1) {\n        step()\n    }\n}\n",
+			"", "parallel.c " + entry},
 		{"attempt", "fn step() -> i64 {\n    return 0\n}\n\n" + arena + "let r = attempt(mut work, step())" + endArena, "attempt.c", "attempt.c " + entry},
 		{"attempt pool", "fn step(p: mut Pool[u8]) -> i64 {\n    return 0\n}\n\n" + arena + "var p: Pool[u8] = alloc_pool(mut work, 0)\n        let r = attempt(mut work, step(mut p))" + endArena, "handle.c pool.c saves.c attempt.c attempt_pools.c", "pool.c saves.c attempt.c attempt_pools.c " + entry},
 		{"fixed bytes", arena + "var data: List[u8] = alloc_list(mut work, 1)\n        append_bytes(mut data, true)" + endArena, "", entry},
@@ -82,6 +84,9 @@ func TestRuntimeParts(t *testing.T) {
 			"trace.c replay.c replay_more.c replay.c resource_bytes.c resource_replay.c " + entry},
 	} {
 		wantBefore := strings.Fields("preamble.c abi.c " + tc.before)
+		if tc.name == "parallel" {
+			wantBefore = strings.Fields("preamble.c abi.c parallel.c abi.c")
+		}
 		wantAfter := strings.Fields("process_arena.c preamble.c process_arena.c preamble.c process_arena.c " + tc.after)
 		for _, file := range slices.Concat(wantBefore, wantAfter) {
 			delete(files, file)

@@ -120,7 +120,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 	before := c.expressionTypeErrors()
 	settled, _ := c.inferArguments(g, values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
-		if param.Mode.Kind == "" {
+		if c.stmt.part == nil && param.Mode.Kind == "" {
 			return c.unmarkedArgument(arg, want, false)
 		}
 		if want != nil {
@@ -132,6 +132,11 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 				c.borrowArgument(arg, unknown, unknown, false, defaultBorrowHelp)
 				return invalid()
 			}
+		}
+		if c.stmt.part != nil {
+			return c.functionArgument(arg, values[i].param, want, param.Mode.Kind, true)
+		}
+		if want != nil {
 			return c.borrowArgument(arg, want, want, param.Mode.Kind == "mut", defaultBorrowHelp)
 		}
 		return c.inferBorrow(arg, values[i].param, param.Mode.Kind == "mut")
@@ -432,6 +437,17 @@ func (c *checker) layoutFunction(use *checkedType, origin lexer.Position) (strin
 	}
 	if body.frameCost > stackBudget {
 		return "", true
+	}
+	if len(template.partFrames) != 0 {
+		body.partFrames = make(map[*ast.Parallel]partFrame, len(template.partFrames))
+		for _, site := range template.parallelSites {
+			frame := template.partFrames[site]
+			for _, t := range frame.types {
+				frame.cost += c.layout(specialize(t))
+			}
+			frame.types = nil
+			body.partFrames[site] = frame
+		}
 	}
 	// Keep the typed body and its check plan shared. Fill the substitution
 	// table before exposing it to C, and register types in source order.

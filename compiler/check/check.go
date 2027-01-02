@@ -198,7 +198,11 @@ type Program struct {
 	compositeTypes []*checkedType
 	genericUses    []*checkedType
 	functionUses   []*checkedType
+	hasParallel    bool
 }
+
+// HasParallel reports whether the checked program contains a parallel statement.
+func (p Program) HasParallel() bool { return p.hasParallel }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
 func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
@@ -246,6 +250,9 @@ type functionContext struct {
 // statementState holds transfers for one statement and context for its
 // subexpressions. Each flag follows the lifetime of the expression it guards.
 type statementState struct {
+	part           *lexer.Token
+	splitIndex     *ast.Index
+	fixedPartBase  bool
 	callStmt       *ast.CallStmt
 	transfers      transfers
 	shortCircuit   bool
@@ -337,6 +344,7 @@ type checker struct {
 	evaluating         *global
 	doubtful           map[declarationKey]bool
 	noAllocCalls       callGraph
+	parallelCalls      callGraph
 	resources          callGraph
 	stopRegistered     bool
 	cyclic             map[ast.Decl]bool
