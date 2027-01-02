@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -256,6 +257,112 @@ func TestFrameCostExamples(t *testing.T) {
 	requireFlowError(t, "fn first() {\n    var x: i32\n    print(@x)\n}\nfn big() {\n"+two+"}\nfn main() {}", "E5001")
 	requireFlowError(t, "fn big() {\n"+two+"}\nfn main() {\n    print(@missing)\n}", "E3001")
 	requireFlowError(t, "fn @big() {\n    return\n"+two+"}\nfn main() {}", "E4019")
+}
+
+// 11.3 counts the type of each value expression, including constructors
+// whose type is inferred from a generic struct field.
+func TestFrameCostGenericFields(t *testing.T) {
+	const list = `struct Box[T] {
+    items: List[Option[T]]
+}
+
+fn down(n: i64) {
+    print(n)
+    if n < 0 {
+        arena a(0) {
+            var b: Box[i64] = Box{items: alloc_list(mut a, 0)}
+            append(mut b.items, Some(7))
+        }
+    }
+    down(n + 1)
+}
+
+fn main() {
+    down(0)
+}
+`
+	plain := strings.NewReplacer("Box[T]", "Box", "Option[T]", "Option[i64]", "Box[i64]", "Box").Replace(list)
+	result := strings.NewReplacer("Option[T]", "Result[T, bool]", "Some(7)", "Ok(7)").Replace(list)
+	slice := strings.NewReplacer("List[Option[T]]", "[]Option[T]", "alloc_list", "alloc_zeroed",
+		"append(mut b.items, Some(7))", "b.items[0] = Some(7)").Replace(list)
+	pool := strings.NewReplacer("List[Option[T]]", "Pool[Option[T]]", "alloc_list", "alloc_pool",
+		"append(mut b.items, Some(7))", "let h = insert(mut b.items, Some(7))").Replace(list)
+
+	// Fixed cost, parameter, print argument, comparison, arena and
+	// capacity, then the addition in the recursive call.
+	const common = 256 + 8 + 8 + (8 + 8 + 1) + (24 + 8) + (8 + 8 + 8)
+	// Allocation borrows the arena and takes an i64 count. The container's
+	// size counts for b, the Box literal and the allocation result.
+	const allocation = 16 + 8
+	const appendValue = 16 + 16 + 8 // Borrow, constructor and payload.
+	for _, test := range []struct {
+		name, source string
+		want         int64
+	}{
+		{"generic list", list, common + allocation + 3*24 + appendValue},
+		{"non-generic list", plain, common + allocation + 3*24 + appendValue},
+		{"result list", result, common + allocation + 3*24 + appendValue},
+		{"none in list", strings.Replace(list, "Some(7)", "None", 1), common + allocation + 3*24 + 16 + 16},
+		{"slice element assignment", slice, common + allocation + 3*16 + (8 + 16 + 8)},
+		{"pool insert", pool, common + allocation + 3*40 + appendValue + 2*12},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tree := parse(t, test.source)
+			c, d := analyze(tree)
+			if d != nil {
+				t.Fatal(d.Format("test.chi"))
+			}
+			down := c.names[declarationKey{name: "down"}].(*ast.Function)
+			if got := c.Body(down).FrameCost(); got != test.want {
+				t.Errorf("down cost = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+func TestFrameCostGenericFieldInstances(t *testing.T) {
+	const source = `struct Inner[T] {
+    items: [1]Result[T, bool]
+}
+
+struct Outer[T] {
+    inner: Inner[T]
+}
+
+fn consume[T](value: T) {}
+
+fn store[T](m: mut Map[u8, Outer[T]]) {
+    m.values[0].inner.items[0] = Err(false)
+    consume(copy(m.values[0].inner.items[0]))
+}
+
+fn main() {
+    arena a(0) {
+        var wide: Map[u8, Outer[i64]] = alloc_map(mut a, 0)
+        var narrow: Map[u8, Outer[u8]] = alloc_map(mut a, 0)
+        store(mut wide)
+        store(mut narrow)
+    }
+}
+`
+	p, d := AnalyzeForTranslation(parse(t, source))
+	if d != nil {
+		t.Fatal(d.Diagnostic.Format("test.chi"))
+	}
+	// 11.3 counts the mut parameter, all four indices, Err and its
+	// payload, and the Result passed to consume.
+	const common = 256 + 16 + 4*8 + 1
+	want := []int64{common + 2*8, common + 2*16}
+	var got []int64
+	for fn, body := range p.FunctionUses() {
+		if fn.Name.Text == "store" {
+			got = append(got, body.FrameCost())
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("store instance costs = %v, want %v", got, want)
+	}
 }
 
 func TestFrameCostAtBudget(t *testing.T) {
