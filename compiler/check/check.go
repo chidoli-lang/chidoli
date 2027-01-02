@@ -379,8 +379,9 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return c
 }
 
-func (c *checker) sizeDeclarations(program *ast.Program) {
+func (c *checker) sizeDeclarations(program *ast.Program) map[ast.Type]*checkedType {
 	var total int64
+	var publicExportTypes map[ast.Type]*checkedType
 	for _, decl := range program.Decls {
 		c.current = decl
 		switch d := decl.(type) {
@@ -433,7 +434,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			c.function.body = newBody(d)
 			c.bodies[d] = c.function.body
 			if c.exported(d) {
-				c.exportSignature(d)
+				c.exportSignature(d, &publicExportTypes)
 				c.function.body = nil
 				continue
 			}
@@ -447,6 +448,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			panic("unexpected declaration")
 		}
 	}
+	return publicExportTypes
 }
 
 // Prepare dependencies before their consumers.

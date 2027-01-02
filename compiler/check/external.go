@@ -5,7 +5,9 @@ import (
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
-func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
+// external returns the resolved type for visibility checks. The type stored
+// for use by callers also reflects the checks for the C signature.
+func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) *checkedType {
 	fn, export := c.current.(*ast.Function)
 	facts := c.typeFacts(node)
 	t := c.resolveIn(node, externalType).valueContext()
@@ -13,7 +15,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 		if export && mode == "move" {
 			// No type is allowed after move in an export (35.2).
 			c.error(node.Position(), "E4020", "invalid C function type", "")
-			return
+			return t
 		}
 		// A known declaration in this position rules out a primitive even
 		// when a diagnostic in the declaration hides its type.
@@ -25,7 +27,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 			case *ast.AppliedType:
 				name = n.Name
 			case *ast.ArrayType, *ast.SliceType:
-				return
+				return t
 			default:
 				panic("unexpected external type syntax")
 			}
@@ -33,7 +35,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 				c.error(node.Position(), "E4020", "invalid C function type", c.externalHelp(c.records[decl], mode, result, false, fn))
 			}
 		}
-		return
+		return t
 	}
 	var allowed, badBits bool
 	world := export && t.managedStruct && t.generic == nil
@@ -58,7 +60,7 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 			!t.columns && shape.status == cValueValid && safe
 		if !allowed && shape.status == cValueUnknown && !t.columns && safe {
 			facts[node] = unknown
-			return
+			return t
 		}
 	default:
 		panic("unexpected C mode")
@@ -67,14 +69,16 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	if !allowed {
 		c.error(at, "E4020", "invalid C function type", c.externalHelp(t, mode, result, badBits, fn))
 		facts[node] = unknown
-		return
+		return t
 	}
-	if result && t.kind == optionKind {
-		t = t.elem
+	resource := t
+	if result && resource.kind == optionKind {
+		resource = resource.elem
 	}
-	if (result || mode == "move") && t.kind == resourceKind && t.resource.Name.File != at.File {
+	if (result || mode == "move") && resource.kind == resourceKind && resource.resource.Name.File != at.File {
 		c.error(at, "E4035", "C must take or give a resource in its declaring module", "")
 	}
+	return t
 }
 
 type cValueStatus uint8
