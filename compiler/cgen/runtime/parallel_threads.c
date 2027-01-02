@@ -120,7 +120,9 @@ static void *chd_worker_main(void *arg) {
             // across statements may take a newer offer, but its acquire then
             // sees the job published by that offer. The caller withdraws unclaimed
             // offers and waits for all running workers before retiring its job.
-            chd_work(chd_active_job, true, &worker->result);
+            chd_job *job = chd_active_job;
+            if (job == NULL) chd_fail("internal error: parallel worker offer has no job\n");
+            chd_work(job, true, &worker->result);
             if (atomic_exchange_explicit(&worker->state, CHD_IDLE, memory_order_release) == CHD_WAITED)
                 chd_wake(worker);
             spins = 0;
