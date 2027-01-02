@@ -5616,6 +5616,7 @@ v0.6.1/38/use_two_fields_borrowed_run.chi
 v0.6.1/38/use_var_let_ref_mut_run.chi
 v0.6.1/38/var_uninit_e4022.chi
 v0.7.0/39/arg_copy_e6001.chi
+v0.7.0/39/arg_count_mut_e4007.chi
 v0.7.0/39/arg_mode_mismatch_e4021.chi
 v0.7.0/39/callee_builtin_value_e4041.chi
 v0.7.0/39/callee_builtin_void_e4041.chi
@@ -5629,13 +5630,17 @@ v0.7.0/39/callee_undefined_piece_arg_e3001.chi
 v0.7.0/39/e2013_arg_call_builtin.chi
 v0.7.0/39/e2013_arg_call_conversion.chi
 v0.7.0/39/e2013_arg_call_copy.chi
+v0.7.0/39/e2013_arg_call_in_array_lit.chi
 v0.7.0/39/e2013_arg_call_in_index.chi
 v0.7.0/39/e2013_arg_call_in_mut_index.chi
+v0.7.0/39/e2013_arg_call_in_struct_lit.chi
+v0.7.0/39/e2013_arg_call_in_sum.chi
 v0.7.0/39/e2013_arg_call_ok.chi
 v0.7.0/39/e2013_arg_call_qualified/main.chi
 v0.7.0/39/e2013_arg_call_some.chi
 v0.7.0/39/e2013_arg_call_user.chi
 v0.7.0/39/e2013_arg_call_zeroed.chi
+v0.7.0/39/e2013_arg_copy_in_parens.chi
 v0.7.0/39/e2013_arg_move.chi
 v0.7.0/39/e2013_arg_question.chi
 v0.7.0/39/e2013_arg_question_in_index.chi
@@ -5666,6 +5671,7 @@ v0.7.0/39/e5003_piece_let_soa_column.chi
 v0.7.0/39/e5003_piece_map_keys.chi
 v0.7.0/39/e5003_piece_ref_slice.chi
 v0.7.0/39/e5009_column_and_elem_field.chi
+v0.7.0/39/e5009_column_and_holder.chi
 v0.7.0/39/e5009_column_and_len.chi
 v0.7.0/39/e5009_column_and_same_column.chi
 v0.7.0/39/e5009_column_and_whole_elem.chi
@@ -5676,6 +5682,7 @@ v0.7.0/39/e5009_elem_and_in_index.chi
 v0.7.0/39/e5009_elem_and_len.chi
 v0.7.0/39/e5009_elem_and_mut_elem.chi
 v0.7.0/39/e5009_elem_and_ref_piece.chi
+v0.7.0/39/e5009_elem_and_whole.chi
 v0.7.0/39/e5009_field_and_whole.chi
 v0.7.0/39/e5009_grid_row_and_len.chi
 v0.7.0/39/e5009_grid_two_rows.chi
@@ -5690,6 +5697,7 @@ v0.7.0/39/e5009_piece_and_len.chi
 v0.7.0/39/e5009_piece_and_mut_piece.chi
 v0.7.0/39/e5009_piece_and_part_elem.chi
 v0.7.0/39/e5009_piece_and_ref_piece.chi
+v0.7.0/39/e5009_piece_and_whole.chi
 v0.7.0/39/e5009_pool_rows_and_len.chi
 v0.7.0/39/e5009_pool_rows_and_pool.chi
 v0.7.0/39/e5020_mut_arena.chi
@@ -5699,6 +5707,7 @@ v0.7.0/39/e5020_mut_grid_double_index.chi
 v0.7.0/39/e5020_mut_lane.chi
 v0.7.0/39/e5020_mut_len.chi
 v0.7.0/39/e5020_mut_let_scalar.chi
+v0.7.0/39/e5020_mut_part_index.chi
 v0.7.0/39/e5020_mut_part_index_expr.chi
 v0.7.0/39/e5020_mut_part_len.chi
 v0.7.0/39/e5020_mut_part_start.chi
@@ -5710,6 +5719,7 @@ v0.7.0/39/e5020_mut_whole_column.chi
 v0.7.0/39/e5020_mut_whole_map_values.chi
 v0.7.0/39/e5020_mut_whole_pool_rows.chi
 v0.7.0/39/elem_lanes_mut_e5008.chi
+v0.7.0/39/elem_of_column_e4005.chi
 v0.7.0/39/elem_soa_mut_e5012.chi
 v0.7.0/39/elem_soa_ref_e5012.chi
 v0.7.0/39/elem_soa_slice_ref_e5012.chi
@@ -5733,6 +5743,7 @@ v0.7.0/39/part_scope_after_block_e3001.chi
 v0.7.0/39/part_scope_in_parts_n_e3001.chi
 v0.7.0/39/part_scope_in_parts_size_e3001.chi
 v0.7.0/39/part_unknown_field_e4005.chi
+v0.7.0/39/parts_grow_held_rows_e5011.chi
 v0.7.0/39/parts_n_float_e4001.chi
 v0.7.0/39/parts_n_i32_e4001.chi
 v0.7.0/39/parts_size_bool_e4001.chi
@@ -5746,9 +5757,11 @@ v0.7.0/39/piece_extra_mut_e4021.chi
 v0.7.0/39/piece_generic_array_param_e4001.chi
 v0.7.0/39/piece_generic_mismatch_e4001.chi
 v0.7.0/39/piece_generic_ref_t_e4001.chi
+v0.7.0/39/piece_generic_value_t_e4001.chi
 v0.7.0/39/piece_in_struct_lit_e4042.chi
 v0.7.0/39/piece_lanes_e4042.chi
 v0.7.0/39/piece_missing_mut_e4021.chi
+v0.7.0/39/piece_mut_wrong_elem_e4001.chi
 v0.7.0/39/piece_non_indexable_e4006.chi
 v0.7.0/39/piece_non_place_e4042.chi
 v0.7.0/39/piece_param_array_e4001.chi
@@ -5770,6 +5783,7 @@ v0.7.0/39/source_arena_e5021.chi
 v0.7.0/39/source_attempt_e5021.chi
 v0.7.0/39/source_circle_arena_e5021.chi
 v0.7.0/39/source_circle_e5021.chi
+v0.7.0/39/source_circle_entered_twice_e5021.chi
 v0.7.0/39/source_clock_ns_e5021.chi
 v0.7.0/39/source_copy_string_e5021.chi
 v0.7.0/39/source_defer_e5021.chi
@@ -5787,6 +5801,7 @@ v0.7.0/39/source_print_e5021.chi
 v0.7.0/39/source_two_calls_clock_ns_e5021.chi
 v0.7.0/39/source_two_calls_e5021.chi
 v0.7.0/39/source_two_calls_extern_noalloc_e5021.chi
+v0.7.0/39/syntax_block_one_line_e2006.chi
 v0.7.0/39/syntax_brace_next_line_e2006.chi
 v0.7.0/39/syntax_chained_cmp_e2005.chi
 v0.7.0/39/syntax_expr_stmt_e2008.chi
@@ -5794,7 +5809,10 @@ v0.7.0/39/syntax_if_expr_e2009.chi
 v0.7.0/39/syntax_method_e2002.chi
 v0.7.0/39/syntax_missing_block_e2004.chi
 v0.7.0/39/syntax_name_on_next_line_e2008.chi
+v0.7.0/39/syntax_other_word_for_parts_e2001.chi
 v0.7.0/39/syntax_parallel_for_e2006.chi
 v0.7.0/39/syntax_parts_missing_comma_e2007.chi
+v0.7.0/39/syntax_parts_one_arg_e2001.chi
+v0.7.0/39/syntax_parts_three_args_e2001.chi
 v0.7.0/39/syntax_range_instead_of_parts_e2001.chi
 v0.7.0/39/syntax_second_expr_stmt_e2008.chi
