@@ -21,23 +21,27 @@ const parallelSkipReason = "compiler does not translate the parallel statement (
 // 39.7, 39.11).
 var parallelStopAnchorPrefixes = map[string][]string{
 	"R0102": {"/"},
-	"R0201": {"store4"},
+	"R0201": {"store4", "["},
 	"R0301": {"assert"},
-	"R0401": {"parallel", "mid"},
+	"R0401": {"parallel", "mid", "down", "leaf_over", "check_over"},
 	"R0511": {"parts", "["},
 }
 
-// guardedStackHelperC is a shared C translation unit (39.12, 35.9) that runs a
-// worker on another thread whose stack is the smallest page-aligned stack
-// covering `told_stack` (with minimal headroom for pthread TCB/worker frame on
-// 4 KiB systems) and a PROT_NONE guard page directly below it.
+// guardedStackHelperC is a shared C translation unit (39.12, 35.9, 35.12) that
+// runs a worker on another thread whose stack is the smallest page-aligned
+// stack covering `told_stack` plus the probed worker overhead, with a PROT_NONE
+// guard page directly below it. Before starting the worker it fills the usable
+// stack with 0xA5; after checking pthread_join it measures the high-water mark
+// and verifies that actual stack consumption stayed within `told_stack`.
 const guardedStackHelperC = `#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #endif
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -45,14 +49,37 @@ const guardedStackHelperC = `#define _POSIX_C_SOURCE 200809L
 #define MAP_ANONYMOUS MAP_ANON
 #endif
 
-int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg) {
-    long ps = sysconf(_SC_PAGESIZE);
-    size_t page = (ps > 0) ? (size_t)ps : 4096;
-    size_t stack_sz = ((told_stack + page - 1) / page) * page;
-    while (stack_sz - told_stack < 8192) {
-        stack_sz += page;
+struct guarded_probe_ctx {
+    void *stack_base;
+    size_t stack_sz;
+    size_t overhead;
+    int ok;
+};
+
+static void *guarded_probe_worker(void *arg) {
+    volatile uint8_t anchor = 0;
+    struct guarded_probe_ctx *p = (struct guarded_probe_ctx *)arg;
+    uintptr_t base = (uintptr_t)p->stack_base;
+    uintptr_t top = base + p->stack_sz;
+    uintptr_t cur = (uintptr_t)&anchor;
+    if (cur < base || cur >= top) {
+        p->ok = 0;
+        return NULL;
     }
-    size_t total = page + stack_sz;
+    p->overhead = (size_t)(top - cur);
+    p->ok = 1;
+    return NULL;
+}
+
+static int probe_worker_overhead(size_t page, size_t *out_overhead) {
+    static int probed = 0;
+    static size_t cached = 0;
+    if (probed) {
+        *out_overhead = cached;
+        return 1;
+    }
+    size_t probe_sz = (page > 65536) ? page : 65536;
+    size_t total = page + probe_sz;
     void *region = mmap(NULL, total, PROT_READ | PROT_WRITE,
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (region == MAP_FAILED) {
@@ -68,21 +95,173 @@ int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg) {
         munmap(region, total);
         return 0;
     }
+    if (pthread_attr_setstack(&attr, stack_addr, probe_sz) != 0) {
+        pthread_attr_destroy(&attr);
+        munmap(region, total);
+        return 0;
+    }
+    struct guarded_probe_ctx pctx;
+    pctx.stack_base = stack_addr;
+    pctx.stack_sz = probe_sz;
+    pctx.overhead = 0;
+    pctx.ok = 0;
+    pthread_t th;
+    if (pthread_create(&th, &attr, guarded_probe_worker, &pctx) != 0) {
+        pthread_attr_destroy(&attr);
+        munmap(region, total);
+        return 0;
+    }
+    int jrc = pthread_join(th, NULL);
+    pthread_attr_destroy(&attr);
+    if (jrc != 0) {
+        return 0;
+    }
+    munmap(region, total);
+    if (!pctx.ok) {
+        return 0;
+    }
+    cached = pctx.overhead;
+    probed = 1;
+    *out_overhead = cached;
+    return 1;
+}
+
+struct guarded_run_ctx {
+    void *stack_base;
+    size_t stack_sz;
+    void *(*fn)(void *);
+    void *arg;
+    size_t entry_off;
+    int ok;
+};
+
+static void *guarded_trampoline(void *arg) {
+    volatile uint8_t anchor = 0;
+    struct guarded_run_ctx *c = (struct guarded_run_ctx *)arg;
+    uintptr_t base = (uintptr_t)c->stack_base;
+    uintptr_t top = base + c->stack_sz;
+    uintptr_t cur = (uintptr_t)&anchor;
+    if (cur < base || cur >= top) {
+        c->ok = 0;
+        return NULL;
+    }
+    c->entry_off = (size_t)(cur - base);
+    c->ok = 1;
+    void *(*volatile call)(void *) = c->fn;
+    (void)call(c->arg);
+    return NULL;
+}
+
+static size_t measure_pattern_low(const uint8_t *base, size_t limit) {
+    size_t i = 0;
+    const uint64_t pat = 0xA5A5A5A5A5A5A5A5ULL;
+    while (i + 8 <= limit) {
+        uint64_t v = 0;
+        memcpy(&v, base + i, sizeof(v));
+        if (v != pat) {
+            break;
+        }
+        i += 8;
+    }
+    while (i < limit && base[i] == 0xA5) {
+        i++;
+    }
+    return i;
+}
+
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg) {
+    long ps = sysconf(_SC_PAGESIZE);
+    size_t page = (ps > 0) ? (size_t)ps : 4096;
+    size_t overhead = 0;
+    if (!probe_worker_overhead(page, &overhead)) {
+        return 0;
+    }
+    size_t stack_sz = ((told_stack + overhead + 256 + page - 1) / page) * page;
+    size_t total = page + stack_sz;
+    void *region = mmap(NULL, total, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (region == MAP_FAILED) {
+        return 0;
+    }
+    if (mprotect(region, page, PROT_NONE) != 0) {
+        munmap(region, total);
+        return 0;
+    }
+    uint8_t *stack_addr = (uint8_t *)region + page;
+    memset(stack_addr, 0xA5, stack_sz);
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        munmap(region, total);
+        return 0;
+    }
     if (pthread_attr_setstack(&attr, stack_addr, stack_sz) != 0) {
         pthread_attr_destroy(&attr);
         munmap(region, total);
         return 0;
     }
+    struct guarded_run_ctx rctx;
+    rctx.stack_base = stack_addr;
+    rctx.stack_sz = stack_sz;
+    rctx.fn = fn;
+    rctx.arg = arg;
+    rctx.entry_off = 0;
+    rctx.ok = 0;
     pthread_t th;
-    if (pthread_create(&th, &attr, fn, arg) != 0) {
+    if (pthread_create(&th, &attr, guarded_trampoline, &rctx) != 0) {
         pthread_attr_destroy(&attr);
         munmap(region, total);
         return 0;
     }
-    pthread_join(th, NULL);
+    int jrc = pthread_join(th, NULL);
     pthread_attr_destroy(&attr);
+    if (jrc != 0) {
+        return 0;
+    }
+    if (!rctx.ok || rctx.entry_off < told_stack) {
+        munmap(region, total);
+        return 0;
+    }
+    size_t low = measure_pattern_low(stack_addr, rctx.entry_off);
+    size_t used = (low < rctx.entry_off) ? (rctx.entry_off - low) : 0;
     munmap(region, total);
+    if (used == 0 || used > told_stack) {
+        return 0;
+    }
     return 1;
+}
+`
+
+// sizedWorkerHelperC runs a driver body on a pthread with an explicitly sized
+// stack (at least stack_sz bytes, or 8 GiB under CHIDOLI_SANITIZED per 35.10)
+// and checks pthread_join, so drivers establish the free stack they promise
+// (35.9) without relying on the main thread's default stack.
+const sizedWorkerHelperC = `#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <stddef.h>
+
+int run_on_sized_worker(size_t stack_sz, void *(*fn)(void *), void *arg) {
+#ifdef CHIDOLI_SANITIZED
+    (void)stack_sz;
+    size_t eff_sz = (size_t)8 * 1024 * 1024 * 1024;
+#else
+    size_t eff_sz = stack_sz;
+#endif
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        return 0;
+    }
+    if (pthread_attr_setstacksize(&attr, eff_sz) != 0) {
+        pthread_attr_destroy(&attr);
+        return 0;
+    }
+    pthread_t th;
+    if (pthread_create(&th, &attr, fn, arg) != 0) {
+        pthread_attr_destroy(&attr);
+        return 0;
+    }
+    int jrc = pthread_join(th, NULL);
+    pthread_attr_destroy(&attr);
+    return jrc == 0;
 }
 `
 
@@ -564,6 +743,144 @@ int32_t mcyc_fn(int64_t n);
 #endif
 `,
 	},
+	{
+		// Rule 39.10: f calls big (with a [512]i64 and no parallel statement)
+		// and has its own parallel statement. The chain f -> big does not end
+		// at a parallel statement, so big's frame (8448) must not be added.
+		//
+		// cost(big): 256 (base) + 4096 (let pad: [512]i64) + 4096 (zeroed()) = 8448.
+		// cost(f):   256 (base) + 8 (param n) + 8 (expr n) + 8 (expr 1) + 256 (parallel) = 536.
+		// Largest chain reaching parallel = 536.
+		name: "calls_big_no_parallel",
+		src: `fn leaf(n: i64) {}
+
+fn big() {
+    let pad: [512]i64 = zeroed()
+}
+
+export "big_start"
+
+export "big_fn" fn f(n: i64) {
+    big()
+    parallel part in parts(n, 1) {
+        leaf(part.start)
+    }
+}
+`,
+		want: `#ifndef CHIDOLI_HEADER_big_start
+#define CHIDOLI_HEADER_big_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t big_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t big_fn(int64_t n);
+#define CHIDOLI_PARALLEL_big_start 536
+#endif
+`,
+		wantCosts: map[string]int64{
+			"big": 8448,
+			"f":   536,
+		},
+	},
+	{
+		// Rule 39.10: f calls a recursive rec that has no parallel statement
+		// (and reaches none), and f has its own parallel statement. Because rec
+		// is not on any chain reaching a parallel statement, there is no circle
+		// for CHIDOLI_PARALLEL_recnp_start.
+		//
+		// cost(rec): 256 (base) + 8 (param n) + 17 (n > 0) + 24 (n - 1) = 305.
+		// cost(f):   256 (base) + 8 (param n) + 8 (arg n in rec(n))
+		//          + 8 (expr n) + 8 (expr 1) + 256 (parallel) = 544.
+		// Largest chain reaching parallel = 544.
+		name: "calls_rec_no_parallel",
+		src: `fn leaf(n: i64) {}
+
+fn rec(n: i64) {
+    if n > 0 {
+        rec(n - 1)
+    }
+}
+
+export "recnp_start"
+
+export "recnp_fn" fn f(n: i64) {
+    rec(n)
+    parallel part in parts(n, 1) {
+        leaf(part.start)
+    }
+}
+`,
+		want: `#ifndef CHIDOLI_HEADER_recnp_start
+#define CHIDOLI_HEADER_recnp_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t recnp_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t recnp_fn(int64_t n);
+#define CHIDOLI_PARALLEL_recnp_start 544
+#endif
+`,
+		wantCosts: map[string]int64{
+			"rec": 305,
+			"f":   544,
+		},
+	},
+	{
+		// Rule 39.10: f calls a (a [16]i64 and a parallel statement), then b
+		// (a parallel statement), then has its own parallel statement. The
+		// header must report the largest chain (f -> a = 1344), neither f alone
+		// (552) nor the sum of sibling callees (552 + 792 + 536 = 1880).
+		//
+		// cost(a): 256 (base) + 8 (param n) + 128 (let pad) + 128 (zeroed())
+		//        + 8 (expr n) + 8 (expr 1) + 256 (parallel) = 792.
+		// cost(b): 256 (base) + 8 (param n) + 8 (expr n) + 8 (expr 1)
+		//        + 256 (parallel) = 536.
+		// cost(f): 256 (base) + 8 (param n) + 8 (arg n to a) + 8 (arg n to b)
+		//        + 8 (expr n) + 8 (expr 1) + 256 (parallel) = 552.
+		// Chains:
+		//   f:      552
+		//   f -> a: 552 + 792 = 1344
+		//   f -> b: 552 + 536 = 1088
+		// Largest = 1344.
+		name: "calls_a_then_b_then_self",
+		src: `fn leaf(n: i64) {}
+
+fn a(n: i64) {
+    let pad: [16]i64 = zeroed()
+    parallel part in parts(n, 1) {
+        leaf(part.start)
+    }
+}
+
+fn b(n: i64) {
+    parallel part in parts(n, 1) {
+        leaf(part.start)
+    }
+}
+
+export "ab_start"
+
+export "ab_fn" fn f(n: i64) {
+    a(n)
+    b(n)
+    parallel part in parts(n, 1) {
+        leaf(part.start)
+    }
+}
+`,
+		want: `#ifndef CHIDOLI_HEADER_ab_start
+#define CHIDOLI_HEADER_ab_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t ab_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t ab_fn(int64_t n);
+#define CHIDOLI_PARALLEL_ab_start 1344
+#endif
+`,
+		wantCosts: map[string]int64{
+			"a": 792,
+			"b": 536,
+			"f": 552,
+		},
+	},
 }
 
 // buildDeepBytesParallelCase builds the 39.12 test for `read_bytes` of the
@@ -702,22 +1019,85 @@ int main(void) {
         return 2;
     }
 
-    printf("%d %d %d %d %d %d %d %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 "\n",
-           (int)rc_low, (int)rc_exact_start, (int)c_fail.rc,
-           (int)rc_one_short, (int)c_short.rc,
+    printf("%d %d %d %" PRId32 " %d %d %" PRId32 " %d %d %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32 "\n",
+           (int)rc_low, (int)rc_exact_start, (int)c_fail.rc, c_fail.out[0],
+           (int)rc_one_short, (int)c_short.rc, c_short.out[0],
            (int)rc_ok_start, (int)c_ok.rc,
            c_ok.out[0], c_ok.out[1], c_ok.out[2], c_ok.out[3]);
     free(work);
     return 0;
 }
 `,
-		wantStdout: "-8 0 401 0 401 0 0 4 4 4 4\n",
+		wantStdout: "-8 0 401 9 0 401 8 0 0 4 4 4 4\n",
 		wantStops: []expectedError{
 			{code: "R0401", line: 4017, column: 9},
 			{code: "R0401", line: 4017, column: 9},
 		},
 		wantExit: 0,
 	}
+}
+
+// buildLimitDriverC builds the shared C driver for the exact-limit cases
+// (39.10, 39.12), using a single helper `try_stack` that starts the library,
+// calls the exported function with both 5 elements and 0 elements on the
+// guarded stack, and prints the return codes and untouched/written elements.
+func buildLimitDriverC(header, startFn, callFn string, sTooLow, sMin, sOneShort, sExact int64) string {
+	return fmt.Sprintf(`#include %q
+#include <inttypes.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+
+struct lim_ctx {
+    int64_t xs[5];
+    int32_t rc_nonempty;
+    int32_t rc_empty;
+};
+
+static void *lim_worker(void *arg) {
+    struct lim_ctx *c = (struct lim_ctx *)arg;
+    c->rc_nonempty = %s(c->xs, 5);
+    c->rc_empty = %s(NULL, 0);
+    return NULL;
+}
+
+static int try_stack(void *work, int64_t stack, int64_t sentinel, int show_all) {
+    int32_t rc_s = %s(work, 64, stack);
+    struct lim_ctx c = {{sentinel, sentinel, sentinel, sentinel, sentinel}, -99, -99};
+    if (!run_on_guarded_stack((size_t)stack, lim_worker, &c)) {
+        return 0;
+    }
+    if (show_all) {
+        printf(" %%d %%d %%d %%" PRId64 " %%" PRId64 " %%" PRId64 " %%" PRId64 " %%" PRId64,
+               (int)rc_s, (int)c.rc_nonempty, (int)c.rc_empty,
+               c.xs[0], c.xs[1], c.xs[2], c.xs[3], c.xs[4]);
+    } else {
+        printf(" %%d %%d %%d %%" PRId64,
+               (int)rc_s, (int)c.rc_nonempty, (int)c.rc_empty, c.xs[0]);
+    }
+    return 1;
+}
+
+int main(void) {
+    void *work = calloc(1, 64);
+    if (!work) {
+        return 2;
+    }
+    int32_t rc_low = %s(work, 64, %d);
+    printf("%%d", (int)rc_low);
+    if (!try_stack(work, %d, 9, 0) ||
+        !try_stack(work, %d, 8, 0) ||
+        !try_stack(work, %d, 7, 1)) {
+        free(work);
+        return 2;
+    }
+    printf("\n");
+    free(work);
+    return 0;
+}
+`, header, callFn, callFn, startFn, startFn, sTooLow, sMin, sOneShort, sExact)
 }
 
 func buildLibraryParallelCallCases() []libraryCallCase {
@@ -735,95 +1115,15 @@ func buildLibraryParallelCallCases() []libraryCallCase {
 					fileName:    "demo_lim.chi",
 					headerName:  "demo_lim.h",
 					wantDefined: []string{"demo_start", "demo_fill"},
-					chiSrc: `fn fill(xs: mut []i64, first: i64) {
-    for i in 0..xs.len {
-        xs[i] = first + i
-    }
-}
-
-export "demo_start"
-
-export "demo_fill" fn fill_all(xs: mut []i64) {
-    parallel part in parts(xs.len, 1024) {
-        fill(mut xs[part], part.start)
-    }
-}
-`,
-					handHeader: `#ifndef CHIDOLI_HEADER_demo_start
-#define CHIDOLI_HEADER_demo_start
-#include <stdbool.h>
-#include <stdint.h>
-int32_t demo_start(void *memory, int64_t memory_len_, int64_t stack);
-int32_t demo_fill(int64_t *xs, int64_t xs_len_);
-#define CHIDOLI_PARALLEL_demo_start 568
-#endif
-`,
+					chiSrc:      libraryParallelHeaderCases[0].src,
+					handHeader:  libraryParallelHeaderCases[0].want,
 				},
 			},
 			extraC: []cSource{
 				{fileName: "guarded_stack.c", src: guardedStackHelperC},
 			},
-			cSrc: `#include "demo_lim.h"
-#include <inttypes.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
-
-struct demo_ctx {
-    int64_t xs[5];
-    int32_t rc_nonempty;
-    int32_t rc_empty;
-};
-
-static void *demo_worker(void *arg) {
-    struct demo_ctx *c = (struct demo_ctx *)arg;
-    c->rc_nonempty = demo_fill(c->xs, 5);
-    c->rc_empty = demo_fill(NULL, 0);
-    return NULL;
-}
-
-int main(void) {
-    void *work = calloc(1, 64);
-    if (!work) {
-        return 2;
-    }
-    // 39.10: U = 568.
-    // 65536 + 4 * 568 = 67808 -> 67807 gives -8.
-    // 65536 + 4 * (568 + 1048576) = 4262112 -> 4262111 gives 401, 4262112 gives 0.
-    int32_t rc_67807 = demo_start(work, 64, 67807);
-    int32_t rc_67808 = demo_start(work, 64, 67808);
-    struct demo_ctx c0 = {{9, 9, 9, 9, 9}, -99, -99};
-    if (!run_on_guarded_stack(67808, demo_worker, &c0)) {
-        free(work);
-        return 2;
-    }
-
-    int32_t rc_4262111 = demo_start(work, 64, 4262111);
-    struct demo_ctx c1 = {{8, 8, 8, 8, 8}, -99, -99};
-    if (!run_on_guarded_stack(4262111, demo_worker, &c1)) {
-        free(work);
-        return 2;
-    }
-
-    int32_t rc_4262112 = demo_start(work, 64, 4262112);
-    struct demo_ctx c2 = {{7, 7, 7, 7, 7}, -99, -99};
-    if (!run_on_guarded_stack(4262112, demo_worker, &c2)) {
-        free(work);
-        return 2;
-    }
-
-    printf("%d %d %d %d %d %d %d %d %d %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
-           (int)rc_67807, (int)rc_67808, (int)c0.rc_nonempty, (int)c0.rc_empty,
-           (int)rc_4262111, (int)c1.rc_nonempty, (int)c1.rc_empty,
-           (int)rc_4262112, (int)c2.rc_nonempty, (int)c2.rc_empty,
-           c2.xs[0], c2.xs[1], c2.xs[2], c2.xs[3], c2.xs[4]);
-    free(work);
-    return 0;
-}
-`,
-			wantStdout: "-8 0 401 401 0 401 401 0 0 0 0 1 2 3 4\n",
+			cSrc:       buildLimitDriverC("demo_lim.h", "demo_start", "demo_fill", 67807, 67808, 4262111, 4262112),
+			wantStdout: "-8 0 401 401 9 0 401 401 8 0 0 0 0 1 2 3 4\n",
 			wantStops: []expectedError{
 				{code: "R0401", line: 10, column: 5},
 				{code: "R0401", line: 10, column: 5},
@@ -886,64 +1186,8 @@ int32_t lch_go(int64_t *xs, int64_t xs_len_);
 			extraC: []cSource{
 				{fileName: "guarded_stack.c", src: guardedStackHelperC},
 			},
-			cSrc: `#include "chain_lim.h"
-#include <inttypes.h>
-#include <stddef.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
-
-struct lch_ctx {
-    int64_t xs[5];
-    int32_t rc_nonempty;
-    int32_t rc_empty;
-};
-
-static void *lch_worker(void *arg) {
-    struct lch_ctx *c = (struct lch_ctx *)arg;
-    c->rc_nonempty = lch_go(c->xs, 5);
-    c->rc_empty = lch_go(NULL, 0);
-    return NULL;
-}
-
-int main(void) {
-    void *work = calloc(1, 64);
-    if (!work) {
-        return 2;
-    }
-    int32_t rc_66687 = lch_start(work, 64, 66687);
-    int32_t rc_66688 = lch_start(work, 64, 66688);
-    struct lch_ctx c0 = {{9, 9, 9, 9, 9}, -99, -99};
-    if (!run_on_guarded_stack(66688, lch_worker, &c0)) {
-        free(work);
-        return 2;
-    }
-
-    int32_t rc_4264415 = lch_start(work, 64, 4264415);
-    struct lch_ctx c1 = {{8, 8, 8, 8, 8}, -99, -99};
-    if (!run_on_guarded_stack(4264415, lch_worker, &c1)) {
-        free(work);
-        return 2;
-    }
-
-    int32_t rc_4264416 = lch_start(work, 64, 4264416);
-    struct lch_ctx c2 = {{7, 7, 7, 7, 7}, -99, -99};
-    if (!run_on_guarded_stack(4264416, lch_worker, &c2)) {
-        free(work);
-        return 2;
-    }
-
-    printf("%d %d %d %d %d %d %d %d %d %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
-           (int)rc_66687, (int)rc_66688, (int)c0.rc_nonempty, (int)c0.rc_empty,
-           (int)rc_4264415, (int)c1.rc_nonempty, (int)c1.rc_empty,
-           (int)rc_4264416, (int)c2.rc_nonempty, (int)c2.rc_empty,
-           c2.xs[0], c2.xs[1], c2.xs[2], c2.xs[3], c2.xs[4]);
-    free(work);
-    return 0;
-}
-`,
-			wantStdout: "-8 0 401 401 0 401 401 0 0 0 0 1 2 3 4\n",
+			cSrc:       buildLimitDriverC("chain_lim.h", "lch_start", "lch_go", 66687, 66688, 4264415, 4264416),
+			wantStdout: "-8 0 401 401 9 0 401 401 8 0 0 0 0 1 2 3 4\n",
 			wantStops: []expectedError{
 				{code: "R0401", line: 20, column: 5},
 				{code: "R0401", line: 20, column: 5},
@@ -1005,37 +1249,28 @@ int32_t umax_over(uint8_t pad);
 `,
 				},
 			},
-			cSrc: `#define _POSIX_C_SOURCE 200809L
-#include "umax.h"
-#include <pthread.h>
+			extraC: []cSource{
+				{fileName: "guarded_stack.c", src: guardedStackHelperC},
+			},
+			cSrc: `#include "umax.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+
 struct umax_ctx {
-    void *work;
-    int32_t rc_s1;
-    int32_t rc_e1;
-    int32_t rc_s2;
-    int32_t rc_e2;
-    int32_t rc_o2;
-    int32_t rc_s3;
-    int32_t rc_e3;
-    int32_t rc_o3;
+    int run_over;
+    int32_t rc_e;
+    int32_t rc_o;
 };
 
 static void *umax_worker(void *arg) {
     struct umax_ctx *c = (struct umax_ctx *)arg;
-    // R = 65536; R + 4 * 67108864 = 268500992.
-    c->rc_s1 = umax_start(c->work, 64, 268500991);
-    c->rc_e1 = umax_exact();
-    c->rc_s2 = umax_start(c->work, 64, 268500992);
-    c->rc_e2 = umax_exact();
-    c->rc_o2 = umax_over(0);
-    // Larger than R + 4 * 67108864: budget is still capped at 64 MiB (35.6).
-    c->rc_s3 = umax_start(c->work, 64, 268505088);
-    c->rc_e3 = umax_exact();
-    c->rc_o3 = umax_over(0);
+    c->rc_e = umax_exact();
+    if (c->run_over) {
+        c->rc_o = umax_over(0);
+    }
     return NULL;
 }
 
@@ -1044,31 +1279,30 @@ int main(void) {
     if (!work) {
         return 2;
     }
-    struct umax_ctx ctx;
-    ctx.work = work;
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0) {
+    // R = 65536; R + 4 * 67108864 = 268500992.
+    int32_t rc_s1 = umax_start(work, 64, 268500991);
+    struct umax_ctx c1 = {0, -99, -99};
+    if (!run_on_guarded_stack(268500991, umax_worker, &c1)) {
         free(work);
         return 2;
     }
-    size_t stack_sz = (size_t)272 * 1024 * 1024;
-    if (pthread_attr_setstacksize(&attr, stack_sz) != 0) {
-        pthread_attr_destroy(&attr);
+    int32_t rc_s2 = umax_start(work, 64, 268500992);
+    struct umax_ctx c2 = {1, -99, -99};
+    if (!run_on_guarded_stack(268500992, umax_worker, &c2)) {
         free(work);
         return 2;
     }
-    pthread_t th;
-    if (pthread_create(&th, &attr, umax_worker, &ctx) != 0) {
-        pthread_attr_destroy(&attr);
+    // Larger than R + 4 * 67108864: budget is still capped at 64 MiB (35.6).
+    int32_t rc_s3 = umax_start(work, 64, 268505088);
+    struct umax_ctx c3 = {1, -99, -99};
+    if (!run_on_guarded_stack(268505088, umax_worker, &c3)) {
         free(work);
         return 2;
     }
-    pthread_join(th, NULL);
-    pthread_attr_destroy(&attr);
     printf("%d %d %d %d %d %d %d %d\n",
-           (int)ctx.rc_s1, (int)ctx.rc_e1,
-           (int)ctx.rc_s2, (int)ctx.rc_e2, (int)ctx.rc_o2,
-           (int)ctx.rc_s3, (int)ctx.rc_e3, (int)ctx.rc_o3);
+           (int)rc_s1, (int)c1.rc_e,
+           (int)rc_s2, (int)c2.rc_e, (int)c2.rc_o,
+           (int)rc_s3, (int)c3.rc_e, (int)c3.rc_o);
     free(work);
     return 0;
 }
@@ -1089,7 +1323,8 @@ int main(void) {
 		// written by the parts and read by C afterwards; 0 parts, 1 part,
 		// several parts, and sizes that do not divide.
 		{
-			name: "results_pieces_elements_and_counts",
+			name:         "results_pieces_elements_and_counts",
+			needsPthread: true,
 			libs: []librarySource{
 				{
 					fileName:   "res_par.chi",
@@ -1247,7 +1482,8 @@ export "rp_map_soa" fn rp_map_soa(map_out: mut [7]i64, soa_x_out: mut [7]i64, so
         for i in 0..7 {
             ps[i] = Dot{x: i + 1, y: (i + 1) * 10}
         }
-        let lanes: f32x4 = filled(5.0)
+        let lane_vals: [4]f32 = [2.0, 5.0, 9.0, 13.0]
+        let lanes: f32x4 = load4(lane_vals, 0)
         parallel part in parts(7, 3) {
             soa_col_work(mut ps.x[part], ps.y[part], mut ps_sl.x[part], lanes[part.index], part.start)
         }
@@ -1293,15 +1529,16 @@ export "rp_map_soa" fn rp_map_soa(map_out: mut [7]i64, soa_x_out: mut [7]i64, so
 					//   + 8 (i) + 8 (0) + 8 (7) + 8 (idx i) + 16 (Dot{...})
 					//     + 8 (i) + 8 (1) + 8 (i+1)
 					//     + 8 (i) + 8 (1) + 8 (i+1) + 8 (10) + 8 ((i+1)*10)            = 112
-					//   + 16 (let lanes: f32x4) + 16 (filled) + 4 (5.0: f32)           =  36
+					//   + 16 (let lane_vals: [4]f32) + 16 ([...]) + 4*4 (f32 elems)
+					//   + 16 (let lanes: f32x4) + 16 (load4) + 16 (ref lane_vals) + 8 (0) = 104
 					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*4 (3 pieces + 1 elem)
 					//     + 8*4 (ps, ps, ps_sl, lanes)                                 = 368
 					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*3 (3 elems)
 					//     + 8*3 (soa_el_out, ps, lanes)                                = 344
 					//   + 8 (i) + 8 (0) + 8 (7) + 8 (idx i) + 8 (idx i) + 8 (ps[i].x)
 					//     + 8 (idx i) + 8 (ps_sl[i].x) + 8 (+)                         =  72
-					//   = 2444.
-					//   Largest = 2444.
+					//   = 2512.
+					//   Largest = 2512.
 					handHeader: `#ifndef CHIDOLI_HEADER_rp_start
 #define CHIDOLI_HEADER_rp_start
 #include <stdbool.h>
@@ -1314,29 +1551,45 @@ int32_t rp_open(void *mem, int64_t mem_len_, struct Bag **result_);
 int32_t rp_world_run(struct Bag *b);
 int32_t rp_world_read(const struct Bag *b, int64_t (*out)[27]);
 int32_t rp_map_soa(int64_t (*map_out)[7], int64_t (*soa_x_out)[7], int64_t (*soa_el_out)[3]);
-#define CHIDOLI_PARALLEL_rp_start 2444
+#define CHIDOLI_PARALLEL_rp_start 2512
 #endif
 `,
 				},
 			},
+			extraC: []cSource{
+				{fileName: "sized_worker.c", src: sizedWorkerHelperC},
+			},
 			cSrc: `#include "res_par.h"
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(void) {
+int run_on_sized_worker(size_t stack_sz, void *(*fn)(void *), void *arg);
+
+struct rp_ctx {
+    int rc_exit;
+};
+
+static void *rp_worker(void *arg) {
+    struct rp_ctx *ctx = (struct rp_ctx *)arg;
     void *work = calloc(1, 4096);
     void *blk = calloc(1, 4096);
     if (!work || !blk) {
-        return 2;
+        free(blk);
+        free(work);
+        ctx->rc_exit = 2;
+        return NULL;
     }
-    int32_t rc = rp_start(work, 4096, 8388608);
+    // Worker has 6 MiB stack; promising 5 MiB (5242880) leaves ample headroom (35.9)
+    // and covers 65536 + 4 * (2488 + 1048576) = 4269792.
+    int32_t rc = rp_start(work, 4096, 5242880);
     printf("start:%d\n", (int)rc);
 
-    // 0 parts: dst untouched.
+    // 0 parts: dst0 passed with length 0 stays untouched.
     int64_t dst0[2] = {99, 99};
     int64_t sums0[1] = {77};
-    rc = rp_slices(NULL, 0, NULL, 0, sums0, 1, NULL, 0, 4);
+    rc = rp_slices(dst0, 0, NULL, 0, sums0, 1, NULL, 0, 4);
     printf("p0:%d %" PRId64 " %" PRId64 "\n", (int)rc, dst0[0], sums0[0]);
 
     // 1 part (size > n: 1 by 4, and exact: 4 by 4).
@@ -1379,15 +1632,24 @@ int main(void) {
            (int)rco, (int)rcr, (int)rcrd,
            wout[0], wout[6], wout[13], wout[20], wout[21], wout[23], wout[26]);
 
-    // Map keys/values (piece + element), soa columns/struct + lanes element.
+    // Map keys/values (piece + element), soa columns/struct + distinct lanes element.
     int64_t map_out[7] = {0}, soa_x[7] = {0}, soa_el[3] = {0};
     rc = rp_map_soa(&map_out, &soa_x, &soa_el);
-    printf("mapsoa:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
-           (int)rc, map_out[0], map_out[2], map_out[6], soa_x[0], soa_x[6], soa_el[0], soa_el[2]);
+    printf("mapsoa:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)rc, map_out[0], map_out[2], map_out[6], soa_x[0], soa_x[6], soa_el[0], soa_el[1], soa_el[2]);
 
     free(blk);
     free(work);
-    return 0;
+    ctx->rc_exit = 0;
+    return NULL;
+}
+
+int main(void) {
+    struct rp_ctx ctx = {2};
+    if (!run_on_sized_worker((size_t)6 * 1024 * 1024, rp_worker, &ctx)) {
+        return 2;
+    }
+    return ctx.rc_exit;
 }
 `,
 			wantStdout: "" +
@@ -1399,23 +1661,32 @@ int main(void) {
 				"podd:0 19 16 48 36\n" +
 				"arr:0 65 69 73 198 210 73\n" +
 				"world:0 0 0 1 7 70 700 6 7 14\n" +
-				"mapsoa:0 40 50 54 45 243 30 72\n",
+				"mapsoa:0 40 50 54 36 255 24 48 73\n",
 			wantExit: 0,
 		},
 
 		// Case 5 (Stops 4): Rules 39.6, 39.10, 39.12, 35.7, 35.8, 34.4, 34.5.
 		// Stops in a part:
 		//   - result code and single stderr message with line and column;
-		//   - lowest stopping part wins (part 1 R0102 beats part 2 R0301);
+		//   - lowest stopping part wins: both part 1 R0102 beating part 2 R0301
+		//     and part 1 R0301 beating part 2 R0102 (not smallest code or
+		//     earliest source location), plus first-part and last-part stops;
 		//   - later parts still run, which C sees in what they wrote;
+		//   - ordinary argument index stop (R0201) with later parts still writing;
 		//   - library state after stop (35.8): mut World closed (-7), ref World
 		//     stays open (0), open arena closed (work block free again), library
 		//     works afterwards;
-		//   - stop caught by an attempt inside the exported function (returns 0,
-		//     *result_ == 102, mut slice restored, mut World stays open);
-		//   - R0511 for n < 0, size <= 0, piece length != n, element length < parts.
+		//   - stop caught by an attempt and by nested attempts inside the
+		//     exported function (returns 0, mut slice restored, mut World stays
+		//     open);
+		//   - runtime U distinguished from largest chain: at stack 4,263,968
+		//     (U = 1032), sp_run succeeds while sp_attempt (U = 1560) catches
+		//     R0401 (omitted under CHIDOLI_SANITIZED);
+		//   - R0511 for n < 0, size <= 0, piece length != n, element length < parts,
+		//     and R0511 reported before R0401 when stack is insufficient (39.6).
 		{
-			name: "stops_in_part_and_r0511",
+			name:         "stops_in_part_and_r0511",
+			needsPthread: true,
 			libs: []librarySource{
 				{
 					fileName:   "stop_par.chi",
@@ -1423,6 +1694,7 @@ int main(void) {
 					wantDefined: []string{
 						"sp_start", "sp_open", "sp_read_w", "sp_run",
 						"sp_attempt", "sp_work_arena", "sp_r0511",
+						"sp_arg_stop", "sp_nested_attempt",
 					},
 					chiSrc: `struct Box {
     p: Pool[i64]
@@ -1495,38 +1767,71 @@ export "sp_r0511" fn sp_r0511(xs: mut []i64, elems: mut []i64, n: i64, size: i64
         part_stop(mut xs[part], 0, elems[part.index])
     }
 }
+
+fn write_val(dst: mut []i64, v: i64) {
+    for i in 0..dst.len {
+        dst[i] = v + i
+    }
+}
+
+export "sp_arg_stop" fn sp_arg_stop(out: mut []i64, vals: ref []i64) {
+    parallel part in parts(out.len, 2) {
+        write_val(mut out[part], vals[2 - part.index])
+    }
+}
+
+fn inner_attempt(out: mut []i64, kinds: ref []i64, mw: mut Box) -> i64 {
+    arena inner(64) {
+        mw.val += 3
+        match attempt(mut inner, run_step(mut out, kinds)) {
+            Ok {
+                return 0
+            }
+            Err(stop) {
+                mw.val += 100
+                return stop.code
+            }
+        }
+    }
+}
+
+export "sp_nested_attempt" fn sp_nested_attempt(out: mut []i64, kinds: ref []i64, mw: mut Box) -> i64 {
+    arena outer(136) {
+        match attempt(mut outer, inner_attempt(mut out, kinds, mut mw)) {
+            Ok(code) {
+                return code
+            }
+            Err(stop) {
+                return -stop.code
+            }
+        }
+    }
+}
 `,
 					// CHIDOLI_PARALLEL_sp_start (11.3, 39.7):
-					//   cost(run_step):
-					//     256 (base) + 16 (mut out) + 16 (ref kinds)
-					//   + 8 (out.len) + 8 (2) + 256 (parallel)
-					//   + 16 (piece out[part]) + 16 (elem kinds[part.index])
-					//   + 8 (local out) + 8 (local kinds)
-					//   = 608.
-					//   cost(sp_run):
-					//     256 (base) + 16*4 (mut/ref params) + 8 (result i64)
-					//   + 24 (arena a) + 8 (128) + 8 (1 in mw.val += 1)
-					//   + 16 (mut out) + 16 (ref kinds)
-					//   + 8 (mw.val) + 8 (rw.val) + 8 (+)
-					//   = 424.
-					//   cost(sp_attempt):
-					//     256 (base) + 16*3 (mut/ref params) + 8 (result i64)
-					//   + 24 (arena room) + 8 (256)
-					//   + 512 (attempt, 34.9) + 16 (attempt expr: Result[Stop])
-					//   + 16 (mut room) + 16 (mut out) + 16 (ref kinds)
-					//   + 8 (0) + 8 (payload stop: Stop) + 8 (10) + 8 (stop.code)
-					//   = 952.
-					//   cost(sp_r0511):
-					//     256 (base) + 16 (mut xs) + 16 (mut elems) + 8 (n) + 8 (size)
-					//   + 8 (n) + 8 (size) + 256 (parallel)
-					//   + 16 (piece xs[part]) + 16 (elem elems[part.index])
-					//   + 8 (local xs) + 8 (local elems)
-					//   = 624.
+					//   cost(run_step) = 608.
+					//   cost(sp_run) = 424.
+					//   cost(sp_attempt) = 952.
+					//   cost(sp_r0511) = 624.
+					//   cost(sp_arg_stop):
+					//     256 + 16 (mut out) + 16 (ref vals) + 8 (out.len) + 8 (2)
+					//   + 256 (parallel) + 16 (piece out[part]) + 8 (local out) + 8 (local vals)
+					//   = 592.
+					//   cost(inner_attempt):
+					//     cost(sp_attempt) + 8 (literal 3 in mw.val += 3) = 960.
+					//   cost(sp_nested_attempt):
+					//     256 + 16*3 + 8 (result) + 24 (arena) + 8 (128)
+					//   + 512 (attempt) + 16 (Result[i64, Stop]) + 8 (inner_attempt call: i64) + 16*4 (args)
+					//   + 8 (code) + 8 (expr code) + 8 (stop) + 8 (stop.code) + 8 (-stop.code)
+					//   = 984.
 					//   Chains:
-					//     sp_run -> run_step:     424 + 608 = 1032
-					//     sp_attempt -> run_step: 952 + 608 = 1560
-					//     sp_r0511:                           624
-					//   Largest = 1560.
+					//     sp_run -> run_step:                      424 + 608 = 1032
+					//     sp_attempt -> run_step:                  952 + 608 = 1560
+					//     sp_nested_attempt -> inner_attempt -> run_step:
+					//                                        984 + 960 + 608 = 2552
+					//     sp_r0511:                                             624
+					//     sp_arg_stop:                                          592
+					//   Largest = 2552.
 					handHeader: `#ifndef CHIDOLI_HEADER_sp_start
 #define CHIDOLI_HEADER_sp_start
 #include <stdbool.h>
@@ -1539,24 +1844,43 @@ int32_t sp_run(int64_t *out, int64_t out_len_, const int64_t *kinds, int64_t kin
 int32_t sp_attempt(int64_t *out, int64_t out_len_, const int64_t *kinds, int64_t kinds_len_, struct Box *mw, int64_t *result_);
 int32_t sp_work_arena(int64_t *result_);
 int32_t sp_r0511(int64_t *xs, int64_t xs_len_, int64_t *elems, int64_t elems_len_, int64_t n, int64_t size);
-#define CHIDOLI_PARALLEL_sp_start 1560
+int32_t sp_arg_stop(int64_t *out, int64_t out_len_, const int64_t *vals, int64_t vals_len_);
+int32_t sp_nested_attempt(int64_t *out, int64_t out_len_, const int64_t *kinds, int64_t kinds_len_, struct Box *mw, int64_t *result_);
+#define CHIDOLI_PARALLEL_sp_start 2552
 #endif
 `,
 				},
 			},
+			extraC: []cSource{
+				{fileName: "sized_worker.c", src: sizedWorkerHelperC},
+			},
 			cSrc: `#include "stop_par.h"
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(void) {
+int run_on_sized_worker(size_t stack_sz, void *(*fn)(void *), void *arg);
+
+struct sp_ctx {
+    int rc_exit;
+};
+
+static void *sp_worker(void *arg) {
+    struct sp_ctx *ctx = (struct sp_ctx *)arg;
     void *work = calloc(1, 256);
     void *blk_m = calloc(1, 256);
     void *blk_r = calloc(1, 256);
     if (!work || !blk_m || !blk_r) {
-        return 2;
+        free(blk_r);
+        free(blk_m);
+        free(work);
+        ctx->rc_exit = 2;
+        return NULL;
     }
-    int32_t rc = sp_start(work, 256, 8388608);
+    // Worker has 6 MiB stack; promising 5 MiB (5242880) leaves ample headroom (35.9)
+    // and covers 65536 + 4 * (2544 + 1048576) = 4270016.
+    int32_t rc = sp_start(work, 256, 5242880);
     struct Box *mw = NULL, *rw = NULL;
     int32_t rcm = sp_open(blk_m, 256, 5, &mw);
     int32_t rcr = sp_open(blk_r, 256, 7, &rw);
@@ -1578,6 +1902,38 @@ int main(void) {
     int32_t rc_av = sp_work_arena(&av);
     printf("after:%d %d %" PRId64 " %d %" PRId64 "\n", (int)rc_mv, (int)rc_rv, rv, (int)rc_av, av);
 
+    // Reversed stops: part 1 R0301 (line 15:9) beats part 2 R0102 (line 10:22).
+    // Later division part's write out[4] == 24 is still visible to C.
+    rcm = sp_open(blk_m, 256, 5, &mw);
+    int64_t out_rev[8] = {999, 999, 999, 999, 999, 999, 999, 999};
+    int64_t kinds_rev[4] = {0, 2, 1, 0};
+    res = 555;
+    rc = sp_run(out_rev, 8, kinds_rev, 4, mw, rw, &res);
+    printf("stop_rev:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)rc, res, out_rev[0], out_rev[1], out_rev[2], out_rev[3], out_rev[4], out_rev[5], out_rev[6], out_rev[7]);
+
+    // First-part stop (part 0 R0102) and last-part stop (part 3 R0301).
+    rcm = sp_open(blk_m, 256, 5, &mw);
+    int64_t out_first[8] = {999, 999, 999, 999, 999, 999, 999, 999};
+    int64_t kinds_first[4] = {1, 0, 0, 0};
+    rc = sp_run(out_first, 8, kinds_first, 4, mw, rw, &res);
+    printf("stop_first:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)rc, out_first[0], out_first[1], out_first[2], out_first[7]);
+
+    rcm = sp_open(blk_m, 256, 5, &mw);
+    int64_t out_last[8] = {999, 999, 999, 999, 999, 999, 999, 999};
+    int64_t kinds_last[4] = {0, 0, 0, 2};
+    rc = sp_run(out_last, 8, kinds_last, 4, mw, rw, &res);
+    printf("stop_last:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)rc, out_last[0], out_last[5], out_last[6], out_last[7]);
+
+    // Ordinary argument index stop (39.3, 39.6): part 0 stops with R0201; parts 1 and 2 write.
+    int64_t out_arg[6] = {99, 99, 99, 99, 99, 99};
+    int64_t vals_arg[2] = {10, 20};
+    rc = sp_arg_stop(out_arg, 6, vals_arg, 2);
+    printf("arg_stop:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)rc, out_arg[0], out_arg[1], out_arg[2], out_arg[3], out_arg[4], out_arg[5]);
+
     // Reopen mw; attempt catches the same stop, restores out, leaves mw open.
     rcm = sp_open(blk_m, 256, 5, &mw);
     int64_t out2[8] = {101, 102, 103, 104, 105, 106, 107, 108};
@@ -1587,7 +1943,15 @@ int main(void) {
     printf("attempt:%d %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %d %" PRId64 "\n",
            (int)rcm, (int)rc, ares, out2[0], out2[2], out2[6], (int)rc_mv, mv);
 
-    // Normal call succeeds afterwards.
+    // Nested attempt catches part stop, restores out, leaves mw open (val 15 + 3 + 100 = 118).
+    int64_t out3[8] = {201, 202, 203, 204, 205, 206, 207, 208};
+    int64_t nres = -1;
+    rc = sp_nested_attempt(out3, 8, kinds, 4, mw, &nres);
+    rc_mv = sp_read_w(mw, &mv);
+    printf("nested:%d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %d %" PRId64 "\n",
+           (int)rc, nres, out3[0], out3[2], out3[6], (int)rc_mv, mv);
+
+    // Normal call succeeds afterwards (mw.val becomes 119; 119 + 7 = 126).
     int64_t ok_kinds[4] = {0, 0, 0, 0};
     rc = sp_run(out2, 8, ok_kinds, 4, mw, rw, &res);
     printf("ok:%d %" PRId64 " %" PRId64 " %" PRId64 "\n", (int)rc, res, out2[0], out2[7]);
@@ -1607,20 +1971,99 @@ int main(void) {
     printf("r0511:%d %d %d %d %d %d %d %d\n",
            (int)r1, (int)r2, (int)r3, (int)r4, (int)r5, (int)r6, (int)r7, (int)r8);
 
+#ifndef CHIDOLI_SANITIZED
+    // Runtime U vs largest chain (39.10): 65536 + 4 * (1032 + 1048576) = 4263968.
+    // sp_run (U = 1032) succeeds; sp_attempt (U = 1560) catches R0401.
+    int32_t rc_su = sp_start(work, 256, 4263968);
+    int64_t out_u[8] = {0};
+    int64_t ures = -1;
+    int32_t rc_ur = sp_run(out_u, 8, ok_kinds, 4, mw, rw, &ures);
+    int64_t out_ua[8] = {301, 302, 303, 304, 305, 306, 307, 308};
+    int64_t uares = -1;
+    int32_t rc_ua = sp_attempt(out_ua, 8, ok_kinds, 4, mw, &uares);
+    printf("rt_u:%d %d %" PRId64 " %" PRId64 " %d %" PRId64 " %" PRId64 "\n",
+           (int)rc_su, (int)rc_ur, ures, out_u[7], (int)rc_ua, uares, out_ua[0]);
+
+    // Precheck order (39.6): with stack = 72000 (enough to enter sp_r0511, not
+    // enough for parallel), invalid n/size/lengths must report R0511 before R0401.
+    int32_t rc_so = sp_start(work, 256, 72000);
+    int64_t xs_ord[4] = {42, 42, 42, 42};
+    int32_t o1 = sp_r0511(xs_ord, 4, el2, 2, -1, 2);
+    int32_t o2 = sp_r0511(xs_ord, 3, el2, 2, 4, 2);
+    int32_t o3 = sp_r0511(xs_ord, 4, el1, 1, 4, 2);
+    int32_t o4 = sp_r0511(xs_ord, 4, el2, 2, 4, 2);
+    printf("order:%d %d %d %d %d %" PRId64 "\n",
+           (int)rc_so, (int)o1, (int)o2, (int)o3, (int)o4, xs_ord[0]);
+#endif
+
     free(blk_r);
     free(blk_m);
     free(work);
-    return 0;
+    ctx->rc_exit = 0;
+    return NULL;
+}
+
+int main(void) {
+    struct sp_ctx ctx = {2};
+    if (!run_on_sized_worker((size_t)6 * 1024 * 1024, sp_worker, &ctx)) {
+        return 2;
+    }
+    return ctx.rc_exit;
 }
 `,
 			wantStdout: "" +
 				"init:0 0 0\n" +
 				"stop:102 555 10 11 22 999 34 999 16 17\n" +
 				"after:-7 0 7 0 256\n" +
+				"stop_rev:301 555 10 11 32 999 24 999 16 17\n" +
+				"stop_first:102 20 999 12 17\n" +
+				"stop_last:301 10 15 36 999\n" +
+				"arg_stop:201 99 99 20 21 10 11\n" +
 				"attempt:0 0 102 101 103 107 0 15\n" +
-				"ok:0 23 10 17\n" +
+				"nested:0 102 201 203 207 0 118\n" +
+				"ok:0 126 10 17\n" +
+				"r0511:511 511 511 511 511 511 511 0\n" +
+				"rt_u:0 0 127 17 0 401 301\n" +
+				"order:0 511 511 511 401 42\n",
+			sanWantStdout: "" +
+				"init:0 0 0\n" +
+				"stop:102 555 10 11 22 999 34 999 16 17\n" +
+				"after:-7 0 7 0 256\n" +
+				"stop_rev:301 555 10 11 32 999 24 999 16 17\n" +
+				"stop_first:102 20 999 12 17\n" +
+				"stop_last:301 10 15 36 999\n" +
+				"arg_stop:201 99 99 20 21 10 11\n" +
+				"attempt:0 0 102 101 103 107 0 15\n" +
+				"nested:0 102 201 203 207 0 118\n" +
+				"ok:0 126 10 17\n" +
 				"r0511:511 511 511 511 511 511 511 0\n",
 			wantStops: []expectedError{
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0301", line: 15, column: 9},
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0301", line: 15, column: 9},
+				{code: "R0201", line: 81, column: 38},
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0511", line: 68, column: 22},
+				{code: "R0511", line: 68, column: 22},
+				{code: "R0511", line: 68, column: 22},
+				{code: "R0511", line: 69, column: 25},
+				{code: "R0511", line: 69, column: 25},
+				{code: "R0511", line: 69, column: 25},
+				{code: "R0511", line: 69, column: 41},
+				{code: "R0401", line: 24, column: 5},
+				{code: "R0511", line: 68, column: 22},
+				{code: "R0511", line: 69, column: 25},
+				{code: "R0511", line: 69, column: 41},
+				{code: "R0401", line: 68, column: 5},
+			},
+			sanWantStops: []expectedError{
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0301", line: 15, column: 9},
+				{code: "R0102", line: 10, column: 22},
+				{code: "R0301", line: 15, column: 9},
+				{code: "R0201", line: 81, column: 38},
 				{code: "R0102", line: 10, column: 22},
 				{code: "R0102", line: 10, column: 22},
 				{code: "R0511", line: 68, column: 22},
@@ -1640,7 +2083,8 @@ int main(void) {
 		// does not run, and the last part still runs (with its own defer). C
 		// inspects all elements of out and flags.
 		{
-			name: "store4_stop_in_part_39_10",
+			name:         "store4_stop_in_part_39_10",
+			needsPthread: true,
 			libs: []librarySource{
 				{
 					fileName:    "st4_par.chi",
@@ -1685,17 +2129,31 @@ int32_t st4_run(int32_t *out, int64_t out_len_, int32_t *flags, int64_t flags_le
 `,
 				},
 			},
+			extraC: []cSource{
+				{fileName: "sized_worker.c", src: sizedWorkerHelperC},
+			},
 			cSrc: `#include "st4_par.h"
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(void) {
+int run_on_sized_worker(size_t stack_sz, void *(*fn)(void *), void *arg);
+
+struct st4_ctx {
+    int rc_exit;
+};
+
+static void *st4_worker(void *arg) {
+    struct st4_ctx *ctx = (struct st4_ctx *)arg;
     void *work = calloc(1, 64);
     if (!work) {
-        return 2;
+        ctx->rc_exit = 2;
+        return NULL;
     }
-    int32_t rc_s = st4_start(work, 64, 8388608);
+    // Worker has 6 MiB stack; promising 5 MiB (5242880) leaves ample headroom (35.9)
+    // and covers 65536 + 4 * (608 + 1048576) = 4262272.
+    int32_t rc_s = st4_start(work, 64, 5242880);
     int32_t out[12] = {90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101};
     int32_t flags[3] = {0, 0, 0};
     int32_t rc = st4_run(out, 12, flags, 3);
@@ -1705,7 +2163,16 @@ int main(void) {
     }
     printf(" | %" PRId32 " %" PRId32 " %" PRId32 "\n", flags[0], flags[1], flags[2]);
     free(work);
-    return 0;
+    ctx->rc_exit = 0;
+    return NULL;
+}
+
+int main(void) {
+    struct st4_ctx ctx = {2};
+    if (!run_on_sized_worker((size_t)6 * 1024 * 1024, st4_worker, &ctx)) {
+        return 2;
+    }
+    return ctx.rc_exit;
 }
 `,
 			wantStdout: "0 201 10 10 10 10 55 95 96 97 30 30 30 30 | 77 0 77\n",
@@ -1715,11 +2182,16 @@ int main(void) {
 			wantExit: 0,
 		},
 
-		// Case 6 (Thread of C 5a): Rules 35.9, 39.10, 39.12.
+		// Case 6 (Thread of C 5a): Rules 35.9, 39.8, 39.10, 39.12.
 		// Start on main thread; exported function with parallel called on
 		// another thread with the smallest aligned stack covering 4,262,208 and
 		// a PROT_NONE guard page below it, then called again on a third thread
 		// confirming sequential cross-thread visibility.
+		// Note (35.4, 39.8, 39.10): a library that spawns threads or reads
+		// environment variables (such as CHIDOLI_THREADS or CHIDOLI_PARTS) is
+		// already refused by checkObjectSymbols (35.4), which rejects
+		// undefined pthread_create / getenv symbols on every library object
+		// file with wantDefined != nil.
 		{
 			name:         "thread_guarded_stack_39_10_39_12",
 			needsPthread: true,
@@ -1860,6 +2332,396 @@ int main(void) {
 		// read_bytes of the deepest type (S998/S999) in a parallel part on the
 		// smallest aligned stack covering told_stack with a guard page below.
 		buildDeepBytesParallelCase(),
+
+		// Case 8 (Part 1 MiB budget & down recursion): Rules 39.7, 39.10, 39.12.
+		// Independent 1 MiB budget per part on a library given a ~4 MiB budget
+		// (16 MiB stack) on the guarded stack:
+		//   - `down` of 11.3 inside a part at exact limit (3434) and one call
+		//     beyond (3435 -> R0401 at `down`), with part 2 still writing after
+		//     part 1 stops;
+		//   - part frame + callee costing exact 1,048,576 (succeeds) and
+		//     1,048,577 (one byte more -> R0401 at `leaf_over`);
+		//   - oversized part argument frame > 1,048,576 -> R0401 at `parallel`
+		//     before arguments are evaluated (and succeeds for 0 parts).
+		{
+			name:         "part_budget_1mib_and_down_39_7_39_12",
+			needsPthread: true,
+			noSanitize:   true,
+			libs: []librarySource{
+				{
+					fileName:   "part_budget.chi",
+					headerName: "part_budget.h",
+					wantDefined: []string{
+						"pb_start", "pb_down", "pb_exact", "pb_over", "pb_bigframe",
+					},
+					chiSrc: `fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn part_down(out: mut i64, depth: i64) {
+    down(depth)
+    out = depth + 1
+}
+
+fn leaf_exact(out: mut i64, idx: i64) {
+    let a: [130996]i32 = zeroed()
+    out = idx + 10
+}
+
+fn leaf_over(out: mut i64, idx: i64) {
+    let a: [130994]i32 = zeroed()
+    if idx == 0 {
+        out = idx + 20
+    }
+}
+
+fn take_big(v: i64, x: ref Option[[262144]i32]) {}
+
+export "pb_start"
+
+export "pb_down" fn pb_down(out: mut []i64, depths: ref []i64) {
+    parallel part in parts(out.len, 1) {
+        part_down(mut out[part.index], depths[part.index])
+    }
+}
+
+export "pb_exact" fn pb_exact(out: mut []i64) {
+    parallel part in parts(out.len, 1) {
+        leaf_exact(mut out[part.index], part.index)
+    }
+}
+
+export "pb_over" fn pb_over(out: mut []i64) {
+    parallel part in parts(out.len, 1) {
+        leaf_over(mut out[part.index], part.index)
+    }
+}
+
+export "pb_bigframe" fn pb_bigframe(n: i64, vals: ref []i64) {
+    parallel part in parts(n, 1) {
+        take_big(vals[part.index + 99], None)
+    }
+}
+`,
+					// Costs (11.3, 39.7):
+					//   cost(down)       = 305.
+					//   cost(part_down)  = 312.
+					//   part frame of pb_down = 256 + 24 + 16 + 8 = 304.
+					//   304 + 312 + 3435 * 305 = 1,048,291 <= 1,048,576 (depth 3434 fits).
+					//   304 + 312 + 3436 * 305 = 1,048,596 >  1,048,576 (depth 3435 stops).
+					//   cost(leaf_exact) = 304 + 130996 * 8 = 1,048,272; + 304 = 1,048,576.
+					//   cost(leaf_over)  = 321 + 130994 * 8 = 1,048,273; + 304 = 1,048,577.
+					//   cost(pb_down)     = 608.
+					//   cost(pb_exact)    = 568.
+					//   cost(pb_over)     = 568.
+					//   cost(pb_bigframe) = 256 + 8 + 16 + 8 + 8 + 256 + 8 = 560; None counts only in the part.
+					//   Largest = 608.
+					handHeader: `#ifndef CHIDOLI_HEADER_pb_start
+#define CHIDOLI_HEADER_pb_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t pb_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t pb_down(int64_t *out, int64_t out_len_, const int64_t *depths, int64_t depths_len_);
+int32_t pb_exact(int64_t *out, int64_t out_len_);
+int32_t pb_over(int64_t *out, int64_t out_len_);
+int32_t pb_bigframe(int64_t n, const int64_t *vals, int64_t vals_len_);
+#define CHIDOLI_PARALLEL_pb_start 608
+#endif
+`,
+				},
+			},
+			extraC: []cSource{
+				{fileName: "guarded_stack.c", src: guardedStackHelperC},
+			},
+			cSrc: `#include "part_budget.h"
+#include <inttypes.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+
+struct pb_ctx {
+    int32_t rc_down_ok;
+    int64_t down_ok[3];
+    int32_t rc_down_over;
+    int64_t down_over[3];
+    int32_t rc_exact;
+    int64_t exact_out[3];
+    int32_t rc_over;
+    int64_t over_out[3];
+    int32_t rc_big0;
+    int32_t rc_big2;
+};
+
+static void *pb_worker(void *arg) {
+    struct pb_ctx *c = (struct pb_ctx *)arg;
+    int64_t d_ok[3] = {3434, 3434, 3434};
+    c->rc_down_ok = pb_down(c->down_ok, 3, d_ok, 3);
+    int64_t d_over[3] = {3434, 3435, 3434};
+    c->rc_down_over = pb_down(c->down_over, 3, d_over, 3);
+    c->rc_exact = pb_exact(c->exact_out, 3);
+    c->rc_over = pb_over(c->over_out, 3);
+    int64_t vals[1] = {7};
+    c->rc_big0 = pb_bigframe(0, vals, 1);
+    c->rc_big2 = pb_bigframe(2, vals, 1);
+    return NULL;
+}
+
+int main(void) {
+    void *work = calloc(1, 64);
+    if (!work) {
+        return 2;
+    }
+    // 16 MiB stack -> budget = (16777216 - 65536) / 4 = 4,177,920, well above
+    // 608 + 1,048,576 = 1,049,184, so parts must still be capped at 1 MiB.
+    int32_t rc_s = pb_start(work, 64, 16777216);
+    struct pb_ctx c = {
+        -99, {0, 0, 0},
+        -99, {99, 99, 99},
+        -99, {0, 0, 0},
+        -99, {88, 88, 88},
+        -99, -99,
+    };
+    if (!run_on_guarded_stack(16777216, pb_worker, &c)) {
+        free(work);
+        return 2;
+    }
+    printf("start:%d\n", (int)rc_s);
+    printf("down_ok:%d %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)c.rc_down_ok, c.down_ok[0], c.down_ok[1], c.down_ok[2]);
+    printf("down_over:%d %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)c.rc_down_over, c.down_over[0], c.down_over[1], c.down_over[2]);
+    printf("exact:%d %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)c.rc_exact, c.exact_out[0], c.exact_out[1], c.exact_out[2]);
+    printf("over:%d %" PRId64 " %" PRId64 " %" PRId64 "\n",
+           (int)c.rc_over, c.over_out[0], c.over_out[1], c.over_out[2]);
+    printf("big:%d %d\n", (int)c.rc_big0, (int)c.rc_big2);
+    free(work);
+    return 0;
+}
+`,
+			wantStdout: "" +
+				"start:0\n" +
+				"down_ok:0 3435 3435 3435\n" +
+				"down_over:401 3435 99 3435\n" +
+				"exact:0 10 11 12\n" +
+				"over:401 88 88 88\n" +
+				"big:0 401\n",
+			wantStops: []expectedError{
+				{code: "R0401", line: 3, column: 9},
+				{code: "R0401", line: 42, column: 9},
+				{code: "R0401", line: 47, column: 5},
+			},
+			wantExit: 0,
+		},
+
+		// Case 9 (Caller stack budget restoration & second parallel after caught stop):
+		// Rules 39.7, 39.9, 34.9, 39.10.
+		// After a successful parallel statement and after a caught part stop,
+		// calls a callee whose frame fits exactly at the restored caller budget
+		// (succeeds), then one costing one byte more (stops with R0401 at the
+		// callee). Also makes a second call with a parallel statement in the
+		// same export after the caught stop.
+		{
+			name:         "budget_restore_and_after_caught_39_7_39_10",
+			needsPthread: true,
+			noSanitize:   true,
+			libs: []librarySource{
+				{
+					fileName:    "budget_restore.chi",
+					headerName:  "budget_restore.h",
+					wantDefined: []string{"br_start", "br_after_ok", "br_after_caught"},
+					chiSrc: `fn work_ok(xs: mut []i64, first: i64) {
+    for i in 0..xs.len {
+        xs[i] = first + i + 1
+    }
+}
+
+fn work_stop(xs: mut []i64, idx: i64) {
+    if idx == 0 {
+        assert(false)
+    }
+    for i in 0..xs.len {
+        xs[i] = 99
+    }
+}
+
+fn check_fit() {
+    let a: [131040]i32 = zeroed()
+}
+
+fn check_over(pad: u8) {
+    let a: [131040]i32 = zeroed()
+}
+
+fn check_fit_caught() {
+    let a: [131111]i32 = zeroed()
+}
+
+fn check_over_caught(pad: u8) {
+    let a: [131111]i32 = zeroed()
+}
+
+fn run_stop(xs: mut []i64) {
+    parallel part in parts(xs.len, 2) {
+        work_stop(mut xs[part], part.index)
+    }
+}
+
+fn run_ok(xs: mut []i64) {
+    parallel part in parts(xs.len, 2) {
+        work_ok(mut xs[part], part.start)
+    }
+}
+
+export "br_start"
+
+export "br_after_ok" fn br_after_ok(xs: mut []i64, over: bool) {
+    parallel part in parts(xs.len, 2) {
+        work_ok(mut xs[part], part.start)
+    }
+    if over {
+        check_over(0)
+    } else {
+        check_fit()
+    }
+}
+
+export "br_after_caught" fn br_after_caught(xs: mut []i64, over: bool) -> i64 {
+    arena room(128) {
+        var code: i64 = 0
+        match attempt(mut room, run_stop(mut xs)) {
+            Ok {
+                code = 0
+            }
+            Err(stop) {
+                code = stop.code
+            }
+        }
+        if over {
+            check_over_caught(0)
+        } else {
+            check_fit_caught()
+            run_ok(mut xs)
+        }
+        return code
+    }
+}
+`,
+					// Costs (11.3, 34.9, 39.7):
+					//   cost(check_fit)         = 256 + 131040 * 8 = 1,048,576.
+					//   cost(check_over)        = 256 + 1 + 131040 * 8 = 1,048,577.
+					//   cost(check_fit_caught)  = 256 + 131111 * 8 = 1,049,144 (= 1,048,576 + 568).
+					//   cost(check_over_caught) = 256 + 1 + 131111 * 8 = 1,049,145.
+					//   cost(run_stop)          = 568.
+					//   cost(run_ok)            = 568.
+					//   cost(br_after_ok)       = 571.
+					//   cost(br_after_caught)   = 939.
+					//   Chains:
+					//     br_after_ok:                  571
+					//     br_after_caught -> run_stop:  939 + 568 = 1507
+					//     br_after_caught -> run_ok:    939 + 568 = 1507
+					//   Largest = 1507.
+					//   Exact stacks:
+					//     br_after_ok:     65536 + 4 * (571 + 1048576)  = 4,262,124.
+					//     br_after_caught: 65536 + 4 * (1507 + 1048576) = 4,265,868.
+					handHeader: `#ifndef CHIDOLI_HEADER_br_start
+#define CHIDOLI_HEADER_br_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t br_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t br_after_ok(int64_t *xs, int64_t xs_len_, bool over);
+int32_t br_after_caught(int64_t *xs, int64_t xs_len_, bool over, int64_t *result_);
+#define CHIDOLI_PARALLEL_br_start 1507
+#endif
+`,
+				},
+			},
+			extraC: []cSource{
+				{fileName: "guarded_stack.c", src: guardedStackHelperC},
+			},
+			cSrc: `#include "budget_restore.h"
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+
+struct br_ok_ctx {
+    int64_t xs[4];
+    int32_t rc_fit;
+    int32_t rc_over;
+};
+
+static void *br_ok_worker(void *arg) {
+    struct br_ok_ctx *c = (struct br_ok_ctx *)arg;
+    c->rc_fit = br_after_ok(c->xs, 4, false);
+    c->rc_over = br_after_ok(c->xs, 4, true);
+    return NULL;
+}
+
+struct br_caught_ctx {
+    int64_t xs_fit[4];
+    int64_t xs_over[4];
+    int64_t code_fit;
+    int64_t code_over;
+    int32_t rc_fit;
+    int32_t rc_over;
+};
+
+static void *br_caught_worker(void *arg) {
+    struct br_caught_ctx *c = (struct br_caught_ctx *)arg;
+    c->rc_fit = br_after_caught(c->xs_fit, 4, false, &c->code_fit);
+    c->rc_over = br_after_caught(c->xs_over, 4, true, &c->code_over);
+    return NULL;
+}
+
+int main(void) {
+    void *work = calloc(1, 256);
+    if (!work) {
+        return 2;
+    }
+    int32_t s1 = br_start(work, 256, 4262124);
+    struct br_ok_ctx okc = {{0, 0, 0, 0}, -99, -99};
+    if (!run_on_guarded_stack(4262124, br_ok_worker, &okc)) {
+        free(work);
+        return 2;
+    }
+    int32_t s2 = br_start(work, 256, 4265868);
+    struct br_caught_ctx cc = {
+        {11, 12, 13, 14},
+        {21, 22, 23, 24},
+        -1, -1, -99, -99,
+    };
+    if (!run_on_guarded_stack(4265868, br_caught_worker, &cc)) {
+        free(work);
+        return 2;
+    }
+    printf("ok:%d %d %d %" PRId64 " %" PRId64 "\n",
+           (int)s1, (int)okc.rc_fit, (int)okc.rc_over, okc.xs[0], okc.xs[3]);
+    printf("caught:%d %d %" PRId64 " %" PRId64 " %" PRId64 " %d %" PRId64 " %" PRId64 "\n",
+           (int)s2, (int)cc.rc_fit, cc.code_fit, cc.xs_fit[0], cc.xs_fit[3],
+           (int)cc.rc_over, cc.code_over, cc.xs_over[0]);
+    free(work);
+    return 0;
+}
+`,
+			wantStdout: "" +
+				"ok:0 0 401 1 4\n" +
+				"caught:0 0 301 1 4 401 -1 21\n",
+			wantStops: []expectedError{
+				{code: "R0401", line: 51, column: 9},
+				{code: "R0301", line: 9, column: 9},
+				{code: "R0301", line: 9, column: 9},
+				{code: "R0401", line: 69, column: 13},
+			},
+			wantExit: 0,
+		},
 	}
 }
 
@@ -1992,17 +2854,40 @@ func TestLibraryParallelCallCasesValid(t *testing.T) {
 			"rp_slices":    696,
 			"rp_arrays":    648,
 			"rp_world_run": 856,
-			"rp_map_soa":   2444,
+			"rp_map_soa":   2512,
 		},
 		"stop_par.chi": {
-			"run_step":   608,
-			"sp_run":     424,
-			"sp_attempt": 952,
-			"sp_r0511":   624,
+			"run_step":          608,
+			"sp_run":            424,
+			"sp_attempt":        952,
+			"sp_r0511":          624,
+			"sp_arg_stop":       592,
+			"inner_attempt":     960,
+			"sp_nested_attempt": 984,
 		},
 		"st4_par.chi":  {"st4_run": 608},
 		"th_par.chi":   {"tp_init": 344, "tp_step": 592},
 		"deep_par.chi": {"dp_run": 728},
+		"part_budget.chi": {
+			"down":        305,
+			"part_down":   312,
+			"leaf_exact":  1048272,
+			"leaf_over":   1048273,
+			"pb_down":     608,
+			"pb_exact":    568,
+			"pb_over":     568,
+			"pb_bigframe": 560,
+		},
+		"budget_restore.chi": {
+			"check_fit":         1048576,
+			"check_over":        1048577,
+			"check_fit_caught":  1049144,
+			"check_over_caught": 1049145,
+			"run_stop":          568,
+			"run_ok":            568,
+			"br_after_ok":       571,
+			"br_after_caught":   939,
+		},
 	}
 
 	for _, tc := range cases {
@@ -2053,13 +2938,21 @@ func TestLibraryParallelCallCasesValid(t *testing.T) {
 					if err := runner.checkBuildOK(ecRes, cc.name+" -std=c11", ec.fileName); err != nil {
 						t.Fatal(err)
 					}
+					if !tc.noSanitize {
+						ecSanObjPath := filepath.Join(dir, cc.name+"_"+strings.TrimSuffix(ec.fileName, ".c")+"_san.o")
+						ecSanArgs := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-DCHIDOLI_SANITIZED=1", "-c", ecPath, "-o", ecSanObjPath}
+						ecSanRes := runner.execCmd(dir, cc.path, ecSanArgs...)
+						if err := runner.checkBuildOK(ecSanRes, cc.name+" -std=c11 -DCHIDOLI_SANITIZED=1", ec.fileName); err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
 			}
 		})
 	}
 
 	// Run the 39.10 example and the results/map/soa functions in the
-	// interpreter as an ordinary program to confirm runtime semantics too.
+	// interpreter as ordinary programs to confirm runtime semantics (35.12).
 	t.Run("interp_run_demo_and_results", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -2083,6 +2976,122 @@ fn main() {
 		}
 		if res.stderr != "" {
 			t.Fatalf("interp demo.chi unexpected stderr: %q", res.stderr)
+		}
+
+		var resParSrc string
+		for _, tc := range cases {
+			for _, lib := range tc.libs {
+				if lib.fileName == "res_par.chi" {
+					resParSrc = lib.chiSrc
+				}
+			}
+		}
+		if resParSrc == "" {
+			t.Fatal("res_par.chi fixture not found")
+		}
+		resMainSrc := resParSrc + `
+fn main() {
+    var dst1: [1]i64 = zeroed()
+    let src1: [1]i64 = [5]
+    var sums1: [1]i64 = zeroed()
+    let w1: [1]i64 = [10]
+    rp_slices(mut dst1, src1, mut sums1, w1, 4)
+    print(dst1[0])
+    print(sums1[0])
+
+    var dst4: [4]i64 = zeroed()
+    let src4: [4]i64 = [1, 2, 3, 4]
+    var sums4: [1]i64 = zeroed()
+    let w4: [1]i64 = [2]
+    rp_slices(mut dst4, src4, mut sums4, w4, 4)
+    print(dst4[0])
+    print(dst4[3])
+    print(sums4[0])
+
+    var dst6: [6]i64 = zeroed()
+    let src6: [6]i64 = [1, 1, 2, 2, 3, 3]
+    var sums6: [3]i64 = zeroed()
+    let w6: [3]i64 = [1, 2, 3]
+    rp_slices(mut dst6, src6, mut sums6, w6, 2)
+    print(dst6[5])
+    print(sums6[0])
+    print(sums6[1])
+    print(sums6[2])
+
+    var dst10: [10]i64 = zeroed()
+    let src10: [10]i64 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    var sums10: [3]i64 = zeroed()
+    let w10: [3]i64 = [1, 1, 1]
+    rp_slices(mut dst10, src10, mut sums10, w10, 4)
+    print(dst10[9])
+    print(sums10[0])
+    print(sums10[1])
+    print(sums10[2])
+
+    var arr: [7]i64 = zeroed()
+    var elems: [3]i64 = zeroed()
+    let tags: str = "ABC"
+    rp_arrays(mut arr, mut elems, tags)
+    print(arr[0])
+    print(arr[3])
+    print(arr[6])
+    print(elems[0])
+    print(elems[1])
+    print(elems[2])
+
+    arena mem(4096) {
+        var bag: Bag = Bag{
+            items: alloc_pool(mut mem, 7),
+            part_pool: alloc_pool(mut mem, 3),
+            list: alloc_list(mut mem, 7),
+            part_list: alloc_list(mut mem, 3),
+            sl: alloc_zeroed(mut mem, 7),
+        }
+        rp_world_run(mut bag)
+        var wout: [27]i64 = zeroed()
+        rp_world_read(bag, mut wout)
+        print(wout[0])
+        print(wout[6])
+        print(wout[13])
+        print(wout[20])
+        print(wout[21])
+        print(wout[23])
+        print(wout[26])
+    }
+
+    var map_out: [7]i64 = zeroed()
+    var soa_x: [7]i64 = zeroed()
+    var soa_el: [3]i64 = zeroed()
+    rp_map_soa(mut map_out, mut soa_x, mut soa_el)
+    print(map_out[0])
+    print(map_out[2])
+    print(map_out[6])
+    print(soa_x[0])
+    print(soa_x[6])
+    print(soa_el[0])
+    print(soa_el[1])
+    print(soa_el[2])
+}
+`
+		writeCLIFile(t, filepath.Join(dir, "res_main.chi"), resMainSrc)
+		res2 := runner.execCmd(dir, interpBin, "res_main.chi")
+		if err := runner.checkExecOK(res2, 0, "interp res_main.chi", nil); err != nil {
+			t.Fatal(err)
+		}
+		want2 := strings.Join([]string{
+			"50", "50",
+			"2", "11", "26",
+			"14", "3", "13", "27",
+			"19", "16", "48", "36",
+			"65", "69", "73", "198", "210", "73",
+			"1", "7", "70", "700", "6", "7", "14",
+			"40", "50", "54", "36", "255", "24", "48", "73",
+		}, "\n") + "\n"
+		if res2.stdout != want2 {
+			t.Fatalf("interp res_main.chi stdout mismatch:\n%s", diffOutput(want2, res2.stdout))
+		}
+		if res2.stderr != "" {
+			t.Fatalf("interp res_main.chi unexpected stderr: %q", res2.stderr)
 		}
 	})
 }
