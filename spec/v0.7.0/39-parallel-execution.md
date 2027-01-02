@@ -1,6 +1,6 @@
 # 39. Parallel execution
 
-This section goes before 3, 6.20, 6.21, 7.4, 8.7, 11, 12.5, 13.3, 14.7, 16.2, 20.1, 21.10, 24.4, 24.6, 25.2, 27.6, 34 and 35 where they differ, and what it says of a stop in a part goes before every other rule on stops, 14.8 and section 35 included.
+This section goes before 3, 4.6, 6.20, 6.21, 7.4, 8.7, 11, 12.5, 13.3, 14.7, 16.2, 20.1, 21.10, 24.4, 24.6, 25.2, 27.6, 34 and 35 where they differ, and what it says of a stop in a part goes before every other rule on stops, 14.8 and section 35 included.
 
 **39.1** The statement. `parallel` calls one function once for each part of a range of numbers, and the calls may run at the same time. Only the time shows it (39.6).
 
@@ -55,7 +55,7 @@ Rejected: `parallel part in 0..4 {` (E2001 at `0`), and `parallel for i in 0..4 
 **39.2** The part and its function. `parts(n, size)` divides the numbers from 0 to `n` - 1 into consecutive **parts** of `size` numbers each; the last one may have fewer. `n` and `size` have the expected type `i64` (6.2; **E4001**).
 
 - **The name** is a local name (4.1, 4.3, 4.4), visible in the block only. For the part with the number `k`, counted from 0, `part.index` is `k`, `part.start` is `k` × `size`, its first number, and `part.len` is how many it has. These are values of the type `i64` and no places. Any other field is E4005.
-- The name is used in no other way than these three and those of 39.3. Any other use is error **E4042**, at the name.
+- The name is used in no other way than these three and those of 39.3. Any other use is error **E4042**, at the name, and not E3005: a call `part(1)` in the block too.
 - **The function** is one of the program, in any module, generic or not. A built-in, a conversion or an external function is error **E4041**, at its name, and not E4017. A function of the program with a result is E4017, as in 7.4.
 
 Accepted: `parallel part in parts(1, 1) {` with `tick(part.len)` and `fn tick(n: i64)`.
@@ -63,19 +63,19 @@ Rejected, in the first block of 39.1: `fill(mut xs[part], part)` and `fill(mut x
 
 **39.3** Arguments. An argument of the call, as a whole, can have one of two new forms. Parentheses around any part of them change nothing (3.9), also in `xs[(part)]`, but 3.14 holds after `mut`.
 
-- **A piece**, `x[part]`: the elements of `x` with the numbers of the part. `x` is a place in which the name of the part does not stand (**E4042**, at the name), of a type `[N]T`, `[]T` or `List[T]`, the rows `b.rows` of a pool, `m.keys` or `m.values` of a map, or a column `ps.f` (21.10). The parameter is `ref []T` or `mut []T`, and gets a slice of `part.len` elements; else the piece has the type `[]T` and is E4001. For 24.4 it is a slice of `T`, a piece of a column as 21.10 says of a column. For 24.6, `ps.f[part]` looks into the struct at `f`, as `ps.f` does.
+- **A piece**, `x[part]`: the elements of `x` with the numbers of the part. `x` is a place in which the name of the part does not stand (**E4042**, at the name), of a type `[N]T`, `[]T` or `List[T]`, the rows `b.rows` of a pool, `m.keys` or `m.values` of a map, or a column `ps.f` (21.10). The parameter is `ref []T` or `mut []T`, and gets a slice of `part.len` elements; else the piece has the type `[]T` and is E4001, also for a parameter of the type `T` of a generic function, where it gives no E4020 (24.4). If the parameter is unknown (13.3), as in an argument with E4021 or of a function that does not exist, a piece has no E4001. For 24.4 it is a slice of `T`, a piece of a column as 21.10 says of a column. For 24.6, `ps.f[part]` looks into the struct at `f`, as `ps.f` does.
 - **An element**, `x[part.index]`, where `x` is a place that 6.12, 21.3 or 28.3 lets be indexed, and in which the name of the part does not stand. It is the place, or the value, that `x[i]` is for an index `i`.
 
 For all arguments:
 
-- A `mut` argument is a piece or an element. Any other one is error **E5020**, at the `mut`, also an `Arena`. So each part writes only what has its own number. One with E4021 has no E5020. Where `x` may not change, as in a `let`, a `ref` parameter or `m.keys`, it is E5003 (6.20, 25.2).
+- A `mut` argument is a piece or an element. Any other one is error **E5020**, at the `mut`, also an `Arena`. So each part writes only what has its own number. One with E4021, or of a function that does not exist, has no E5020, and one with E5020 has no E5003 or E5008. Where the `x` of a piece or an element may not change, as in a `let`, a `ref` parameter or `m.keys`, it is E5003 (6.20, 25.2).
 - Every other argument is a value or a `ref` as in any call, and may use the three values of the part anywhere, in an index too. It is evaluated in each part.
-- A piece exists only here. In any other place, such as `x[part].len`, `x[part][0]` or a field of a struct literal, `part` is E4042. So is a piece of anything else that can be indexed: a `str`, lanes, and a whole `soa [N]T` or `soa []T`, whose columns are passed one by one. `n[part]` with `n: i64` is E4006, as with any index.
+- A piece exists only here. In any other place, such as `x[part].len`, `x[part][0]` or a field of a struct literal, `part` is E4042. For a column, as in `ps.x[part].len`, that is the only error, without the E4005 of 21.10. So is a piece of anything else that can be indexed: a `str`, lanes, and a whole `soa [N]T` or `soa []T`, whose columns are passed one by one. `n[part]` with `n: i64` is E4006, as with any index.
 
 A piece is a slice like any other for the function that gets it, so it is never kept (5.10).
 
 Accepted, with `world: mut World` a pool struct, `ps: mut soa []Dot` and `grid: mut [][8]i64`: `mut world.bodies.rows[part]`, `m.keys[part]`, `mut ps.x[part]`, `mut grid[2][part]`, `mut grid[part.index]` for a parameter `mut []i64`, and `limits[part.index + 1]` and `grid[part.index][part.index]`, which are ordinary indices, checked in each part (R0201).
-Rejected: `mut total` and `mut xs[0]` and `mut xs[part.start]` (E5020), `mut grid[part.index][part.index]` (E5020), `mut grid[part.index][part]` (E4042 at the first `part`), `ps[part]` for `ref soa []Dot` (E4042), `xs[part]` for a parameter `ref [4]i64` (E4001), `mut m.keys[part]` (E5003).
+Rejected: `mut total`, also with `let total`, and `mut xs[0]` and `mut xs[part.start]` (E5020), `mut grid[part.index][part.index]` (E5020), `mut grid[part.index][part]` (E4042 at the first `part`), `ps[part]` for `ref soa []Dot` (E4042), `xs[part]` for a parameter `ref [4]i64` (E4001), `mut m.keys[part]` (E5003).
 
 **39.4** Exclusivity. For 8.7 and 8.8, `n` and `size` are a statement of their own, as the bounds of a `for` are, and the call in the block is another one. In the call:
 
@@ -164,7 +164,7 @@ fn main() {
 
 Stops with R0511, in 39.1: with `parts(xs.len, 0)` and `parts(-1, 4)` at `parts`; with `parts(9, 4)` and `parts(11, 4)` at the `[` of `xs[part]`; with `var sums: [2]i64` at the `[` of `sums[part.index]`. With `parts(0, 4)` and a `xs` of the type `[0]i64`, the statement calls nothing.
 
-Stops with R0401 at `parallel`, though there are no parts: in a `main` with `let a: [4194304]i32 = zeroed()`, `let b: [4063232]i32 = zeroed()` and `parallel part in parts(0, 1) {` with `tick()`. The cost of `main` is 66,060,288 + 528. With `[4063166]i32` for `b` it is 66,060,288, which fits exactly.
+Stops with R0401 at `parallel`, though there are no parts: in a `main` with `let a: [4194304]i32 = zeroed()`, `let b: [4063232]i32 = zeroed()` and `parallel part in parts(0, 1) {` with `tick()` and `fn tick() {}`. The cost of `main` is 66,060,288 + 528. With `[4063166]i32` for `b` it is 66,060,288, which fits exactly.
 
 **39.7** The stack. Every part has a stack budget of its own of 1 MiB (1,048,576 bytes), on whatever thread it runs, with a `used` of its own.
 
@@ -183,7 +183,7 @@ Accepted: in 39.1 the cost of the frame for the first statement is 256 + 24 + 16
 - A free thread takes the next part, in their order. For tests, the environment variable `CHIDOLI_PARTS` can change this: with `reverse` they are taken from the last to the first, with `mixed` in another order. The interpreter runs the parts one after the other and follows `reverse` too. Any other value, and for the interpreter `mixed`, is ignored. What 39.6 says holds in every order.
 - A program without a `parallel` statement has one thread, and reads neither variable. So has a library (39.10).
 
-**39.9** Translation to C. The C of a program without a `parallel` statement is the same as before, byte for byte. With one, the C is as in 14, with these changes:
+**39.9** Translation to C. The C of a program without a `parallel` statement is the same as before, byte for byte, apart from the version in the first line of a record (18.2, 19.5). With one, the C is as in 14, with these changes:
 
 - **The function for a part.** Each statement, in each use of a generic function, has one C function that runs one part. Its name begins with `chd_`. It gets the places that are fixed and what the arguments read through one pointer, so the variables of the function around stay where they are. It is `noinline`, and it is called only after the check of its cost (39.7). It counts in 11.8 as a Chidoli function whose cost is that of the frame of the part, also when functions are made `noinline` or not optimized. The function that it calls is not one to inline (11.8), and neither is a function that has a `parallel` statement in it.
 - **A piece** is the slice `{p + start, len}` with the `p` of the whole, found as in 14.16 or 21.10. No part is empty, so no pointer is null.
@@ -233,7 +233,7 @@ the cost of `fill_all` is 256 + 16 + 8 + 8 + 256 + 16 + 8 = 568, and the header 
 | A piece of a whole `soa` array or slice | E4042 | Pass its columns one by one: `mut ps.x[part]`. |
 | Any other E4042 | E4042 | Use `part.start`, `part.len` or `part.index`, or pass a piece as a whole argument: `xs[part]`. |
 | A place with E6001 in an argument of the call in the block | E6001 | Pass it to a `ref` parameter. |
-| `mut` with a place that overlaps a piece or an element | E5009 | Another part may be writing there. Copy what you need before the statement, or write into a second array. |
+| A piece or an element with `mut` that overlaps another place in the call | E5009 | Another part may be writing there. Copy what you need before the statement, or write into a second array. |
 | E5020 | E5020 | All parts run at the same time. Give each its own piece, `mut xs[part]`, or its own element, `mut sums[part.index]`, and put these together afterwards. |
 | E5021 | E5021 | One way to the source, by the names of the functions, as for E5018, and: Do this before or after the statement. |
 

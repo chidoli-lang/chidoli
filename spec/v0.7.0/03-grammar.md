@@ -134,7 +134,7 @@ method syntax. Write `f(x, ...)`." A `case_value` (3.6), such as
 `Shape.Circle(2.0)`, is not such a call. The same error is reported for
 `x.f(...)` after `defer`. Calling anything else that is not a name,
 such as `f()(1)` or `a[0](1)`, is E2001 (but see 37.2).
-E2002 needs a whole `x`. With E2001 in it, E2001 is at the first token no `defer` can have: the `[` of `defer p[defer].f()`. Others stay: E2005 for `defer p[a < b < c].f()`.
+E2002 needs a whole `x`. E2001 as its first error is at the first token no `defer` can have: the `[` of `defer p[defer].f()`. Others stay: E2005 for `defer p[a < b < c].f()`.
 
 Accepted: `update(p)`, `let n = a.len`.
 Rejected: `p.update()` (E2002), `let n = a.len()` (E2002).
