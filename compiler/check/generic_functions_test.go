@@ -244,6 +244,66 @@ fn main() {}
 	}
 }
 
+// Rules 13.3 and 24.6 check known type arguments at the call even
+// when another argument makes the enclosing type or its size unknown.
+func TestGenericCallLayoutWithUnknownTypeArgument(t *testing.T) {
+	const source = `let bad: i64 = 1 / 0
+
+struct Mixed[A, B] {
+    a: A
+    b: B
+}
+
+%s
+
+fn use(big: ref %s, good: i64) {
+    %s
+}
+
+fn main() {}
+`
+	const result = "fn g[A, B](v: ref A, w: B) -> %s {\n    for {}\n}"
+	const bad = "E7001@1:18"
+	const oversized = bad + " E4012@13:13"
+	for _, tc := range []struct{ name, head, typ, call, diagnostics string }{
+		{"struct", fmt.Sprintf(result, "Mixed[[2]A, B]"), "[9000000]u8", "let x = g(big, bad)", oversized},
+		{"option", fmt.Sprintf(result, "Option[Mixed[[2]A, B]]"), "[9000000]u8", "let x = g(big, bad)", oversized},
+		{"result", fmt.Sprintf(result, "Result[[2]A, B]"), "[9000000]u8", "let x = g(big, bad)", oversized},
+		{"handle", fmt.Sprintf(result, "Handle[Mixed[[2]A, B]]"), "[9000000]u8", "let x = g(big, bad)", oversized},
+		{"parameter", "fn g[A, B](v: ref A, w: B, z: ref Handle[Mixed[[2]A, B]]) {}", "[9000000]u8", "g(big, bad, zeroed())", bad + " E4012@11:5"},
+		{"unknown size", "struct Hurt {\n    field: Missing\n}\n\n" + fmt.Sprintf(result, "Mixed[[2]A, Hurt]"), "[9000000]u8", "let x = g(big, good)", bad + " E3001@9:12 E4012@17:13"},
+		{"oversized unknown only", fmt.Sprintf(result, "Mixed[A, [16777217]B]"), "u8", "let x = g(big, bad)", bad},
+		{"unknown enclosing size", fmt.Sprintf(result, "Mixed[[2]A, B]"), "[8388608]u8", "let x = g(big, bad)", bad},
+		{"16777216 bytes", fmt.Sprintf(result, "Mixed[[16777216]A, B]"), "u8", "let x = g(big, bad)", bad},
+		{"16777217 bytes", fmt.Sprintf(result, "Mixed[[16777217]A, B]"), "u8", "let x = g(big, bad)", oversized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkDiagnostics(t, fmt.Sprintf(source, tc.head, tc.typ, tc.call), tc.diagnostics)
+		})
+	}
+}
+
+func TestGenericLiteralLayoutWithUnknownTypeArgument(t *testing.T) {
+	checkDiagnostics(t, `let bad: i64 = 1 / 0
+
+struct Carrier[A, B] {
+    data: [2]A
+    other: B
+}
+
+struct Mixed[A, B] {
+    a: A
+    b: B
+}
+
+fn use[T](m: ref Carrier[[9000000]u8, T]) {
+    let x = Mixed{a: copy(m.data), b: bad}
+}
+
+fn main() {}
+`, "E7001@1:18 E4012@14:13")
+}
+
 func TestUnusedGenericCallsDoNotLeadToBodies(t *testing.T) {
 	var source strings.Builder
 	source.WriteString("struct Two[A, B] {\n    value: u8\n}\n\n")

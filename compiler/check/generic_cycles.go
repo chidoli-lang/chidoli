@@ -155,7 +155,7 @@ func (c *checker) growingCycles(decls []ast.Decl) {
 				add(t.Elem, 0)
 			case *ast.AppliedType:
 				// By 23.11, cycles of 24.7 follow only visible qualified names.
-				// Cycles of 5.4 and 6.10 also follow private names and names through imports with errors.
+				// Cycles of 5.4 and 6.10 also follow private names.
 				target := c.generics[c.visibleDependency(t.Name)]
 				for i, arg := range t.Args {
 					id := 0
