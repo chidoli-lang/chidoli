@@ -27,16 +27,16 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
   in the smoke check of pull requests, and for (4), its size and its
   linearity; their build times are recorded with no target
   ([`long-functions.md`](long-functions.md)).
-- Three small programs have forms that v0.6.0 and v0.6.1 added or that no
-  other workload has: TryChain 100, 200 and 3,000, one function with that
-  number of lines `s = step(s)?`; ArrayLiteral 500 and 2,000, an array literal
-  with that number of written elements; and ManagedStructs 15 and 45, structs
-  with a list and a slice field, each with a function that uses `drop`,
-  `is Some`, `is None` and `Result[E]`. They are used for (3), but not in the
-  smoke check of pull requests, and for (4), its size and its linearity; their
-  build times are recorded with no target. TryChain 3,000 is close to the limit
-  of (4), at 24.6 times its source, since its lines are short. So the bytes of C for
-  each of its lines are recorded too, with no target.
+- TryChain 100, 200 and 3,000 each have a function with that number of
+  statements `s = step(s)?`. ArrayLiteral 500 and 2,000 each have an array
+  literal with that number of written elements. ManagedStructs 15 and 45 each
+  have that number of structs with a list and a slice field, and for each struct
+  a function that uses `drop`, `is Some`, `is None` and `Result[E]`. v0.6.0 and
+  v0.6.1 added these forms, but for `?` and the literal. They are used for (3), but
+  not in the smoke check of pull requests, and for (4), its size and its
+  linearity; their build times are recorded with no target. TryChain 3,000 has
+  a ratio of 24.6 under (4), close to the limit of 25. So the bytes of generated
+  C for each statement `s = step(s)?` are recorded too, with no target.
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
