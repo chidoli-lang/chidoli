@@ -520,12 +520,14 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		})
 	}
 
-	if bpl, ok := tryChainBytesPerLine(workloads); ok {
-		rows = append(rows, row{tryChainBytesItem, fmt.Sprintf("%.1f B/line", bpl), "0.0 B/line", "none", "recorded"})
-		jsonItems = append(jsonItems, jsonItem{
-			Name: tryChainBytesItem, Unit: "B/line", Median: bpl, IQR: 0, Status: "recorded",
-		})
+	bpl, ok := tryChainBytesPerLine(workloads)
+	if !ok {
+		return 2, fmt.Errorf("item 4: no pair of TryChain workloads")
 	}
+	rows = append(rows, row{tryChainBytesItem, fmt.Sprintf("%.1f B/line", bpl), "0.0 B/line", "none", "recorded"})
+	jsonItems = append(jsonItems, jsonItem{
+		Name: tryChainBytesItem, Unit: "B/line", Median: bpl, IQR: 0, Status: "recorded",
+	})
 
 	maxLin, linOver, linUndef := maxCLinearity(workloads)
 	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")

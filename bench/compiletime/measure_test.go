@@ -803,8 +803,7 @@ func TestCLinearityExactBoundary(t *testing.T) {
 }
 
 // TestCLinearityComparesEveryFamily checks D26 (4) and docs/design/compile-time.md:
-// maxCLinearity compares C growth within every workload family (Program,
-// LongFunction, SliceLoops).
+// maxCLinearity compares C growth within every workload family.
 func TestCLinearityComparesEveryFamily(t *testing.T) {
 	ws := buildWorkloads()
 	byName := map[string]*workload{}
