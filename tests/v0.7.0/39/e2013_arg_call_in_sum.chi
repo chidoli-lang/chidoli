@@ -1,0 +1,13 @@
+// rule: 39.1
+// expect: compile-error E2013 line 11 column 18
+fn helper(n: i64) -> i64 {
+    return n
+}
+
+fn tick(n: i64) {}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        tick(1 + helper(2))
+    }
+}

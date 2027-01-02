@@ -1,0 +1,31 @@
+// rule: 39.1, 37.2
+// expect: run
+// stdout:
+// 3
+// 2
+// end
+fn put_one(out: mut i64, n: i64) {
+    out = n
+}
+
+fn count(n: i64) -> Option[i64] {
+    if n > 0 {
+        return Some(n)
+    }
+    return None
+}
+
+fn work(out: mut []i64, n: i64, size: i32) -> Option[i64] {
+    parallel part in parts(count(n)?, i64(size)) {
+        put_one(mut out[part.index], part.len)
+    }
+    return Some(n)
+}
+
+fn main() {
+    var out: [2]i64 = zeroed()
+    drop work(mut out, 5, 3)
+    drop work(mut out, 0, 1)
+    print(out[0])
+    print(out[1])
+}
