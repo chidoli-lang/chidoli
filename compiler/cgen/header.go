@@ -18,9 +18,11 @@ func WriteHeader(tree *ast.Program, dst io.Writer) (*check.Diagnostics, error) {
 	abi := newCABI(tree, &program)
 	out := bufio.NewWriter(dst)
 	guard := "CHIDOLI_HEADER"
+	var startName string
 	for _, d := range tree.Decls {
 		if start, ok := d.(*ast.Export); ok {
-			guard += "_" + string(start.Symbol.Value)
+			startName = string(start.Symbol.Value)
+			guard += "_" + startName
 			break
 		}
 	}
@@ -61,6 +63,92 @@ func WriteHeader(tree *ast.Program, dst io.Writer) (*check.Diagnostics, error) {
 			panic("unexpected declaration in C header")
 		}
 	}
+	if startName != "" && program.HasParallel() {
+		largest, circle := parallelStack(tree, &program)
+		if circle {
+			fmt.Fprintf(out, "/* CHIDOLI_PARALLEL_%s: no largest value, functions call each other in a circle */\n", startName)
+		} else if largest != 0 {
+			fmt.Fprintf(out, "#define CHIDOLI_PARALLEL_%s %d\n", startName, largest)
+		}
+	}
 	out.WriteString("#endif\n")
 	return nil, out.Flush()
+}
+
+// Intersect the functions reachable from exports with those that can reach
+// a parallel statement. Only a cycle in that intersection makes U unbounded.
+func parallelStack(tree *ast.Program, program *check.Program) (largest int64, circle bool) {
+	type node struct {
+		callers         []*check.Body
+		reachesParallel bool
+		pending         int
+		cost            int64
+	}
+	graph := make(map[*check.Body]*node)
+	var reachable, parallel []*check.Body
+	add := func(body *check.Body) *node {
+		entry := graph[body]
+		if entry == nil {
+			entry = &node{}
+			graph[body] = entry
+			reachable = append(reachable, body)
+		}
+		return entry
+	}
+	for _, d := range tree.Decls {
+		if fn, ok := d.(*ast.Function); ok && fn.Export != nil {
+			add(program.Body(fn))
+		}
+	}
+	for i := 0; i < len(reachable); i++ {
+		body := reachable[i]
+		entry := graph[body]
+		if len(body.ParallelSites()) != 0 {
+			entry.reachesParallel = true
+			parallel = append(parallel, body)
+		}
+		for target := range body.OrdinaryCalls() {
+			if fn, ok := target.Decl.(*ast.Function); ok {
+				callee := target.SpecializedBody()
+				if callee == nil {
+					callee = program.Body(fn)
+				}
+				next := add(callee)
+				next.callers = append(next.callers, body)
+			}
+		}
+	}
+	for i := 0; i < len(parallel); i++ {
+		for _, caller := range graph[parallel[i]].callers {
+			entry := graph[caller]
+			entry.pending++
+			if !entry.reachesParallel {
+				entry.reachesParallel = true
+				parallel = append(parallel, caller)
+			}
+		}
+	}
+	// Work backwards. A function's cost is its frame plus the largest
+	// suffix cost, or just its own frame if it ends the chain.
+	var ready []*check.Body
+	for _, body := range parallel {
+		if graph[body].pending == 0 {
+			ready = append(ready, body)
+		}
+	}
+	for i := 0; i < len(ready); i++ {
+		body := ready[i]
+		entry := graph[body]
+		cost := entry.cost + body.FrameCost()
+		largest = max(largest, cost)
+		for _, caller := range entry.callers {
+			prev := graph[caller]
+			prev.cost = max(prev.cost, cost)
+			prev.pending--
+			if prev.pending == 0 {
+				ready = append(ready, caller)
+			}
+		}
+	}
+	return largest, len(ready) != len(parallel)
 }

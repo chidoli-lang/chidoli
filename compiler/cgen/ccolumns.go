@@ -78,25 +78,30 @@ func (g *generator) callLoopFunction(n *ast.For, t check.Type, plan check.Column
 }
 
 func (g *generator) borrowColumn(at lexer.Position, field *ast.Field, member int, mode lexer.Kind, want check.Type) string {
+	data, length := g.columnView(field, member, mode, want.Elem())
+	return g.viewHeader(at, want, data, length)
+}
+
+func (g *generator) columnView(field *ast.Field, member int, mode lexer.Kind, elem check.Type) (string, string) {
 	sequence := g.body.Expression(field.Base).Type
 	base := g.access(field.Base, mode)
-	pointer := fmt.Sprintf("(%s *)", g.elementType(want.Elem()))
+	pointer := fmt.Sprintf("(%s *)", g.elementType(elem))
 	if sequence.Kind() == check.ArrayKind {
 		data := "0"
 		if sequence.Length() != 0 {
 			data = pointer + base.member(user(field.Name.Text)+"[0]").address()
 		}
-		return g.viewHeader(at, want, data, strconv.FormatInt(sequence.Length(), 10))
+		return data, strconv.FormatInt(sequence.Length(), 10)
 	}
 	length := base.member("len").load()
 	offset := "0"
 	if member != 0 {
-		offset = g.columnAccessOffset(sequence, length, member, want.Elem().Align())
+		offset = g.columnAccessOffset(sequence, length, member, elem.Align())
 	}
 	// The conditional guards offset computation and pointer arithmetic for
 	// empty slices, whose data pointer can be null.
 	data := fmt.Sprintf("%s ? %s(void *)(%s + %s) : 0", length, pointer, base.member("p").load(), offset)
-	return g.viewHeader(at, want, data, length)
+	return data, length
 }
 
 func (g *generator) emitColumnArrayType(t check.Type, name string) {

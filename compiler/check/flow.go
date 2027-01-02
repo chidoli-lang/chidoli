@@ -15,28 +15,31 @@ const FixedFrameCost = 256
 
 // Body holds the facts for one check of a function body.
 type Body struct {
-	losses       []pendingLoss
-	fn           *ast.Function
-	blockParam   *lexer.Token
-	expressions  []bodyExpression
-	bindings     map[*ast.Binding]bodyBinding
-	counters     map[*ast.For]*checkedType
-	arms         map[*ast.Block]matchArm
-	types        map[ast.Type]*checkedType
-	checks       map[lexer.Position]runtimeChecks
-	columnLoops  map[*ast.For]ColumnLoop
-	columnValues int // What maxColumnLoopValues limits, in the loops of columnLoops.
-	calls        []CallTarget
-	attempts     []*ast.Call
-	copies       map[lexer.Position]*checkedType
-	bindingCount int
-	frameCost    int64
-	frameTypes   []*checkedType
-	layouts      []*checkedType
-	layoutSeen   map[*checkedType]bool
-	givenLayouts map[*checkedType]string
-	use          *genericType
-	exits        exitInfo
+	losses        []pendingLoss
+	fn            *ast.Function
+	blockParam    *lexer.Token
+	expressions   []bodyExpression
+	bindings      map[*ast.Binding]bodyBinding
+	counters      map[*ast.For]*checkedType
+	arms          map[*ast.Block]matchArm
+	types         map[ast.Type]*checkedType
+	checks        map[lexer.Position]runtimeChecks
+	columnLoops   map[*ast.For]ColumnLoop
+	columnValues  int // What maxColumnLoopValues limits, in the loops of columnLoops.
+	calls         []CallTarget
+	attempts      []*ast.Call
+	splitIndices  map[*ast.Index]bool // For C generation.
+	parallelSites []*ast.Parallel
+	partFrames    map[*ast.Parallel]partFrame
+	copies        map[lexer.Position]*checkedType
+	bindingCount  int
+	frameCost     int64
+	frameTypes    []*checkedType
+	layouts       []*checkedType
+	layoutSeen    map[*checkedType]bool
+	givenLayouts  map[*checkedType]string
+	use           *genericType
+	exits         exitInfo
 }
 
 func newBody(fn *ast.Function) *Body {
@@ -145,6 +148,11 @@ type flowCheck struct {
 	rowReads        []placeStep
 	held            map[placeStep]int
 	borrowSteps     int // Counts borrow analysis work for borrow_flow_test.go.
+	parallel        bool
+	part            *lexer.Token
+	partFrame       *partFrame
+	parallelCalls   callGraph
+	program         *ast.Program
 }
 
 type flowPath struct {
@@ -162,15 +170,18 @@ type flowLoop struct {
 
 func (c *checker) checkFlow(program *ast.Program) {
 	c.resources.reachSources(resourceRule)
+	c.parallelCalls.reachSources(parallelRule)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
 			body := c.bodies[n]
 			f := flowCheck{
-				Body:       body,
-				ownerDepth: bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
-				setDepth:   bits.Len(uint(body.bindingCount)),
-				localDepth: make([]int, body.bindingCount),
+				Body:          body,
+				ownerDepth:    bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
+				setDepth:      bits.Len(uint(body.bindingCount)),
+				localDepth:    make([]int, body.bindingCount),
+				parallelCalls: c.parallelCalls,
+				program:       program,
 			}
 			f.frameCost = FixedFrameCost + 512*int64(len(body.attempts))
 			f.checkAttempts(c.resources, program)
@@ -206,6 +217,14 @@ func (c *checker) checkFlow(program *ast.Program) {
 
 func (f *flowCheck) addStorage(t *checkedType) {
 	if t == nil {
+		return
+	}
+	if frame := f.partFrame; frame != nil {
+		if len(f.fn.TypeParams) != 0 {
+			frame.types = append(frame.types, t)
+		} else {
+			frame.cost += t.size
+		}
 		return
 	}
 	if len(f.fn.TypeParams) != 0 {
@@ -344,6 +363,8 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		} else {
 			f.arguments(n.Call, &path)
 		}
+	case *ast.Parallel:
+		f.parallelFlow(n, &path)
 	case *ast.If:
 		type branchEnd struct {
 			at    lexer.Position
@@ -480,7 +501,11 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	for i, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
-			f.frameCost += 16
+			if f.partFrame != nil {
+				f.partFrame.cost += 16
+			} else {
+				f.frameCost += 16
+			}
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
@@ -523,9 +548,12 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 // count and read apply to the expression itself or, for a place, its base.
 // An index is always a separate value expression, including on a target.
 func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
+	f.walkExpr(node, path, count, read, false)
+}
+
+func (f *flowCheck) walkExpr(node ast.Expr, path *flowPath, count, read, receiver bool) {
 	var inline [8]ast.Expr
 	stack := inline[:0]
-	receiver := false
 	for {
 		node = ungroup(node)
 		info := f.expressionInfo(node)
@@ -551,6 +579,9 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 				f.expr(arg, path, true, true)
 			}
 		case *ast.Name:
+			if f.partFrame != nil {
+				f.chargePartName(n)
+			}
 			if info.typ.owns() && isPlace {
 				f.useOwner(path, n)
 			}
@@ -581,6 +612,9 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 				f.expr(field.Value, path, true, true)
 			}
 		case *ast.Field:
+			if f.partFrame != nil && IsPartField(n, f.part) {
+				break
+			}
 			base := f.expressionInfo(n.Base)
 			// A sequence length is not a place, so its receiver counts for 8.7.
 			length := base.typ.indexable() && n.Name.Text == "len"
@@ -594,6 +628,10 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 			node, count, read = n.Base, count && !base.place.IsPlace(), read && !length
 			continue
 		case *ast.Index:
+			if f.partFrame != nil && f.IsSplitIndex(n) {
+				f.fixedPartBase(n.Base, path, read, receiver)
+				break
+			}
 			stack = append(stack, n.Index)
 			node, count = n.Base, count && !f.expressionInfo(n.Base).place.IsPlace()
 			continue
