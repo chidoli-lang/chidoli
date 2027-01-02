@@ -1,6 +1,8 @@
 package check
 
 import (
+	"iter"
+
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/internal/builtin"
 	"github.com/chidoli-lang/chidoli/compiler/lexer"
@@ -115,6 +117,7 @@ func (c *checker) parallelPiece(arg ast.Argument, index *ast.Index, name *ast.Na
 	view := c.sliceType(t.elem)
 	e := c.recordBodyExpr(index, base.subplace(view))
 	c.recordBodyExpr(name, expression{typ: primitives["i64"]})
+	c.function.body.splitIndex(index)
 	if want == unknown {
 		return e
 	}
@@ -137,6 +140,108 @@ func (c *checker) parallelPiece(arg ast.Argument, index *ast.Index, name *ast.Na
 	}
 	c.recordBorrow(arg)
 	return c.require(index, e, want)
+}
+
+func (b *Body) splitIndex(n *ast.Index) {
+	if b.splitIndices == nil {
+		b.splitIndices = make(map[*ast.Index]bool)
+	}
+	b.splitIndices[n] = true
+}
+
+const PartBudget = 1 << 20
+
+type partFrame struct {
+	cost     int64
+	types    []*checkedType // Sized after substitution in a generic use.
+	captures []*ast.Name
+}
+
+func (b *Body) ParallelSites() []*ast.Parallel { return b.parallelSites }
+func (b *Body) PartCost(n *ast.Parallel) int64 { return b.partFrames[n].cost }
+func (b *Body) PartCaptures(n *ast.Parallel) []*ast.Name {
+	return b.partFrames[n].captures
+}
+func (b *Body) IsSplitIndex(n *ast.Index) bool { return b.splitIndices[n] }
+
+// OrdinaryCalls excludes the calls made with a separate part stack (39.10).
+func (b *Body) OrdinaryCalls() iter.Seq[CallTarget] {
+	return func(yield func(CallTarget) bool) {
+		split := make(map[uint32]bool, len(b.parallelSites))
+		for _, site := range b.parallelSites {
+			call := site.Body.Stmts[0].(*ast.CallStmt).Call
+			split[b.expression(call).index] = true
+		}
+		for i, target := range b.calls {
+			if split[uint32(i+1)] {
+				continue
+			}
+			target.use = b.concrete(target.use)
+			if !yield(target) {
+				return
+			}
+		}
+	}
+}
+
+func IsPartField(n *ast.Field, part *lexer.Token) bool {
+	name, ok := ungroup(n.Base).(*ast.Name)
+	return ok && name.Ref.Unqualified() == part.Text
+}
+
+func (f *flowCheck) parallelFlow(n *ast.Parallel, path *flowPath) {
+	f.expr(n.Count, path, true, true)
+	f.expr(n.Size, path, true, true)
+	f.checkBorrows()
+	call := n.Body.Stmts[0].(*ast.CallStmt).Call
+	f.checkParallelCallee(call)
+	f.frameCost += FixedFrameCost
+	frame := partFrame{cost: FixedFrameCost + 24}
+	f.part, f.partFrame, f.parallel = &n.Part, &frame, true
+	f.arguments(call, path)
+	f.checkBorrows()
+	f.part, f.partFrame, f.parallel = nil, nil, false
+	if f.partFrames == nil {
+		f.partFrames = make(map[*ast.Parallel]partFrame)
+	}
+	f.partFrames[n] = frame
+	f.parallelSites = append(f.parallelSites, n)
+}
+
+func (f *flowCheck) chargePartName(n *ast.Name) {
+	name, global := f.Name(n)
+	if global == nil && name.Text != "" {
+		f.frameCost += 8
+		f.partFrame.captures = append(f.partFrame.captures, n)
+	}
+}
+
+func (f *flowCheck) fixedPartBase(base ast.Expr, path *flowPath, read, receiver bool) {
+	f.frameCost += 16
+	// Only indices in the fixed place use the ordinary enclosing frame rules.
+	for e := base; ; {
+		// exhaustiveness: omit *ArrayLiteral *Binary *Call *CaseValue *Group *Literal *Propagate *StructLiteral *Unary
+		switch n := ungroup(e).(type) {
+		case *ast.Index:
+			e = n.Base
+			continue
+		case *ast.Field:
+			e = n.Base
+			continue
+		case *ast.Name:
+			name, global := f.Name(n)
+			if global == nil && name.Text != "" {
+				f.frameCost += 8
+			}
+		default:
+			panic("unexpected fixed parallel place")
+		}
+		break
+	}
+	frame := f.partFrame
+	f.partFrame = nil
+	f.walkExpr(base, path, false, read, receiver)
+	f.partFrame = frame
 }
 
 func (c *checker) parallelSource(at lexer.Position, name string) {

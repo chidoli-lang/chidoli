@@ -79,6 +79,7 @@ Section numbers refer to the [v0.7.0 specification](../spec/v0.7.0/README.md).
 | `cgen/cleave.go` | Scope exits, deferred calls and propagation (§§7.11–7.12, 14.15) |
 | `cgen/cmap.go` | Typed map helpers and built-in calls (§25) |
 | `cgen/cops.go` | Operand evaluation, expressions, checked operations and built-in calls (§§6, 10, 14, 30) |
+| `cgen/cparallel.go` | Fixed argument places, captures and part functions (§39) |
 | `cgen/cplace.go` | Place loads, stores and addresses (§§6, 14, 21) |
 | `cgen/cpool.go` | Pool built-in calls (§20) |
 | `cgen/crecord.go` | External call tracing and resource values (§§18, 19.5, 27) |

@@ -16,6 +16,12 @@ var cPreambleSource string
 var cFeatureMacros, cPreambleTemplate = cutRuntimeMarker(cPreambleSource, "CHD_FEATURE_MACROS_END")
 var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1), 2)
 
+//go:embed runtime/parallel.c
+var cParallel string
+
+var cParallelState, cParallelStopAndRun = cutRuntimeMarker(cParallel, "CHD_PARALLEL_CAPTURE")
+var cParallelStop, cParallelRun = cutRuntimeMarker(cParallelStopAndRun, "CHD_PARALLEL_RUN")
+
 //go:embed runtime/attempt.c
 var attemptSource string
 
@@ -176,7 +182,6 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
     size_t chd_source_size = strlen(chd_source);
     chd_line -= chd_files[chd_file].base;`
 	}
-	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
 	var handles, stateHeads, maps string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
@@ -265,6 +270,23 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 ` + stopExit
 	}
 	preamble = fillRuntimePlaceholder(preamble, "    _Exit(101);", stopExit, 1)
+	abi := cABIPrologue
+	stopPath := "    " + path
+	if g.program.HasParallel() {
+		initialBudget, order := "0", ""
+		if !g.library {
+			initialBudget = fmt.Sprint(check.StackBudget)
+			order = `const char *parts = getenv("CHIDOLI_PARTS");
+    if (parts && strcmp(parts, "reverse") == 0) order = 1;
+    if (parts && strcmp(parts, "mixed") == 0) order = 2;`
+		}
+		state := fillRuntimePlaceholder(cParallelState, "CHD_PART_BYTES", fmt.Sprintf("UINT64_C(%d)", check.PartBudget), 1)
+		state = fillRuntimePlaceholder(state, "CHD_INITIAL_BUDGET", initialBudget, 1)
+		abi = fillRuntimePlaceholder(abi, "static uint64_t chd_used[1];\n", state, 1)
+		stopPath = cParallelStop + stopPath
+		stateRuntime += fillRuntimePlaceholder(cParallelRun, "/* CHD_PART_ORDER */", order, 1)
+	}
+	preamble = fillRuntimePlaceholder(preamble, "    CHD_STOP_PATH", stopPath, 1)
 	var earlyTrace string
 	if g.Hash != "" {
 		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
@@ -273,7 +295,7 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
 		}
 	}
-	return cABIPrologue + earlyTrace + layouts + handles + stateHeads + maps,
+	return abi + earlyTrace + layouts + handles + stateHeads + maps,
 		cABIEnd + preamble + trace + mode + stateRuntime + mapRuntime + entry
 }
 

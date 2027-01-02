@@ -246,6 +246,26 @@ func (g *generator) nameAccess(n *ast.Name) cPlace {
 // Each step either extends a designator or loads a value from it. Keep the
 // designator in a builder so extending a deep place does not copy its prefix.
 func (g *generator) postfix(e ast.Expr, mode lexer.Kind) cPlace {
+	if g.part != nil {
+		if n, ok := e.(*ast.Field); ok && check.IsPartField(n, &g.part.Part) {
+			return cLvalue("chd_part->" + n.Name.Text)
+		}
+		if n, ok := e.(*ast.Index); ok {
+			if place, fixed := g.fixedPartElements[n]; fixed {
+				if mode != "" {
+					return place
+				}
+				if place.kind == check.ColumnElementPlace {
+					if place.sequence.Kind() == check.ArrayKind && place.sequence.Length() == 0 {
+						// No part can reach this empty sequence.
+						return cLvalue(g.zeroed(n.Open, place.sequence.Elem()))
+					}
+					return cLvalue(g.loadColumnElement(n.Open, place))
+				}
+				return cLvalue(g.loadPlace(n.Open, g.body.Expression(n).Type, place))
+			}
+		}
+	}
 	load := mode == ""
 	if load {
 		mode = "ref"
@@ -922,6 +942,12 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want check.Type) string 
 	defer func() { g.live = live }()
 	info := g.body.Expression(e)
 	at := e.Position()
+	if g.part != nil {
+		if n, ok := check.Ungroup(e).(*ast.Index); ok && g.fixedPartPieces[n] != "" {
+			p := fmt.Sprintf("(%s *)(%s + chd_part->start)", g.elementType(want.Elem()), g.fixedPartPieces[n])
+			return g.viewHeader(at, want, p, "chd_part->len")
+		}
+	}
 	if info.Place == check.ColumnPlace {
 		return g.borrowColumn(at, check.Ungroup(e).(*ast.Field), info.Member, mode, want)
 	}

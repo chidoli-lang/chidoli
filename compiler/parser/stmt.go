@@ -180,7 +180,7 @@ func (p *parser) parallelStmt() ast.Stmt {
 	if t := p.peek(); t.Kind != lexer.Identifier || t.Text != "parts" {
 		p.expected("expected parts")
 	}
-	p.take()
+	n.Parts = p.take().Position
 	p.mark(p.next, TightBefore)
 	open := p.expect("(")
 	count := 0
