@@ -1,0 +1,29 @@
+// rule: 39.3, 24.4
+// expect: run
+// stdout:
+// 7
+// 9
+// end
+struct Dot {
+    x: i64
+}
+
+fn copy_over[T](dst: mut []T, src: ref []T) {
+    for i in 0..dst.len {
+        dst[i] = copy(src[i])
+    }
+}
+
+fn main() {
+    let src: [4]i64 = [7, 8, 9, 10]
+    var dst: [4]i64 = zeroed()
+    parallel part in parts(dst.len, 2) {
+        copy_over(mut dst[part], src[part])
+    }
+    print(dst[0])
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        copy_over(mut ps.x[part], dst[part])
+    }
+    print(ps[2].x)
+}

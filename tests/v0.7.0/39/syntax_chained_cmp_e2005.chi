@@ -1,0 +1,9 @@
+// rule: 39.1, 3.5
+// expect: compile-error E2005 line 7 column 20
+fn tick(c: bool) {}
+
+fn main() {
+    parallel part in parts(4, 2) {
+        tick(1 < 2 < 3)
+    }
+}

@@ -1,0 +1,13 @@
+// rule: 39.5
+// expect: compile-error E5021 line 11 column 9
+extern "ext_side" fn ext_side(n: i64)
+
+fn work(n: i64) {
+    ext_side(n)
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        work(part.start)
+    }
+}

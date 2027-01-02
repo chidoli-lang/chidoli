@@ -1,0 +1,11 @@
+// rule: 39.3
+// expect: compile-error E5020 line 8 column 23
+fn use_arena(a: mut Arena) {}
+
+fn main() {
+    arena a(64) {
+        parallel part in parts(4, 2) {
+            use_arena(mut a)
+        }
+    }
+}

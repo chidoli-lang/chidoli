@@ -1,0 +1,11 @@
+// rule: 39.3, 24.4
+// expect: compile-error E4001 line 9 column 32
+fn take_two[T](a: mut []T, b: ref []T) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    let fs: [4]f64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        take_two(mut xs[part], fs[part])
+    }
+}

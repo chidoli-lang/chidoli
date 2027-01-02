@@ -1,0 +1,7 @@
+// rule: 39.1, 3.4
+// expect: compile-error E2004 line 6 column 34
+fn tick(n: i64) {}
+
+fn main() {
+    parallel part in parts(4, 2) tick(part.start)
+}

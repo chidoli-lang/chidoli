@@ -1,0 +1,16 @@
+// rule: 39.2
+// expect: run
+// stdout:
+// 10
+// 13
+// end
+import util
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        util.fill(mut xs[part], part.start + 10)
+    }
+    print(xs[0])
+    print(xs[3])
+}

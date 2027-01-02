@@ -1,0 +1,15 @@
+// rule: 39.5, 29.2
+// expect: compile-error E5021 line 13 column 9
+fn show(n: i64) {
+    print(n)
+}
+
+fn work(n: i64) {
+    defer show(n)
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        work(part.start)
+    }
+}

@@ -1,0 +1,17 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 1
+// 12
+// end
+fn combine(parallel: i64, parts: i64) -> i64 {
+    return parallel + parts
+}
+
+fn main() {
+    let parallel = 1
+    var parts = 2
+    print(parallel)
+    parts += 9
+    print(combine(parallel, parts))
+}

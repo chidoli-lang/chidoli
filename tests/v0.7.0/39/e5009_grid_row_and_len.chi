@@ -1,0 +1,10 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 8 column 14
+fn fill(xs: mut []i64, n: i64) {}
+
+fn main() {
+    var grid: [2][4]i64 = zeroed()
+    parallel part in parts(4, 2) {
+        fill(mut grid[0][part], grid.len)
+    }
+}

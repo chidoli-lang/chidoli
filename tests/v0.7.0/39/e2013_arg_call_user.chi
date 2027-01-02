@@ -1,0 +1,14 @@
+// rule: 39.1
+// expect: compile-error E2013 line 12 column 28
+fn helper(n: i64) -> i64 {
+    return n + 1
+}
+
+fn fill(xs: mut []i64, first: i64) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part], helper(part.start))
+    }
+}

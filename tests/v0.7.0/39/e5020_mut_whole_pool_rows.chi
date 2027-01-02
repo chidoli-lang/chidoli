@@ -1,0 +1,13 @@
+// rule: 39.3
+// expect: compile-error E5020 line 10 column 18
+fn fill(xs: mut []i64) {}
+
+fn main() {
+    arena a(1024) {
+        var b: Pool[i64] = alloc_pool(mut a, 4)
+        drop insert(mut b, 1)
+        parallel part in parts(b.rows.len, 1) {
+            fill(mut b.rows)
+        }
+    }
+}

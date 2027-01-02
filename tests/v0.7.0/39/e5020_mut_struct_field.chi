@@ -1,0 +1,14 @@
+// rule: 39.3
+// expect: compile-error E5020 line 12 column 13
+struct Box {
+    x: i64
+}
+
+fn set(x: mut i64) {}
+
+fn main() {
+    var b = Box{x: 0}
+    parallel part in parts(4, 2) {
+        set(mut b.x)
+    }
+}

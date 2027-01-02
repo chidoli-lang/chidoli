@@ -1,0 +1,63 @@
+// rule: 39.5
+// expect: run
+// stdout:
+// 100
+// 105
+// end
+fn sum_down(n: i64) -> i64 {
+    if n <= 0 {
+        return 0
+    }
+    return n + sum_down(n - 1)
+}
+
+fn lookup_sum(
+    p: ref Pool[i64],
+    h: Handle[i64],
+    m: ref Map[i64, i64],
+    key: i64,
+    bytes: ref []u8,
+) -> Option[i64] {
+    let pv = get(p, h)?
+    let mv = get(m, key)?
+    var at: i64 = 0
+    let bv: u8 = read_bytes(bytes, mut at)?
+    return Some(pv + mv + i64(bv))
+}
+
+fn worker(
+    out: mut i64,
+    idx: i64,
+    p: ref Pool[i64],
+    h: Handle[i64],
+    m: ref Map[i64, i64],
+    bytes: ref []u8,
+) {
+    assert(idx >= 0)
+    let r = sum_down(idx + 2)
+    match lookup_sum(p, h, m, idx + 1, bytes) {
+        Some(v) {
+            out = v + r
+        }
+        None {
+            out = -1
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var p: Pool[i64] = alloc_pool(mut a, 2)
+        let h = insert(mut p, 10)
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        drop put(mut m, 1, 20)
+        drop put(mut m, 2, 22)
+        let bytes: [1]u8 = [67]
+        var out: [2]i64 = zeroed()
+        parallel part in parts(2, 1) {
+            worker(mut out[part.index], part.index, p, h, m, bytes)
+        }
+        print(out[0])
+        print(out[1])
+    }
+}

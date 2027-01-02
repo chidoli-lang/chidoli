@@ -1,0 +1,14 @@
+// rule: 39.3
+// expect: compile-error E5020 line 12 column 14
+struct Dot {
+    x: f32
+}
+
+fn fill(xs: mut []f32) {}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        fill(mut ps.x)
+    }
+}

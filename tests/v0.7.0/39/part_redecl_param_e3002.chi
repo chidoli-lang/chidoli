@@ -1,0 +1,13 @@
+// rule: 39.2, 4.4
+// expect: compile-error E3002 line 6 column 14
+fn tick(n: i64) {}
+
+fn run(part: i64) {
+    parallel part in parts(4, 2) {
+        tick(part.start)
+    }
+}
+
+fn main() {
+    run(1)
+}

@@ -1,0 +1,18 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 0
+// 1
+// end
+fn store(out: mut i64, v: i64) {
+    out = v
+}
+
+fn main() {
+    var out: [2]i64 = zeroed()
+    parallel parts in parts(2, 1) {
+        store(mut out[parts.index], parts.start)
+    }
+    print(out[0])
+    print(out[1])
+}

@@ -1,0 +1,10 @@
+// rule: 39.3
+// expect: compile-error E4042 line 8 column 25
+fn read_slice(xs: ref []i64) {}
+
+fn main() {
+    let grid: [2][8]i64 = zeroed()
+    parallel part in parts(8, 4) {
+        read_slice(grid[part.index][part])
+    }
+}

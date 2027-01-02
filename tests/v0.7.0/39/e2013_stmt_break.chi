@@ -1,0 +1,9 @@
+// rule: 39.1
+// expect: compile-error E2013 line 6 column 13
+fn main() {
+    for i in 0..2 {
+        parallel part in parts(4, 2) {
+            break
+        }
+    }
+}

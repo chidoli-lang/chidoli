@@ -1,0 +1,62 @@
+// rule: 39.3, 3.9
+// expect: run
+// stdout:
+// 10
+// 10
+// 10
+// 6
+// end
+struct Dot {
+    x: i64
+}
+
+fn fill(xs: mut []i64, base: i64) {
+    for i in 0..xs.len {
+        xs[i] = base + i
+    }
+}
+
+fn sum_into(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn copy_one(out: mut i64, v: ref i64) {
+    out = v
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[(part)], 1 + part.start)
+    }
+    var s1: [2]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        sum_into(mut s1[(part.index)], (xs[part]))
+    }
+    print(s1[0] + s1[1])
+    var s2: [2]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        sum_into(mut s2[(part).index], (xs)[part])
+    }
+    print(s2[0] + s2[1])
+    var s3: [2]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        sum_into(mut s3[part.index], xs[(part)])
+    }
+    print(s3[0] + s3[1])
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        fill(mut ps.x[(part)], part.start)
+    }
+    var ps_sums: [2]i64 = zeroed()
+    parallel part in parts(ps.len, 2) {
+        sum_into(mut ps_sums[part.index], (ps.x)[part])
+    }
+    var out: [2]i64 = zeroed()
+    parallel part in parts(2, 1) {
+        copy_one(mut out[part.index], (ps_sums)[(part).index])
+    }
+    print(out[0] + out[1])
+}

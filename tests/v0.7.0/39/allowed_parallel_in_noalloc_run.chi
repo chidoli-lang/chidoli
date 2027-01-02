@@ -1,0 +1,23 @@
+// rule: 39.5, 29.2
+// expect: run
+// stdout:
+// 10
+// end
+fn fill(xs: mut []i64, first: i64) {
+    for i in 0..xs.len {
+        xs[i] = first + i + 1
+    }
+}
+
+@noalloc
+fn run_all(xs: mut []i64) {
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part], part.start)
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    run_all(mut xs)
+    print(xs[0] + xs[1] + xs[2] + xs[3])
+}

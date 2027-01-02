@@ -1,0 +1,15 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 13 column 14
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn fill(xs: mut []f32, v: f32) {}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        fill(mut ps.x[part], ps[0].x)
+    }
+}

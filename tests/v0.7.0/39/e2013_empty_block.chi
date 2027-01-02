@@ -1,0 +1,5 @@
+// rule: 39.1
+// expect: compile-error E2013 line 4 column 34
+fn main() {
+    parallel part in parts(4, 2) {}
+}

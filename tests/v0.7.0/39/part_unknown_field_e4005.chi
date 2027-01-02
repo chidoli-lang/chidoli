@@ -1,0 +1,10 @@
+// rule: 39.2
+// expect: compile-error E4005 line 8 column 33
+fn fill(xs: mut []i64, first: i64) {}
+
+fn main() {
+    var xs: [10]i64 = zeroed()
+    parallel part in parts(xs.len, 4) {
+        fill(mut xs[part], part.end)
+    }
+}

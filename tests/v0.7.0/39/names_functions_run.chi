@@ -1,0 +1,28 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 7
+// 10
+// 11
+// end
+fn parallel(n: i64) -> i64 {
+    return n + 5
+}
+
+fn parts(n: i64) -> i64 {
+    return n
+}
+
+fn store(out: mut i64, v: i64) {
+    out = v
+}
+
+fn main() {
+    print(parallel(2))
+    var out: [2]i64 = zeroed()
+    parallel part in parts(parts(2), 1) {
+        store(mut out[part.index], part.start + 10)
+    }
+    print(out[0])
+    print(out[1])
+}

@@ -1,0 +1,28 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 3
+// 4
+// 10
+// 20
+// end
+struct Config {
+    parallel: i64
+    parts: i64
+}
+
+struct Pair[T] {
+    parallel: T
+    parts: T
+}
+
+fn main() {
+    var cfg = Config{parallel: 1, parts: 2}
+    cfg.parallel = 3
+    cfg.parts = 4
+    let pair = Pair{parallel: 10, parts: 20}
+    print(cfg.parallel)
+    print(cfg.parts)
+    print(pair.parallel)
+    print(pair.parts)
+}

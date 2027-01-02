@@ -1,0 +1,34 @@
+// rule: 39.2
+// expect: run
+// stdout:
+// 1
+// 0
+// 0
+// 2
+// 1
+// 2
+// 1
+// end
+fn tick(n: i64) {}
+
+fn record(out: mut [3]i64, idx: ref i64, start: i64, count: i64) {
+    out[0] = idx
+    out[1] = start
+    out[2] = count
+}
+
+fn main() {
+    parallel part in parts(1, 1) {
+        tick(part.len)
+    }
+    print(1)
+    var log: [2][3]i64 = zeroed()
+    parallel part in parts(3, 2) {
+        record(mut log[part.index], part.index, part.start, part.len)
+    }
+    for i in 0..log.len {
+        for j in 0..3 {
+            print(log[i][j])
+        }
+    }
+}
