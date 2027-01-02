@@ -2,23 +2,19 @@ package tests
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/chidoli-lang/chidoli/interp"
 )
 
-type rpInterpRun struct {
-	exitCode    int
-	stdout      string
-	caughtStops []rpStopLoc
-	uncaught    *rpStopLoc
-}
-
-func runParallelInInterp(t *testing.T, src string) rpInterpRun {
+func runParallelInInterp(t *testing.T, src string) randomParallelResult {
 	t.Helper()
 	toks, err := interp.Lex([]byte(src))
 	if err != nil {
@@ -48,16 +44,16 @@ func runParallelInInterp(t *testing.T, src string) rpInterpRun {
 			})
 		},
 	})
-	res := rpInterpRun{
-		stdout:      out.String(),
-		caughtStops: caught,
+	res := randomParallelResult{
+		Stdout:      out.String(),
+		CaughtStops: caught,
 	}
 	if stop != nil {
 		if stop.IsInternal {
 			t.Fatalf("interp internal error: %s", stop.Msg)
 		}
-		res.exitCode = 101
-		res.uncaught = &rpStopLoc{
+		res.ExitCode = 101
+		res.Uncaught = &rpStopLoc{
 			Code: stop.Code,
 			Line: stop.Pos.Line,
 			Col:  stop.Pos.Col,
@@ -88,6 +84,108 @@ func sameStopLocPtr(a, b *rpStopLoc) bool {
 	return *a == *b
 }
 
+func compareRandomParallelResult(want, got randomParallelResult) error {
+	if got.ExitCode != want.ExitCode ||
+		got.Stdout != want.Stdout ||
+		!sameStopLocs(got.CaughtStops, want.CaughtStops) ||
+		!sameStopLocPtr(got.Uncaught, want.Uncaught) {
+		return fmt.Errorf("want: exit=%d caught=%v uncaught=%v\ngot:  exit=%d caught=%v uncaught=%v\nstdout diff:\n%s",
+			want.ExitCode, want.CaughtStops, want.Uncaught,
+			got.ExitCode, got.CaughtStops, got.Uncaught,
+			diffOutput(want.Stdout, got.Stdout))
+	}
+	return nil
+}
+
+func parseStopLineLoc(line, fileName string) (rpStopLoc, error) {
+	m := stopPrefixRe.FindStringSubmatchIndex(line)
+	if m == nil {
+		return rpStopLoc{}, fmt.Errorf("stderr is not a valid 13.2 stop line for %q: %q", fileName, line)
+	}
+	code := line[m[2]:m[3]]
+	if !validStopCodes[code] {
+		return rpStopLoc{}, fmt.Errorf("stderr has unknown stop code %q (rule 11.2): %q", code, line)
+	}
+	rest := line[m[1]:]
+	afterFile, ok := strings.CutPrefix(rest, fileName+":")
+	if !ok || !stopLocMsgRe.MatchString(afterFile) {
+		return rpStopLoc{}, fmt.Errorf("stderr is not a valid 13.2 stop line for %q: %q", fileName, line)
+	}
+	lineStr, afterLine, _ := strings.Cut(afterFile, ":")
+	colStr, _, _ := strings.Cut(afterLine, ":")
+	ln, err1 := strconv.Atoi(lineStr)
+	col, err2 := strconv.Atoi(colStr)
+	if err1 != nil || err2 != nil {
+		return rpStopLoc{}, fmt.Errorf("invalid stop location in %q", line)
+	}
+	return rpStopLoc{Code: code, Line: ln, Col: col}, nil
+}
+
+func parseCompiledParallelResult(res execResult, fileName string) (randomParallelResult, error) {
+	if isASanReport(res.stderr) {
+		return randomParallelResult{}, fmt.Errorf("AddressSanitizer report (exit=%d):\n%s", res.exitCode, firstLines(res.stderr, 10))
+	}
+	if res.timedOut {
+		return randomParallelResult{}, errors.New("timed out")
+	}
+	if res.startErr != nil {
+		return randomParallelResult{}, fmt.Errorf("did not run to its end: %v", res.startErr)
+	}
+	got := randomParallelResult{
+		ExitCode: res.exitCode,
+		Stdout:   res.stdout,
+	}
+	switch res.exitCode {
+	case 0:
+		if res.stderr == "" {
+			return got, nil
+		}
+		lines, err := splitStderrLines(res.stderr)
+		if err != nil {
+			return randomParallelResult{}, fmt.Errorf("exit 0 with invalid stderr: %v", err)
+		}
+		stops := make([]rpStopLoc, len(lines))
+		for i, line := range lines {
+			loc, err := parseStopLineLoc(line, fileName)
+			if err != nil {
+				return randomParallelResult{}, fmt.Errorf("exit 0: %w", err)
+			}
+			stops[i] = loc
+		}
+		got.CaughtStops = stops
+		return got, nil
+	case 101:
+		lines, err := splitStderrLines(res.stderr)
+		if err != nil {
+			return randomParallelResult{}, fmt.Errorf("exit 101 with invalid stderr: %v", err)
+		}
+		stops := make([]rpStopLoc, len(lines))
+		for i, line := range lines {
+			loc, err := parseStopLineLoc(line, fileName)
+			if err != nil {
+				return randomParallelResult{}, fmt.Errorf("exit 101: %w", err)
+			}
+			stops[i] = loc
+		}
+		if len(stops) > 1 {
+			got.CaughtStops = stops[:len(stops)-1]
+		}
+		last := stops[len(stops)-1]
+		got.Uncaught = &last
+		return got, nil
+	default:
+		return randomParallelResult{}, fmt.Errorf("unexpected exit code %d (want 0 or 101), stderr[1]=%q", res.exitCode, firstLine(res.stderr))
+	}
+}
+
+func compareCompiledParallelRun(res execResult, fileName string, want randomParallelResult) error {
+	got, err := parseCompiledParallelResult(res, fileName)
+	if err != nil {
+		return err
+	}
+	return compareRandomParallelResult(want, got)
+}
+
 func selectRandomParallelCases(cfg randomConfig) []randomParallelCase {
 	if cfg.hasOnly {
 		c, _ := genRandomParallelCase(cfg.seed, cfg.only)
@@ -112,7 +210,7 @@ func TestRandomParallelInterp(t *testing.T) {
 
 	// Phase 1: normal order (CHIDOLI_PARTS unset).
 	t.Setenv("CHIDOLI_PARTS", "")
-	normalRuns := make([]rpInterpRun, len(selected))
+	normalRuns := make([]randomParallelResult, len(selected))
 	for i, c := range selected {
 		normalRuns[i] = runParallelInInterp(t, c.Source)
 	}
@@ -124,28 +222,206 @@ func TestRandomParallelInterp(t *testing.T) {
 		norm := normalRuns[i]
 
 		// 1) Normal and reverse orders must produce identical output and stops.
-		if norm.exitCode != rev.exitCode ||
-			norm.stdout != rev.stdout ||
-			!sameStopLocs(norm.caughtStops, rev.caughtStops) ||
-			!sameStopLocPtr(norm.uncaught, rev.uncaught) {
-			t.Fatalf("order mismatch (seed=%d index=%d):\nnormal: exit=%d caught=%v uncaught=%v\nreverse: exit=%d caught=%v uncaught=%v\nstdout diff:\n%s\nprogram:\n%s",
-				c.Seed, c.Index,
-				norm.exitCode, norm.caughtStops, norm.uncaught,
-				rev.exitCode, rev.caughtStops, rev.uncaught,
-				diffOutput(norm.stdout, rev.stdout), c.Source)
+		if err := compareRandomParallelResult(norm, rev); err != nil {
+			t.Fatalf("order mismatch (seed=%d index=%d, want=normal, got=reverse):\n%v\nprogram:\n%s",
+				c.Seed, c.Index, err, c.Source)
 		}
 
 		// 2) Interpreter result must match the Go specification model (including stop code, line, column).
-		if norm.exitCode != c.Want.ExitCode ||
-			norm.stdout != c.Want.Stdout ||
-			!sameStopLocs(norm.caughtStops, c.Want.CaughtStops) ||
-			!sameStopLocPtr(norm.uncaught, c.Want.Uncaught) {
-			t.Fatalf("model mismatch (seed=%d index=%d):\nwant: exit=%d caught=%v uncaught=%v\ngot:  exit=%d caught=%v uncaught=%v\nstdout diff:\n%s\nprogram:\n%s",
-				c.Seed, c.Index,
-				c.Want.ExitCode, c.Want.CaughtStops, c.Want.Uncaught,
-				norm.exitCode, norm.caughtStops, norm.uncaught,
-				diffOutput(c.Want.Stdout, norm.stdout), c.Source)
+		if err := compareRandomParallelResult(c.Want, norm); err != nil {
+			t.Fatalf("model mismatch (seed=%d index=%d):\n%v\nprogram:\n%s",
+				c.Seed, c.Index, err, c.Source)
 		}
+	}
+}
+
+// TestRandomParallelCompiled compiles each generated parallel program once and
+// runs the executable with 1, 2, 4, and 8 threads across CHIDOLI_PARTS unset,
+// "reverse", and "mixed", checking every run against the Go model (39.12).
+func TestRandomParallelCompiled(t *testing.T) {
+	cfg, err := parseRandomConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const compilerDir = "../compiler/cmd/chidoli"
+	requireImplDir(t, "compiler", compilerDir)
+
+	compBin := buildImpl(t, compilerDir, "chidoli")
+	compRunner := testRunner{
+		kind:     implCompiler,
+		bin:      compBin,
+		timeout:  processTimeout,
+		sanitize: cfg.sanitize,
+		stripEnv: []string{"CHIDOLI_THREADS", "CHIDOLI_PARTS"},
+	}
+
+	selected := selectRandomParallelCases(cfg)
+	threadCounts := []int{1, 2, 4, 8}
+	partOrders := []string{"", "reverse", "mixed"}
+
+	for _, c := range selected {
+		c := c
+		t.Run(fmt.Sprintf("seed_%d/idx_%d", c.Seed, c.Index), func(t *testing.T) {
+			t.Parallel()
+			workDir := t.TempDir()
+			fileName := fmt.Sprintf("par_%d.chi", c.Index)
+			if err := os.WriteFile(filepath.Join(workDir, fileName), []byte(c.Source), 0o644); err != nil {
+				t.Fatalf("writing %s: %v", fileName, err)
+			}
+			exePath, err := compRunner.buildCompiledExe(workDir, fileName)
+			if err != nil {
+				t.Fatalf("compiler rejected generated program (seed=%d index=%d):\n%v\nprogram:\n%s",
+					c.Seed, c.Index, err, c.Source)
+			}
+			for _, threads := range threadCounts {
+				for _, order := range partOrders {
+					env := []string{fmt.Sprintf("CHIDOLI_THREADS=%d", threads)}
+					orderLabel := "unset"
+					if order != "" {
+						env = append(env, "CHIDOLI_PARTS="+order)
+						orderLabel = order
+					}
+					res := compRunner.runCompiledExeEnv(workDir, exePath, env)
+					if err := compareCompiledParallelRun(res, fileName, c.Want); err != nil {
+						t.Fatalf("compiled mismatch (seed=%d index=%d threads=%d order=%s):\n%v\nstderr=%q\nprogram:\n%s",
+							c.Seed, c.Index, threads, orderLabel, err, res.stderr, c.Source)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestRandomParallelCompareFaults checks that compareCompiledParallelRun
+// accepts matching runs and rejects wrong stdout, wrong exit code, wrong stop
+// location or code, missing stops, and runner errors.
+func TestRandomParallelCompareFaults(t *testing.T) {
+	t.Parallel()
+	const fn = "par_0.chi"
+	wantOK := randomParallelResult{
+		ExitCode: 0,
+		Stdout:   "1\n2\n",
+	}
+	wantStop := randomParallelResult{
+		ExitCode:    101,
+		Stdout:      "ok\n",
+		CaughtStops: []rpStopLoc{{Code: "R0102", Line: 12, Col: 5}},
+		Uncaught:    &rpStopLoc{Code: "R0201", Line: 34, Col: 9},
+	}
+	goodStopStderr := "stop[R0102] par_0.chi:12:5: division by zero\nstop[R0201] par_0.chi:34:9: index out of range\n"
+
+	if err := compareCompiledParallelRun(execResult{exitCode: 0, stdout: "1\n2\n"}, fn, wantOK); err != nil {
+		t.Fatalf("matching normal run rejected: %v", err)
+	}
+	if err := compareCompiledParallelRun(execResult{exitCode: 101, stdout: "ok\n", stderr: goodStopStderr}, fn, wantStop); err != nil {
+		t.Fatalf("matching stop run rejected: %v", err)
+	}
+
+	faults := []struct {
+		name string
+		res  execResult
+		want randomParallelResult
+	}{
+		{
+			name: "wrong_stdout",
+			res:  execResult{exitCode: 0, stdout: "1\n3\n"},
+			want: wantOK,
+		},
+		{
+			name: "wrong_exit_code_1",
+			res:  execResult{exitCode: 1, stdout: "1\n2\n"},
+			want: wantOK,
+		},
+		{
+			name: "wrong_exit_code_101_for_ok",
+			res:  execResult{exitCode: 101, stdout: "1\n2\n", stderr: "stop[R0201] par_0.chi:34:9: bounds\n"},
+			want: wantOK,
+		},
+		{
+			name: "wrong_stop_line",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: "stop[R0102] par_0.chi:12:5: div\nstop[R0201] par_0.chi:35:9: bounds\n"},
+			want: wantStop,
+		},
+		{
+			name: "wrong_stop_col",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: "stop[R0102] par_0.chi:12:5: div\nstop[R0201] par_0.chi:34:10: bounds\n"},
+			want: wantStop,
+		},
+		{
+			name: "wrong_stop_code",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: "stop[R0102] par_0.chi:12:5: div\nstop[R0101] par_0.chi:34:9: overflow\n"},
+			want: wantStop,
+		},
+		{
+			name: "wrong_stop_path",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: "stop[R0102] par_0.chi:12:5: div\nstop[R0201] other.chi:34:9: bounds\n"},
+			want: wantStop,
+		},
+		{
+			name: "missing_stop_exit_0",
+			res:  execResult{exitCode: 0, stdout: "ok\n", stderr: "stop[R0102] par_0.chi:12:5: div\n"},
+			want: wantStop,
+		},
+		{
+			name: "missing_stop_empty_stderr",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: ""},
+			want: wantStop,
+		},
+		{
+			name: "missing_caught_stop",
+			res:  execResult{exitCode: 101, stdout: "ok\n", stderr: "stop[R0201] par_0.chi:34:9: bounds\n"},
+			want: wantStop,
+		},
+		{
+			name: "unexpected_caught_stop",
+			res:  execResult{exitCode: 0, stdout: "1\n2\n", stderr: "stop[R0102] par_0.chi:12:5: div\n"},
+			want: wantOK,
+		},
+		{
+			name: "timed_out",
+			res:  execResult{timedOut: true},
+			want: wantOK,
+		},
+		{
+			name: "start_err",
+			res:  execResult{startErr: errors.New("boom")},
+			want: wantOK,
+		},
+	}
+	for _, tc := range faults {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := compareCompiledParallelRun(tc.res, fn, tc.want); err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+// TestRandomParallelStripEnv verifies that stripEnv removes inherited
+// CHIDOLI_THREADS and CHIDOLI_PARTS while allowing per-run overrides.
+func TestRandomParallelStripEnv(t *testing.T) {
+	t.Setenv("CHIDOLI_THREADS", "7")
+	t.Setenv("CHIDOLI_PARTS", "reverse")
+
+	r := testRunner{stripEnv: []string{"CHIDOLI_THREADS", "CHIDOLI_PARTS"}}
+	const script = `printf 't=%s p=%s set=%s' "${CHIDOLI_THREADS-UNSET}" "${CHIDOLI_PARTS-UNSET}" "${CHIDOLI_PARTS+YES}"`
+
+	res := r.execCmdEnv(t.TempDir(), []string{"CHIDOLI_THREADS=4"}, "sh", "-c", script)
+	if err := r.checkExecOK(res, 0, "check stripped env", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != "t=4 p=UNSET set=" {
+		t.Fatalf("with unset CHIDOLI_PARTS: got %q, want %q", res.stdout, "t=4 p=UNSET set=")
+	}
+
+	res2 := r.execCmdEnv(t.TempDir(), []string{"CHIDOLI_THREADS=2", "CHIDOLI_PARTS=mixed"}, "sh", "-c", script)
+	if err := r.checkExecOK(res2, 0, "check explicit env", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res2.stdout != "t=2 p=mixed set=YES" {
+		t.Fatalf("with explicit CHIDOLI_PARTS: got %q, want %q", res2.stdout, "t=2 p=mixed set=YES")
 	}
 }
 
