@@ -464,7 +464,7 @@ func TestParallelFatalWorker(t *testing.T) {
             (void)*(volatile unsigned char *)chd_region;`, parallelCase{exit: 104}},
 	} {
 		t.Run(fault.name, func(t *testing.T) {
-			probe := replaceParallelC(t, code, "            chd_work(chd_active_job, true, &worker->result);",
+			probe := replaceParallelC(t, code, "            chd_work(job, true, &worker->result);",
 				"            "+fault.probe+"\n            abort();")
 			// Leave the caller waiting for the fatal fault from the selected worker.
 			probe = replaceParallelC(t, probe, "    chd_work(&job, workers != 0, &first);",
@@ -515,7 +515,7 @@ static __attribute__((noinline)) unsigned test_overflow(unsigned depth) {
 }
 
 static void *chd_worker_main(`)
-			probe = replaceParallelC(t, probe, "            chd_work(chd_active_job, true, &worker->result);",
+			probe = replaceParallelC(t, probe, "            chd_work(job, true, &worker->result);",
 				`            atomic_fetch_add_explicit(&test_arrived, 1, memory_order_relaxed);
             while (atomic_load_explicit(&test_arrived, memory_order_relaxed) != 3) chd_pause_cpu();
             `+tc.action+"\n            abort();")
