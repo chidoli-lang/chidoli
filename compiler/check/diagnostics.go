@@ -173,8 +173,8 @@ func (c *checker) checkTypes(p *ast.Program, neededStops []*ast.Binding) {
 	}
 	order := c.cycles(p.Decls)
 	c.prepare(order)
-	c.sizeDeclarations(p)
-	c.checkModuleInterfaces(p)
+	publicExportTypes := c.sizeDeclarations(p)
+	c.checkModuleInterfaces(p, publicExportTypes)
 	c.checkNamedUses(0)
 	c.checkBodies(p)
 	c.reportStops(order)

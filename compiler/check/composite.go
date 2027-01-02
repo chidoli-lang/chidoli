@@ -17,12 +17,6 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		}
 		return e
 	}
-	if name == builtin.NoneCase {
-		if !c.hiddenUse(n.Callee) {
-			c.wrongName(n.Callee, callName)
-		}
-		return invalid()
-	}
 	if n.Callee.Qualifier != "" {
 		if c.hiddenUse(n.Callee) {
 			c.uncheckedArguments(n)
@@ -40,12 +34,17 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	}
 	b := builtin.Lookup(name)
 	t := c.conversionType(n.Callee)
-	if !b.Constant && t == nil {
-		return c.forbidden(n.Callee.Position)
-	}
-	if c.hiddenUse(n.Callee) {
+	// Only calls allowed by 6.9 and 5.16 check arguments of a doubtful callee (17.2).
+	if (name == builtin.NoneCase || b.Constant || t != nil) && c.hiddenUse(n.Callee) {
 		c.uncheckedArguments(n)
 		return invalid()
+	}
+	if name == builtin.NoneCase {
+		c.wrongName(n.Callee, callName)
+		return invalid()
+	}
+	if !b.Constant && t == nil {
+		return c.forbidden(n.Callee.Position)
 	}
 	if t != nil {
 		return c.conversionCall(n, t)

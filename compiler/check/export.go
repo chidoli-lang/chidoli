@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
+	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 func (c *checker) exported(fn *ast.Function) bool {
@@ -71,15 +72,25 @@ func (c *checker) checkExports(p *ast.Program) bool {
 	return start != nil || first != nil
 }
 
-func (c *checker) exportSignature(fn *ast.Function) {
+func (c *checker) exportSignature(fn *ast.Function, publicTypes *map[ast.Type]*checkedType) {
 	b := c.function.body
+	public := c.syntax.Public[fn]
+	if public && *publicTypes == nil {
+		*publicTypes = make(map[ast.Type]*checkedType)
+	}
+	checkType := func(node ast.Type, mode lexer.Kind, result bool) {
+		t := c.external(node, mode, result)
+		if public {
+			(*publicTypes)[node] = t
+		}
+	}
 	if fn.Result != nil {
-		c.external(fn.Result, "", true)
+		checkType(fn.Result, "", true)
 	}
 	world := c.opening(fn)
 	for i := range fn.Params {
 		p := &fn.Params[i]
-		c.external(p.Type, p.Mode.Kind, false)
+		checkType(p.Type, p.Mode.Kind, false)
 		if world && b.types[p.Type] == arenaType {
 			if b.blockParam != nil {
 				c.error(p.Type.Position(), "E4037", "a world needs just one block", "")
