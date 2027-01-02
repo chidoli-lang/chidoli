@@ -103,7 +103,7 @@ go run ./bench/parallel -measure long -threads 4      # ~80 min: about 40 min pe
   with 200 frames on each side, chooses one shared frame count from the smaller
   median (`minutes * 60 s / median * 1.25`, rounded up, since a calibration may be
   slower than the run), and samples reserved
-  and resident memory (`ps -o vsz=,rss= -p <pid>`) and processor clock
+  and resident memory (with `src/memory_sample.c`, since a sandbox may refuse `ps`) and processor clock
   (`/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`, where available)
   every 10 seconds, counting any failed samples. Reports for each complete
   minute the frame count, median, 99.9th percentile, maximum with its frame
@@ -113,7 +113,7 @@ go run ./bench/parallel -measure long -threads 4      # ~80 min: about 40 min pe
   trailing incomplete rest. Exits with status `1` if fewer complete minutes than
   requested elapsed, if reserved memory grew after the first minute (before the
   sum of frame times passed), or if fewer than two such samples were taken.
-  Each sample starts `ps`, which can slow a frame: with a few thousand frames in
+  Each sample starts a program, which can slow a frame: with a few thousand frames in
   a minute, six samples can set its 99.9th percentile and maximum. So compare
   the two sides, which are sampled alike, and take rare delays from `delays`,
   which has no samples.

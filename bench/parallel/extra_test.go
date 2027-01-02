@@ -382,7 +382,7 @@ func TestLongFailedSamplesCounted(t *testing.T) {
 	t.Parallel()
 	opts := extraOpts{
 		sampleInterval: 15 * time.Millisecond,
-		sampleMem:      func(int) (int64, int64, error) { return 0, 0, errors.New("ps unavailable") },
+		sampleMem:      func(int) (int64, int64, error) { return 0, 0, errors.New("unavailable") },
 		sampleClock:    func() (int64, int64, bool) { return 0, 0, false },
 	}
 	_, samples, failed, clkAvail, err := runLongProcess(context.Background(), 30*time.Second, nil, "sh", []string{"-c", "sleep 0.5"}, opts)
@@ -410,17 +410,101 @@ func TestFullSizes(t *testing.T) {
 	}
 }
 
-func TestSampleMemPS(t *testing.T) {
+func TestMemorySampleProgram(t *testing.T) {
 	t.Parallel()
-	vsz, rss, err := sampleMemPS(os.Getpid())
-	if errors.Is(err, os.ErrPermission) {
-		t.Skip("the sandbox refuses ps")
+	dir := t.TempDir()
+	bin, err := buildCProgram(benchutil.CCompiler(), dir, "memory_sample", "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("build memory_sample.c: %v", err)
 	}
-	if err != nil || rss <= 0 || vsz < rss {
-		t.Fatalf("sampleMemPS = %d, %d, %v; want 0 < rss <= vsz", vsz, rss, err)
+	sample := memSampler(bin)
+
+	// A program that reserves and touches 64 MiB more must show that much more.
+	src := filepath.Join(dir, "hold.c")
+	if err := os.WriteFile(src, []byte(`#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {
+    size_t n = 64u << 20;
+    puts("before"); fflush(stdout); getchar();
+    volatile char *p = malloc(n);
+    if (p == NULL) return 1;
+    for (size_t i = 0; i < n; i += 1024) p[i] = 1;
+    puts("after"); fflush(stdout); getchar();
+    return p[n - 1024] - 1;
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := sampleMemPS(1 << 30); err == nil {
-		t.Error("sampleMemPS of no process succeeded")
+	hold := filepath.Join(dir, "hold")
+	if out, err := exec.Command(benchutil.CCompiler(), "-O1", "-o", hold, src).CombinedOutput(); err != nil {
+		t.Fatalf("build hold.c: %v\n%s", err, out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, hold)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewReader(out)
+	var vsz, rss [2]int64
+	for i, want := range []string{"before\n", "after\n"} {
+		if got, err := lines.ReadString('\n'); got != want {
+			t.Fatalf("hold printed %q (%v), want %q", got, err, want)
+		}
+		if vsz[i], rss[i], err = sample(cmd.Process.Pid); err != nil {
+			t.Fatalf("sample %d: %v", i, err)
+		}
+		if _, err := io.WriteString(in, "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	const more = 64 << 10
+	for _, c := range []struct {
+		name string
+		v    [2]int64
+	}{{"reserved", vsz}, {"resident", rss}} {
+		if d := c.v[1] - c.v[0]; c.v[0] <= 0 || d < more*3/4 || d > more*5/4 {
+			t.Errorf("%s memory went from %d to %d KiB, want about %d more", c.name, c.v[0], c.v[1], more)
+		}
+	}
+	if _, _, err := sample(1 << 30); err == nil {
+		t.Error("the memory of no process was read")
+	}
+}
+
+// The command itself must be able to read the memory, also in a sandbox.
+func TestLongReadsMemory(t *testing.T) {
+	cfg, err := parseArgs([]string{"-measure", "long", "-small", "-threads", "1", "-sides", "chidoli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := executeExtra(cfg, defaultExtraOpts(true))
+	if err != nil && !errors.Is(err, errCheckFailed) { // short minutes may lack samples
+		t.Fatal(err)
+	}
+	if len(rep.Long) != 1 || len(rep.Long[0].Samples) == 0 {
+		t.Fatalf("no samples: %d runs", len(rep.Long))
+	}
+	read := 0
+	for _, s := range rep.Long[0].Samples {
+		if !s.Failed && s.VSZKB > 0 && s.RSSKB > 0 {
+			read++
+		}
+	}
+	if read == 0 {
+		t.Errorf("none of %d samples has the memory: %+v", len(rep.Long[0].Samples), rep.Long[0].Samples[0])
 	}
 }
 
