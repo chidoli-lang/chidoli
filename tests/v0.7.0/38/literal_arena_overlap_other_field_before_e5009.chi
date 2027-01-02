@@ -1,0 +1,20 @@
+// rule: 38.2, 8.7
+// expect: compile-error E5009 line 16 column 25
+struct Names {
+    count: i64
+    list: List[i64]
+}
+
+fn pick(a: mut Arena) -> i64 {
+    let tmp: []i64 = alloc_zeroed(mut a, 1)
+    return tmp.len
+}
+
+fn main() {
+    arena work(256) {
+        var names = Names{
+            count: pick(mut work),
+            list: alloc_list(mut work, 4),
+        }
+    }
+}

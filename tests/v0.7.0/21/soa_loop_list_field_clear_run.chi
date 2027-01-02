@@ -1,0 +1,43 @@
+// rule: 21.9, 38.3
+// expect: run
+// stdout:
+// 14
+// end
+struct P {
+    x: f32
+    y: f32
+}
+
+struct W {
+    log: List[f32]
+}
+
+fn run(ps: mut soa []P, ys: ref []f32, w: mut W, n: i64) {
+    for i in 0..n {
+        ps[i].x = ys[i] + w.log[i]
+        if i == 1 {
+            clear(mut w.log)
+            append(mut w.log, 2.0)
+            append(mut w.log, 2.0)
+            append(mut w.log, 2.0)
+            append(mut w.log, 2.0)
+        }
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var ps: soa []P = alloc_zeroed(mut a, 4)
+        let ys: []f32 = alloc_filled(mut a, 4, 1.0)
+        var w = W{log: alloc_list(mut a, 4)}
+        for i in 0..4 {
+            append(mut w.log, 3.0)
+        }
+        run(mut ps, ys, mut w, 4)
+        var total: f32 = 0.0
+        for i in 0..4 {
+            total += ps[i].x
+        }
+        print(total)
+    }
+}

@@ -1,0 +1,22 @@
+// rule: 38.5, 32.2
+// expect: compile-error E4001 line 20 column 21
+struct Names {
+    list: List[i64]
+    heads: []i64
+    lookups: i64
+}
+
+struct World {
+    enemies: Pool[i64]
+    log: List[i64]
+}
+
+fn main() {
+    arena work(512) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4), lookups: 0}
+        var world = World{enemies: alloc_pool(mut work, 2), log: alloc_list(mut work, 2)}
+        var saves: Saves[World] = alloc_saves(mut work, world, 1)
+        save(mut saves, 0, world)
+        restore(mut names, saves, 0)
+    }
+}

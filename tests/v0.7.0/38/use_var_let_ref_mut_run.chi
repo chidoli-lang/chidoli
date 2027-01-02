@@ -1,0 +1,82 @@
+// rule: 38.3, 6.20, 8.3
+// expect: run
+// stdout:
+// 2
+// 11
+// 1
+// 10
+// 0
+// 42
+// 2
+// 42
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn sum_slice(xs: ref []i64) -> i64 {
+    var total: i64 = 0
+    for i in 0..xs.len {
+        total += xs[i]
+    }
+    return total
+}
+
+fn bump_slice(xs: mut []i64) {
+    xs[0] += 1
+}
+
+fn push_name(rows: mut List[Name], s: i64, l: i64) {
+    append(mut rows, Name{start: s, length: l})
+}
+
+fn read_list_len(rows: ref List[Name]) -> i64 {
+    return rows.len
+}
+
+fn inner_mut(names: mut Names) {
+    push_name(mut names.list, 10, 2)
+    bump_slice(mut names.heads)
+}
+
+fn outer_mut(names: mut Names) {
+    inner_mut(mut names)
+    names.heads[1] = 10
+}
+
+fn inner_ref(names: ref Names) -> i64 {
+    return read_list_len(names.list) + sum_slice(names.heads)
+}
+
+fn outer_ref(names: ref Names) -> i64 {
+    return inner_ref(names)
+}
+
+fn main() {
+    // names: list 4*16=64 (0..63), heads 2*8=16 (64..79)
+    // fixed: list 2*16=32 (80..111), heads 2*8=16 (112..127)
+    // total = 128.
+    arena work(128) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 2), lookups: 0}
+        append(mut names.list, Name{start: 1, length: 1})
+        outer_mut(mut names)
+        print(names.list.len)
+        print(sum_slice(names.heads))
+        print(names.list[0].start)
+        print(names.list[1].start)
+        clear(mut names.list)
+        print(names.list.len)
+
+        let fixed = Names{list: alloc_list(mut work, 2), heads: alloc_filled(mut work, 2, 21), lookups: 5}
+        print(outer_ref(fixed))
+        print(fixed.heads.len)
+        print(sum_slice(fixed.heads))
+    }
+}

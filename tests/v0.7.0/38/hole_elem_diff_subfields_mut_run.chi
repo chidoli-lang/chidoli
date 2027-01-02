@@ -1,0 +1,35 @@
+// rule: 38.3, 8.7
+// expect: run
+// stdout:
+// 12
+// 21
+// 30
+// 41
+// end
+struct Row {
+    x: i64
+    y: i64
+}
+
+struct Store {
+    rows: List[Row]
+}
+
+fn bump(a: mut i64, b: mut i64) {
+    a += 1
+    b += 1
+}
+
+fn main() {
+    arena a(128) {
+        var s = Store{rows: alloc_list(mut a, 4)}
+        append(mut s.rows, Row{x: 10, y: 20})
+        append(mut s.rows, Row{x: 30, y: 40})
+        bump(mut s.rows[0].x, mut s.rows[0].y)
+        bump(mut s.rows[0].x, mut s.rows[1].y)
+        print(s.rows[0].x)
+        print(s.rows[0].y)
+        print(s.rows[1].x)
+        print(s.rows[1].y)
+    }
+}

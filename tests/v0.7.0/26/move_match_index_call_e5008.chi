@@ -1,0 +1,9 @@
+// rule: 26.2, 37.2
+// expect: compile-error E5008 line 5 column 16
+fn main() {
+    let a: [2]i64 = [1, 2]
+    match move a[0](1) {
+        Some(x) {}
+        None {}
+    }
+}

@@ -1,0 +1,70 @@
+// rule: 38.5, 34.3, 34.5
+// expect: run
+// stdout:
+// 2
+// 10
+// 20
+// 1
+// 2
+// 3
+// 5
+// end
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn overwrite_save(saves: mut Saves[World], w: ref World) -> Result[i64, i64] {
+    save(mut saves, 0, w)
+    return Err(1)
+}
+
+fn untouched_save(saves: mut Saves[World]) -> Result[i64, i64] {
+    return Err(2)
+}
+
+fn main() {
+    // World size = Pool(40) + List(24) + []i32(16) + i64(8) = 88.
+    // work: p(1) = 16 + 8 = 24 (0..23), log(2) = 16 (24..39), marks(3) = 12 (40..51).
+    // saves(2): starts at 56. One place = 88 + 16 + 8 + 16 + 16 = 144.
+    // 2 places = 288 -> 56 + 288 = 344.
+    // att: Saves room = 32 + 2 * 144 = 320.
+    arena work(344) {
+        var w = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 2),
+            marks: alloc_zeroed(mut work, 3),
+            frame: 5,
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w, 2)
+        append(mut w.log, 10)
+        append(mut w.log, 20)
+        w.marks[0] = 1
+        w.marks[1] = 2
+        w.marks[2] = 3
+        save(mut saves, 0, w)
+
+        clear(mut w.log)
+        append(mut w.log, 99)
+        w.marks[0] = 9
+        w.marks[1] = 8
+        w.marks[2] = 7
+        w.frame = 99
+
+        arena att(320) {
+            let r1 = attempt(mut att, overwrite_save(mut saves, w))
+            let r2 = attempt(mut att, untouched_save(mut saves))
+        }
+
+        restore(mut w, saves, 0)
+        print(w.log.len)
+        print(w.log[0])
+        print(w.log[1])
+        print(w.marks[0])
+        print(w.marks[1])
+        print(w.marks[2])
+        print(w.frame)
+    }
+}

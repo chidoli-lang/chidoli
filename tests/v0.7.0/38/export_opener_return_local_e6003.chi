@@ -1,0 +1,15 @@
+// rule: 38.7, 38.4, 35.3, 9.6
+// expect: compile-error E6003 line 12 column 12
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+export "names_start"
+
+export "names_open" fn open(storage: mut Arena) -> Names {
+    var local = Names{list: alloc_list(mut storage, 2), heads: alloc_zeroed(mut storage, 2)}
+    return local
+}
+
+fn main() {}

@@ -1,0 +1,14 @@
+// rule: 38.1, 24.4
+// expect: compile-error E4020 line 12 column 18
+struct Box {
+    list: List[i64]
+}
+
+fn poke[T](x: mut T) {}
+
+fn main() {
+    arena a(64) {
+        var b = Box{list: alloc_list(mut a, 2)}
+        poke(mut b)
+    }
+}

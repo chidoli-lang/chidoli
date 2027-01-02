@@ -1,0 +1,30 @@
+// rule: 38.2, 38.4
+// expect: run
+// stdout:
+// 10
+// -1
+// 42
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    // a: list(4) = 32 bytes.
+    // b: heads(3) = 24 bytes.
+    arena a(32) {
+        arena b(24) {
+            var names = Names{
+                list: alloc_list(mut a, 4),
+                heads: alloc_filled(mut b, 3, -1),
+                lookups: 42,
+            }
+            append(mut names.list, 10)
+            print(names.list[0])
+            print(names.heads[2])
+            print(names.lookups)
+        }
+    }
+}

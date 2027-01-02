@@ -1,0 +1,30 @@
+// rule: 38.2, 10.5
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    // All capacities and lengths are 0 -> 0 bytes needed.
+    arena work(0) {
+        let empty = Names{list: alloc_list(mut work, 0), heads: alloc_zeroed(mut work, 0), lookups: 0}
+        let empty2 = Names{list: alloc_list(mut work, 0), heads: alloc_filled(mut work, 0, -1), lookups: 0}
+        print(empty.list.len)
+        print(empty.heads.len)
+        print(empty2.list.len)
+        print(empty2.heads.len)
+    }
+}

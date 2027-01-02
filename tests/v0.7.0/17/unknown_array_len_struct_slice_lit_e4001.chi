@@ -1,0 +1,14 @@
+// rule: 17.2, 6.20, 13.3
+// expect: compile-error E3001 line 4 column 14
+// expect: compile-error E4001 line 13 column 8
+let n: i64 = zork
+
+struct L {
+    f: [n]i64
+}
+
+fn a(x: ref []L) {}
+
+fn main() {
+    a([true])
+}

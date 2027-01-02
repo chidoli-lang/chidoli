@@ -1,0 +1,113 @@
+// rule: 38.1, 38.2, 38.3
+// expect: run
+// stdout:
+// 7
+// 9
+// 3
+// 4
+// 11
+// 12
+// 5
+// 6
+// 20
+// 21
+// 1.5
+// 2.5
+// end
+type Meters = distinct f32
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+struct Enemy {
+    hp: i64
+}
+
+struct Bag {
+    enemies: Pool[Enemy]
+    nums: List[i64]
+    flags: []u8
+    pts: List[Point]
+    pt_slice: []Point
+    opts: List[Option[i32]]
+    opt_slice: []Option[i32]
+    handles: List[Handle[Enemy]]
+    handle_slice: []Handle[Enemy]
+    pairs: List[[2]i32]
+    pair_slice: [][2]i32
+    dists: List[Meters]
+    dist_slice: []Meters
+}
+
+fn main() {
+    // enemies: 2*12=24 (0..23), rows 2*8=16 (24..39)
+    // nums: align 8 -> 40, 2*8=16 (40..55)
+    // flags: align 1 -> 56, 2*1=2 (56..57)
+    // pts: align 4 -> 60, 2*8=16 (60..75)
+    // pt_slice: align 4 -> 76, 1*8=8 (76..83)
+    // opts: align 4 -> 84, 2*8=16 (84..99)
+    // opt_slice: align 4 -> 100, 1*8=8 (100..107)
+    // handles: align 4 -> 108, 2*12=24 (108..131)
+    // handle_slice: align 4 -> 132, 1*12=12 (132..143)
+    // pairs: align 4 -> 144, 2*8=16 (144..159)
+    // pair_slice: align 4 -> 160, 1*8=8 (160..167)
+    // dists: align 4 -> 168, 2*4=8 (168..175)
+    // dist_slice: align 4 -> 176, 1*4=4 (176..179)
+    // total = 180.
+    arena a(180) {
+        var b = Bag{
+            enemies: alloc_pool(mut a, 2),
+            nums: alloc_list(mut a, 2),
+            flags: alloc_filled(mut a, 2, 9),
+            pts: alloc_list(mut a, 2),
+            pt_slice: alloc_zeroed(mut a, 1),
+            opts: alloc_list(mut a, 2),
+            opt_slice: alloc_zeroed(mut a, 1),
+            handles: alloc_list(mut a, 2),
+            handle_slice: alloc_zeroed(mut a, 1),
+            pairs: alloc_list(mut a, 2),
+            pair_slice: alloc_zeroed(mut a, 1),
+            dists: alloc_list(mut a, 2),
+            dist_slice: alloc_filled(mut a, 1, Meters(2.5)),
+        }
+        append(mut b.nums, 7)
+        print(b.nums[0])
+        print(b.flags[1])
+
+        append(mut b.pts, Point{x: 3, y: 0})
+        b.pt_slice[0] = Point{x: 4, y: 0}
+        print(b.pts[0].x)
+        print(b.pt_slice[0].x)
+
+        append(mut b.opts, Some(11))
+        b.opt_slice[0] = Some(12)
+        if b.opts[0] is Some(v) {
+            print(v)
+        }
+        if b.opt_slice[0] is Some(v) {
+            print(v)
+        }
+
+        let h1 = insert(mut b.enemies, Enemy{hp: 5})
+        let h2 = insert(mut b.enemies, Enemy{hp: 6})
+        append(mut b.handles, h1)
+        b.handle_slice[0] = h2
+        if get(b.enemies, b.handles[0]) is Some(e) {
+            print(e.hp)
+        }
+        if get(b.enemies, b.handle_slice[0]) is Some(e) {
+            print(e.hp)
+        }
+
+        append(mut b.pairs, [20, 0])
+        b.pair_slice[0] = [21, 0]
+        print(b.pairs[0][0])
+        print(b.pair_slice[0][0])
+
+        append(mut b.dists, Meters(1.5))
+        print(f32(b.dists[0]))
+        print(f32(b.dist_slice[0]))
+    }
+}

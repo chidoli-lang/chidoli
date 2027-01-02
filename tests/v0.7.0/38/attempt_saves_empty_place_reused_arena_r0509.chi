@@ -1,0 +1,51 @@
+// rule: 38.5, 38.6, 34.5, 32.2
+// expect: stop R0509 line 43 column 13
+// stdout:
+// -1
+// 1
+// 1
+// end
+struct W {
+    p: Pool[i64]
+    l: List[i64]
+}
+
+fn fillup() {
+    arena a(65536) {
+        let x: []i64 = alloc_filled(mut a, 8000, -1)
+        print(x[7999])
+    }
+}
+
+fn nothing(s: mut Saves[W], w: mut W) -> Result[i64] {
+    save(mut s, 1, w)
+    return Err(1)
+}
+
+fn work() {
+    arena a(32768) {
+        arena c(16384) {
+            var w = W{p: alloc_pool(mut a, 4), l: alloc_list(mut a, 5)}
+            var s: Saves[W] = alloc_saves(mut a, w, 3)
+            let h = insert(mut w.p, 5)
+            save(mut s, 2, w)
+            let r = attempt(mut c, nothing(mut s, mut w))
+            match r {
+                Ok(x) {
+                    print(1)
+                }
+                Err(e) {
+                    print(e.code)
+                }
+            }
+            restore(mut w, s, 2)
+            print(w.p.rows.len)
+            restore(mut w, s, 0)
+        }
+    }
+}
+
+fn main() {
+    fillup()
+    work()
+}

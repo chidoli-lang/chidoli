@@ -1,0 +1,14 @@
+// rule: 38.7, 35.3
+// expect: compile-error E4037 line 10 column 43
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+export "names_start"
+
+export "names_open" fn open(rows: i64) -> Names {
+    for {}
+}
+
+fn main() {}

@@ -1,0 +1,26 @@
+// rule: 38.5, 32.2
+// expect: stop R0510 line 24 column 9
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+    marks: []i64
+}
+
+fn main() {
+    // w1: 24 + 16 + 8 = 48; w2: 48 (48..95); saves(1): start 96, place = 128 -> 224.
+    arena work(224) {
+        var w1 = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 2),
+            marks: alloc_zeroed(mut work, 1),
+        }
+        var w2 = World{
+            p: alloc_pool(mut work, 1),
+            log: alloc_list(mut work, 2),
+            marks: alloc_zeroed(mut work, 1),
+        }
+        var saves: Saves[World] = alloc_saves(mut work, w1, 1)
+        save(mut saves, 0, w1)
+        restore(mut w2, saves, 0)
+    }
+}

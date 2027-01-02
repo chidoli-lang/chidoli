@@ -1,0 +1,7 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 4 column 12
+struct Bad {
+    index: Map[i64, i64]
+}
+
+fn main() {}

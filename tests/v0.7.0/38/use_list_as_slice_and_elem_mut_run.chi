@@ -1,0 +1,44 @@
+// rule: 38.3, 6.20
+// expect: run
+// stdout:
+// 2
+// 30
+// 2
+// 30
+// 15
+// 45
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn read_slice(xs: ref []i64) -> i64 {
+    print(xs.len)
+    return xs[0] + xs[1]
+}
+
+fn bump_slice(xs: mut []i64) {
+    print(xs.len)
+    xs[1] += 10
+}
+
+fn bump_elem(x: mut i64) {
+    x += 5
+}
+
+fn main() {
+    // work: list(4)=32 (0..31), heads(2)=16 (32..47) -> 48.
+    arena work(48) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_filled(mut work, 2, 40)}
+        append(mut names.list, 10)
+        append(mut names.list, 20)
+        print(read_slice(names.list))
+        bump_slice(mut names.list)
+        print(names.list[1])
+        bump_elem(mut names.list[0])
+        bump_elem(mut names.heads[1])
+        print(names.list[0])
+        print(names.heads[1])
+    }
+}
