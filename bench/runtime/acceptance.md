@@ -12,17 +12,27 @@ most the figure on the reference machine (D19, D26).
 
 ## Measuring
 
-Decided in #1490. The first measurement is `-accept`. The machine need not be
-idle, but nothing else of the project runs on it during the five runs. If other
-work of the project starts meanwhile, the five runs are discarded and begun
-again.
+Decided in #1490. A measurement is five separate processes, with `N` from 0 to 4
+and a file of its own for each `N`:
+
+```sh
+go run ./bench/runtime -runs 3 -offset N -ratios-out FILE-N
+```
+
+They measure as the five processes of `-accept` do, and the files keep the
+ratios unrounded, which the report of `-accept` does not. The checksum of a
+workload is the same in all five.
+
+For the first measurement the machine need not be idle, but nothing else of the
+project runs on it during the five runs. If other work of the project starts
+meanwhile, the five runs are discarded and begun again.
 
 1. A workload meets `1.05x` at once if, with unrounded ratios throughout, its
    median against checked C is at most 1.035, none of its five runs is above
    1.05, and its highest and lowest run differ by at most 0.03.
-2. Every other workload is measured again when nothing else of the project runs
-   and the load average of one minute is below 2.5 just before the five runs
-   begin. That result counts, whatever it is: the median against `1.05x`. Other
+2. Every other workload is measured again, with `-only NAME,NAME` added, when
+   nothing else of the project runs and the load average of one minute is below
+   2.5 just before the five runs begin. That result counts, whatever it is: the median against `1.05x`. Other
    work of the project discards these runs too; other activity after the start
    does not. If they cannot begin within 24 hours after the first measurement,
    the maintainer is asked.
@@ -30,15 +40,6 @@ again.
 4. The load is noted before and after each run of the second measurement. The
    acceptance pull request gives all ratios of both and says which one counts.
 
-The second measurement is five separate processes that measure as `-accept`
-does, for the named workloads only. `N` is 0, 1, 2, 3 and 4, and the unrounded
-ratios go to the file:
-
-```sh
-go run ./bench/runtime -only NAME,NAME -runs 3 -offset N -ratios-out FILE
-```
-
-The verdict that `-accept` prints is the median against the figure; points 1 and
-2 are applied by whoever reads the report. The criteria of parallel execution
-(D40) and the comparison of two versions in the codebase review keep their own
-conditions.
+`-accept` prints only the median against the figure, so its verdict does not
+settle points 1 and 2. The criteria of parallel execution (D40) and the
+comparison of two versions in the codebase review keep their own conditions.
