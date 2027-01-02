@@ -479,6 +479,9 @@ int main(void) {
 			t.Errorf("%s memory went from %d to %d KiB, want about %d more", c.name, c.v[0], c.v[1], more)
 		}
 	}
+	if rss[0] >= vsz[0] || rss[1] >= vsz[1] {
+		t.Errorf("resident memory %v KiB is not below the reserved %v", rss, vsz)
+	}
 	if _, _, err := sample(1 << 30); err == nil {
 		t.Error("the memory of no process was read")
 	}
