@@ -415,10 +415,21 @@ func (p *parser) parseTypeArgs() []TypeExpr {
 }
 
 func (p *parser) parseBlock() *Block {
+	block, _ := p.parseBlockStarts()
+	return block
+}
+
+// parseBlockStarts reads a block and returns the positions of the first tokens
+// of its first two statements too, for E2013 (39.1).
+func (p *parser) parseBlockStarts() (*Block, [2]Pos) {
 	p.expect(TokLBrace)
 	p.skipNL()
 	var stmts []Stmt
+	var starts [2]Pos
 	for p.peek().Kind != TokRBrace {
+		if len(stmts) < len(starts) {
+			starts[len(stmts)] = p.peek().Pos
+		}
 		stmts = append(stmts, p.parseStmt())
 		if p.peek().Kind == TokNL {
 			p.skipNL()
@@ -428,7 +439,7 @@ func (p *parser) parseBlock() *Block {
 		}
 	}
 	p.expect(TokRBrace)
-	return &Block{Stmts: stmts}
+	return &Block{Stmts: stmts}, starts
 }
 
 func (p *parser) parseStmt() Stmt {
@@ -631,16 +642,16 @@ func (p *parser) parseParallelStmt() *ParallelStmt {
 	}
 	p.expect(TokRParen)
 	lbracePos := p.peek().Pos
-	body := p.parseBlock()
+	body, starts := p.parseBlockStarts()
 	if len(body.Stmts) == 0 {
 		failf("E2013: parallel block must hold one call at %d:%d", lbracePos.Line, lbracePos.Col)
 	}
 	cs, ok := body.Stmts[0].(*CallStmt)
 	if !ok {
-		failf("E2013: parallel block must hold one plain call at %d:%d", lbracePos.Line, lbracePos.Col)
+		failf("E2013: parallel block must hold one plain call at %d:%d", starts[0].Line, starts[0].Col)
 	}
 	if len(body.Stmts) != 1 {
-		failf("E2013: parallel block must hold only one call at %d:%d", lbracePos.Line, lbracePos.Col)
+		failf("E2013: parallel block must hold only one call at %d:%d", starts[1].Line, starts[1].Col)
 	}
 	for _, arg := range cs.Call.Args {
 		checkParallelArgSyntax(arg)

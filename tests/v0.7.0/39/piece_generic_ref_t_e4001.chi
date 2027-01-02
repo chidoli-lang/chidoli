@@ -1,5 +1,5 @@
 // rule: 39.3, 24.4
-// expect: compile-error E4020 line 8 column 14
+// expect: compile-error E4001 line 8 column 14
 fn take[T](v: ref T) {}
 
 fn main() {

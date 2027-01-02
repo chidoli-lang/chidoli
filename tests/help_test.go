@@ -613,7 +613,6 @@ var helpDueEntries = map[string]bool{
 	"39/callee_result_fn_e4017.chi":           true,
 	"39/callee_result_generic_e4017.chi":      true,
 	"39/elem_lanes_mut_e5008.chi":             true,
-	"39/piece_column_generic_ref_t_e4005.chi": true,
 	"39/syntax_brace_next_line_e2006.chi":     true,
 	"39/syntax_parallel_for_e2006.chi":        true,
 }
@@ -1344,9 +1343,10 @@ var helpNotDueEntries = map[string]bool{
 	"38/slice_of_managed_e4020.chi":                      true,
 	"38/union_payload_managed_e4020.chi":                 true,
 	// Rule 39: no help row in 39.11 or 13.5
+	"39/piece_column_generic_ref_t_e4001.chi":    true,
 	"39/piece_column_param_array_e4001.chi":      true,
 	"39/piece_column_wrong_elem_e4001.chi":       true,
-	"39/piece_generic_ref_t_e4020.chi":           true,
+	"39/piece_generic_ref_t_e4001.chi":           true,
 	"39/syntax_range_instead_of_parts_e2001.chi": true,
 }
 

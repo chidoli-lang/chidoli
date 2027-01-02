@@ -573,7 +573,7 @@ func TestParallelArgEvalAndPartFrameTooLarge(t *testing.T) {
 
 fn main() {
     var out: [3]i64 = zeroed()
-    let xs: [3]i64 = [1, 0, 2]
+    let xs: [2]i64 = [1, 0]
     parallel part in parts(3, 1) {
         write_val(mut out[part.index], 10 / xs[part.index])
     }
@@ -591,30 +591,28 @@ fn main() {
 
 	// Part frame alone > 1 MiB stops with R0401 at `parallel` BEFORE evaluating
 	// `1 / z` (which would stop with R0102).
-	bigPartSrc := `fn take(a: [300000]i32, x: i64) {}
+	bigPartSrc := `fn take(x: i64, a: ref Option[[300000]i32]) {}
 
 fn main() {
-    let big: [300000]i32 = zeroed()
     var z: i64 = 0
     parallel part in parts(1, 1) {
-        take(big, 1 / z)
+        take(1 / z, None)
     }
 }
 `
 	_, stop, _ := runParallelSrc(t, bigPartSrc, RunOptions{})
-	if stop == nil || stop.Code != "R0401" || stop.Pos.Line != 6 || stop.Pos.Col != 5 {
-		t.Fatalf("big part frame got stop %+v, want R0401 at 6:5 (parallel)", stop)
+	if stop == nil || stop.Code != "R0401" || stop.Pos.Line != 5 || stop.Pos.Col != 5 {
+		t.Fatalf("big part frame got stop %+v, want R0401 at 5:5 (parallel)", stop)
 	}
 
 	// Same statement with 0 parts: no part runs, so no R0401 (main's own cost
 	// is well under 63 MiB).
-	bigPartZeroSrc := `fn take(a: [300000]i32, x: i64) {}
+	bigPartZeroSrc := `fn take(x: i64, a: ref Option[[300000]i32]) {}
 
 fn main() {
-    let big: [300000]i32 = zeroed()
     var z: i64 = 0
     parallel part in parts(0, 1) {
-        take(big, 1 / z)
+        take(1 / z, None)
     }
     print(42)
 }
@@ -1105,5 +1103,193 @@ fn main() {
 				t.Fatalf("replay out = %q, want 100\\n103\\n250\\n", out.String())
 			}
 		})
+	}
+}
+
+// 39.1 to 39.3: errors with their places.
+func TestParallelErrorPlaces(t *testing.T) {
+	const fns = `fn tick() {}
+fn show(n: i64) {}
+fn take(xs: ref []i64) {}
+fn change(xs: mut []i64) {}
+fn change_u16(xs: mut []u16) {}
+fn take_any[T](v: ref T) {}
+fn take_value[T](v: T) {}
+fn set_lane(x: mut f32) {}
+struct Dot {
+    x: i64
+}
+`
+	// Lines of the block of main begin at 13; the statement is on line 15.
+	cases := []struct {
+		name, decl, parts, body, want string
+	}{
+		{"first_statement", "", "1, 1", "let a = 1", "E2013: parallel block must hold one plain call at 16:9"},
+		{"second_statement", "", "1, 1", "tick()\n        tick()", "E2013: parallel block must hold only one call at 17:9"},
+		{"second_of_three", "", "1, 1", "tick()\n\n        let a = 1\n        tick()", "E2013: parallel block must hold only one call at 18:9"},
+		{"n_type", "let n: i32 = 4", "n, 1", "tick()", "E4001: parts needs i64 at 15:28"},
+		{"size_type", "let n: i32 = 4", "1, (n)", "tick()", "E4001: parts needs i64 at 15:32"},
+		{"part_called", "", "1, 1", "part(1)", "E4042: invalid use of part name at 16:9"},
+		{"piece_element_type", "var grid: [2][2]u8 = zeroed()", "2, 1", "change_u16(mut grid[0][part])", "E4001: piece element type mismatch at 16:24"},
+		{"piece_column_element_type", "var ps: soa [2]Dot = zeroed()", "2, 1", "change_u16(mut ps.x[part])", "E4001: piece element type mismatch at 16:24"},
+		{"piece_for_type_parameter", "let xs: [2]i64 = zeroed()", "2, 1", "take_any(xs[part])", "E4001: piece argument requires ref or mut slice parameter at 16:18"},
+		{"piece_for_type_parameter_value", "let xs: [2]i64 = zeroed()", "2, 1", "take_value((xs[part]))", "E4001: piece argument requires ref or mut slice parameter at 16:21"},
+		{"piece_column_for_type_parameter", "let ps: soa [2]Dot = zeroed()", "2, 1", "take_any(ps.x[part])", "E4001: piece argument requires ref or mut slice parameter at 16:18"},
+		{"piece_column_len", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part].len)", "E4042: piece of a column must be a whole argument at 16:19"},
+		{"piece_column_index", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[(part)][0])", "E4042: piece of a column must be a whole argument at 16:20"},
+		{"column_index_stays_e4005", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part.index])", "E4005: cannot index column at 16:18"},
+		{"part_in_base_of_piece", "var grid: [2][2]i64 = zeroed()", "2, 1", "change(mut grid[part.index][part])", "E4042: part name cannot stand in piece base at 16:25"},
+		{"mut_lane", "var v: f32x4 = zeroed()", "4, 1", "set_lane(mut v[part.index])", "E5008: lane is not a place at 16:22"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fns + "\nfn main() {\n    " + tc.decl + "\n    parallel part in parts(" + tc.parts + ") {\n        " + tc.body + "\n    }\n}\n"
+			checkParallelErr(t, src, tc.want)
+		})
+	}
+	checkParallelErr(t, "extern \"abs\" fn c_abs(n: i32) -> i32\n\nfn main() {\n    parallel part in parts(1, 1) {\n        c_abs(1)\n    }\n}\n",
+		"E4041: parallel cannot call external function \"c_abs\" at 5:9")
+}
+
+// 39.4: while a piece or an element is passed as mut, the watch of borrows
+// holds the whole place, as another part may be writing there. The programs
+// that stop are E5009, which check.go does not enforce.
+func TestParallelWatchesTheWholePlace(t *testing.T) {
+	const fns = `struct Dot {
+    x: i64
+    y: i64
+}
+
+fn set(out: mut i64, n: i64) {
+    out = n
+}
+
+fn set_all(out: mut []i64, n: i64) {
+    for i in 0..out.len {
+        out[i] = n
+    }
+}
+
+fn add_one(out: mut []i64, xs: ref i64) {
+    out[0] = xs
+}
+
+`
+	run := func(t *testing.T, decl, call string, wantStop bool) {
+		src := fns + "fn main() {\n    arena room(4096) {\n        " + decl + "\n        parallel part in parts(2, 1) {\n            " + call + "\n        }\n    }\n}\n"
+		for _, order := range []string{"", "reverse"} {
+			t.Setenv("CHIDOLI_PARTS", order)
+			_, stop, _ := runParallelSrc(t, src, RunOptions{})
+			if wantStop && (stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "borrow")) {
+				t.Errorf("order %q: got stop %+v, want a borrow conflict", order, stop)
+			}
+			if !wantStop && stop != nil {
+				t.Errorf("order %q: got stop %+v, want none", order, stop)
+			}
+		}
+	}
+	const list = "var xs: List[i64] = alloc_list(mut room, 3)\n        append(mut xs, 1)\n        append(mut xs, 2)"
+	const pool = "var b: Pool[i64] = alloc_pool(mut room, 4)\n        drop insert(mut b, 1)\n        drop insert(mut b, 2)"
+	const dict = "var m: Map[i64, i64] = alloc_map(mut room, 4)\n        drop put(mut m, 1, 1)\n        drop put(mut m, 2, 2)"
+	const array = "var xs: [3]i64 = [1, 2, 3]"
+	const soa = "var ps: soa [2]Dot = zeroed()"
+	for _, tc := range []struct {
+		name, decl, call string
+		stop             bool
+	}{
+		{"element_array", array, "set(mut xs[part.index], xs[part.index + 1])", true},
+		{"element_list", list, "set(mut xs[part.index], xs[1 - part.index])", true},
+		{"element_rows", pool, "set(mut b.rows[part.index], b.rows[1 - part.index])", true},
+		{"element_values", dict, "set(mut m.values[part.index], m.values[1 - part.index])", true},
+		{"piece_array", "var xs: [2]i64 = [1, 2]", "set_all(mut xs[part], xs[1 - part.index])", true},
+		{"piece_list", list, "set_all(mut xs[part], xs[1 - part.index])", true},
+		{"piece_rows", pool, "set_all(mut b.rows[part], b.rows[1 - part.index])", true},
+		{"piece_values", dict, "set_all(mut m.values[part], m.values[1 - part.index])", true},
+		{"piece_column", soa, "set_all(mut ps.x[part], ps[1 - part.index].x)", true},
+		{"other_column", soa, "set_all(mut ps.x[part], ps[1 - part.index].y)", false},
+		{"ref_of_the_same", "var xs: [2]i64 = [1, 2]", "add_one(mut xs[part], xs[1 - part.index])", true},
+		{"keys_and_values", dict, "set_all(mut m.values[part], m.keys[1 - part.index])", false},
+		{"other_row", "var grid: [2][2]i64 = zeroed()", "set_all(mut grid[0][part], grid[1][1 - part.index])", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { run(t, tc.decl, tc.call, tc.stop) })
+	}
+}
+
+// 39.7: a part's frame of exactly 1 MiB is made, and the call in it stops; one
+// of more stops at the statement. Ordinary locals in the arguments count 8 in
+// the function around the statement.
+func TestParallelFrameCostLimits(t *testing.T) {
+	src := func(n int64) string {
+		return fmt.Sprintf("fn take(a: ref Option[[%d]i32]) {}\n\nfn main() {\n    parallel part in parts(1, 1) {\n        take(None)\n    }\n}\n", n)
+	}
+	partCost := func(cp *CheckedProgram) int64 {
+		return cp.Main.Body.Stmts[0].(*ParallelStmt).PartFrameCost
+	}
+	_, _, cp := runParallelSrc(t, src(1000), RunOptions{})
+	n := 1000 + (PartStackBudget-partCost(cp))/4
+	_, stop, cp := runParallelSrc(t, src(n), RunOptions{})
+	if partCost(cp) != PartStackBudget {
+		t.Fatalf("part frame cost = %d, want %d", partCost(cp), PartStackBudget)
+	}
+	if stop == nil || stop.Code != "R0401" || stop.Pos.Line != 5 || stop.Pos.Col != 9 {
+		t.Errorf("exact part frame got stop %+v, want R0401 at 5:9", stop)
+	}
+	_, stop, _ = runParallelSrc(t, src(n+1), RunOptions{})
+	if stop == nil || stop.Code != "R0401" || stop.Pos.Line != 4 || stop.Pos.Col != 5 {
+		t.Errorf("part frame beyond got stop %+v, want R0401 at 4:5", stop)
+	}
+
+	mainCost := func(arg string) int64 {
+		_, stop, cp := runParallelSrc(t, "fn show(n: i64) {}\n\nfn main() {\n    let k = 1\n    parallel part in parts(1, 1) {\n        show("+arg+")\n    }\n}\n", RunOptions{})
+		if stop != nil {
+			t.Fatalf("%s: unexpected stop %+v", arg, stop)
+		}
+		return cp.Main.FrameCost
+	}
+	base := mainCost("1 + part.start")
+	if got := mainCost("k + part.start"); got != base+8 {
+		t.Errorf("one local: cost %d, want %d", got, base+8)
+	}
+	if got := mainCost("k + k * part.len"); got != base+16 {
+		t.Errorf("two locals: cost %d, want %d", got, base+16)
+	}
+}
+
+// 39.6, 34.4: a stop in a part leaves no borrow behind, neither for the next
+// part nor for what follows the attempt around it.
+func TestParallelStopLeavesNoBorrow(t *testing.T) {
+	src := `fn set(out: mut i64, n: i64) {
+    out = n
+}
+
+fn step(xs: mut []i64, zs: ref []i64) {
+    parallel part in parts(2, 1) {
+        set(mut xs[part.index], 10 / zs[part.index])
+    }
+}
+
+fn main() {
+    var xs: [2]i64 = [1, 2]
+    let zs: [2]i64 = [0, 0]
+    arena room(64) {
+        match attempt(mut room, step(mut xs, zs)) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    set(mut xs[0], 7)
+    print(xs[0])
+}
+`
+	for _, order := range []string{"", "reverse"} {
+		t.Setenv("CHIDOLI_PARTS", order)
+		out, stop, _ := runParallelSrc(t, src, RunOptions{})
+		if stop != nil || out != "102\n7\n" {
+			t.Errorf("order %q: got %q and stop %+v, want 102, 7", order, out, stop)
+		}
 	}
 }

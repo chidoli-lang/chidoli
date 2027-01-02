@@ -1739,6 +1739,9 @@ checkBase:
 				}
 			}
 			if bt.Kind == TySoaColumn {
+				if id, ok := c.partNameExpr(x.Index); ok {
+					failf("E4042: piece of a column must be a whole argument at %d:%d", id.Pos.Line, id.Pos.Col)
+				}
 				failf("E4005: cannot index column at %d:%d", x.LBracket.Line, x.LBracket.Col)
 			}
 			c.checkDefaultExpected(x.Index, TypeI64)
