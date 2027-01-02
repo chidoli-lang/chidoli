@@ -1,0 +1,16 @@
+// rule: 39.3, 5.10, 24.4
+// expect: compile-error E4020 line 8 column 14
+fn wrap[T](v: mut T) {
+    let saved = Some(copy(v))
+}
+
+fn work(xs: mut []i64) {
+    wrap(mut xs)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part])
+    }
+}

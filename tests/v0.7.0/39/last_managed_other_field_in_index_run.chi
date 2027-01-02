@@ -1,0 +1,42 @@
+// rule: 39.4, 38.3, 8.7, 39.6
+// expect: run
+// stdout:
+// 301
+// 303
+// 105
+// 107
+// 409
+// 411
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn add_limit(xs: mut []i64, limit: i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] += limit + start + i
+    }
+}
+
+fn main() {
+    let limits: [4]i64 = [100, 200, 300, 400]
+    arena a(256) {
+        var names = Names{
+            list: alloc_list(mut a, 3),
+            heads: alloc_zeroed(mut a, 6),
+        }
+        append(mut names.list, 2)
+        append(mut names.list, 0)
+        append(mut names.list, 3)
+        for i in 0..6 {
+            names.heads[i] = i + 1
+        }
+        parallel part in parts(names.heads.len, 2) {
+            add_limit(mut names.heads[part], limits[names.list[part.index]], part.start)
+        }
+        for i in 0..names.heads.len {
+            print(names.heads[i])
+        }
+    }
+}
