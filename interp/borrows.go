@@ -3,26 +3,26 @@ package interp
 import "fmt"
 
 type borrowRec struct {
-	isMut       bool
-	obj         any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, *strView, *soaSliceView, or soaColKey
-	poolStruct  *poolStructObj // expands to all pools, lists and slices in poolStruct
-	mapObj      *mapObj        // expands to keys and values tags and spans
-	soaEmpty    *soaSliceView  // non-nil for a whole 0-length column slice; conflicts with soaColKey{sv, -1}
-	soaEmptyCol *soaSliceView  // non-nil for a column of a 0-length column slice; counts soaColKey{sv, -1} and conflicts with objs[sv]
-	mem         *memObj
-	start       int64
-	end         int64
+	isMut         bool
+	obj           any               // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, *strView, *soaSliceView, or soaColKey
+	managedStruct *managedStructObj // expands to all pools, lists and slices in managedStruct
+	mapObj        *mapObj           // expands to keys and values tags and spans
+	soaEmpty      *soaSliceView     // non-nil for a whole 0-length column slice; conflicts with soaColKey{sv, -1}
+	soaEmptyCol   *soaSliceView     // non-nil for a column of a 0-length column slice; counts soaColKey{sv, -1} and conflicts with objs[sv]
+	mem           *memObj
+	start         int64
+	end           int64
 }
 
 // borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
 // queries: counts of borrowed objects (arenas, lists, pools and views), counts
-// of whole-borrowed pool structs (so repeated borrows of one struct enter its
+// of whole-borrowed managed structs (so repeated borrows of one struct enter its
 // spans once), and a tree of byte spans for each memory.
 type borrowIndex struct {
-	count       int
-	objs        map[any]int
-	poolStructs map[*poolStructObj]int
-	spans       map[*memObj]*spanNode
+	count          int
+	objs           map[any]int
+	managedStructs map[*managedStructObj]int
+	spans          map[*memObj]*spanNode
 }
 
 func (p placeRef) borrowRec(isMut bool) borrowRec {
@@ -52,7 +52,7 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return borrowRec{}
 	case TyStruct:
 		if p.typ.IsPoolStruct {
-			return poolStructBorrowRec(p.ref.(*poolStructObj), isMut)
+			return managedStructBorrowRec(p.ref.(*managedStructObj), isMut)
 		}
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
@@ -108,8 +108,8 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 	if rec.obj != nil {
 		idx.addObj(rec.obj)
 	}
-	if rec.poolStruct != nil {
-		internalf("pool struct borrow must go through pushPoolStructBorrow")
+	if rec.managedStruct != nil {
+		internalf("managed struct borrow must go through pushManagedStructBorrow")
 	}
 	if rec.mapObj != nil {
 		m := rec.mapObj
@@ -132,27 +132,27 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 	if rec.obj != nil {
 		idx.removeObj(rec.obj)
 	}
-	if rec.poolStruct != nil {
-		if n := idx.poolStructs[rec.poolStruct] - 1; n > 0 {
-			idx.poolStructs[rec.poolStruct] = n
+	if rec.managedStruct != nil {
+		if n := idx.managedStructs[rec.managedStruct] - 1; n > 0 {
+			idx.managedStructs[rec.managedStruct] = n
 			return
 		}
-		delete(idx.poolStructs, rec.poolStruct)
-		for i := range rec.poolStruct.poolCount() {
-			if p := rec.poolStruct.poolAt(i); p != nil {
+		delete(idx.managedStructs, rec.managedStruct)
+		for i := range rec.managedStruct.poolCount() {
+			if p := rec.managedStruct.poolAt(i); p != nil {
 				idx.removeObj(p)
 				start, end := p.rowsSpan()
 				idx.removeSpan(p.mem, start, end, steps)
 			}
 		}
-		for i := range rec.poolStruct.listCount() {
-			if lh := rec.poolStruct.listAt(i); lh != nil {
+		for i := range rec.managedStruct.listCount() {
+			if lh := rec.managedStruct.listAt(i); lh != nil {
 				idx.removeObj(lh)
 				idx.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, steps)
 			}
 		}
-		for i := range rec.poolStruct.sliceCount() {
-			if sv := rec.poolStruct.sliceAt(i); sv != nil {
+		for i := range rec.managedStruct.sliceCount() {
+			if sv := rec.managedStruct.sliceAt(i); sv != nil {
 				idx.removeObj(sliceViewKey(sv))
 				idx.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, steps)
 			}
@@ -181,8 +181,8 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		*comparisons++
 		return true
 	}
-	if rec.poolStruct != nil {
-		internalf("pool struct borrow must go through pushPoolStructBorrow")
+	if rec.managedStruct != nil {
+		internalf("managed struct borrow must go through pushManagedStructBorrow")
 	}
 	if rec.mapObj != nil {
 		m := rec.mapObj
@@ -286,13 +286,13 @@ func savesBorrowRec(s *savesObj, isMut bool) borrowRec {
 	}
 }
 
-func poolStructBorrowRec(ps *poolStructObj, isMut bool) borrowRec {
+func managedStructBorrowRec(ms *managedStructObj, isMut bool) borrowRec {
 	return borrowRec{
-		isMut:      isMut,
-		poolStruct: ps,
-		mem:        ps.mem,
-		start:      0,
-		end:        int64(len(ps.mem.buf)),
+		isMut:         isMut,
+		managedStruct: ms,
+		mem:           ms.mem,
+		start:         0,
+		end:           int64(len(ms.mem.buf)),
 	}
 }
 
@@ -332,8 +332,8 @@ func (ev *evaluator) checkMutRead(rec borrowRec) {
 }
 
 func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
-	if rec.poolStruct != nil {
-		ev.pushPoolStructBorrow(rec, callName)
+	if rec.managedStruct != nil {
+		ev.pushManagedStructBorrow(rec, callName)
 		return
 	}
 	ev.checkBorrowConflict(rec, callName)
@@ -345,10 +345,10 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	}
 }
 
-// pushPoolStructBorrow checks arenas and borrow conflicts while recording each
+// pushManagedStructBorrow checks arenas and borrow conflicts while recording each
 // pool, list and slice field in a single pass, rolling back what it recorded if a check stops.
-func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
-	ps := rec.poolStruct
+func (ev *evaluator) pushManagedStructBorrow(rec borrowRec, callName string) {
+	ms := rec.managedStruct
 	dst := &ev.refBorrows
 	if rec.isMut {
 		dst = &ev.mutBorrows
@@ -356,7 +356,7 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	hasMut := ev.mutBorrows.count > 0
 	checkRefIdx := rec.isMut && ev.refBorrows.count > 0
 	if hasMut {
-		if ev.mutBorrows.poolStructs[ps] > 0 {
+		if ev.mutBorrows.managedStructs[ms] > 0 {
 			ev.borrowChecks++
 			internalf("conflicting borrows in call to %s", callName)
 		}
@@ -365,7 +365,7 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		}
 	}
 	if checkRefIdx {
-		if ev.refBorrows.poolStructs[ps] > 0 {
+		if ev.refBorrows.managedStructs[ms] > 0 {
 			ev.borrowChecks++
 			internalf("conflicting borrows in call to %s", callName)
 		}
@@ -373,10 +373,10 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 			internalf("conflicting borrows in call to %s", callName)
 		}
 	}
-	if dst.poolStructs[ps] > 0 {
+	if dst.managedStructs[ms] > 0 {
 		ev.pendingBorrows = append(ev.pendingBorrows, rec)
 		dst.count++
-		dst.poolStructs[ps]++
+		dst.managedStructs[ms]++
 		return
 	}
 	addedPools := 0
@@ -388,29 +388,29 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 			return
 		}
 		for j := range addedPools {
-			if p := ps.poolAt(j); p != nil {
+			if p := ms.poolAt(j); p != nil {
 				dst.removeObj(p)
 				start, end := p.rowsSpan()
 				dst.removeSpan(p.mem, start, end, &ev.indexSteps)
 			}
 		}
 		for j := range addedLists {
-			if lh := ps.listAt(j); lh != nil {
+			if lh := ms.listAt(j); lh != nil {
 				dst.removeObj(lh)
 				dst.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, &ev.indexSteps)
 			}
 		}
 		for j := range addedSlices {
-			if sv := ps.sliceAt(j); sv != nil {
+			if sv := ms.sliceAt(j); sv != nil {
 				dst.removeObj(sliceViewKey(sv))
 				dst.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, &ev.indexSteps)
 			}
 		}
 	}()
-	n := ps.poolCount()
+	n := ms.poolCount()
 	for i := range n {
-		ev.poolFieldVisits++
-		p := ps.poolAt(i)
+		ev.managedFieldVisits++
+		p := ms.poolAt(i)
 		if p == nil {
 			continue
 		}
@@ -438,9 +438,9 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		dst.addSpan(p.mem, start, end, &ev.indexSteps)
 		addedPools = i + 1
 	}
-	for i := range ps.listCount() {
-		ev.poolFieldVisits++
-		lh := ps.listAt(i)
+	for i := range ms.listCount() {
+		ev.managedFieldVisits++
+		lh := ms.listAt(i)
 		if lh == nil {
 			continue
 		}
@@ -468,9 +468,9 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		dst.addSpan(lh.mem, start, end, &ev.indexSteps)
 		addedLists = i + 1
 	}
-	for i := range ps.sliceCount() {
-		ev.poolFieldVisits++
-		sv := ps.sliceAt(i)
+	for i := range ms.sliceCount() {
+		ev.managedFieldVisits++
+		sv := ms.sliceAt(i)
 		if sv == nil {
 			continue
 		}
@@ -501,10 +501,10 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	}
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	dst.count++
-	if dst.poolStructs == nil {
-		dst.poolStructs = make(map[*poolStructObj]int)
+	if dst.managedStructs == nil {
+		dst.managedStructs = make(map[*managedStructObj]int)
 	}
-	dst.poolStructs[ps] = 1
+	dst.managedStructs[ms] = 1
 	dst.addSpan(rec.mem, rec.start, rec.end, &ev.indexSteps)
 	committed = true
 }

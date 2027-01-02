@@ -225,7 +225,7 @@ type placeRef struct {
 	mem      *memObj
 	off      int64
 	typ      *Type
-	ref      any        // *sliceView, *soaSliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
+	ref      any        // *sliceView, *soaSliceView, *listHeader, *strView, *arenaObj, *poolObj, *managedStructObj, *mapObj, or *savesObj
 	bound    placeBound // non-nil owner when rooted in a list element or pool row
 	whole    bool       // true only for a variable itself, not a field or element
 	readOnly bool       // true for a place derived from a str
@@ -320,12 +320,12 @@ func (ev *evaluator) checkRefType(typ *Type, ref any) {
 			internalf("saves element type mismatch")
 		}
 	case TyStruct:
-		ps, ok := ref.(*poolStructObj)
-		if !ok || ps == nil {
-			internalf("expected pool struct, got %T", ref)
+		ms, ok := ref.(*managedStructObj)
+		if !ok || ms == nil {
+			internalf("expected managed struct, got %T", ref)
 		}
-		if !ev.sameType(ps.typ, typ) {
-			internalf("pool struct type mismatch")
+		if !ev.sameType(ms.typ, typ) {
+			internalf("managed struct type mismatch")
 		}
 	default:
 		internalf("unexpected reference type kind %d", typ.Kind)
@@ -339,10 +339,10 @@ func checkRef(kind TypeKind, ref any) {
 }
 
 func (ev *evaluator) checkRef(kind TypeKind, ref any) {
-	checkRefCounted(kind, ref, &ev.poolFieldVisits)
+	checkRefCounted(kind, ref, &ev.managedFieldVisits)
 }
 
-func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
+func checkRefCounted(kind TypeKind, ref any, managedVisits *uint64) {
 	switch kind {
 	case TySlice:
 		sv, _ := ref.(*sliceView)
@@ -381,8 +381,8 @@ func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
 		s, _ := ref.(*savesObj)
 		checkSaves(s)
 	case TyStruct:
-		ps, _ := ref.(*poolStructObj)
-		checkPoolStruct(ps, poolVisits)
+		ms, _ := ref.(*managedStructObj)
+		checkManagedStruct(ms, managedVisits)
 	default:
 		internalf("unexpected view type kind %d", kind)
 	}

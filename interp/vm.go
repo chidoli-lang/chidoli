@@ -462,31 +462,31 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 				p.soaLen = 0
 				p.soaIndex = 0
 			} else if p.typ.IsPoolStruct {
-				ps, _ := p.ref.(*poolStructObj)
-				if ps == nil {
-					internalf("access through uninitialized pool struct")
+				ms, _ := p.ref.(*managedStructObj)
+				if ms == nil {
+					internalf("access through uninitialized managed struct")
 				}
 				switch f.Type.Kind {
 				case TyPool:
-					pool := ps.pools[ins.arg]
+					pool := ms.pools[ins.arg]
 					checkPool(pool)
 					p.mem = nil
 					p.off = 0
 					p.ref = pool
 				case TyList:
-					lh := ps.lists[ins.arg]
+					lh := ms.lists[ins.arg]
 					checkRef(TyList, lh)
 					p.mem = nil
 					p.off = 0
 					p.ref = lh
 				case TySlice:
-					sv := ps.slices[ins.arg]
+					sv := ms.slices[ins.arg]
 					checkRef(TySlice, sv)
 					p.mem = nil
 					p.off = 0
 					p.ref = sv
 				default:
-					p.mem = ps.mem
+					p.mem = ms.mem
 					p.off = f.Offset
 					p.ref = nil
 				}
@@ -772,20 +772,20 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 
 		case opNewComposite:
 			if ins.typ.IsPoolStruct {
-				ps := &poolStructObj{
+				ms := &managedStructObj{
 					typ: ins.typ,
 					mem: &memObj{buf: make([]byte, ins.typ.Size)},
 				}
 				if len(ins.typ.poolFieldIdx) > 0 {
-					ps.pools = make([]*poolObj, len(ins.typ.Fields))
+					ms.pools = make([]*poolObj, len(ins.typ.Fields))
 				}
 				if len(ins.typ.listFieldIdx) > 0 {
-					ps.lists = make([]*listHeader, len(ins.typ.Fields))
+					ms.lists = make([]*listHeader, len(ins.typ.Fields))
 				}
 				if len(ins.typ.sliceFieldIdx) > 0 {
-					ps.slices = make([]*sliceView, len(ins.typ.Fields))
+					ms.slices = make([]*sliceView, len(ins.typ.Fields))
 				}
-				ev.pushOp(Value{ref: ps})
+				ev.pushOp(Value{ref: ms})
 			} else {
 				ev.pushOp(Value{ref: make([]byte, ins.typ.Size)})
 			}
@@ -793,19 +793,19 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 		case opStorePart:
 			v := ev.popOp()
 			dst := ev.operands[len(ev.operands)-1]
-			if ps, ok := dst.ref.(*poolStructObj); ok {
+			if ms, ok := dst.ref.(*managedStructObj); ok {
 				switch ins.typ.Kind {
 				case TyPool:
 					ev.checkRefType(ins.typ, v.ref)
-					ps.pools[ins.arg2] = v.ref.(*poolObj)
+					ms.pools[ins.arg2] = v.ref.(*poolObj)
 				case TyList:
 					ev.checkRefType(ins.typ, v.ref)
-					ps.lists[ins.arg2] = v.ref.(*listHeader)
+					ms.lists[ins.arg2] = v.ref.(*listHeader)
 				case TySlice:
 					ev.checkRefType(ins.typ, v.ref)
-					ps.slices[ins.arg2] = v.ref.(*sliceView)
+					ms.slices[ins.arg2] = v.ref.(*sliceView)
 				default:
-					writeVal(ps.mem.buf, int64(ins.arg), ins.typ, v)
+					writeVal(ms.mem.buf, int64(ins.arg), ins.typ, v)
 				}
 			} else {
 				writeVal(dst.bytes(), int64(ins.arg), ins.typ, v)
@@ -825,14 +825,14 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 		case opPushArgBorrow:
 			p := ev.popPlace()
 			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsPoolStruct && ins.typ.Kind == TyStruct && ev.sameType(p.typ, ins.typ) {
-				ps, _ := p.ref.(*poolStructObj)
-				if ps == nil {
-					internalf("access through uninitialized pool struct")
+				ms, _ := p.ref.(*managedStructObj)
+				if ms == nil {
+					internalf("access through uninitialized managed struct")
 				}
 				ev.checkRefType(ins.typ, p.ref)
-				rec := poolStructBorrowRec(ps, ins.flag)
-				ev.pushPoolStructBorrow(rec, ins.extra.name)
-				ev.pushArg(localSlot{ref: ps})
+				rec := managedStructBorrowRec(ms, ins.flag)
+				ev.pushManagedStructBorrow(rec, ins.extra.name)
+				ev.pushArg(localSlot{ref: ms})
 			} else {
 				slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)
 				ev.pushPendingBorrow(rec, ins.extra.name)
