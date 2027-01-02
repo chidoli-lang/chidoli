@@ -30,6 +30,10 @@ const (
 	rmwCovElemArr
 	rmwCovElemOpt
 	rmwCovElemLane
+	rmwCovElemUnion
+	rmwCovElemVec
+	rmwCovElemHandle
+	rmwCovFieldOrderVaried
 	rmwCovPools0
 	rmwCovPools1
 	rmwCovPools2
@@ -73,6 +77,7 @@ const (
 var rmwCovNames = [rmwCovCount]string{
 	"elem_i64", "elem_u8", "elem_i16", "elem_bool", "elem_f32", "elem_f64",
 	"elem_pad", "elem_arr", "elem_opt", "elem_lane",
+	"elem_union", "elem_vec", "elem_handle", "field_order_varied",
 	"pools_0", "pools_1", "pools_2", "generic_box",
 	"alloc_filled", "alloc_zeroed", "list_cap0", "slice_len0", "two_arenas",
 	"loop_ops", "defer_mut", "mut_two_levels",
@@ -102,8 +107,9 @@ type rmwElemSpec struct {
 	printElem    func(indent, expr string) string
 }
 
-// Element types for list and slice fields (5.5, 28.1, 38.1), covering
-// alignments 1, 2, 4 and 8, padding, arrays, Option and f64x4.
+// Element types for list and slice fields (5.5, 5.9, 5.10, 5.13, 5.17, 22.2,
+// 28.1, 38.1), covering alignments 1, 2, 4 and 8, padding, arrays, Option,
+// f64x4, unions, vectors and handles.
 var rmwElems = []rmwElemSpec{
 	{
 		name: "i64", size: 8, align: 8, cov: rmwCovElemI64,
@@ -200,6 +206,54 @@ var rmwElems = []rmwElemSpec{
 			return fmt.Sprintf("%sprint(%s[0])\n%sprint(%s[1])\n%sprint(%s[2])\n%sprint(%s[3])\n", ind, e, ind, e, ind, e, ind, e)
 		},
 	},
+	{
+		// union Item { Empty, Num(i64), Byte(u8) }: tag(4) + pad(4) + payload(8) = size 16, align 8 (5.5, 5.13).
+		name: "Item", size: 16, align: 8, cov: rmwCovElemUnion,
+		initLit:    func(k int) string { return fmt.Sprintf("Item.Num(%d)", k) },
+		boxSeedLit: "Item.Empty", boxTryLit1: "Item.Num(113)", boxTryLit2: "Item.Byte(50)",
+		exprFromV:  func(v string) string { return fmt.Sprintf("Item.Num(%s * 10 + 3)", v) },
+		mutateExpr: func(_, v string) string { return fmt.Sprintf("Item.Byte(u8(%s * 4 + 2))", v) },
+		printElem: func(ind, e string) string {
+			return fmt.Sprintf("%smatch %s {\n%s    Item.Empty {\n%s        print(0)\n%s    }\n%s    Item.Num(un) {\n%s        print(un)\n%s    }\n%s    Item.Byte(ub) {\n%s        print(ub)\n%s    }\n%s}\n",
+				ind, e, ind, ind, ind, ind, ind, ind, ind, ind, ind, ind)
+		},
+	},
+	{
+		// Vec3 vector type from section 22: 3 * f32 = size 12, align 4 (5.5, 22.2).
+		name: "Vec3", size: 12, align: 4, cov: rmwCovElemVec,
+		initLit:    func(k int) string { return fmt.Sprintf("Vec3{x: %d.5, y: %d.25, z: %d.75}", k, k, k) },
+		boxSeedLit: "Vec3{x: 1.5, y: 2.25, z: 3.75}",
+		boxTryLit1: "Vec3{x: 11.5, y: 12.25, z: 13.75}",
+		boxTryLit2: "Vec3{x: 12.5, y: 13.25, z: 14.75}",
+		exprFromV: func(v string) string {
+			return fmt.Sprintf("Vec3{x: f32(%s) + 0.5, y: f32(%s) + 0.25, z: f32(%s) + 0.75}", v, v, v)
+		},
+		mutateExpr: func(_, v string) string {
+			return fmt.Sprintf("Vec3{x: f32(%s) + 0.5, y: f32(%s) + 0.25, z: f32(%s) + 0.75}", v, v, v)
+		},
+		printElem: func(ind, e string) string {
+			return fmt.Sprintf("%sprint(%s.x)\n%sprint(%s.y)\n%sprint(%s.z)\n", ind, e, ind, e, ind, e)
+		},
+	},
+	{
+		// Handle[i64] from sections 5.17 and 10.10: 3 * u32 = size 12, align 4 (5.5, 5.17).
+		name: "Handle[i64]", size: 12, align: 4, cov: rmwCovElemHandle,
+		initLit: func(k int) string {
+			if k == 1 {
+				return "hh0"
+			}
+			return "hh1"
+		},
+		boxSeedLit: "hh0", boxTryLit1: "hh1", boxTryLit2: "hh2",
+		exprFromV: func(v string) string { return fmt.Sprintf("handle_at(hp, %s %% 4)", v) },
+		mutateExpr: func(p, v string) string {
+			return fmt.Sprintf("select(%s == handle_at(hp, %s %% 4), handle_at(hp, (%s + 1) %% 4), handle_at(hp, %s %% 4))", p, v, v, v)
+		},
+		printElem: func(ind, e string) string {
+			return fmt.Sprintf("%smatch get(hp, %s) {\n%s    Some(hv) {\n%s        print(hv)\n%s    }\n%s    None {\n%s        print(-1)\n%s    }\n%s}\n",
+				ind, e, ind, ind, ind, ind, ind, ind, ind)
+		},
+	},
 }
 
 type rmwElemOpCov struct {
@@ -228,27 +282,75 @@ var (
 	rmwStopNums  = [4]int{201, 504, 101, 102}
 )
 
-type rmwProgram struct {
-	src          string
-	wantStopCode string // "" means exit 0; otherwise expected uncaught stop code
-	wantStopLine int    // 1-based line of expected uncaught stop when wantStopCode != ""
-	wantCaught   []rmwStopExpect
-	wantAttempts []rmwAttemptExpect
-	cov          [rmwCovCount]int
-	elemOps      []rmwElemOpCov // indexed by rmwElems position
-	elemAIdx     int
-	elemBIdx     int
-	capB         int
-	lenB         int
-	reachedSave  bool
-	reachedAtt   bool
+type rmwWorldField int
+
+const (
+	rmwFieldP0 rmwWorldField = iota
+	rmwFieldP1
+	rmwFieldLA
+	rmwFieldLB
+	rmwFieldSB
+	rmwFieldSC
+	rmwFieldTag
+)
+
+func rmwWorldFieldLayout(f rmwWorldField) (size, align int) {
+	switch f {
+	case rmwFieldP0, rmwFieldP1:
+		return 40, 8 // 5.11
+	case rmwFieldLA, rmwFieldLB:
+		return 24, 8 // 38.1
+	case rmwFieldSB, rmwFieldSC:
+		return 16, 8 // 38.1
+	case rmwFieldTag:
+		return 8, 8 // 5.5
+	default:
+		panic(fmt.Sprintf("unknown rmwWorldField %d", f))
+	}
 }
 
-// rmwSanitizeIndex chooses 8 indices per defaultRandomCount to run under both
-// UBSan and ASan when CHIDOLI_SANITIZE is unset or 0.
+func rmwWorldBaseOrderKey(order []rmwWorldField) string {
+	var parts []string
+	for _, f := range order {
+		switch f {
+		case rmwFieldLA:
+			parts = append(parts, "la")
+		case rmwFieldLB:
+			parts = append(parts, "lb")
+		case rmwFieldSB:
+			parts = append(parts, "sb")
+		case rmwFieldSC:
+			parts = append(parts, "sc")
+		case rmwFieldTag:
+			parts = append(parts, "tag")
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+type rmwProgram struct {
+	src            string
+	wantStopCode   string // "" means exit 0; otherwise expected uncaught stop code
+	wantStopLine   int    // 1-based line of expected uncaught stop when wantStopCode != ""
+	wantCaught     []rmwStopExpect
+	wantAttempts   []rmwAttemptExpect
+	cov            [rmwCovCount]int
+	elemOps        []rmwElemOpCov // indexed by rmwElems position
+	elemAIdx       int
+	elemBIdx       int
+	capB           int
+	lenB           int
+	reachedSave    bool
+	reachedAtt     bool
+	baseFieldOrder string
+}
+
+// rmwSanitizeIndex chooses 10 indices per defaultRandomCount to run under both
+// UBSan and ASan when CHIDOLI_SANITIZE is unset or 0, covering all 13 element
+// kinds and every sanitizer coverage target.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 5, 6, 8, 11, 13, 16:
+	case 1, 2, 4, 5, 6, 10, 11, 12, 13, 16:
 		return true
 	}
 	return false
@@ -257,32 +359,61 @@ func rmwSanitizeIndex(idx int) bool {
 func rmwRoundUp8(n int) int { return (n + 7) &^ 7 }
 
 type rmwConfig struct {
-	rng           rmRNG
-	numPools      int
-	elemAIdx      int
-	elemBIdx      int
-	elemA, elemB  rmwElemSpec
-	capA, capB    int
-	lenB, lenC    int
-	capP0, capP1  int
-	sbFilled      bool
-	useGeneric    bool
-	saveCmp       int // 0=shorter, 1=longer, 2=equal
-	stopKind      int // 0=OOB, 1=full, 2=overflow, 3=div0
-	shortSaves    bool
-	shortAttempt  bool
-	uncaughtEnd   bool
-	uncaughtR0509 bool
-	placeBytes    int
-	savesPlaces   int
-	stopLines     [4]int
+	rng              rmRNG
+	numPools         int
+	elemAIdx         int
+	elemBIdx         int
+	elemA, elemB     rmwElemSpec
+	capA, capB       int
+	lenB, lenC       int
+	capP0, capP1     int
+	sbFilled         bool
+	useGeneric       bool
+	saveCmp          int // 0=shorter, 1=longer, 2=equal
+	stopKind         int // 0=OOB, 1=full, 2=overflow, 3=div0
+	shortSaves       bool
+	shortAttempt     bool
+	uncaughtEnd      bool
+	uncaughtR0509    bool
+	fieldOrder       []rmwWorldField
+	fieldOrderVaried bool
+	placeBytes       int
+	savesPlaces      int
+	stopLines        [4]int
+}
+
+func (c *rmwConfig) hasHandle() bool {
+	return c.elemA.name == "Handle[i64]" || c.elemB.name == "Handle[i64]"
+}
+
+func (c *rmwConfig) hpParam() string {
+	if c.hasHandle() {
+		return ", hp: ref Pool[i64]"
+	}
+	return ""
+}
+
+func (c *rmwConfig) hpArg() string {
+	if c.hasHandle() {
+		return ", hp"
+	}
+	return ""
 }
 
 // computePlaceBytes computes one Saves[World] place (38.5, 32.3) and attempt
-// room for mut World (38.6, 34.3) from field sizes, capacities and 8-byte rounding.
+// room for mut World (38.6, 34.3) from field order, sizes, capacities and 8-byte rounding.
 func (c *rmwConfig) computePlaceBytes() int {
-	// World fields (all align 8): p0 (40)?, p1 (40)?, la (24), lb (24), sb (16), sc (16), tag (8).
-	worldSize := c.numPools*40 + 24 + 24 + 16 + 16 + 8
+	offset := 0
+	maxAlign := 1
+	for _, f := range c.fieldOrder {
+		sz, al := rmwWorldFieldLayout(f)
+		if al > maxAlign {
+			maxAlign = al
+		}
+		offset = (offset + al - 1) &^ (al - 1)
+		offset += sz
+	}
+	worldSize := (offset + maxAlign - 1) &^ (maxAlign - 1)
 	place := rmwRoundUp8(worldSize)
 	if c.numPools >= 1 {
 		place += rmwRoundUp8(c.capP0*12) + rmwRoundUp8(c.capP0*8) // Pool[i64] (20.4, 32.3)
@@ -311,7 +442,7 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ (u+1)*0xbf58476d1ce4e5b9 | 1)
 	nElems := uint64(len(rmwElems))
 	elemAIdx := int(u % nElems)
-	elemBIdx := int((u/nElems + u*3 + 1) % nElems)
+	elemBIdx := int((u/nElems + u*3 + 2) % nElems)
 	c := rmwConfig{
 		rng:           rng,
 		numPools:      int(u % 3),
@@ -350,6 +481,25 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	case 2:
 		c.uncaughtEnd = true
 	}
+	if c.numPools >= 1 {
+		c.fieldOrder = append(c.fieldOrder, rmwFieldP0)
+	}
+	if c.numPools >= 2 {
+		c.fieldOrder = append(c.fieldOrder, rmwFieldP1)
+	}
+	c.fieldOrder = append(c.fieldOrder, rmwFieldLA, rmwFieldLB, rmwFieldSB, rmwFieldSC, rmwFieldTag)
+	defaultOrder := append([]rmwWorldField(nil), c.fieldOrder...)
+	fieldRNG := rmRNG(seed*0x517cc1b727220a95 ^ (u+1)*0x94d049bb133111eb | 1)
+	for i := len(c.fieldOrder) - 1; i > 0; i-- {
+		j := fieldRNG.intn(i + 1)
+		c.fieldOrder[i], c.fieldOrder[j] = c.fieldOrder[j], c.fieldOrder[i]
+	}
+	for i := range c.fieldOrder {
+		if c.fieldOrder[i] != defaultOrder[i] {
+			c.fieldOrderVaried = true
+			break
+		}
+	}
 	c.placeBytes = c.computePlaceBytes()
 	return c
 }
@@ -357,6 +507,9 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	if c.elemA.name == "Pad" || c.elemB.name == "Pad" {
 		emitLine(b, line, "struct Pad {\n    tag: u8\n    val: i64\n}\n\n")
+	}
+	if c.elemA.name == "Item" || c.elemB.name == "Item" {
+		emitLine(b, line, "union Item {\n    Empty\n    Num(i64)\n    Byte(u8)\n}\n\n")
 	}
 	if c.useGeneric {
 		// Generic managed struct (38.1, 38.2, 24).
@@ -366,14 +519,25 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 		emitLine(b, line, "    if keep {\n        return Ok(b.items.len)\n    }\n    return Err(b.items.len)\n}\n\n")
 	}
 	emitLine(b, line, "struct World {\n")
-	if c.numPools >= 1 {
-		emitLine(b, line, "    p0: Pool[i64]\n")
+	for _, f := range c.fieldOrder {
+		switch f {
+		case rmwFieldP0:
+			emitLine(b, line, "    p0: Pool[i64]\n")
+		case rmwFieldP1:
+			emitLine(b, line, "    p1: Pool[u8]\n")
+		case rmwFieldLA:
+			emitLine(b, line, "    la: List[i64]\n")
+		case rmwFieldLB:
+			emitLine(b, line, fmt.Sprintf("    lb: List[%s]\n", c.elemA.name))
+		case rmwFieldSB:
+			emitLine(b, line, fmt.Sprintf("    sb: []%s\n", c.elemB.name))
+		case rmwFieldSC:
+			emitLine(b, line, "    sc: []i64\n")
+		case rmwFieldTag:
+			emitLine(b, line, "    tag: i64\n")
+		}
 	}
-	if c.numPools >= 2 {
-		emitLine(b, line, "    p1: Pool[u8]\n")
-	}
-	emitLine(b, line, fmt.Sprintf("    la: List[i64]\n    lb: List[%s]\n    sb: []%s\n    sc: []i64\n    tag: i64\n}\n\n",
-		c.elemA.name, c.elemB.name))
+	emitLine(b, line, "}\n\n")
 
 	// show_attempt prints each attempt outcome (including stop.code, 34.1) so the
 	// test can check that the program actually returned what the generator expected.
@@ -402,7 +566,7 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	emitLine(b, line, "}\n\n")
 
 	// dump prints lengths and every element of all fields.
-	emitLine(b, line, "fn dump(w: ref World) {\n")
+	emitLine(b, line, fmt.Sprintf("fn dump(w: ref World%s) {\n", c.hpParam()))
 	if c.numPools >= 1 {
 		emitLine(b, line, "    print(w.p0.rows.len)\n    for i in 0..w.p0.rows.len {\n        print(w.p0.rows[i])\n    }\n")
 	}
@@ -419,7 +583,7 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	// mutate_all changes every non-empty field (list/pool lengths, and the first
 	// and last elements of slice fields) using parameter v in 15..32 so every
 	// discard, save and restore is visible in every non-empty field.
-	emitLine(b, line, "fn mutate_all(w: mut World, v: i64) {\n")
+	emitLine(b, line, fmt.Sprintf("fn mutate_all(w: mut World%s, v: i64) {\n", c.hpParam()))
 	emitLine(b, line, fmt.Sprintf("    if w.la.len < %d {\n        if w.la.len > 0 {\n            w.la[0] = v + 100\n        }\n        append(mut w.la, v)\n    } else {\n        clear(mut w.la)\n        append(mut w.la, v)\n    }\n", c.capA))
 	if c.capB > 0 {
 		emitLine(b, line, fmt.Sprintf("    if w.lb.len < %d {\n        if w.lb.len > 0 {\n            w.lb[0] = %s\n        }\n        append(mut w.lb, %s)\n    } else {\n        clear(mut w.lb)\n        append(mut w.lb, %s)\n    }\n",
@@ -447,8 +611,8 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	emitLine(b, line, "fn mut_outer(w: mut World, v: i64) {\n    defer on_defer(mut w)\n    mut_inner(mut w, v)\n    w.tag += 1\n}\n\n")
 
 	// Attempt target: kept (mode 0), Err (mode 1), or stop after mutating every field (mode 2).
-	emitLine(b, line, "fn try_mut(w: mut World, mode: i64, stop_kind: i64, v: i64) -> Result[i64, i64] {\n")
-	emitLine(b, line, "    mutate_all(mut w, v)\n")
+	emitLine(b, line, fmt.Sprintf("fn try_mut(w: mut World%s, mode: i64, stop_kind: i64, v: i64) -> Result[i64, i64] {\n", c.hpParam()))
+	emitLine(b, line, fmt.Sprintf("    mutate_all(mut w%s, v)\n", c.hpArg()))
 	emitLine(b, line, "    if mode == 0 {\n        return Ok(w.tag)\n    }\n")
 	emitLine(b, line, "    if mode == 1 {\n        return Err(w.tag)\n    }\n")
 	emitLine(b, line, "    if stop_kind == 0 {\n")
@@ -467,11 +631,11 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	// Nested attempt (34.4, 38.6). When inner_mode == 0 (kept), a third
 	// mutate_all ensures an odd number of flips so bool fields also differ
 	// before an outer discard.
-	emitLine(b, line, "fn try_nested(w: mut World, inner: mut Arena, keep_outer: bool, inner_mode: i64, v: i64) -> Result[i64, i64] {\n")
-	emitLine(b, line, "    mutate_all(mut w, v)\n")
-	emitLine(b, line, "    let r = attempt(mut inner, try_mut(mut w, inner_mode, 0, v + 1))\n")
+	emitLine(b, line, fmt.Sprintf("fn try_nested(w: mut World%s, inner: mut Arena, keep_outer: bool, inner_mode: i64, v: i64) -> Result[i64, i64] {\n", c.hpParam()))
+	emitLine(b, line, fmt.Sprintf("    mutate_all(mut w%s, v)\n", c.hpArg()))
+	emitLine(b, line, fmt.Sprintf("    let r = attempt(mut inner, try_mut(mut w%s, inner_mode, 0, v + 1))\n", c.hpArg()))
 	emitLine(b, line, "    show_attempt(\"att:nested_inner\", r)\n")
-	emitLine(b, line, "    if inner_mode == 0 {\n        mutate_all(mut w, v + 2)\n    }\n")
+	emitLine(b, line, fmt.Sprintf("    if inner_mode == 0 {\n        mutate_all(mut w%s, v + 2)\n    }\n", c.hpArg()))
 	emitLine(b, line, "    if keep_outer {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
 
 	if c.numPools >= 1 {
@@ -493,14 +657,18 @@ func emitLine(b *strings.Builder, line *int, s string) {
 func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	c := makeRMWConfig(seed, idx)
 	p := rmwProgram{
-		elemOps:  make([]rmwElemOpCov, len(rmwElems)),
-		elemAIdx: c.elemAIdx,
-		elemBIdx: c.elemBIdx,
-		capB:     c.capB,
-		lenB:     c.lenB,
+		elemOps:        make([]rmwElemOpCov, len(rmwElems)),
+		elemAIdx:       c.elemAIdx,
+		elemBIdx:       c.elemBIdx,
+		capB:           c.capB,
+		lenB:           c.lenB,
+		baseFieldOrder: rmwWorldBaseOrderKey(c.fieldOrder),
 	}
 	p.cov[c.elemA.cov]++
 	p.cov[c.elemB.cov]++
+	if c.fieldOrderVaried {
+		p.cov[rmwCovFieldOrderVaried]++
+	}
 	p.cov[rmwCovPools0+rmwCovKind(c.numPools)]++
 	p.cov[rmwCovTwoArenas]++
 	if c.useGeneric {
@@ -538,23 +706,42 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	emitLine(&b, &line, "fn main() {\n")
 	emitLine(&b, &line, "    arena a1(4096) {\n")
 	emitLine(&b, &line, "        arena a2(4096) {\n")
+	if c.hasHandle() {
+		emitLine(&b, &line, "            var hp: Pool[i64] = alloc_pool(mut a1, 4)\n")
+		emitLine(&b, &line, "            let hh0 = insert(mut hp, 101)\n")
+		emitLine(&b, &line, "            let hh1 = insert(mut hp, 202)\n")
+		emitLine(&b, &line, "            let hh2 = insert(mut hp, 303)\n")
+		emitLine(&b, &line, "            drop insert(mut hp, 404)\n")
+	}
+	tagInit := 1 + c.rng.intn(9)
 	emitLine(&b, &line, "            var w = World{\n")
-	if c.numPools >= 1 {
-		emitLine(&b, &line, fmt.Sprintf("                p0: alloc_pool(mut a1, %d),\n", c.capP0))
+	for _, f := range c.fieldOrder {
+		switch f {
+		case rmwFieldP0:
+			emitLine(&b, &line, fmt.Sprintf("                p0: alloc_pool(mut a1, %d),\n", c.capP0))
+		case rmwFieldP1:
+			emitLine(&b, &line, fmt.Sprintf("                p1: alloc_pool(mut a2, %d),\n", c.capP1))
+		case rmwFieldLA:
+			emitLine(&b, &line, fmt.Sprintf("                la: alloc_list(mut a1, %d),\n", c.capA))
+		case rmwFieldLB:
+			emitLine(&b, &line, fmt.Sprintf("                lb: alloc_list(mut a1, %d),\n", c.capB))
+		case rmwFieldSB:
+			if c.sbFilled {
+				emitLine(&b, &line, fmt.Sprintf("                sb: alloc_filled(mut a2, %d, %s),\n", c.lenB, c.elemB.initLit(1)))
+			} else {
+				emitLine(&b, &line, fmt.Sprintf("                sb: alloc_zeroed(mut a2, %d),\n", c.lenB))
+			}
+		case rmwFieldSC:
+			if c.sbFilled {
+				emitLine(&b, &line, fmt.Sprintf("                sc: alloc_zeroed(mut a2, %d),\n", c.lenC))
+			} else {
+				emitLine(&b, &line, fmt.Sprintf("                sc: alloc_filled(mut a2, %d, 7),\n", c.lenC))
+			}
+		case rmwFieldTag:
+			emitLine(&b, &line, fmt.Sprintf("                tag: %d,\n", tagInit))
+		}
 	}
-	if c.numPools >= 2 {
-		emitLine(&b, &line, fmt.Sprintf("                p1: alloc_pool(mut a2, %d),\n", c.capP1))
-	}
-	emitLine(&b, &line, fmt.Sprintf("                la: alloc_list(mut a1, %d),\n", c.capA))
-	emitLine(&b, &line, fmt.Sprintf("                lb: alloc_list(mut a1, %d),\n", c.capB))
-	if c.sbFilled {
-		emitLine(&b, &line, fmt.Sprintf("                sb: alloc_filled(mut a2, %d, %s),\n", c.lenB, c.elemB.initLit(1)))
-		emitLine(&b, &line, fmt.Sprintf("                sc: alloc_zeroed(mut a2, %d),\n", c.lenC))
-	} else {
-		emitLine(&b, &line, fmt.Sprintf("                sb: alloc_zeroed(mut a2, %d),\n", c.lenB))
-		emitLine(&b, &line, fmt.Sprintf("                sc: alloc_filled(mut a2, %d, 7),\n", c.lenC))
-	}
-	emitLine(&b, &line, fmt.Sprintf("                tag: %d,\n            }\n", 1+c.rng.intn(9)))
+	emitLine(&b, &line, "            }\n")
 
 	if c.useGeneric {
 		seedExpr := "box_seed"
@@ -593,10 +780,10 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	if c.numPools >= 2 {
 		emitLine(&b, &line, "            let hp1 = insert(mut w.p1, 9)\n")
 	}
-	emitLine(&b, &line, "            dump(w)\n")
+	emitLine(&b, &line, fmt.Sprintf("            dump(w%s)\n", c.hpArg()))
 
 	// Two-level mut call + defer mutating fields.
-	emitLine(&b, &line, "            mut_outer(mut w, 22)\n            dump(w)\n")
+	emitLine(&b, &line, fmt.Sprintf("            mut_outer(mut w, 22)\n            dump(w%s)\n", c.hpArg()))
 	p.cov[rmwCovMutTwoLevels]++
 	p.cov[rmwCovDeferMut]++
 
@@ -641,8 +828,8 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 		}
 		// Save State A into place 0, mutate every field to State B and save into
 		// place 1, then restore place 0 and place 1 so every field changes on each restore.
-		emitLine(&b, &line, fmt.Sprintf("%ssave(mut saves, 0, w)\n%smutate_all(mut w, 15)\n%ssave(mut saves, 1, w)\n%srestore(mut w, saves, 0)\n%sdump(w)\n%srestore(mut w, saves, 1)\n%sdump(w)\n",
-			indent, indent, indent, indent, indent, indent, indent))
+		emitLine(&b, &line, fmt.Sprintf("%ssave(mut saves, 0, w)\n%smutate_all(mut w%s, 15)\n%ssave(mut saves, 1, w)\n%srestore(mut w, saves, 0)\n%sdump(w%s)\n%srestore(mut w, saves, 1)\n%sdump(w%s)\n",
+			indent, indent, c.hpArg(), indent, indent, indent, c.hpArg(), indent, indent, c.hpArg()))
 		if p.wantStopCode == "" {
 			p.reachedSave = true
 			if c.capB > 0 {
@@ -658,12 +845,12 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	if p.wantStopCode == "" {
 		p.cov[rmwCovLoopOps]++
 	}
-	emitLine(&b, &line, fmt.Sprintf("%sfor i in 0..3 {\n%s    mutate_all(mut w, 18 + i)\n%s    if i == 1 {\n%s        clear(mut w.la)\n%s    }\n",
-		indent, indent, indent, indent, indent))
+	emitLine(&b, &line, fmt.Sprintf("%sfor i in 0..3 {\n%s    mutate_all(mut w%s, 18 + i)\n%s    if i == 1 {\n%s        clear(mut w.la)\n%s    }\n",
+		indent, indent, c.hpArg(), indent, indent, indent))
 	if c.numPools >= 1 {
 		emitLine(&b, &line, fmt.Sprintf("%s    if i == 2 {\n%s        restore(mut w, saves, 1)\n%s    }\n", indent, indent, indent))
 	}
-	emitLine(&b, &line, fmt.Sprintf("%s    dump(w)\n%s}\n", indent, indent))
+	emitLine(&b, &line, fmt.Sprintf("%s    dump(w%s)\n%s}\n", indent, c.hpArg(), indent))
 
 	// Exact or one-byte-short arena for attempts (38.6, 34.3).
 	emitLine(&b, &line, fmt.Sprintf("%sarena att(%d) {\n", indent, attBytes))
@@ -683,9 +870,9 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 			p.cov[rmwCovAttemptExact]++
 		}
 	}
-	emitLine(&b, &line, fmt.Sprintf("%slet r0 = attempt(mut att, try_mut(mut w, 0, 0, 22))\n%sshow_attempt(\"att:r0\", r0)\n%sdump(w)\n", attInd, attInd, attInd))
-	emitLine(&b, &line, fmt.Sprintf("%slet r1 = attempt(mut att, try_mut(mut w, 1, 0, 23))\n%sshow_attempt(\"att:r1\", r1)\n%sdump(w)\n", attInd, attInd, attInd))
-	emitLine(&b, &line, fmt.Sprintf("%slet r2 = attempt(mut att, try_mut(mut w, 2, %d, 24))\n%sshow_attempt(\"att:r2\", r2)\n%sdump(w)\n", attInd, c.stopKind, attInd, attInd))
+	emitLine(&b, &line, fmt.Sprintf("%slet r0 = attempt(mut att, try_mut(mut w%s, 0, 0, 22))\n%sshow_attempt(\"att:r0\", r0)\n%sdump(w%s)\n", attInd, c.hpArg(), attInd, attInd, c.hpArg()))
+	emitLine(&b, &line, fmt.Sprintf("%slet r1 = attempt(mut att, try_mut(mut w%s, 1, 0, 23))\n%sshow_attempt(\"att:r1\", r1)\n%sdump(w%s)\n", attInd, c.hpArg(), attInd, attInd, c.hpArg()))
+	emitLine(&b, &line, fmt.Sprintf("%slet r2 = attempt(mut att, try_mut(mut w%s, 2, %d, 24))\n%sshow_attempt(\"att:r2\", r2)\n%sdump(w%s)\n", attInd, c.hpArg(), c.stopKind, attInd, attInd, c.hpArg()))
 	if p.wantStopCode == "" {
 		p.reachedAtt = true
 		p.cov[rmwCovAttemptKeep]++
@@ -709,7 +896,7 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	}
 	if c.numPools >= 1 {
 		keepR := c.rng.intn(2) == 0
-		emitLine(&b, &line, fmt.Sprintf("%slet r3 = attempt(mut att, try_restore(mut w, saves, %t))\n%sshow_attempt(\"att:r3\", r3)\n%sdump(w)\n", attInd, keepR, attInd, attInd))
+		emitLine(&b, &line, fmt.Sprintf("%slet r3 = attempt(mut att, try_restore(mut w, saves, %t))\n%sshow_attempt(\"att:r3\", r3)\n%sdump(w%s)\n", attInd, keepR, attInd, attInd, c.hpArg()))
 		if p.wantStopCode == "" {
 			if keepR {
 				p.cov[rmwCovRestoreInAttemptKeep]++
@@ -721,17 +908,17 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 		}
 		// mut Saves[World] in an attempt with an arena of its exact room (34.3, 38.5).
 		if !keepR {
-			emitLine(&b, &line, fmt.Sprintf("%smutate_all(mut w, 26)\n", attInd))
+			emitLine(&b, &line, fmt.Sprintf("%smutate_all(mut w%s, 26)\n", attInd, c.hpArg()))
 		}
 		emitLine(&b, &line, fmt.Sprintf("%sarena saves_att(%d) {\n", attInd, savesAttBytes))
 		emitLine(&b, &line, fmt.Sprintf("%s    let rs0 = attempt(mut saves_att, try_save_mut(w, mut saves, false))\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    show_attempt(\"att:rs0\", rs0)\n", attInd))
-		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w)\n", attInd, attInd))
-		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w, 27)\n", attInd))
+		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w%s)\n", attInd, attInd, c.hpArg()))
+		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w%s, 27)\n", attInd, c.hpArg()))
 		emitLine(&b, &line, fmt.Sprintf("%s    let rs1 = attempt(mut saves_att, try_save_mut(w, mut saves, true))\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    show_attempt(\"att:rs1\", rs1)\n", attInd))
-		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w, 28)\n", attInd))
-		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w)\n", attInd, attInd))
+		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w%s, 28)\n", attInd, c.hpArg()))
+		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w%s)\n", attInd, attInd, c.hpArg()))
 		emitLine(&b, &line, fmt.Sprintf("%s}\n", attInd))
 		if p.wantStopCode == "" {
 			p.cov[rmwCovAttemptSavesExact]++
@@ -743,8 +930,8 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	}
 	keepOuter := c.rng.intn(2) == 0
 	innerMode := c.rng.intn(3)
-	emitLine(&b, &line, fmt.Sprintf("%sarena outer_att(%d) {\n%s    let r4 = attempt(mut outer_att, try_nested(mut w, mut att, %t, %d, 30))\n%s    show_attempt(\"att:nested_outer\", r4)\n%s    dump(w)\n%s}\n%s}\n",
-		attInd, outerAttBytes, attInd, keepOuter, innerMode, attInd, attInd, attInd, indent))
+	emitLine(&b, &line, fmt.Sprintf("%sarena outer_att(%d) {\n%s    let r4 = attempt(mut outer_att, try_nested(mut w%s, mut att, %t, %d, 30))\n%s    show_attempt(\"att:nested_outer\", r4)\n%s    dump(w%s)\n%s}\n%s}\n",
+		attInd, outerAttBytes, attInd, c.hpArg(), keepOuter, innerMode, attInd, attInd, c.hpArg(), attInd, indent))
 	if p.wantStopCode == "" {
 		p.cov[rmwCovNestedAttempt]++
 		nestedBase := rmwCovNestedDiscardKeep
@@ -898,14 +1085,18 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	var sanCov [rmwCovCount]int
 	elemOpsTot := make([]rmwElemOpCov, len(rmwElems))
 	sanElemReached := make([]int, len(rmwElems))
+	defBaseOrders := make(map[string]int)
+	sanBaseOrders := make(map[string]int)
 	for i := range sampleN {
 		p := genManagedWideProgram(1, i)
 		if i < defaultRandomCount {
+			defBaseOrders[p.baseFieldOrder]++
 			for k := rmwCovKind(0); k < rmwCovCount; k++ {
 				defCov[k] += p.cov[k]
 			}
 		}
 		if i < defaultRandomCount && rmwSanitizeIndex(i) {
+			sanBaseOrders[p.baseFieldOrder]++
 			for k := rmwCovKind(0); k < rmwCovCount; k++ {
 				sanCov[k] += p.cov[k]
 			}
@@ -965,6 +1156,19 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	}
 	if sanCov[rmwCovUncaughtR0509]+sanCov[rmwCovUncaughtR0201] == 0 {
 		t.Errorf("default sanitizer sample never covered an uncaught end stop")
+	}
+	if len(defBaseOrders) < 2 {
+		t.Errorf("default seed=1 count=%d covered only %d World field order(s), want >= 2", defaultRandomCount, len(defBaseOrders))
+	}
+	if len(sanBaseOrders) < 2 {
+		t.Errorf("default sanitizer sample covered only %d World field order(s), want >= 2", len(sanBaseOrders))
+	}
+	seedBaseOrders := make(map[string]int)
+	for s := uint64(1); s <= 8; s++ {
+		seedBaseOrders[genManagedWideProgram(s, 0).baseFieldOrder]++
+	}
+	if len(seedBaseOrders) < 2 {
+		t.Errorf("seeds 1..8 at idx=0 covered only %d World field order(s), want >= 2", len(seedBaseOrders))
 	}
 	for e, spec := range rmwElems {
 		if sanElemReached[e] == 0 {
