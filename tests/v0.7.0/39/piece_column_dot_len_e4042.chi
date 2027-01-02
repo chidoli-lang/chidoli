@@ -1,0 +1,15 @@
+// rule: 39.3, 21.10
+// expect: compile-error E4042 line 13 column 19
+
+struct Dot {
+    x: f32
+}
+
+fn tick(n: i64) {}
+
+fn main() {
+    let ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        tick(ps.x[part].len)
+    }
+}

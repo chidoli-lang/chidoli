@@ -4310,10 +4310,12 @@ v0.7.0/39/callee_other_module_run/
 v0.7.0/39/elem_all_kinds_run.chi
 v0.7.0/39/example_39_1_run.chi
 v0.7.0/39/exclusivity_non_overlapping_run.chi
+v0.7.0/39/names_call_statement_run.chi
 v0.7.0/39/names_fields_run.chi
 v0.7.0/39/names_functions_run.chi
 v0.7.0/39/names_part_is_parallel_run.chi
 v0.7.0/39/names_part_is_parts_run.chi
+v0.7.0/39/names_statement_start_run.chi
 v0.7.0/39/names_vars_and_params_run.chi
 v0.7.0/39/parens_pieces_and_elems_run.chi
 v0.7.0/39/part_fields_run.chi
