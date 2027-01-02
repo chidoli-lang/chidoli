@@ -31,10 +31,11 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
   statements `s = step(s)?`. ArrayLiteral 500 and 2,000 each have an array
   literal with that number of written elements. ManagedStructs 15 and 45 each
   have that number of structs with a list and a slice field, and for each struct
-  a function that uses `drop`, `is Some`, `is None` and `Result[E]`. These
-  forms came with v0.6.0 and v0.6.1 or are in no other workload. They are used
-  for (3), but not in the smoke check of pull requests, and for (4), its size
-  and its linearity; their build times are recorded with no target. TryChain 3,000 has
+  a function that uses `drop`, `is Some`, `is None` and `Result[E]`. The
+  forms of ManagedStructs came with v0.6.0 and v0.6.1; `?` and written array
+  literals are older, but in no other workload. The three are used for (3), but
+  not in the smoke check of pull requests, and for (4), its size and its
+  linearity; their build times are recorded with no target. TryChain 3,000 has
   a ratio of 24.6 under (4), close to the limit of 25. So the bytes of generated
   C for each statement `s = step(s)?` are recorded too, with no target.
 - The reference machine's CPU, OS, Go and Clang versions are recorded
