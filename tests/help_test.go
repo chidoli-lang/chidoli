@@ -610,11 +610,11 @@ var helpDueEntries = map[string]bool{
 	"32/type_struct_field_e4020.chi":              true,
 
 	// Rule 39.11, 37.8, 28.7, 21.7, 13.5: Parallel execution
-	"39/callee_result_fn_e4017.chi":           true,
-	"39/callee_result_generic_e4017.chi":      true,
-	"39/elem_lanes_mut_e5008.chi":             true,
-	"39/syntax_brace_next_line_e2006.chi":     true,
-	"39/syntax_parallel_for_e2006.chi":        true,
+	"39/callee_result_fn_e4017.chi":       true,
+	"39/callee_result_generic_e4017.chi":  true,
+	"39/elem_lanes_mut_e5008.chi":         true,
+	"39/syntax_brace_next_line_e2006.chi": true,
+	"39/syntax_parallel_for_e2006.chi":    true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
