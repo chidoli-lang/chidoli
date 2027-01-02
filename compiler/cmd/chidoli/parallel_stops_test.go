@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The stop of the lowest part counts, in every order of the parts (39.6), and
 // the run writes it once, also when it is recorded and replayed (18.5). That
@@ -42,13 +45,18 @@ fn main() {
 `
 	// Only part z divides by zero, and only part z + 2 fails the assertion.
 	const stdout = "0\n102\n0\n102\n0\n102\n0\n102\n0\nok\n-100\n1000\n"
-	const stop = "stop[R0102] p.chi:3:13: "
+	// Four stops are caught, and the fifth ends the run.
+	stops := strings.Repeat("stop[R0102] p.chi:3:13: division by zero\n", 5)
 	for _, order := range []string{"", "reverse", "mixed"} {
 		t.Run("order "+order, func(t *testing.T) {
 			t.Setenv("CHIDOLI_PARTS", order)
-			recordRun(t, bin, source, 101, stdout, stop, "--virtual-clock", "--record", "r")
+			if got := recordRun(t, bin, source, 101, stdout, stops, "--virtual-clock", "--record", "r"); got != stops {
+				t.Errorf("recorded: %q", got)
+			}
 			requireFileContents(t, "r", header(source)+"clock 0\nclock 1000\n")
-			recordRun(t, bin, source, 101, stdout, stop, "--replay", "r")
+			if got := recordRun(t, bin, source, 101, stdout, stops, "--replay", "r"); got != stops {
+				t.Errorf("replayed: %q", got)
+			}
 		})
 	}
 }

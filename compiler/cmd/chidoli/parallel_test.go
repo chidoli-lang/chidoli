@@ -46,6 +46,64 @@ a.chi:3:5:   field values: offset 8, size 32
 		t.Fatal(err)
 	}
 	compareChecksWithC(t, checks, code)
+	// What an order changes cannot be seen in a program without threads.
+	if !bytes.Contains(code, []byte(`getenv("CHIDOLI_PARTS")`)) {
+		t.Error("the program never reads the order of the parts")
+	}
+}
+
+// 39.3, 26.1. Every part gets the same resource as `ref`.
+func TestParallelResource(t *testing.T) {
+	linkDir(t)
+	const source = `resource File
+
+extern "acquire" fn acquire(path: ref str) -> Option[File]
+
+extern "peek" fn peek(file: ref File) -> i64
+
+extern "release" fn release(file: move File)
+
+fn same(file: ref File, i: i64) -> i64 {
+    return i + 1
+}
+
+fn fill(out: mut i64, file: ref File, i: i64) {
+    out = same(file, i)
+}
+
+fn run() -> Option[i64] {
+    let file = acquire("abc")?
+    defer release(move file)
+    var xs: [3]i64 = zeroed()
+    parallel part in parts(xs.len, 1) {
+        fill(mut xs[part.index], file, part.index)
+    }
+    print(xs[0] + 10 * xs[1] + 100 * xs[2])
+    return Some(peek(file))
+}
+
+fn main() {
+    match run() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+`
+	testFile(t, "file.c", `#include <stdint.h>
+struct File { int64_t x; };
+static struct File f;
+struct File *acquire(const uint8_t *p, int64_t n) {if (!n) return 0; f.x = *p; return &f;}
+int64_t peek(const struct File *p) {return p->x;}
+void release(struct File *p) {p->x=0;}
+`, 0600)
+	for _, order := range []string{"", "reverse", "mixed"} {
+		t.Setenv("CHIDOLI_PARTS", order)
+		runProgram(t, source, "321\n97\n", "", "--link", "file.c", "--sanitize")
+	}
 }
 
 func TestParallelRecordReplay(t *testing.T) {
@@ -167,7 +225,7 @@ export "demo_try" fn try_fill(xs: mut []i64) -> i64 {
 		return string(out)
 	}
 	header := run(bin, "check", "--c-header", "parts.chi")
-	// fill_all 568, try_all 888 with the attempt, and try_fill 344.
+	// fill_all 568, try_all 880 with the attempt, and try_fill 352.
 	if !strings.HasSuffix(header, "#define CHIDOLI_PARALLEL_demo_start 1800\n#endif\n") {
 		t.Fatalf("header: %s", header)
 	}
