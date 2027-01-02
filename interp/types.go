@@ -83,12 +83,12 @@ type Type struct {
 	PayloadOff int64
 	// Base is the type after `distinct` (5.15).
 	Base *Type
-	// IsPoolStruct is true for a managed struct: a struct with at least one
+	// IsManagedStruct is true for a managed struct: a struct with at least one
 	// Pool[T], List[T] or []T field (5.9, 38.1).
-	IsPoolStruct  bool
-	poolFieldIdx  []int // field indices of Pool[T] fields
-	listFieldIdx  []int // field indices of List[T] fields
-	sliceFieldIdx []int // field indices of []T fields
+	IsManagedStruct bool
+	poolFieldIdx    []int // field indices of Pool[T] fields
+	listFieldIdx    []int // field indices of List[T] fields
+	sliceFieldIdx   []int // field indices of []T fields
 	// GenDecl and TypeArgs identify an instantiation of a generic struct or
 	// union (24.2).
 	GenDecl  any
@@ -516,17 +516,17 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		singleInner = unwrapSingle(laid[0].Type)
 	}
 	return &Type{
-		Kind:          TyStruct,
-		Name:          name,
-		Size:          checkSize(roundUp(offset, align)),
-		Align:         align,
-		Fields:        laid,
-		IsPoolStruct:  isManagedStruct,
-		poolFieldIdx:  poolFieldIdx,
-		listFieldIdx:  listFieldIdx,
-		sliceFieldIdx: sliceFieldIdx,
-		fieldIndex:    fieldIndex,
-		singleInner:   singleInner,
+		Kind:            TyStruct,
+		Name:            name,
+		Size:            checkSize(roundUp(offset, align)),
+		Align:           align,
+		Fields:          laid,
+		IsManagedStruct: isManagedStruct,
+		poolFieldIdx:    poolFieldIdx,
+		listFieldIdx:    listFieldIdx,
+		sliceFieldIdx:   sliceFieldIdx,
+		fieldIndex:      fieldIndex,
+		singleInner:     singleInner,
 	}
 }
 
@@ -641,7 +641,7 @@ func (t *Type) storage() storage {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyResource:
 		return storeScalar
 	case TyStruct:
-		if t.IsPoolStruct {
+		if t.IsManagedStruct {
 			return storeRef
 		}
 		return storeBytes
@@ -755,7 +755,7 @@ func (t *Type) isIndexable() bool {
 
 // IsManaged reports a Pool[T] or a managed struct (5.9, 38.1).
 func (t *Type) IsManaged() bool {
-	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsPoolStruct)
+	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsManagedStruct)
 }
 
 // HasPool reports a Pool[T] or a managed struct with at least one Pool[T]
@@ -797,7 +797,7 @@ func (t *Type) partsHaveBytes(seen map[*Type]bool) bool {
 	case TyDistinct:
 		return t.Base.isByteType(seen)
 	case TyStruct:
-		if t.IsPoolStruct {
+		if t.IsManagedStruct {
 			return false
 		}
 		for _, f := range t.Fields {

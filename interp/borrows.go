@@ -51,7 +51,7 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		internalf("unexpected direct borrowRec for column place")
 		return borrowRec{}
 	case TyStruct:
-		if p.typ.IsPoolStruct {
+		if p.typ.IsManagedStruct {
 			return managedStructBorrowRec(p.ref.(*managedStructObj), isMut)
 		}
 		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
@@ -138,25 +138,10 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 			return
 		}
 		delete(idx.managedStructs, rec.managedStruct)
-		for i := range rec.managedStruct.poolCount() {
-			if p := rec.managedStruct.poolAt(i); p != nil {
-				idx.removeObj(p)
-				start, end := p.rowsSpan()
-				idx.removeSpan(p.mem, start, end, steps)
-			}
-		}
-		for i := range rec.managedStruct.listCount() {
-			if lh := rec.managedStruct.listAt(i); lh != nil {
-				idx.removeObj(lh)
-				idx.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, steps)
-			}
-		}
-		for i := range rec.managedStruct.sliceCount() {
-			if sv := rec.managedStruct.sliceAt(i); sv != nil {
-				idx.removeObj(sliceViewKey(sv))
-				idx.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, steps)
-			}
-		}
+		rec.managedStruct.forEachBorrowField(rec.isMut, nil, func(frec borrowRec) {
+			idx.removeObj(frec.obj)
+			idx.removeSpan(frec.mem, frec.start, frec.end, steps)
+		})
 	}
 	if rec.mapObj != nil {
 		m := rec.mapObj
@@ -345,8 +330,39 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	}
 }
 
+// forEachBorrowField visits the borrow record of each non-nil pool, list and
+// slice field of ms in that order. If visits is non-nil, it counts every
+// managed field slot visited (including nil slots).
+func (ms *managedStructObj) forEachBorrowField(isMut bool, visits *uint64, fn func(borrowRec)) {
+	for i := range ms.poolCount() {
+		if visits != nil {
+			*visits++
+		}
+		if p := ms.poolAt(i); p != nil {
+			fn(poolBorrowRec(p, isMut))
+		}
+	}
+	for i := range ms.listCount() {
+		if visits != nil {
+			*visits++
+		}
+		if lh := ms.listAt(i); lh != nil {
+			fn(listBorrowRec(lh, isMut))
+		}
+	}
+	for i := range ms.sliceCount() {
+		if visits != nil {
+			*visits++
+		}
+		if sv := ms.sliceAt(i); sv != nil {
+			fn(sliceBorrowRec(sv, isMut))
+		}
+	}
+}
+
 // pushManagedStructBorrow checks arenas and borrow conflicts while recording each
-// pool, list and slice field in a single pass, rolling back what it recorded if a check stops.
+// pool, list and slice field in a single pass. Every failing check stops the run
+// with an uncaught internal error, so partial entries need no rollback.
 func (ev *evaluator) pushManagedStructBorrow(rec borrowRec, callName string) {
 	ms := rec.managedStruct
 	dst := &ev.refBorrows
@@ -379,126 +395,29 @@ func (ev *evaluator) pushManagedStructBorrow(rec borrowRec, callName string) {
 		dst.managedStructs[ms]++
 		return
 	}
-	addedPools := 0
-	addedLists := 0
-	addedSlices := 0
-	committed := false
-	defer func() {
-		if committed {
-			return
-		}
-		for j := range addedPools {
-			if p := ms.poolAt(j); p != nil {
-				dst.removeObj(p)
-				start, end := p.rowsSpan()
-				dst.removeSpan(p.mem, start, end, &ev.indexSteps)
-			}
-		}
-		for j := range addedLists {
-			if lh := ms.listAt(j); lh != nil {
-				dst.removeObj(lh)
-				dst.removeSpan(lh.mem, lh.off, lh.off+lh.capacity*lh.elemType.Size, &ev.indexSteps)
-			}
-		}
-		for j := range addedSlices {
-			if sv := ms.sliceAt(j); sv != nil {
-				dst.removeObj(sliceViewKey(sv))
-				dst.removeSpan(sv.mem, sv.off, sv.off+sv.length*sv.elemType.Size, &ev.indexSteps)
-			}
-		}
-	}()
-	n := ms.poolCount()
-	for i := range n {
-		ev.managedFieldVisits++
-		p := ms.poolAt(i)
-		if p == nil {
-			continue
-		}
-		checkArena(p.mem)
-		start, end := p.rowsSpan()
+	ms.forEachBorrowField(rec.isMut, &ev.managedFieldVisits, func(frec borrowRec) {
+		checkArena(frec.mem)
 		if hasMut {
-			if ev.mutBorrows.objs[p] > 0 {
+			if ev.mutBorrows.objs[frec.obj] > 0 {
 				ev.borrowChecks++
 				internalf("conflicting borrows in call to %s", callName)
 			}
-			if ev.mutBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
+			if ev.mutBorrows.overlapsSpan(frec.mem, frec.start, frec.end, &ev.borrowChecks) {
 				internalf("conflicting borrows in call to %s", callName)
 			}
 		}
 		if checkRefIdx {
-			if ev.refBorrows.objs[p] > 0 {
+			if ev.refBorrows.objs[frec.obj] > 0 {
 				ev.borrowChecks++
 				internalf("conflicting borrows in call to %s", callName)
 			}
-			if ev.refBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
+			if ev.refBorrows.overlapsSpan(frec.mem, frec.start, frec.end, &ev.borrowChecks) {
 				internalf("conflicting borrows in call to %s", callName)
 			}
 		}
-		dst.addObj(p)
-		dst.addSpan(p.mem, start, end, &ev.indexSteps)
-		addedPools = i + 1
-	}
-	for i := range ms.listCount() {
-		ev.managedFieldVisits++
-		lh := ms.listAt(i)
-		if lh == nil {
-			continue
-		}
-		checkArena(lh.mem)
-		start, end := lh.off, lh.off+lh.capacity*lh.elemType.Size
-		if hasMut {
-			if ev.mutBorrows.objs[lh] > 0 {
-				ev.borrowChecks++
-				internalf("conflicting borrows in call to %s", callName)
-			}
-			if ev.mutBorrows.overlapsSpan(lh.mem, start, end, &ev.borrowChecks) {
-				internalf("conflicting borrows in call to %s", callName)
-			}
-		}
-		if checkRefIdx {
-			if ev.refBorrows.objs[lh] > 0 {
-				ev.borrowChecks++
-				internalf("conflicting borrows in call to %s", callName)
-			}
-			if ev.refBorrows.overlapsSpan(lh.mem, start, end, &ev.borrowChecks) {
-				internalf("conflicting borrows in call to %s", callName)
-			}
-		}
-		dst.addObj(lh)
-		dst.addSpan(lh.mem, start, end, &ev.indexSteps)
-		addedLists = i + 1
-	}
-	for i := range ms.sliceCount() {
-		ev.managedFieldVisits++
-		sv := ms.sliceAt(i)
-		if sv == nil {
-			continue
-		}
-		checkArena(sv.mem)
-		key := sliceViewKey(sv)
-		start, end := sv.off, sv.off+sv.length*sv.elemType.Size
-		if hasMut {
-			if ev.mutBorrows.objs[key] > 0 {
-				ev.borrowChecks++
-				internalf("conflicting borrows in call to %s", callName)
-			}
-			if ev.mutBorrows.overlapsSpan(sv.mem, start, end, &ev.borrowChecks) {
-				internalf("conflicting borrows in call to %s", callName)
-			}
-		}
-		if checkRefIdx {
-			if ev.refBorrows.objs[key] > 0 {
-				ev.borrowChecks++
-				internalf("conflicting borrows in call to %s", callName)
-			}
-			if ev.refBorrows.overlapsSpan(sv.mem, start, end, &ev.borrowChecks) {
-				internalf("conflicting borrows in call to %s", callName)
-			}
-		}
-		dst.addObj(key)
-		dst.addSpan(sv.mem, start, end, &ev.indexSteps)
-		addedSlices = i + 1
-	}
+		dst.addObj(frec.obj)
+		dst.addSpan(frec.mem, frec.start, frec.end, &ev.indexSteps)
+	})
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	dst.count++
 	if dst.managedStructs == nil {
@@ -506,7 +425,6 @@ func (ev *evaluator) pushManagedStructBorrow(rec borrowRec, callName string) {
 	}
 	dst.managedStructs[ms] = 1
 	dst.addSpan(rec.mem, rec.start, rec.end, &ev.indexSteps)
-	committed = true
 }
 
 // borrowTempSlice wraps a temporary array value as a sliceView for a ref []T
@@ -692,7 +610,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		ev.checkRefType(pt, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
-		if pt.IsPoolStruct {
+		if pt.IsManagedStruct {
 			ev.checkRef(TyStruct, p.ref)
 			ev.checkRefType(pt, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)

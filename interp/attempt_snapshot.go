@@ -89,7 +89,7 @@ func (ev *evaluator) attemptArgRoom(pt *Type, slot localSlot) roomSum {
 	case TyArena:
 		return arenaArgRoom(slot)
 	case TyStruct:
-		if pt.IsPoolStruct {
+		if pt.IsManagedStruct {
 			return ev.managedArgRoom(pt, slot)
 		}
 		return valueArgRoom(pt)
@@ -117,7 +117,7 @@ func snapshotAttemptArg(pt *Type, slot localSlot) attemptSnapshot {
 	case TyArena:
 		return snapshotArenaArg(slot)
 	case TyStruct:
-		if pt.IsPoolStruct {
+		if pt.IsManagedStruct {
 			return snapshotManagedStructArg(slot)
 		}
 		return snapshotValueArg(pt, slot)
@@ -156,14 +156,25 @@ func sliceArgRoom(slot localSlot) roomSum {
 	return r
 }
 
-func snapshotSliceArg(slot localSlot) attemptSnapshot {
-	sv := slot.ref.(*sliceView)
+func sliceLiveBytes(sv *sliceView) []byte {
 	nBytes := sv.length * sv.elemType.Size
-	return &bytesSnap{
+	if nBytes == 0 {
+		return nil
+	}
+	return sv.mem.buf[sv.off : sv.off+nBytes]
+}
+
+func snapshotSlice(sv *sliceView) bytesSnap {
+	return bytesSnap{
 		mem:   sv.mem,
 		off:   sv.off,
-		bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
+		bytes: copyBytes(sliceLiveBytes(sv)),
 	}
+}
+
+func snapshotSliceArg(slot localSlot) attemptSnapshot {
+	snap := snapshotSlice(slot.ref.(*sliceView))
+	return &snap
 }
 
 func soaSliceArgRoom(slot localSlot) roomSum {
@@ -208,21 +219,30 @@ func listArgRoom(slot localSlot) roomSum {
 	return r
 }
 
-func snapshotListArg(slot localSlot) attemptSnapshot {
-	lh := slot.ref.(*listHeader)
+func listLiveBytes(lh *listHeader) []byte {
 	nBytes := lh.length * lh.elemType.Size
-	return &listSnap{
+	if nBytes == 0 {
+		return nil
+	}
+	return lh.mem.buf[lh.off : lh.off+nBytes]
+}
+
+func snapshotList(lh *listHeader) listSnap {
+	return listSnap{
 		list:   lh,
 		length: lh.length,
-		bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
+		bytes:  copyBytes(listLiveBytes(lh)),
 	}
+}
+
+func snapshotListArg(slot localSlot) attemptSnapshot {
+	snap := snapshotList(slot.ref.(*listHeader))
+	return &snap
 }
 
 func (s *listSnap) restore() {
 	s.list.length = s.length
-	if len(s.bytes) > 0 {
-		copy(s.list.mem.buf[s.list.off:s.list.off+int64(len(s.bytes))], s.bytes)
-	}
+	copy(listLiveBytes(s.list), s.bytes)
 }
 
 func (s *listSnap) finishKept() {}
@@ -265,23 +285,11 @@ func snapshotManagedStructArg(slot localSlot) attemptSnapshot {
 	}
 	listSnaps := make([]listSnap, ms.listCount())
 	for j := range listSnaps {
-		lh := ms.listAt(j)
-		nBytes := lh.length * lh.elemType.Size
-		listSnaps[j] = listSnap{
-			list:   lh,
-			length: lh.length,
-			bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
-		}
+		listSnaps[j] = snapshotList(ms.listAt(j))
 	}
 	sliceSnaps := make([]bytesSnap, ms.sliceCount())
 	for j := range sliceSnaps {
-		sv := ms.sliceAt(j)
-		nBytes := sv.length * sv.elemType.Size
-		sliceSnaps[j] = bytesSnap{
-			mem:   sv.mem,
-			off:   sv.off,
-			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
-		}
+		sliceSnaps[j] = snapshotSlice(ms.sliceAt(j))
 	}
 	return &managedSnap{
 		ms:         ms,
