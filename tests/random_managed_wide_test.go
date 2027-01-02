@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,7 @@ const (
 	rmwCovAllocFilled
 	rmwCovAllocZeroed
 	rmwCovListCap0
+	rmwCovSliceLen0
 	rmwCovTwoArenas
 	rmwCovLoopOps
 	rmwCovDeferMut
@@ -47,6 +49,12 @@ const (
 	rmwCovRestoreInAttemptDiscard
 	rmwCovAttemptSavesExact
 	rmwCovNestedAttempt
+	rmwCovNestedKeepKeep
+	rmwCovNestedKeepErr
+	rmwCovNestedKeepStop
+	rmwCovNestedDiscardKeep
+	rmwCovNestedDiscardErr
+	rmwCovNestedDiscardStop
 	rmwCovAttemptKeep
 	rmwCovAttemptErr
 	rmwCovAttemptStopOOB
@@ -66,11 +74,13 @@ var rmwCovNames = [rmwCovCount]string{
 	"elem_i64", "elem_u8", "elem_i16", "elem_bool", "elem_f32", "elem_f64",
 	"elem_pad", "elem_arr", "elem_opt", "elem_lane",
 	"pools_0", "pools_1", "pools_2", "generic_box",
-	"alloc_filled", "alloc_zeroed", "list_cap0", "two_arenas",
+	"alloc_filled", "alloc_zeroed", "list_cap0", "slice_len0", "two_arenas",
 	"loop_ops", "defer_mut", "mut_two_levels",
 	"save_shorter", "save_longer", "save_equal",
 	"restore_in_attempt_keep", "restore_in_attempt_discard",
 	"attempt_saves_exact", "nested_attempt",
+	"nested_keep_keep", "nested_keep_err", "nested_keep_stop",
+	"nested_discard_keep", "nested_discard_err", "nested_discard_stop",
 	"attempt_keep", "attempt_err",
 	"attempt_stop_oob", "attempt_stop_full", "attempt_stop_ovf", "attempt_stop_div0",
 	"saves_exact", "saves_short", "attempt_exact", "attempt_short",
@@ -201,10 +211,28 @@ type rmwElemOpCov struct {
 	sliceShortArena     int
 }
 
+type rmwStopExpect struct {
+	code string
+	line int
+}
+
+type rmwAttemptExpect struct {
+	tag      string
+	outcome  string // "ok", "err", "stop"
+	stopCode int    // non-zero when outcome == "stop"
+}
+
+var (
+	rmwStopCodes = [4]string{"R0201", "R0504", "R0101", "R0102"}
+	rmwStopNums  = [4]int{201, 504, 101, 102}
+)
+
 type rmwProgram struct {
 	src          string
 	wantStopCode string // "" means exit 0; otherwise expected uncaught stop code
 	wantStopLine int    // 1-based line of expected uncaught stop when wantStopCode != ""
+	wantCaught   []rmwStopExpect
+	wantAttempts []rmwAttemptExpect
 	cov          [rmwCovCount]int
 	elemOps      []rmwElemOpCov // indexed by rmwElems position
 	elemAIdx     int
@@ -246,6 +274,7 @@ type rmwConfig struct {
 	uncaughtR0509 bool
 	placeBytes    int
 	savesPlaces   int
+	stopLines     [4]int
 }
 
 // computePlaceBytes computes one Saves[World] place (38.5, 32.3) and attempt
@@ -268,12 +297,12 @@ func (c *rmwConfig) computePlaceBytes() int {
 }
 
 // computeBoxAttemptBytes computes exact attempt room for mut Box[elemA] (38.5, 38.6)
-// with items capacity 2 and buf length 2.
+// with items capacity 2 and buf length 3.
 func (c *rmwConfig) computeBoxAttemptBytes() int {
 	// struct Box[T] { head: T, items: List[T], buf: []T }
 	// items and buf have align 8, so struct size is roundUp8(size(T)) + 24 + 16.
 	boxSize := rmwRoundUp8(c.elemA.size) + 24 + 16
-	return rmwRoundUp8(boxSize) + rmwRoundUp8(2*c.elemA.size) + rmwRoundUp8(2*c.elemA.size)
+	return rmwRoundUp8(boxSize) + rmwRoundUp8(2*c.elemA.size) + rmwRoundUp8(3*c.elemA.size)
 }
 
 func makeRMWConfig(seed uint64, idx int) rmwConfig {
@@ -292,7 +321,7 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 		capA:          4 + rng.intn(3), // 4..6 so save_longer always lengthens la from 3 to 4
 		capB:          2 + rng.intn(2), // 2..3
 		lenB:          1 + rng.intn(3), // 1..3
-		lenC:          2 + rng.intn(2), // 2..3
+		lenC:          3 + rng.intn(2), // 3..4 so sc always has more than two elements
 		capP0:         2,
 		capP1:         2,
 		sbFilled:      rng.intn(2) == 0,
@@ -324,94 +353,134 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	return c
 }
 
-func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder) {
+func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	if c.elemA.name == "Pad" || c.elemB.name == "Pad" {
-		b.WriteString("struct Pad {\n    tag: u8\n    val: i64\n}\n\n")
+		emitLine(b, line, "struct Pad {\n    tag: u8\n    val: i64\n}\n\n")
 	}
 	if c.useGeneric {
 		// Generic managed struct (38.1, 38.2, 24).
-		b.WriteString("struct Box[T] {\n    head: T\n    items: List[T]\n    buf: []T\n}\n\n")
-		b.WriteString("fn box_try[T](b: mut Box[T], v: T, keep: bool) -> Result[i64, i64] {\n")
-		b.WriteString("    b.head = copy(v)\n    append(mut b.items, copy(v))\n    b.buf[0] = copy(v)\n")
-		b.WriteString("    if keep {\n        return Ok(b.items.len)\n    }\n    return Err(b.items.len)\n}\n\n")
+		emitLine(b, line, "struct Box[T] {\n    head: T\n    items: List[T]\n    buf: []T\n}\n\n")
+		emitLine(b, line, "fn box_try[T](b: mut Box[T], v: T, keep: bool) -> Result[i64, i64] {\n")
+		emitLine(b, line, "    b.head = copy(v)\n    append(mut b.items, copy(v))\n    b.buf[0] = copy(v)\n    b.buf[b.buf.len - 1] = copy(v)\n")
+		emitLine(b, line, "    if keep {\n        return Ok(b.items.len)\n    }\n    return Err(b.items.len)\n}\n\n")
 	}
-	b.WriteString("struct World {\n")
+	emitLine(b, line, "struct World {\n")
 	if c.numPools >= 1 {
-		b.WriteString("    p0: Pool[i64]\n")
+		emitLine(b, line, "    p0: Pool[i64]\n")
 	}
 	if c.numPools >= 2 {
-		b.WriteString("    p1: Pool[u8]\n")
+		emitLine(b, line, "    p1: Pool[u8]\n")
 	}
-	fmt.Fprintf(b, "    la: List[i64]\n    lb: List[%s]\n    sb: []%s\n    sc: []i64\n    tag: i64\n}\n\n",
-		c.elemA.name, c.elemB.name)
+	emitLine(b, line, fmt.Sprintf("    la: List[i64]\n    lb: List[%s]\n    sb: []%s\n    sc: []i64\n    tag: i64\n}\n\n",
+		c.elemA.name, c.elemB.name))
+
+	// show_attempt prints each attempt outcome (including stop.code, 34.1) so the
+	// test can check that the program actually returned what the generator expected.
+	emitLine(b, line, "fn show_attempt(tag: ref str, r: Result[Result[i64, i64], Stop]) {\n")
+	emitLine(b, line, "    match r {\n")
+	emitLine(b, line, "        Ok(inner) {\n")
+	emitLine(b, line, "            match inner {\n")
+	emitLine(b, line, "                Ok(v) {\n")
+	emitLine(b, line, "                    print(tag)\n")
+	emitLine(b, line, "                    print(\"ok\")\n")
+	emitLine(b, line, "                    print(v)\n")
+	emitLine(b, line, "                }\n")
+	emitLine(b, line, "                Err(e) {\n")
+	emitLine(b, line, "                    print(tag)\n")
+	emitLine(b, line, "                    print(\"err\")\n")
+	emitLine(b, line, "                    print(e)\n")
+	emitLine(b, line, "                }\n")
+	emitLine(b, line, "            }\n")
+	emitLine(b, line, "        }\n")
+	emitLine(b, line, "        Err(stop) {\n")
+	emitLine(b, line, "            print(tag)\n")
+	emitLine(b, line, "            print(\"stop\")\n")
+	emitLine(b, line, "            print(stop.code)\n")
+	emitLine(b, line, "        }\n")
+	emitLine(b, line, "    }\n")
+	emitLine(b, line, "}\n\n")
 
 	// dump prints lengths and every element of all fields.
-	b.WriteString("fn dump(w: ref World) {\n")
+	emitLine(b, line, "fn dump(w: ref World) {\n")
 	if c.numPools >= 1 {
-		b.WriteString("    print(w.p0.rows.len)\n    for i in 0..w.p0.rows.len {\n        print(w.p0.rows[i])\n    }\n")
+		emitLine(b, line, "    print(w.p0.rows.len)\n    for i in 0..w.p0.rows.len {\n        print(w.p0.rows[i])\n    }\n")
 	}
 	if c.numPools >= 2 {
-		b.WriteString("    print(w.p1.rows.len)\n    for i in 0..w.p1.rows.len {\n        print(w.p1.rows[i])\n    }\n")
+		emitLine(b, line, "    print(w.p1.rows.len)\n    for i in 0..w.p1.rows.len {\n        print(w.p1.rows[i])\n    }\n")
 	}
-	b.WriteString("    print(w.la.len)\n    for i in 0..w.la.len {\n        print(w.la[i])\n    }\n")
-	b.WriteString("    print(w.lb.len)\n    for i in 0..w.lb.len {\n")
-	b.WriteString(c.elemA.printElem("        ", "w.lb[i]"))
-	b.WriteString("    }\n    print(w.sb.len)\n    for i in 0..w.sb.len {\n")
-	b.WriteString(c.elemB.printElem("        ", "w.sb[i]"))
-	b.WriteString("    }\n    print(w.sc.len)\n    for i in 0..w.sc.len {\n        print(w.sc[i])\n    }\n    print(w.tag)\n}\n\n")
+	emitLine(b, line, "    print(w.la.len)\n    for i in 0..w.la.len {\n        print(w.la[i])\n    }\n")
+	emitLine(b, line, "    print(w.lb.len)\n    for i in 0..w.lb.len {\n")
+	emitLine(b, line, c.elemA.printElem("        ", "w.lb[i]"))
+	emitLine(b, line, "    }\n    print(w.sb.len)\n    for i in 0..w.sb.len {\n")
+	emitLine(b, line, c.elemB.printElem("        ", "w.sb[i]"))
+	emitLine(b, line, "    }\n    print(w.sc.len)\n    for i in 0..w.sc.len {\n        print(w.sc[i])\n    }\n    print(w.tag)\n}\n\n")
 
-	// mutate_all changes every field (and list/pool lengths) using parameter v
-	// in 11..35 so every discard, save and restore is visible in every field.
-	b.WriteString("fn mutate_all(w: mut World, v: i64) {\n")
-	fmt.Fprintf(b, "    if w.la.len < %d {\n        if w.la.len > 0 {\n            w.la[0] = v + 100\n        }\n        append(mut w.la, v)\n    } else {\n        clear(mut w.la)\n        append(mut w.la, v)\n    }\n", c.capA)
+	// mutate_all changes every non-empty field (list/pool lengths, and the first
+	// and last elements of slice fields) using parameter v in 15..32 so every
+	// discard, save and restore is visible in every non-empty field.
+	emitLine(b, line, "fn mutate_all(w: mut World, v: i64) {\n")
+	emitLine(b, line, fmt.Sprintf("    if w.la.len < %d {\n        if w.la.len > 0 {\n            w.la[0] = v + 100\n        }\n        append(mut w.la, v)\n    } else {\n        clear(mut w.la)\n        append(mut w.la, v)\n    }\n", c.capA))
 	if c.capB > 0 {
-		fmt.Fprintf(b, "    if w.lb.len < %d {\n        if w.lb.len > 0 {\n            w.lb[0] = %s\n        }\n        append(mut w.lb, %s)\n    } else {\n        clear(mut w.lb)\n        append(mut w.lb, %s)\n    }\n",
-			c.capB, c.elemA.mutateExpr("w.lb[0]", "v"), c.elemA.exprFromV("v"), c.elemA.exprFromV("v"))
+		emitLine(b, line, fmt.Sprintf("    if w.lb.len < %d {\n        if w.lb.len > 0 {\n            w.lb[0] = %s\n        }\n        append(mut w.lb, %s)\n    } else {\n        clear(mut w.lb)\n        append(mut w.lb, %s)\n    }\n",
+			c.capB, c.elemA.mutateExpr("w.lb[0]", "v"), c.elemA.exprFromV("v"), c.elemA.exprFromV("v")))
 	}
 	if c.lenB > 0 {
-		fmt.Fprintf(b, "    w.sb[0] = %s\n", c.elemB.mutateExpr("w.sb[0]", "v"))
+		emitLine(b, line, fmt.Sprintf("    w.sb[0] = %s\n", c.elemB.mutateExpr("w.sb[0]", "v")))
 	}
-	b.WriteString("    w.sc[0] = v + 200\n    w.sc[1] = v + 300\n    w.tag += v + 3\n")
+	if c.lenB > 1 {
+		lastB := fmt.Sprintf("w.sb[%d]", c.lenB-1)
+		emitLine(b, line, fmt.Sprintf("    %s = %s\n", lastB, c.elemB.mutateExpr(lastB, "v")))
+	}
+	emitLine(b, line, fmt.Sprintf("    w.sc[0] = v + 200\n    w.sc[1] = v + 300\n    w.sc[%d] = v + 350\n    w.tag += v + 3\n", c.lenC-1))
 	if c.numPools >= 1 {
-		fmt.Fprintf(b, "    if w.p0.rows.len < %d {\n        if w.p0.rows.len > 0 {\n            let h0 = handle_at(w.p0, 0)\n            drop set(mut w.p0, h0, v + 401)\n        }\n        let h0i = insert(mut w.p0, v + 400)\n    } else {\n        let h0 = handle_at(w.p0, 0)\n        drop remove(mut w.p0, h0)\n        let h0b = handle_at(w.p0, 0)\n        drop set(mut w.p0, h0b, v + 402)\n    }\n", c.capP0)
+		emitLine(b, line, fmt.Sprintf("    if w.p0.rows.len < %d {\n        if w.p0.rows.len > 0 {\n            let h0 = handle_at(w.p0, 0)\n            drop set(mut w.p0, h0, v + 401)\n        }\n        let h0i = insert(mut w.p0, v + 400)\n    } else {\n        let h0 = handle_at(w.p0, 0)\n        drop remove(mut w.p0, h0)\n        let h0b = handle_at(w.p0, 0)\n        drop set(mut w.p0, h0b, v + 402)\n    }\n", c.capP0))
 	}
 	if c.numPools >= 2 {
-		fmt.Fprintf(b, "    if w.p1.rows.len < %d {\n        if w.p1.rows.len > 0 {\n            let h1 = handle_at(w.p1, 0)\n            drop set(mut w.p1, h1, u8(v * 4 + 1))\n        }\n        let h1i = insert(mut w.p1, u8(v * 4))\n    } else {\n        let h1 = handle_at(w.p1, 0)\n        drop remove(mut w.p1, h1)\n        let h1b = handle_at(w.p1, 0)\n        drop set(mut w.p1, h1b, u8(v * 4 + 2))\n    }\n", c.capP1)
+		emitLine(b, line, fmt.Sprintf("    if w.p1.rows.len < %d {\n        if w.p1.rows.len > 0 {\n            let h1 = handle_at(w.p1, 0)\n            drop set(mut w.p1, h1, u8(v * 4 + 1))\n        }\n        let h1i = insert(mut w.p1, u8(v * 4))\n    } else {\n        let h1 = handle_at(w.p1, 0)\n        drop remove(mut w.p1, h1)\n        let h1b = handle_at(w.p1, 0)\n        drop set(mut w.p1, h1b, u8(v * 4 + 2))\n    }\n", c.capP1))
 	}
-	b.WriteString("}\n\n")
+	emitLine(b, line, "}\n\n")
 
 	// Two-level mut calls and defer mutating a field (38.3, 9).
-	fmt.Fprintf(b, "fn on_defer(w: mut World) {\n    w.tag += 3\n    w.sc[0] += 1\n    if w.la.len < %d {\n        append(mut w.la, w.tag)\n    }\n}\n\n", c.capA)
-	fmt.Fprintf(b, "fn mut_inner(w: mut World, v: i64) {\n    if w.la.len < %d {\n        append(mut w.la, v)\n    } else {\n        w.la[0] = v\n    }\n    w.sc[1] = v\n}\n\n", c.capA)
-	b.WriteString("fn mut_outer(w: mut World, v: i64) {\n    defer on_defer(mut w)\n    mut_inner(mut w, v)\n    w.tag += 1\n}\n\n")
+	emitLine(b, line, fmt.Sprintf("fn on_defer(w: mut World) {\n    w.tag += 3\n    w.sc[0] += 1\n    if w.la.len < %d {\n        append(mut w.la, w.tag)\n    }\n}\n\n", c.capA))
+	emitLine(b, line, fmt.Sprintf("fn mut_inner(w: mut World, v: i64) {\n    if w.la.len < %d {\n        append(mut w.la, v)\n    } else {\n        w.la[0] = v\n    }\n    w.sc[1] = v\n}\n\n", c.capA))
+	emitLine(b, line, "fn mut_outer(w: mut World, v: i64) {\n    defer on_defer(mut w)\n    mut_inner(mut w, v)\n    w.tag += 1\n}\n\n")
 
 	// Attempt target: kept (mode 0), Err (mode 1), or stop after mutating every field (mode 2).
-	b.WriteString("fn try_mut(w: mut World, mode: i64, stop_kind: i64, v: i64) -> Result[i64, i64] {\n")
-	b.WriteString("    mutate_all(mut w, v)\n")
-	b.WriteString("    if mode == 0 {\n        return Ok(w.tag)\n    }\n")
-	b.WriteString("    if mode == 1 {\n        return Err(w.tag)\n    }\n")
-	b.WriteString("    if stop_kind == 0 {\n        let bad = w.la[w.la.len]\n        return Ok(bad)\n    }\n")
-	fmt.Fprintf(b, "    if stop_kind == 1 {\n        for i in 0..%d {\n            append(mut w.la, v + i)\n        }\n        return Ok(w.la.len)\n    }\n", c.capA+1)
-	b.WriteString("    if stop_kind == 2 {\n        var big: i64 = 9223372036854775807\n        big += 1\n        return Ok(big)\n    }\n")
-	b.WriteString("    var z: i64 = 0\n    let q = w.tag / z\n    return Ok(q)\n}\n\n")
+	emitLine(b, line, "fn try_mut(w: mut World, mode: i64, stop_kind: i64, v: i64) -> Result[i64, i64] {\n")
+	emitLine(b, line, "    mutate_all(mut w, v)\n")
+	emitLine(b, line, "    if mode == 0 {\n        return Ok(w.tag)\n    }\n")
+	emitLine(b, line, "    if mode == 1 {\n        return Err(w.tag)\n    }\n")
+	emitLine(b, line, "    if stop_kind == 0 {\n")
+	c.stopLines[0] = *line
+	emitLine(b, line, "        let bad = w.la[w.la.len]\n        return Ok(bad)\n    }\n")
+	emitLine(b, line, fmt.Sprintf("    if stop_kind == 1 {\n        for i in 0..%d {\n", c.capA+1))
+	c.stopLines[1] = *line
+	emitLine(b, line, "            append(mut w.la, v + i)\n        }\n        return Ok(w.la.len)\n    }\n")
+	emitLine(b, line, "    if stop_kind == 2 {\n        var big: i64 = 9223372036854775807\n")
+	c.stopLines[2] = *line
+	emitLine(b, line, "        big += 1\n        return Ok(big)\n    }\n")
+	emitLine(b, line, "    var z: i64 = 0\n")
+	c.stopLines[3] = *line
+	emitLine(b, line, "    let q = w.tag / z\n    return Ok(q)\n}\n\n")
 
 	// Nested attempt (34.4, 38.6). When inner_mode == 0 (kept), a third
 	// mutate_all ensures an odd number of flips so bool fields also differ
 	// before an outer discard.
-	b.WriteString("fn try_nested(w: mut World, inner: mut Arena, keep_outer: bool, inner_mode: i64, v: i64) -> Result[i64, i64] {\n")
-	b.WriteString("    mutate_all(mut w, v)\n")
-	b.WriteString("    let r = attempt(mut inner, try_mut(mut w, inner_mode, 0, v + 1))\n")
-	b.WriteString("    if inner_mode == 0 {\n        mutate_all(mut w, v + 2)\n    }\n")
-	b.WriteString("    if keep_outer {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
+	emitLine(b, line, "fn try_nested(w: mut World, inner: mut Arena, keep_outer: bool, inner_mode: i64, v: i64) -> Result[i64, i64] {\n")
+	emitLine(b, line, "    mutate_all(mut w, v)\n")
+	emitLine(b, line, "    let r = attempt(mut inner, try_mut(mut w, inner_mode, 0, v + 1))\n")
+	emitLine(b, line, "    show_attempt(\"att:nested_inner\", r)\n")
+	emitLine(b, line, "    if inner_mode == 0 {\n        mutate_all(mut w, v + 2)\n    }\n")
+	emitLine(b, line, "    if keep_outer {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
 
 	if c.numPools >= 1 {
-		b.WriteString("fn try_restore(w: mut World, saves: ref Saves[World], keep: bool) -> Result[i64, i64] {\n")
-		b.WriteString("    restore(mut w, saves, 1)\n")
-		b.WriteString("    if keep {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
+		emitLine(b, line, "fn try_restore(w: mut World, saves: ref Saves[World], keep: bool) -> Result[i64, i64] {\n")
+		emitLine(b, line, "    restore(mut w, saves, 1)\n")
+		emitLine(b, line, "    if keep {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
 
-		b.WriteString("fn try_save_mut(w: ref World, saves: mut Saves[World], keep: bool) -> Result[i64, i64] {\n")
-		b.WriteString("    save(mut saves, 0, w)\n")
-		b.WriteString("    if keep {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
+		emitLine(b, line, "fn try_save_mut(w: ref World, saves: mut Saves[World], keep: bool) -> Result[i64, i64] {\n")
+		emitLine(b, line, "    save(mut saves, 0, w)\n")
+		emitLine(b, line, "    if keep {\n        return Ok(w.tag)\n    }\n    return Err(w.tag)\n}\n\n")
 	}
 }
 
@@ -439,6 +508,9 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	if c.capB == 0 {
 		p.cov[rmwCovListCap0]++
 	}
+	if c.lenB == 0 {
+		p.cov[rmwCovSliceLen0]++
+	}
 	if c.sbFilled {
 		p.cov[rmwCovAllocFilled]++
 		p.cov[rmwCovAllocZeroed]++ // sc uses alloc_zeroed when sb uses alloc_filled
@@ -448,8 +520,8 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	}
 
 	var b strings.Builder
-	c.emitTypesAndHelpers(&b)
-	line := 1 + strings.Count(b.String(), "\n")
+	line := 1
+	c.emitTypesAndHelpers(&b, &line)
 
 	savesBytes := c.savesPlaces * c.placeBytes
 	if c.shortSaves {
@@ -489,17 +561,23 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 			seedExpr = "copy(box_seed)"
 		}
 		emitLine(&b, &line, fmt.Sprintf("            let box_seed: %s = %s\n", c.elemA.name, c.elemA.boxSeedLit))
-		emitLine(&b, &line, fmt.Sprintf("            var box = Box{head: %s, items: alloc_list(mut a1, 2), buf: alloc_filled(mut a2, 2, %s)}\n", seedExpr, seedExpr))
+		emitLine(&b, &line, fmt.Sprintf("            var box = Box{head: %s, items: alloc_list(mut a1, 2), buf: alloc_filled(mut a2, 3, %s)}\n", seedExpr, seedExpr))
 		emitLine(&b, &line, fmt.Sprintf("            arena box_att(%d) {\n", c.computeBoxAttemptBytes()))
 		emitLine(&b, &line, fmt.Sprintf("                let br0 = attempt(mut box_att, box_try(mut box, %s, false))\n", c.elemA.boxTryLit1))
+		emitLine(&b, &line, "                show_attempt(\"att:box0\", br0)\n")
+		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box0", outcome: "err"})
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.head"))
 		emitLine(&b, &line, "                print(box.items.len)\n")
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[0]"))
+		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[2]"))
 		emitLine(&b, &line, fmt.Sprintf("                let br1 = attempt(mut box_att, box_try(mut box, %s, true))\n", c.elemA.boxTryLit2))
+		emitLine(&b, &line, "                show_attempt(\"att:box1\", br1)\n")
+		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "box1", outcome: "ok"})
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.head"))
 		emitLine(&b, &line, "                print(box.items.len)\n")
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.items[0]"))
 		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[0]"))
+		emitLine(&b, &line, c.elemA.printElem("                ", "box.buf[2]"))
 		emitLine(&b, &line, "            }\n")
 	}
 
@@ -604,14 +682,23 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 			p.cov[rmwCovAttemptExact]++
 		}
 	}
-	emitLine(&b, &line, fmt.Sprintf("%slet r0 = attempt(mut att, try_mut(mut w, 0, 0, 22))\n%sdump(w)\n", attInd, attInd))
-	emitLine(&b, &line, fmt.Sprintf("%slet r1 = attempt(mut att, try_mut(mut w, 1, 0, 23))\n%sdump(w)\n", attInd, attInd))
-	emitLine(&b, &line, fmt.Sprintf("%slet r2 = attempt(mut att, try_mut(mut w, 2, %d, 24))\n%sdump(w)\n", attInd, c.stopKind, attInd))
+	emitLine(&b, &line, fmt.Sprintf("%slet r0 = attempt(mut att, try_mut(mut w, 0, 0, 22))\n%sshow_attempt(\"att:r0\", r0)\n%sdump(w)\n", attInd, attInd, attInd))
+	emitLine(&b, &line, fmt.Sprintf("%slet r1 = attempt(mut att, try_mut(mut w, 1, 0, 23))\n%sshow_attempt(\"att:r1\", r1)\n%sdump(w)\n", attInd, attInd, attInd))
+	emitLine(&b, &line, fmt.Sprintf("%slet r2 = attempt(mut att, try_mut(mut w, 2, %d, 24))\n%sshow_attempt(\"att:r2\", r2)\n%sdump(w)\n", attInd, c.stopKind, attInd, attInd))
 	if p.wantStopCode == "" {
 		p.reachedAtt = true
 		p.cov[rmwCovAttemptKeep]++
 		p.cov[rmwCovAttemptErr]++
 		p.cov[rmwCovAttemptStopOOB+rmwCovKind(c.stopKind)]++
+		p.wantAttempts = append(p.wantAttempts,
+			rmwAttemptExpect{tag: "r0", outcome: "ok"},
+			rmwAttemptExpect{tag: "r1", outcome: "err"},
+			rmwAttemptExpect{tag: "r2", outcome: "stop", stopCode: rmwStopNums[c.stopKind]},
+		)
+		p.wantCaught = append(p.wantCaught, rmwStopExpect{
+			code: rmwStopCodes[c.stopKind],
+			line: c.stopLines[c.stopKind],
+		})
 		if c.capB > 0 {
 			p.elemOps[c.elemAIdx].listDiscardAttempt++
 		}
@@ -621,12 +708,14 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	}
 	if c.numPools >= 1 {
 		keepR := c.rng.intn(2) == 0
-		emitLine(&b, &line, fmt.Sprintf("%slet r3 = attempt(mut att, try_restore(mut w, saves, %t))\n%sdump(w)\n", attInd, keepR, attInd))
+		emitLine(&b, &line, fmt.Sprintf("%slet r3 = attempt(mut att, try_restore(mut w, saves, %t))\n%sshow_attempt(\"att:r3\", r3)\n%sdump(w)\n", attInd, keepR, attInd, attInd))
 		if p.wantStopCode == "" {
 			if keepR {
 				p.cov[rmwCovRestoreInAttemptKeep]++
+				p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "r3", outcome: "ok"})
 			} else {
 				p.cov[rmwCovRestoreInAttemptDiscard]++
+				p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "r3", outcome: "err"})
 			}
 		}
 		// mut Saves[World] in an attempt with an arena of its exact room (34.3, 38.5).
@@ -635,22 +724,45 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 		}
 		emitLine(&b, &line, fmt.Sprintf("%sarena saves_att(%d) {\n", attInd, savesAttBytes))
 		emitLine(&b, &line, fmt.Sprintf("%s    let rs0 = attempt(mut saves_att, try_save_mut(w, mut saves, false))\n", attInd))
+		emitLine(&b, &line, fmt.Sprintf("%s    show_attempt(\"att:rs0\", rs0)\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w)\n", attInd, attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w, 27)\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    let rs1 = attempt(mut saves_att, try_save_mut(w, mut saves, true))\n", attInd))
+		emitLine(&b, &line, fmt.Sprintf("%s    show_attempt(\"att:rs1\", rs1)\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    mutate_all(mut w, 28)\n", attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s    restore(mut w, saves, 0)\n%s    dump(w)\n", attInd, attInd))
 		emitLine(&b, &line, fmt.Sprintf("%s}\n", attInd))
 		if p.wantStopCode == "" {
 			p.cov[rmwCovAttemptSavesExact]++
+			p.wantAttempts = append(p.wantAttempts,
+				rmwAttemptExpect{tag: "rs0", outcome: "err"},
+				rmwAttemptExpect{tag: "rs1", outcome: "ok"},
+			)
 		}
 	}
 	keepOuter := c.rng.intn(2) == 0
 	innerMode := c.rng.intn(3)
-	emitLine(&b, &line, fmt.Sprintf("%sarena outer_att(%d) {\n%s    let r4 = attempt(mut outer_att, try_nested(mut w, mut att, %t, %d, 30))\n%s    dump(w)\n%s}\n%s}\n",
-		attInd, outerAttBytes, attInd, keepOuter, innerMode, attInd, attInd, indent))
+	emitLine(&b, &line, fmt.Sprintf("%sarena outer_att(%d) {\n%s    let r4 = attempt(mut outer_att, try_nested(mut w, mut att, %t, %d, 30))\n%s    show_attempt(\"att:nested_outer\", r4)\n%s    dump(w)\n%s}\n%s}\n",
+		attInd, outerAttBytes, attInd, keepOuter, innerMode, attInd, attInd, attInd, indent))
 	if p.wantStopCode == "" {
 		p.cov[rmwCovNestedAttempt]++
+		nestedBase := rmwCovNestedDiscardKeep
+		outerOutcome := "err"
+		if keepOuter {
+			nestedBase = rmwCovNestedKeepKeep
+			outerOutcome = "ok"
+		}
+		p.cov[nestedBase+rmwCovKind(innerMode)]++
+		switch innerMode {
+		case 0:
+			p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "nested_inner", outcome: "ok"})
+		case 1:
+			p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "nested_inner", outcome: "err"})
+		default:
+			p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "nested_inner", outcome: "stop", stopCode: rmwStopNums[0]})
+			p.wantCaught = append(p.wantCaught, rmwStopExpect{code: rmwStopCodes[0], line: c.stopLines[0]})
+		}
+		p.wantAttempts = append(p.wantAttempts, rmwAttemptExpect{tag: "nested_outer", outcome: outerOutcome})
 	}
 
 	// Optional uncaught stop at the end of main.
@@ -676,24 +788,95 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	return p
 }
 
-// checkRMWExpected verifies the program's exit code and final stop against the
-// generator's expected outcome (especially exact vs short arena R0503).
+// parseRMWAttempts extracts every printed attempt outcome ("att:<tag>", outcome,
+// value/code) from stdout in order.
+func parseRMWAttempts(stdout string) ([]rmwAttemptExpect, error) {
+	trimmed := strings.TrimSuffix(stdout, "\n")
+	if trimmed == "" {
+		return nil, nil
+	}
+	lines := strings.Split(trimmed, "\n")
+	var got []rmwAttemptExpect
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		tag, ok := strings.CutPrefix(line, "att:")
+		if !ok {
+			continue
+		}
+		if i+2 >= len(lines) {
+			return nil, fmt.Errorf("truncated attempt outcome for %q at stdout line %d", tag, i+1)
+		}
+		outcome := strings.TrimSuffix(lines[i+1], "\r")
+		valLine := strings.TrimSuffix(lines[i+2], "\r")
+		var stopCode int
+		switch outcome {
+		case "ok", "err":
+		case "stop":
+			n, err := strconv.Atoi(valLine)
+			if err != nil {
+				return nil, fmt.Errorf("invalid stop code %q for attempt %q: %w", valLine, tag, err)
+			}
+			stopCode = n
+		default:
+			return nil, fmt.Errorf("unknown attempt outcome %q for %q", outcome, tag)
+		}
+		got = append(got, rmwAttemptExpect{tag: tag, outcome: outcome, stopCode: stopCode})
+		i += 2
+	}
+	return got, nil
+}
+
+// checkRMWExpected verifies the program's exit code, every stderr stop line
+// (caught stops in order plus any final uncaught stop), and every printed
+// attempt outcome against the generator's expected outcomes.
 func checkRMWExpected(impl string, res execResult, fn string, p rmwProgram) error {
 	if p.wantStopCode == "" {
 		if res.exitCode != 0 {
 			return fmt.Errorf("%s: exit=%d, want 0; stderr=%q", impl, res.exitCode, res.stderr)
 		}
-		return nil
+	} else {
+		if res.exitCode != 101 {
+			return fmt.Errorf("%s: exit=%d, want 101 (%s at line %d); stderr=%q",
+				impl, res.exitCode, p.wantStopCode, p.wantStopLine, res.stderr)
+		}
 	}
-	if res.exitCode != 101 {
-		return fmt.Errorf("%s: exit=%d, want 101 (%s at line %d); stderr=%q",
-			impl, res.exitCode, p.wantStopCode, p.wantStopLine, res.stderr)
+
+	wantStops := make([]rmwStopExpect, 0, len(p.wantCaught)+1)
+	wantStops = append(wantStops, p.wantCaught...)
+	if p.wantStopCode != "" {
+		wantStops = append(wantStops, rmwStopExpect{code: p.wantStopCode, line: p.wantStopLine})
 	}
-	lines := strings.Split(strings.TrimSuffix(res.stderr, "\n"), "\n")
-	last := strings.TrimSuffix(lines[len(lines)-1], "\r")
-	wantPrefix := fmt.Sprintf("stop[%s] %s:%d:", p.wantStopCode, fn, p.wantStopLine)
-	if !strings.HasPrefix(last, wantPrefix) {
-		return fmt.Errorf("%s: last stderr line %q does not start with %q", impl, last, wantPrefix)
+	var gotStops []string
+	if trimmed := strings.TrimSuffix(res.stderr, "\n"); trimmed != "" {
+		for _, l := range strings.Split(trimmed, "\n") {
+			gotStops = append(gotStops, strings.TrimSuffix(l, "\r"))
+		}
+	}
+	if len(gotStops) != len(wantStops) {
+		return fmt.Errorf("%s: got %d stderr stop lines, want %d; stderr=%q",
+			impl, len(gotStops), len(wantStops), res.stderr)
+	}
+	for i, w := range wantStops {
+		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:", w.code, fn, w.line)
+		if !strings.HasPrefix(gotStops[i], wantPrefix) {
+			return fmt.Errorf("%s: stderr line %d is %q, want prefix %q",
+				impl, i, gotStops[i], wantPrefix)
+		}
+	}
+
+	gotAttempts, err := parseRMWAttempts(res.stdout)
+	if err != nil {
+		return fmt.Errorf("%s: %w", impl, err)
+	}
+	if len(gotAttempts) != len(p.wantAttempts) {
+		return fmt.Errorf("%s: got %d attempt outcomes, want %d (got=%v, want=%v)",
+			impl, len(gotAttempts), len(p.wantAttempts), gotAttempts, p.wantAttempts)
+	}
+	for i, w := range p.wantAttempts {
+		g := gotAttempts[i]
+		if g.tag != w.tag || g.outcome != w.outcome || (w.outcome == "stop" && g.stopCode != w.stopCode) {
+			return fmt.Errorf("%s: attempt %d got %+v, want %+v", impl, i, g, w)
+		}
 	}
 	return nil
 }
@@ -704,11 +887,17 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	t.Parallel()
 	const sampleN = 400
 	var tot [rmwCovCount]int
+	var defCov [rmwCovCount]int
 	var sanCov [rmwCovCount]int
 	elemOpsTot := make([]rmwElemOpCov, len(rmwElems))
 	sanElemReached := make([]int, len(rmwElems))
 	for i := range sampleN {
 		p := genManagedWideProgram(1, i)
+		if i < defaultRandomCount {
+			for k := rmwCovKind(0); k < rmwCovCount; k++ {
+				defCov[k] += p.cov[k]
+			}
+		}
 		if i < defaultRandomCount && rmwSanitizeIndex(i) {
 			for k := rmwCovKind(0); k < rmwCovCount; k++ {
 				sanCov[k] += p.cov[k]
@@ -748,6 +937,15 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	}
 	if pMax := genManagedWideProgram(1, math.MaxInt); pMax.src == "" {
 		t.Fatal("expected non-empty managed wide program for math.MaxInt")
+	}
+	for _, k := range []rmwCovKind{
+		rmwCovSliceLen0,
+		rmwCovNestedKeepKeep, rmwCovNestedKeepErr, rmwCovNestedKeepStop,
+		rmwCovNestedDiscardKeep, rmwCovNestedDiscardErr, rmwCovNestedDiscardStop,
+	} {
+		if defCov[k] == 0 {
+			t.Errorf("default seed=1 count=%d never covered %s", defaultRandomCount, rmwCovNames[k])
+		}
 	}
 	for _, k := range []rmwCovKind{
 		rmwCovPools0, rmwCovPools1, rmwCovPools2,
