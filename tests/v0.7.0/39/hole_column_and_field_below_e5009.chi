@@ -1,0 +1,20 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 18 column 15
+struct Dot {
+    pos: Vec3
+}
+
+fn shift(out: mut []Vec3, by: f32) {
+    for i in 0..out.len {
+        out[i].x = out[i].x + by
+    }
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    ps[0].pos.x = 1.0
+    // The first part writes what every part reads.
+    parallel part in parts(4, 1) {
+        shift(mut ps.pos[part], ps[0].pos.x)
+    }
+}

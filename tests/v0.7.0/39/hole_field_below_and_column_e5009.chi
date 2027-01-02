@@ -1,0 +1,21 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 19 column 14
+struct Box {
+    ys: [4]i64
+}
+
+struct Dot {
+    b: Box
+}
+
+fn fill(out: mut i64, bs: ref []Box) {
+    out = bs[0].ys[0] + 1
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(4, 1) {
+        // The first part reads what every part writes.
+        fill(mut ps[0].b.ys[part.index], ps.b[part])
+    }
+}
