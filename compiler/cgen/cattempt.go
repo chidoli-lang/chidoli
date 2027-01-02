@@ -6,7 +6,6 @@ import (
 
 	"github.com/chidoli-lang/chidoli/compiler/ast"
 	"github.com/chidoli-lang/chidoli/compiler/check"
-	"github.com/chidoli-lang/chidoli/compiler/lexer"
 )
 
 type attemptPair struct{ owner, target string }
@@ -168,11 +167,7 @@ a->used = s.cursor.used;
 chd_handler = &here;
 if (_setjmp(here) == 0) {
 `, snapshotArgs, stop, stackCounterElement, walk)
-	chargeCall(c, stackCounterElement, "CHD_BUDGET", names.cost, callLine, callColumn, func(_ lexer.Position, format string, args ...any) {
-		fmt.Fprint(out, "    ")
-		fmt.Fprintf(out, format, args...)
-		fmt.Fprintln(out)
-	})
+	fmt.Fprintf(out, "    CHD_ENTER(%s, %v, %v);\n", names.cost, callLine, callColumn)
 	payload := g.taggedPayload(result, 0).access()
 	lhs := ""
 	if fn.Result != nil {

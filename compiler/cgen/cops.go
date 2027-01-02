@@ -12,8 +12,9 @@ import (
 )
 
 // These macros add no C block or function call on the successful path.
-// The only repeated operand is the already evaluated, side-effect-free index.
+// The repeated operands are the already evaluated index and the frame cost.
 // CHD_INDEX keeps the explicit negative check for signed indices from rule 14.5.
+// The frame charges (11.4) preserve the tokens of the check and increment.
 const operationMacros = `
 static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
 #define CHD_INDEX(i, n, sign, line, col) if (((sign) && (int64_t)(i) < 0) || (uint64_t)(i) >= (uint64_t)(n)) chd_stop("R0201", (line), (col), chd_oob)
@@ -21,6 +22,9 @@ static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
 #define CHD_ADD(a, b, r, line, col) if (__builtin_add_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
 #define CHD_SUB(a, b, r, line, col) if (__builtin_sub_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
 #define CHD_MUL(a, b, r, line, col) if (__builtin_mul_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
+#define CHD_ENTER(cost, line, col) if (chd_used[0] + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); chd_used[0] += cost
+#define CHD_ENTER_PTR(cost, line, col) if (*chd_used_ptr + cost > CHD_BUDGET) chd_stop("R0401", line, col, "stack budget exceeded"); *chd_used_ptr += cost
+#define CHD_ENTER_LOCAL(cost, line, col) if (chd_local_run->used[0] + cost > chd_local_run->budget) chd_stop("R0401", line, col, "stack budget exceeded"); chd_local_run->used[0] += cost
 `
 
 // These operands have no effects and retain their type at the use site.
@@ -1077,21 +1081,21 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 	}
 	counter := stackCounterElement
 	if !external {
-		budget := "CHD_BUDGET"
+		enter := "CHD_ENTER"
 		g.callees = append(g.callees, inlineCall{symbol: names.symbol, source: source})
 		if g.program.HasParallel() && !g.library {
 			// Resolve TLS once per frame. On targets where it needs a call,
 			// the budget check must not hold the counter across that call.
 			g.stackCounterAlias = true
-			counter, budget = "chd_local_run->used[0]", "chd_local_run->budget"
+			counter, enter = "chd_local_run->used[0]", "CHD_ENTER_LOCAL"
 		} else if shared {
 			// At -O0 on ARM64, Clang can spill the global's address
 			// once per call. The alias bounds those spills with one
 			// local pointer, which optimization folds away.
 			g.stackCounterAlias = true
-			counter = "*chd_used_ptr"
+			counter, enter = "*chd_used_ptr", "CHD_ENTER_PTR"
 		}
-		chargeCall(at, counter, budget, cost, g.stopLine(at), at.Column, g.emit)
+		g.emit(at, "%s(%s, %d, %d);", enter, cost, g.stopLine(at), at.Column)
 	}
 	call := fmt.Sprintf("%s(%s)", names.symbol, g.bodyArguments(fn, arg))
 	var r string
@@ -1104,12 +1108,6 @@ func (g *generator) userCall(names functionNames, fn *ast.Function, resolve func
 		g.emit(at, "%s -= %s;", counter, cost)
 	}
 	return r
-}
-
-// Charge the callee's frame before entering it (11.4).
-func chargeCall(at lexer.Position, counter, budget, cost string, line, column any, emit func(lexer.Position, string, ...any)) {
-	emit(at, "if (%s + %s > %s) chd_stop(\"R0401\", %v, %v, \"stack budget exceeded\");", counter, cost, budget, line, column)
-	emit(at, "%s += %s;", counter, cost)
 }
 
 // The destination width of the overflow builtin is the operand width,

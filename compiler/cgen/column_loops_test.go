@@ -113,7 +113,7 @@ func TestColumnLoopWorkloadShape(t *testing.T) {
 		if got := strings.Count(copy, "CHD_INDEX("); (first && got != 0) || (!first && got != 2) {
 			t.Errorf("copy %d has %d index checks", i, got)
 		}
-		if got := strings.Count(copy, "chd_used[0] += chd_cost_step_one;"); got != i/2 {
+		if got := strings.Count(copy, "CHD_ENTER(chd_cost_step_one,"); got != i/2 {
 			t.Errorf("copy %d has %d step_one charges", i, got)
 		}
 	}
