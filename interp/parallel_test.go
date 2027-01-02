@@ -1125,6 +1125,13 @@ struct Dot {
     x: i64
 }
 `
+	// After main, so that no line above moves.
+	const more = `
+fn read_num(n: ref i64) {}
+fn put_num(n: mut i64) {}
+fn read_dot(d: ref Dot) {}
+fn put_dot(d: mut Dot) {}
+`
 	// Lines of the block of main begin at 13; the statement is on line 15.
 	cases := []struct {
 		name, decl, parts, body, want string
@@ -1149,12 +1156,16 @@ struct Dot {
 		{"piece_column_len", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part].len)", "E4042: piece of a column must be a whole argument at 16:19"},
 		{"piece_column_index", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[(part)][0])", "E4042: piece of a column must be a whole argument at 16:20"},
 		{"column_index_stays_e4005", "let ps: soa [2]Dot = zeroed()", "2, 1", "show(ps.x[part.index])", "E4005: cannot index column at 16:18"},
+		{"ref_element_of_column", "let ps: soa [2]Dot = zeroed()", "2, 1", "read_num(ps.x[part.index])", "E4005: cannot index column at 16:22"},
+		{"mut_element_of_column", "var ps: soa [2]Dot = zeroed()", "2, 1", "put_num(mut ps.x[part.index])", "E4005: cannot index column at 16:25"},
+		{"ref_element_of_soa", "let ps: soa [2]Dot = zeroed()", "2, 1", "read_dot(ps[part.index])", "E5012: element of a soa array cannot be borrowed at 16:18"},
+		{"mut_element_of_soa", "var ps: soa [2]Dot = zeroed()", "2, 1", "put_dot(mut ps[part.index])", "E5012: element of a soa array cannot be borrowed at 16:21"},
 		{"part_in_base_of_piece", "var grid: [2][2]i64 = zeroed()", "2, 1", "change(mut grid[part.index][part])", "E4042: part name cannot stand in piece base at 16:25"},
 		{"mut_lane", "var v: f32x4 = zeroed()", "4, 1", "set_lane(mut v[part.index])", "E5008: lane is not a place at 16:22"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := fns + "\nfn main() {\n    " + tc.decl + "\n    parallel part in parts(" + tc.parts + ") {\n        " + tc.body + "\n    }\n}\n"
+			src := fns + "\nfn main() {\n    " + tc.decl + "\n    parallel part in parts(" + tc.parts + ") {\n        " + tc.body + "\n    }\n}\n" + more
 			checkParallelErr(t, src, tc.want)
 		})
 	}
