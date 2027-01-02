@@ -1,0 +1,68 @@
+// rule: 39.6, 34.5, 38.6
+// expect: run
+// caught: stop R0201 line 26 column 26
+// stdout:
+// 201
+// 1
+// 10
+// 100
+// end
+struct World {
+    enemies: Pool[i64]
+    log: List[i64]
+    marks: []i64
+}
+
+fn step_part(
+    enemies: mut []i64,
+    log: mut []i64,
+    marks: mut []i64,
+    idx: i64,
+) {
+    enemies[0] = 99
+    log[0] = 99
+    marks[0] = 99
+    if idx == 1 {
+        let bad = enemies[5]
+        marks[0] = bad
+    }
+    if idx == 2 {
+        marks[0] = 100 / (idx - 2)
+    }
+}
+
+fn run_step(world: mut World) {
+    parallel part in parts(world.enemies.rows.len, 1) {
+        step_part(
+            mut world.enemies.rows[part],
+            mut world.log[part],
+            mut world.marks[part],
+            part.index,
+        )
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var world = World{
+            enemies: alloc_pool(mut a, 4),
+            log: alloc_list(mut a, 4),
+            marks: alloc_filled(mut a, 4, 100),
+        }
+        for i in 0..4 {
+            drop insert(mut world.enemies, i + 1)
+            append(mut world.log, i + 10)
+        }
+        match attempt(mut a, run_step(mut world)) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        print(world.enemies.rows[0])
+        print(world.log[0])
+        print(world.marks[0])
+    }
+}

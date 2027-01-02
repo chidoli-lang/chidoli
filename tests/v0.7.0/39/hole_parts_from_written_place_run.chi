@@ -1,0 +1,27 @@
+// rule: 39.4, 39.6
+// expect: run
+// stdout:
+// -1
+// -1
+// 102
+// 103
+// end
+fn overwrite(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        if start == 0 {
+            xs[i] = -1
+        } else {
+            xs[i] = start + i + 100
+        }
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = [4, 2, 0, 0]
+    parallel part in parts(xs[0], xs[1]) {
+        overwrite(mut xs[part], part.start)
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}

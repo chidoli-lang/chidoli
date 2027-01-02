@@ -1,0 +1,19 @@
+// rule: 39.3
+// expect: compile-error E5020 line 16 column 18
+struct World {
+    enemies: Pool[i64]
+}
+
+fn keep(s: mut Saves[World], w: ref World, i: i64) {
+    save(mut s, i, w)
+}
+
+fn main() {
+    arena a(1024) {
+        var w = World{enemies: alloc_pool(mut a, 2)}
+        var s: Saves[World] = alloc_saves(mut a, w, 2)
+        parallel part in parts(2, 1) {
+            keep(mut s, w, part.index)
+        }
+    }
+}

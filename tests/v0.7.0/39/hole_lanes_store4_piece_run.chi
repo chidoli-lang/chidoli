@@ -1,0 +1,28 @@
+// rule: 39.4, 28.4
+// expect: run
+// stdout:
+// 10
+// 11
+// 12
+// 13
+// 14
+// 15
+// 16
+// 17
+// end
+fn add_ten(dst: mut []i32, src: ref []i32) {
+    let v = load4(src, 0)
+    let ten: i32x4 = filled(10)
+    store4(mut dst, 0, v + ten)
+}
+
+fn main() {
+    let src: [8]i32 = [0, 1, 2, 3, 4, 5, 6, 7]
+    var dst: [8]i32 = zeroed()
+    parallel part in parts(src.len, 4) {
+        add_ten(mut dst[part], src[part])
+    }
+    for i in 0..dst.len {
+        print(dst[i])
+    }
+}

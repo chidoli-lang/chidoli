@@ -1,0 +1,6 @@
+fn finish(n: i64) {}
+
+@noalloc
+pub fn work[T](xs: mut []T) {
+    defer finish(clock_ns())
+}

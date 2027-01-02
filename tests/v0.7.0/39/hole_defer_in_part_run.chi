@@ -1,0 +1,30 @@
+// rule: 39.5, 7.12, 39.6
+// expect: run
+// stdout:
+// 10
+// 11
+// 22
+// 23
+// end
+fn finish(xs: mut []i64, bonus: i64) {
+    for i in 0..xs.len {
+        xs[i] += bonus
+    }
+}
+
+fn work(xs: mut []i64, idx: i64, start: i64) {
+    defer finish(mut xs, (idx + 1) * 10)
+    for i in 0..xs.len {
+        xs[i] = start + i
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part], part.index, part.start)
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}

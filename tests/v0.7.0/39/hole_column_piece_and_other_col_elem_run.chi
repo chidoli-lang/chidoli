@@ -1,0 +1,32 @@
+// rule: 39.4, 21.10
+// expect: run
+// stdout:
+// 10
+// 11
+// 22
+// 23
+// end
+struct Dot {
+    x: i64
+    vx: i64
+}
+
+fn bump(xs: mut []i64, v: i64) {
+    for i in 0..xs.len {
+        xs[i] += v
+    }
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    for i in 0..4 {
+        ps[i].x = i
+        ps[i].vx = (i + 1) * 10
+    }
+    parallel part in parts(ps.len, 2) {
+        bump(mut ps.x[part], ps[part.index].vx)
+    }
+    for i in 0..4 {
+        print(ps[i].x)
+    }
+}

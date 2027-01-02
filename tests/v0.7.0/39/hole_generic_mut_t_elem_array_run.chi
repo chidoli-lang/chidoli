@@ -1,0 +1,23 @@
+// rule: 39.3, 24.4
+// expect: run
+// stdout:
+// 7
+// 8
+// 7
+// 8
+// end
+fn put_item[T](dst: mut T, v: ref T) {
+    dst = copy(v)
+}
+
+fn main() {
+    var grid: [2][2]i64 = zeroed()
+    let row: [2]i64 = [7, 8]
+    parallel part in parts(2, 1) {
+        put_item(mut grid[part.index], row)
+    }
+    print(grid[0][0])
+    print(grid[0][1])
+    print(grid[1][0])
+    print(grid[1][1])
+}

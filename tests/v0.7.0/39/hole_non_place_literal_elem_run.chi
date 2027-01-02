@@ -1,0 +1,21 @@
+// rule: 39.3, 39.6
+// expect: run
+// stdout:
+// 107
+// 118
+// 129
+// 140
+// end
+fn record(out: mut i64, b: u8, n: i64) {
+    out = i64(b) + n
+}
+
+fn main() {
+    var out: [4]i64 = zeroed()
+    parallel part in parts(4, 1) {
+        record(mut out[part.index], "abcd"[part.index], [10, 20, 30, 40][part.index])
+    }
+    for i in 0..out.len {
+        print(out[i])
+    }
+}
