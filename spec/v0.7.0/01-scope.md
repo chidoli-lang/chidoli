@@ -33,6 +33,8 @@ without a result; and `if e is Some(x)`, which asks for one case of an `Option`.
 
 New in v0.6.1 (38): lists and slices as fields of a struct.
 
+New in v0.7.0 (39): `parallel`, which calls a function once for each part of a range, on several threads, with the same results as one after the other.
+
 ## 1.2 Not included
 
 The following do not exist in v0.7.0. Using a word reserved for them is error
@@ -60,6 +62,8 @@ errors.
 | `is` for a `Result` or a union, an `else` after it, `is` with a second condition; `drop` after `defer` | not scheduled |
 | Parts of a slice (`a[1..3]`), removing one element of a list | not scheduled |
 | Returning a slice, list, map, saves, string, pool or managed struct (38.1) from a function (but see 35.3); slices by column, maps, saves, strings and managed structs in struct fields; any of these, slices, lists and pools as elements of arrays, slices, lists, maps and pools (5.10) | not scheduled |
+| In a `parallel` statement: different calls at the same time, arenas, attempts and output in a part, a piece of a whole `soa` slice; threads in a library | not scheduled |
+| Results that depend on which thread is first; locks, channels, and memory that several threads change | not scheduled |
 | Comparing or joining strings, a type for characters | not scheduled |
 | Function values and function pointer types | not scheduled |
 | Equality on structs, arrays and unions, multiple return values | not scheduled |

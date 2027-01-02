@@ -310,7 +310,7 @@ Accepted, but never with a loop function: the body `sum += ps[i].pos.x` for a `v
 `ps[i].pos = ps[i - 1].pos` (2 and 4).
 
 **21.10** Columns as arguments. If `ps` is a place of a column type whose elements have a field `f: F` other than `len`, `ps.f` names the column of `f`. It is a place rooted where
-`ps` is (9.2, 6.20), with no type of its own, and is written in one way only: as the whole argument for a parameter `ref []F` or `mut []F` of a function, a built-in or an external
+`ps` is (9.2, 6.20), with no type of its own, and is written in one way only (but see 39.3): as the whole argument for a parameter `ref []F` or `mut []F` of a function, a built-in or an external
 function (whose parameters have only the types of 27.1), possibly in parentheses for `ref`. The parameter is then a slice of the elements of the column: its length is `ps.len` when the argument is evaluated, and its element `i` is `ps[i].f`.
 
 - **Its type.** For a parameter `ref []G` or `mut []G` with another type `G` it is E4001, at the first token of the argument (after `mut`). In step 4 of 24.4, for a parameter that is written `ref []G` or `mut []G`, and for no other, it is taken as a slice of `F` first.

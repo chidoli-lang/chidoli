@@ -12,9 +12,12 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. The rules of
 [v0.6.1](../v0.6.1/README.md), revision 6, keep their numbers here.
 
-The design of the new part, parallel execution, is confirmed (D40,
-[#1349](https://github.com/chidoli-lang/chidoli/pull/1349)), but no rule here has it yet. It is in
-[`docs/design/parallel.md`](../../docs/design/parallel.md).
+[Section 39](39-parallel-execution.md) is new: parallel execution
+([#1341](https://github.com/chidoli-lang/chidoli/issues/1341)). Its design is confirmed (D40,
+[#1349](https://github.com/chidoli-lang/chidoli/pull/1349)), and
+[`docs/design/parallel.md`](../../docs/design/parallel.md) explains the choices.
+No program of v0.6.1 changes its meaning.
+
 Until v0.7.0 has a quick reference, [that of v0.6.1](../v0.6.1-quick-reference.md) sums up the rest.
 
 An example without `fn main` is a fragment: its declarations or statements
@@ -67,6 +70,7 @@ each must do and where they must agree.
 | [36. Order of operations and memory of lanes](36-order-and-memory-of-lanes.md) |
 | [37. Dropped values, results without a value, one case of an `Option`](37-dropped-values-and-one-case.md) |
 | [38. Lists and slices as fields of a struct](38-lists-and-slices-in-structs.md) |
+| [39. Parallel execution](39-parallel-execution.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |
