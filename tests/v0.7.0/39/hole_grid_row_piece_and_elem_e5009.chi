@@ -1,0 +1,10 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 8 column 14
+fn work(row: mut []i64, other: ref [4]i64) {}
+
+fn main() {
+    var grid: [2][4]i64 = zeroed()
+    parallel part in parts(4, 2) {
+        work(mut grid[0][part], grid[part.index])
+    }
+}

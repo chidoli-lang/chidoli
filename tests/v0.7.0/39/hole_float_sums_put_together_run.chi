@@ -1,0 +1,23 @@
+// rule: 39.6, 39.12
+// expect: run
+// stdout:
+// 1
+// end
+fn sum_part(out: mut f64, xs: ref []f64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn main() {
+    let xs: [3]f64 = [10000000000000000.0, -10000000000000000.0, 1.0]
+    var sums: [3]f64 = zeroed()
+    parallel part in parts(xs.len, 1) {
+        sum_part(mut sums[part.index], xs[part])
+    }
+    var total: f64 = 0.0
+    for i in 0..sums.len {
+        total += sums[i]
+    }
+    print(total)
+}

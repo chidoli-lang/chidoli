@@ -1,0 +1,16 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 15 column 13
+fn work(a: mut []i64, b: ref []i64) {
+    a[0] = b[0]
+}
+
+fn run_two(a: mut []i64, b: ref []i64) {
+    parallel part in parts(a.len, 2) {
+        work(mut a[part], b)
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = [1, 2, 3, 4]
+    run_two(mut xs, xs)
+}

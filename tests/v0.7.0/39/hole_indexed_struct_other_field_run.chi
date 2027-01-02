@@ -1,0 +1,29 @@
+// rule: 39.4, 8.7
+// expect: run
+// stdout:
+// 5
+// 6
+// 7
+// 8
+// end
+struct Box {
+    xs: [4]i64
+    ys: [4]i64
+}
+
+fn copy_add(dst: mut []i64, src: ref []i64) {
+    for i in 0..dst.len {
+        dst[i] = src[i] + 1
+    }
+}
+
+fn main() {
+    var boxes: [2]Box = zeroed()
+    boxes[1].ys = [4, 5, 6, 7]
+    parallel part in parts(4, 2) {
+        copy_add(mut boxes[0].xs[part], boxes[1].ys[part])
+    }
+    for i in 0..4 {
+        print(boxes[0].xs[i])
+    }
+}

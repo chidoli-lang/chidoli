@@ -1,0 +1,16 @@
+// rule: 39.3, 24.4
+// expect: compile-error E4020 line 8 column 27
+fn duplicate[T](v: ref T) -> T {
+    return copy(v)
+}
+
+fn keep(xs: mut []i64) {
+    let saved = duplicate(xs)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(4, 2) {
+        keep(mut xs[part])
+    }
+}
