@@ -1,0 +1,16 @@
+// rule: 17.2, 23.6, 35.2, 13.3
+// expect: compile-error E3001 line 6 column 8
+export "begin"
+
+struct Bad {
+    x: missing
+}
+
+pub export "a_g" fn g(a: ref Bad) {
+    print(1)
+}
+
+fn f() {
+    let x: bool = g(1)
+    print(x)
+}

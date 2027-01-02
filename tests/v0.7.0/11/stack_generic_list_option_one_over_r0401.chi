@@ -1,0 +1,41 @@
+// rule: 11.3, 11.4, 11.2, 5.5, 5.11
+// expect: stop R0401 line 31 column 9
+// stdout:
+// 5
+// 4
+// 3
+// 2
+// end
+// size(Option[Big]) = 4 + 16,776,728 = 16,776,732
+// cost(main) = 256 + 24 (arena) + 24 (b) + 8 (0) + 24 (literal)
+//            + 24 (alloc_list) + 16 (mut a) + 8 (0) + 8 (n) + 16 (mut b) + 8 (0)
+//            = 416
+// cost(dive) = 256 + 8 (n) + 16 (b) + 17 (n < 0) + 16 (mut b.items)
+//            + 16,776,732 (None) + 8 (n) + 17 (n > 1) + 24 (n - 1) + 16 (mut b)
+//            = 16,777,110
+// 416 + 5 * 16,777,110 = 83,885,966 > 67,108,864
+struct Big {
+    data: [16776728]u8
+}
+
+struct Box[T] {
+    items: List[Option[T]]
+}
+
+fn dive(n: i64, b: mut Box[Big]) {
+    if n < 0 {
+        append(mut b.items, None)
+    }
+    print(n)
+    if n > 1 {
+        dive(n - 1, mut b)
+    }
+}
+
+fn main() {
+    arena a(0) {
+        var b: Box[Big] = Box{items: alloc_list(mut a, 0)}
+        dive(5, mut b)
+    }
+    print(0)
+}
