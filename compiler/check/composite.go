@@ -34,9 +34,8 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	}
 	b := builtin.Lookup(name)
 	t := c.conversionType(n.Callee)
-	// A doubtful predeclared callee or conversion supplies no argument
-	// types, but its arguments can still have independent errors (17.2).
-	if (name == builtin.NoneCase || b.Op != builtin.Unknown || t != nil) && c.hiddenUse(n.Callee) {
+	// Only calls allowed by 6.9 and 5.16 check arguments of a doubtful callee (17.2).
+	if (name == builtin.NoneCase || b.Constant || t != nil) && c.hiddenUse(n.Callee) {
 		c.uncheckedArguments(n)
 		return invalid()
 	}

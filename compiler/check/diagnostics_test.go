@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -499,12 +500,22 @@ fn f(storage: mut Arena) {
 }
 
 func TestDoubtfulPredeclaredCallArguments(t *testing.T) {
-	// 2.6 and 17.2. A missing argument name is checked even when
-	// the callee is doubtful.
-	for _, name := range append([]string{builtin.NoneCase}, slices.Sorted(builtin.Names())...) {
+	// 6.9 and 5.16 decide which calls check arguments. For those calls,
+	// 17.2 suppresses the callee's error and leaves independent argument errors.
+	allowedInConstant := []string{
+		"bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
+		"None", "Some", "Ok", "Err", "copy", "filled", "zeroed",
+	}
+	names := slices.AppendSeq([]string{"None"}, builtin.Names())
+	names = slices.AppendSeq(names, maps.Keys(builtin.Types))
+	slices.Sort(names)
+	for _, name := range names {
 		t.Run(name+" in constant", func(t *testing.T) {
 			source := fmt.Sprintf("fn %s() {}\n\nlet r = %s(missing)\n\nfn main() {}\n", name, name)
-			want := fmt.Sprintf("E3002@1:4 E3001@3:%d", 10+len(name))
+			want := "E3002@1:4 E7002@3:9"
+			if slices.Contains(allowedInConstant, name) {
+				want = fmt.Sprintf("E3002@1:4 E3001@3:%d", 10+len(name))
+			}
 			checkDiagnostics(t, source, want)
 		})
 	}
