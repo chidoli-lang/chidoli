@@ -1,0 +1,12 @@
+// rule: 38.3, 8.7
+// expect: compile-error E5009 line 9 column 12
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn dup_first(names: mut Names) {
+    append(mut names.list, names.list[0])
+}
+
+fn main() {}

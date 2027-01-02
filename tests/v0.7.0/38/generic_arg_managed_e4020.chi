@@ -1,0 +1,13 @@
+// rule: 38.1, 5.10, 24.2
+// expect: compile-error E4020 line 12 column 16
+struct Names {
+    list: List[i64]
+}
+
+struct Box[T] {
+    val: T
+}
+
+fn main() {
+    let b: Box[Names] = zeroed()
+}

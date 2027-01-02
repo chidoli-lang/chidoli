@@ -1,0 +1,8 @@
+// rule: 38.1, 5.6, 5.11
+// expect: compile-error E4012 line 3 column 8
+struct BigList {
+    pad: [16777193]u8
+    items: List[i64]
+}
+
+fn main() {}

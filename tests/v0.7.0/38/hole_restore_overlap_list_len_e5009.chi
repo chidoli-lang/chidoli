@@ -1,0 +1,15 @@
+// rule: 38.3, 32.5, 8.7
+// expect: compile-error E5009 line 13 column 17
+struct World {
+    items: Pool[i64]
+    list: List[i64]
+}
+
+fn main() {
+    arena a(512) {
+        var w = World{items: alloc_pool(mut a, 2), list: alloc_list(mut a, 2)}
+        var saves: Saves[World] = alloc_saves(mut a, w, 2)
+        save(mut saves, 0, w)
+        restore(mut w, saves, w.list.len)
+    }
+}

@@ -1,0 +1,7 @@
+// rule: 38.7, 35.2
+// expect: compile-error E4020 line 5 column 33
+export "l_start"
+
+export "l_step" fn step(xs: ref List[i64]) {}
+
+fn main() {}

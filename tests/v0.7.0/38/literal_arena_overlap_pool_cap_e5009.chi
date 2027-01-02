@@ -1,0 +1,16 @@
+// rule: 38.2, 8.7
+// expect: compile-error E5009 line 14 column 37
+struct World {
+    p: Pool[i64]
+    list: List[i64]
+}
+
+fn pick(a: mut Arena) -> i64 {
+    return 2
+}
+
+fn main() {
+    arena work(64) {
+        var w = World{p: alloc_pool(mut work, pick(mut work)), list: alloc_list(mut work, 2)}
+    }
+}

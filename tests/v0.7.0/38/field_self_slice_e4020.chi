@@ -1,0 +1,7 @@
+// rule: 38.1, 5.10
+// expect: compile-error E4020 line 4 column 13
+struct Node {
+    next: []Node
+}
+
+fn main() {}

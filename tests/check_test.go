@@ -1664,7 +1664,7 @@ func TestNoallocE5018HelpPath(t *testing.T) {
 // single-lane mutation via v[i] = x, v[i] += x and a mut argument (E5008 at
 // the first token of the target or argument after mut, with the 28.7 help
 // line). i32x4 v[i] = x already exists as
-// tests/v0.6.1/28/lane_assign_i32x4_e5008.chi and is omitted here.
+// tests/v0.7.0/28/lane_assign_i32x4_e5008.chi and is omitted here.
 func TestCheckRefusedLaneOperatorsAndMutations(t *testing.T) {
 	runner := setupCLITest(t, implConfig{
 		name: "compiler", kind: implCompiler,

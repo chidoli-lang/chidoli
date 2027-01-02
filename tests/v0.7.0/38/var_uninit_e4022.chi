@@ -1,0 +1,10 @@
+// rule: 38.2, 7.1
+// expect: compile-error E4022 line 9 column 9
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn main() {
+    var names: Names
+}

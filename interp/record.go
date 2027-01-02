@@ -19,7 +19,7 @@ import (
 const (
 	// DefaultRecordVersion is the version in the first line of a record (18.2)
 	// when no other version is requested.
-	DefaultRecordVersion = "v0.6.1"
+	DefaultRecordVersion = "v0.7.0"
 	hashDigits           = 2 * sha256.Size
 
 	// maxName is the longest name in C (4.8, 18.4). No value but an x... word
@@ -57,7 +57,7 @@ var (
 )
 
 func validRecordVersion(version string) bool {
-	return version == "v0.6.0" || version == "v0.6.1"
+	return version == "v0.6.1" || version == "v0.7.0"
 }
 
 func recordPrefix(version string) string {

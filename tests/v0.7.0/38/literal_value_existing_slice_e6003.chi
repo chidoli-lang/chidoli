@@ -1,0 +1,13 @@
+// rule: 38.2, 38.3, 9.6
+// expect: compile-error E6003 line 11 column 66
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn main() {
+    arena work(64) {
+        var first = Names{list: alloc_list(mut work, 2), heads: alloc_zeroed(mut work, 2)}
+        var second = Names{list: alloc_list(mut work, 2), heads: first.heads}
+    }
+}

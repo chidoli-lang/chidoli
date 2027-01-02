@@ -1,0 +1,42 @@
+// rule: 38.7, 35.2, 35.3
+// expect: run
+// stdout:
+// 0
+// 8
+// 1
+// end
+struct Name {
+    start: i64
+    length: i64
+}
+
+struct Names {
+    list: List[Name]
+    heads: []i64
+    lookups: i64
+}
+
+export "names_start"
+
+export "names_open" fn open(storage: mut Arena, rows: i64) -> Names {
+    return Names{list: alloc_list(mut storage, rows), heads: alloc_filled(mut storage, 8, -1), lookups: 0}
+}
+
+export "names_step" fn step(names: mut Names) -> i64 {
+    names.lookups += 1
+    return names.lookups
+}
+
+export "names_count" fn count(names: ref Names) -> i64 {
+    return names.heads.len
+}
+
+fn main() {
+    // list: 4 * 16 = 64 (0..63); heads: 8 * 8 = 64 (64..127); total = 128.
+    arena work(128) {
+        var names = Names{list: alloc_list(mut work, 4), heads: alloc_filled(mut work, 8, -1), lookups: 0}
+        print(names.list.len)
+        print(count(names))
+        print(step(mut names))
+    }
+}

@@ -1,0 +1,11 @@
+// rule: 38.2, 20.2
+// expect: compile-error E4030 line 9 column 15
+struct Names {
+    heads: []i64
+}
+
+fn main() {
+    arena work(64) {
+        print(Names{heads: alloc_zeroed(mut work, 4)}.heads[0])
+    }
+}

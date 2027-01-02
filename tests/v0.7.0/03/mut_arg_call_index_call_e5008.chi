@@ -1,0 +1,11 @@
+// rule: 3.14, 37.2
+// expect: compile-error E5008 line 10 column 11
+fn f(p: mut i64) {}
+
+fn g() -> [2]i64 {
+    return [1, 2]
+}
+
+fn main() {
+    f(mut g()[0](1))
+}

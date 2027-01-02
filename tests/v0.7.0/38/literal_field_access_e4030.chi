@@ -1,0 +1,13 @@
+// rule: 38.2, 20.2
+// expect: compile-error E4030 line 11 column 15
+struct Names {
+    list: List[i64]
+    heads: []i64
+    lookups: i64
+}
+
+fn main() {
+    arena work(64) {
+        print(Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4), lookups: 0}.lookups)
+    }
+}

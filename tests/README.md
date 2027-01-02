@@ -5,10 +5,9 @@ rule number and checks the expected error code, exit code or output. The
 format is defined by section 15 of the specification. There are two versions in
 this tree:
 
-- `tests/v0.6.0/`: the older conformance suite for v0.6.0 (frozen), kept while
-  `compiler/conformance.txt` names programs of it.
-- `tests/v0.6.1/`: the conformance suite for v0.6.1 (current, frozen), which the
+- `tests/v0.6.1/`: the older conformance suite for v0.6.1 (frozen), which the
   compiler implements.
+- `tests/v0.7.0/`: the conformance suite for v0.7.0 (current, frozen).
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -25,9 +24,9 @@ When the suite of a new version is added beside an older one:
   same. `-run` for such a program needs its path in the current version.
 - The compiler accepts only records of its own version (18.2), and the runner has
   the interpreter replay what the compiler wrote. So while two versions stand
-  side by side, `interp` accepts only records of the current version (`v0.6.1`),
+  side by side, `interp` accepts only records of the current version (`v0.7.0`),
   and the runner uses `interp-records` (taking the record version as its first
-  argument, e.g. `interp-records v0.6.0`) to replay records of the older version.
+  argument, e.g. `interp-records v0.6.1`) to replay records of the older version.
 
 ## Running
 
@@ -38,7 +37,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.6.0/16/` and `tests/v0.6.1/16/`), runner unit
+  `tests/v0.6.1/16/` and `tests/v0.7.0/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It
@@ -65,7 +64,7 @@ build say `--no-cache` themselves.
   limits and refused save bytes; it runs when a test of a `27/` section is
   listed, or under `CHIDOLI_ALL=1`.
   `TestCompilerLibraryCommands` (`library_test.go`) checks section 35
-  (`tests/v0.6.0/35/` and `tests/v0.6.1/35/`) command rules for `export` without `main` and
+  (`tests/v0.6.1/35/` and `tests/v0.7.0/35/`) command rules for `export` without `main` and
   `build --library`; it runs when a test of a `35/` section is listed, or under
   `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the

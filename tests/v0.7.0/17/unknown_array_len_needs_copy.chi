@@ -1,0 +1,10 @@
+// rule: 17.2, 9.3, 13.3
+// expect: compile-error E3001 line 4 column 14
+// expect: compile-error E6001 line 7 column 13
+let n: i64 = zork
+
+fn f(a: [n]i32) {
+    let b = a
+}
+
+fn main() {}

@@ -1,0 +1,12 @@
+// rule: 17.1, 17.2
+// expect: compile-error E3001 line 5 column 14
+// expect: compile-error E3001 line 9 column 8
+struct A {
+    f: Pool[[zork]D]
+}
+
+struct D {
+    g: Bad
+}
+
+fn main() {}

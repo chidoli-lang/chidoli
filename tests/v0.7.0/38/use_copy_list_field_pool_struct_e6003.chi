@@ -1,0 +1,13 @@
+// rule: 38.3, 38.9, 9.6
+// expect: compile-error E6003 line 11 column 17
+struct World {
+    p: Pool[i64]
+    log: List[i64]
+}
+
+fn main() {
+    arena work(64) {
+        var w = World{p: alloc_pool(mut work, 1), log: alloc_list(mut work, 2)}
+        let l = w.log
+    }
+}

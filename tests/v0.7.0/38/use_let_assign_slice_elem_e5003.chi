@@ -1,0 +1,13 @@
+// rule: 38.3, 8.3
+// expect: compile-error E5003 line 11 column 9
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn main() {
+    arena work(64) {
+        let names = Names{list: alloc_list(mut work, 4), heads: alloc_zeroed(mut work, 4)}
+        names.heads[0] = 1
+    }
+}

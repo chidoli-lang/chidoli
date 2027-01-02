@@ -1,0 +1,39 @@
+// rule: 38.2, 8.7
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// end
+struct AllFour {
+    p: Pool[i64]
+    l: List[i64]
+    z: []i32
+    f: []i64
+}
+
+fn main() {
+    // p: slots 1*12=12 (0..11), align 8 -> rows 1*8=8 (16..23)
+    // l: align 8 -> 24, 1*8=8 (24..31)
+    // z: align 4 -> 32, 1*4=4 (32..35)
+    // f: align 8 -> 40, 1*8=8 (40..47)
+    // total = 48.
+    arena work(48) {
+        var all = AllFour{
+            p: alloc_pool(mut work, 1),
+            l: (alloc_list(mut work, 1)),
+            z: alloc_zeroed(mut work, 1),
+            f: (alloc_filled(mut work, 1, 4)),
+        }
+        let h = insert(mut all.p, 1)
+        append(mut all.l, 2)
+        all.z[0] = 3
+        if get(all.p, h) is Some(v) {
+            print(v)
+        }
+        print(all.l[0])
+        print(all.z[0])
+        print(all.f[0])
+    }
+}

@@ -1,0 +1,40 @@
+// rule: 38.6, 34.3, 38.5
+// expect: stop R0503 line 30 column 19
+struct Enemy {
+    health: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    log: List[i64]
+    marks: []i32
+    frame: i64
+}
+
+fn step(w: mut World) -> i64 {
+    w.frame += 1
+    return w.frame
+}
+
+fn main() {
+    // work: 40 + 24 + 12 = 76.
+    // att: World room = 88 + 24 + 16 + 24 + 16 = 168; 167 is 1 byte short.
+    arena work(76) {
+        var w = World{
+            enemies: alloc_pool(mut work, 2),
+            log: alloc_list(mut work, 3),
+            marks: alloc_zeroed(mut work, 3),
+            frame: 0,
+        }
+        arena att(167) {
+            match attempt(mut att, step(mut w)) {
+                Ok(f) {
+                    print(f)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+}
