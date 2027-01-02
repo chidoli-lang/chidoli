@@ -354,7 +354,7 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
         return 0;
     }
     if (strcmp(m, "alloc_list_name_align_over") == 0) {
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)alloc_list_name(&sa, 0);
         return 0;
     }
@@ -396,7 +396,7 @@ func TestTablesAndTransfersCheckedChecks(t *testing.T) {
         return 0;
     }
     if (strcmp(m, "pool_alloc_align_over") == 0) {
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)pool_alloc(&sa, 0);
         return 0;
     }
@@ -529,7 +529,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(m, "alloc_zeroed_i64_align_over") == 0) {
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)alloc_zeroed_i64(&sa, 0);
         return 0;
     }
@@ -544,7 +544,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(m, "alloc_filled_i64_align_over") == 0) {
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)alloc_filled_i64(&sa, 0, -1);
         return 0;
     }
@@ -859,7 +859,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(m, "alloc_zeroed_i64_align_over") == 0) {
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)alloc_zeroed_i64(&sa, 0);
         return 0;
     }
@@ -876,7 +876,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(m, "alloc_filled_order_align_over") == 0) {
         Order zero = {0, 0, 0};
-        Arena sa = {smem, 12, 12};
+        Arena sa = {smem, 13, 13};
         (void)alloc_filled_order(&sa, 0, zero);
         return 0;
     }
@@ -1303,11 +1303,10 @@ func TestTablesWordComparison(t *testing.T) {
 }
 
 // TestTablesAndTransfersCheckCounts pins, for common.h and the checked C of
-// table_pool, table_list, and transfers, the full set of functions and each
+// table_pool, table_list, and transfers, the full set of functions, each
 // function's counts of chk_* calls and explicit stop checks (stop_now, _Exit,
-// exit, abort). This holds in place both the checks that no behavioral test
-// can distinguish and the exact multiplicity of every check (so neither a
-// doubled check nor a dropped check goes unnoticed).
+// exit, abort), and the two condition halves that no behavioral test can
+// distinguish.
 func TestTablesAndTransfersCheckCounts(t *testing.T) {
 	type checkCounts map[string]int
 	type fileCounts map[string]checkCounts
@@ -1340,6 +1339,11 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 			"score_rows":       {"chk_add_i64": 4, "chk_idx": 5, "chk_mul_i64": 1},
 			"adjust_rows":      {"chk_add_i64": 3, "chk_idx": 4, "chk_mul_i64": 1},
 			"walk_buckets":     {"chk_add_i64": 2, "chk_i64_to_u64": 4, "chk_idx": 2},
+			// Outside the timed loop, bench_main differs from 30.2: it keeps 5
+			// needless checks (chk_mul_i64(k, 7), chk_rem_i64(rng, seen), both
+			// chk_i64_to_u8 calls, and chk_add_i64(wlen, 1)) and omits 3
+			// overflow checks in frame_cap. BASELINES.md asks for agreement
+			// only in the timed loops.
 			"bench_main": {
 				"chk_add_i64":    9,
 				"chk_i64_to_u64": 2,
@@ -1369,6 +1373,7 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 			"score_rows":       {"chk_add_i64": 4, "chk_idx": 5, "chk_mul_i64": 1},
 			"adjust_rows":      {"chk_add_i64": 3, "chk_idx": 4, "chk_mul_i64": 1},
 			"walk_buckets":     {"chk_add_i64": 2, "chk_i64_to_u64": 4, "chk_idx": 2},
+			// Same setup differences from 30.2 as table_pool_checked.c.
 			"bench_main": {
 				"chk_add_i64":    9,
 				"chk_i64_to_u64": 2,
@@ -1404,6 +1409,19 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 		},
 	}
 
+	wantConds := map[string]map[string][]string{
+		"table_pool_checked.c": {
+			"alloc_zeroed_u8": {"start > a->cap"},
+			"pool_alloc":      {"r > a->cap"},
+		},
+		"table_list_checked.c": {
+			"alloc_zeroed_u8": {"start > a->cap"},
+		},
+	}
+
+	stripCRe := regexp.MustCompile(`(?m)^[ \t]*#[^\n]*|/\*[\s\S]*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
+	funcRe := regexp.MustCompile(`(?ms)^(?:static|int) [^(;{}]*?(\w+)\([^;{}]*\) \{(?:\n(.*?)^\}|([^\n]*)\}$)`)
+	protoRe := regexp.MustCompile(`(?m)^static [^;={}]*\([^;={}]*\);$`)
 	chkCallRe := regexp.MustCompile(`\b(chk_[A-Za-z0-9_]+)\s*\(`)
 	stopCallRe := regexp.MustCompile(`\b(?:stop_now|_Exit|exit|abort)\s*\(`)
 
@@ -1418,20 +1436,40 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", file, err)
 		}
-		bodies, err := parseCFunctions(stripCSource(raw))
-		if err != nil {
-			t.Fatalf("parse %s: %v", file, err)
+		clean := stripCRe.ReplaceAllString(string(raw), "")
+		bodies := make(map[string]string)
+		for _, m := range funcRe.FindAllStringSubmatch(clean, -1) {
+			fn := m[1]
+			if _, dup := bodies[fn]; dup {
+				t.Fatalf("%s: duplicate function %q", file, fn)
+			}
+			bodies[fn] = m[2] + m[3]
 		}
+
 		got := make(fileCounts, len(bodies))
+		sumChk, sumStop := 0, 0
 		for fn, body := range bodies {
 			c := make(checkCounts)
 			for _, m := range chkCallRe.FindAllStringSubmatch(body, -1) {
 				c[m[1]]++
+				sumChk++
 			}
 			if n := len(stopCallRe.FindAllStringIndex(body, -1)); n > 0 {
 				c["stop"] = n
+				sumStop += n
 			}
 			got[fn] = c
+		}
+
+		// Compare whole-file totals (with matched function headers and static
+		// prototypes removed) against the sum over matched functions so a
+		// function in another layout cannot be missed.
+		bodyOnly := protoRe.ReplaceAllString(funcRe.ReplaceAllString(clean, "$2$3"), "")
+		if wholeChk := len(chkCallRe.FindAllStringIndex(bodyOnly, -1)); wholeChk != sumChk {
+			t.Errorf("%s: whole-file chk_* calls = %d, sum over functions = %d", file, wholeChk, sumChk)
+		}
+		if wholeStop := len(stopCallRe.FindAllStringIndex(bodyOnly, -1)); wholeStop != sumStop {
+			t.Errorf("%s: whole-file stop calls = %d, sum over functions = %d", file, wholeStop, sumStop)
 		}
 
 		fnSet := make(map[string]struct{}, len(want[file])+len(got))
@@ -1476,193 +1514,17 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 				}
 			}
 		}
-	}
-}
 
-// stripCSource blanks C comments, string/char literal interiors, and
-// preprocessor directives while preserving newlines.
-func stripCSource(src []byte) []byte {
-	out := make([]byte, len(src))
-	atLineStart := true
-	for i := 0; i < len(src); {
-		c := src[i]
-		if c == '\n' {
-			out[i] = '\n'
-			atLineStart = true
-			i++
-			continue
-		}
-		if atLineStart && (c == ' ' || c == '\t' || c == '\r') {
-			out[i] = c
-			i++
-			continue
-		}
-		if atLineStart && c == '#' {
-			for i < len(src) {
-				if src[i] == '\\' && i+1 < len(src) && src[i+1] == '\n' {
-					out[i] = ' '
-					out[i+1] = '\n'
-					i += 2
-					continue
-				}
-				if src[i] == '\n' {
-					break
-				}
-				out[i] = ' '
-				i++
+		for fn, conds := range wantConds[file] {
+			body, ok := bodies[fn]
+			if !ok {
+				continue
 			}
-			continue
-		}
-		atLineStart = false
-		if c == '/' && i+1 < len(src) && src[i+1] == '/' {
-			for i < len(src) && src[i] != '\n' {
-				out[i] = ' '
-				i++
-			}
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '*' {
-			out[i] = ' '
-			out[i+1] = ' '
-			i += 2
-			for i < len(src) {
-				if src[i] == '*' && i+1 < len(src) && src[i+1] == '/' {
-					out[i] = ' '
-					out[i+1] = ' '
-					i += 2
-					break
-				}
-				if src[i] == '\n' {
-					out[i] = '\n'
-				} else {
-					out[i] = ' '
-				}
-				i++
-			}
-			continue
-		}
-		if c == '"' || c == '\'' {
-			quote := c
-			out[i] = quote
-			i++
-			for i < len(src) {
-				if src[i] == '\\' && i+1 < len(src) {
-					out[i] = ' '
-					if src[i+1] == '\n' {
-						out[i+1] = '\n'
-					} else {
-						out[i+1] = ' '
-					}
-					i += 2
-					continue
-				}
-				if src[i] == quote {
-					out[i] = quote
-					i++
-					break
-				}
-				if src[i] == '\n' {
-					out[i] = '\n'
-				} else {
-					out[i] = ' '
-				}
-				i++
-			}
-			continue
-		}
-		out[i] = c
-		i++
-	}
-	return out
-}
-
-// parseCFunctions extracts top-level function definitions and their bodies
-// from comment-stripped C source.
-func parseCFunctions(clean []byte) (map[string]string, error) {
-	fns := make(map[string]string)
-	depth := 0
-	segStart := 0
-	for i := 0; i < len(clean); i++ {
-		switch clean[i] {
-		case ';':
-			if depth == 0 {
-				segStart = i + 1
-			}
-		case '{':
-			if depth == 0 {
-				header := bytes.TrimSpace(clean[segStart:i])
-				bodyStart := i + 1
-				depth = 1
-				j := i + 1
-				for j < len(clean) && depth > 0 {
-					if clean[j] == '{' {
-						depth++
-					} else if clean[j] == '}' {
-						depth--
-					}
-					j++
-				}
-				if depth != 0 {
-					return nil, fmt.Errorf("unbalanced braces starting at offset %d", i)
-				}
-				bodyEnd := j - 1
-				if name, ok := cFuncName(header); ok {
-					if _, dup := fns[name]; dup {
-						return nil, fmt.Errorf("duplicate function %q", name)
-					}
-					fns[name] = string(clean[bodyStart:bodyEnd])
-				}
-				i = j - 1
-				segStart = j
-			} else {
-				depth++
-			}
-		case '}':
-			if depth > 0 {
-				depth--
-				if depth == 0 {
-					segStart = i + 1
+			for _, cond := range conds {
+				if n := strings.Count(body, cond); n != 1 {
+					t.Errorf("%s: %s: %q appears %d times, want 1", file, fn, cond, n)
 				}
 			}
 		}
 	}
-	return fns, nil
-}
-
-func cFuncName(header []byte) (string, bool) {
-	if len(header) == 0 || header[len(header)-1] != ')' {
-		return "", false
-	}
-	pdepth := 0
-	openIdx := -1
-	for i := len(header) - 1; i >= 0; i-- {
-		if header[i] == ')' {
-			pdepth++
-		} else if header[i] == '(' {
-			pdepth--
-			if pdepth == 0 {
-				openIdx = i
-				break
-			}
-		}
-	}
-	if openIdx <= 0 {
-		return "", false
-	}
-	end := openIdx
-	for end > 0 && (header[end-1] == ' ' || header[end-1] == '\t' || header[end-1] == '\n' || header[end-1] == '\r') {
-		end--
-	}
-	start := end
-	for start > 0 && isCIdentByte(header[start-1]) {
-		start--
-	}
-	if start == end || (header[start] >= '0' && header[start] <= '9') {
-		return "", false
-	}
-	return string(header[start:end]), true
-}
-
-func isCIdentByte(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }

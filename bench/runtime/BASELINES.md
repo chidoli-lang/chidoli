@@ -96,5 +96,7 @@ sections 14.7 and 14.9 not replicated in C:
   the world in place; Chidoli makes two tests and builds it from temporaries (35.10).
 - `spawn_checked.c` does not compare the generation of a reused slot with the
   lowest of the pool (10.10), which the generated C does, so the target is
-  harder there, not easier.
+  harder there, not easier. In `table_pool_checked.c`, `pool_insert` also omits
+  the last-generation stop and the raise to `low` in that reuse branch (10.10),
+  which the workload never reaches because it never removes.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
