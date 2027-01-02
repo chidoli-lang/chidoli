@@ -3,7 +3,7 @@
 fn work(n: i64) {
     let bs: [2]u8 = [65, 66]
     arena a(64) {
-        let s: Option[str] = copy_string(mut a, bs)
+        let s: str = copy_string(mut a, bs)
     }
 }
 
