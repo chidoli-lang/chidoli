@@ -3,9 +3,12 @@
 
 typedef struct { const char *code, *text; int line, column; } chd_part_stop;
 typedef struct {
-    uint64_t used[1], budget;
+    uint64_t used[1];
     chd_part_stop stop;
     jmp_buf *jump;
+    // Separate used and budget so Clang on arm64 avoids a paired load
+    // that cannot forward from a store to used alone.
+    uint64_t budget;
 } chd_run_state;
 
 /*

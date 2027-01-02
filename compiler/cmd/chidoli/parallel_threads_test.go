@@ -152,11 +152,18 @@ func TestParallelThreadSanitizer(t *testing.T) {
 	empty := testFile(t, filepath.Join(dir, "empty.c"), "int main(void) { return 0; }\n", 0600)
 	exe := filepath.Join(dir, "empty")
 	flags := parallelCFlags(t, "thread")
+	unavailable := func(format string, args ...any) {
+		t.Helper()
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatalf(format, args...)
+		}
+		t.Skipf(format, args...)
+	}
 	if out, err := testCommand(t, compilerName(), append(flags, empty, "-o", exe)...).CombinedOutput(); err != nil {
-		t.Skipf("cannot build an empty program with ThreadSanitizer: %v\n%s", err, out)
+		unavailable("cannot build an empty program with ThreadSanitizer: %v\n%s", err, out)
 	}
 	if out, err := testCommand(t, exe).CombinedOutput(); err != nil {
-		t.Skipf("cannot start an empty program with ThreadSanitizer: %v\n%s", err, out)
+		unavailable("cannot start an empty program with ThreadSanitizer: %v\n%s", err, out)
 	}
 
 	const source = `fn update(out: mut []i64, xs: ref []i64) {
@@ -479,22 +486,23 @@ func TestParallelConcurrentFatalWorkers(t *testing.T) {
 		{"fail", `chd_fail("internal error: concurrent worker failure\n");`, "internal error: concurrent worker failure"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			probe := code
-			if tc.name == "fail" {
-				// Count losers entering pause, and threads that have written a
-				// message. No thread can exit until all three are accounted for.
-				probe = replaceParallelC(t, probe, "static atomic_flag chd_fatal", "static _Atomic unsigned test_leaving;\n\nstatic atomic_flag chd_fatal")
-				probe = replaceParallelC(t, probe,
-					"    if (atomic_flag_test_and_set_explicit(&chd_fatal, memory_order_relaxed))\n        for (;;) pause();",
-					`    if (atomic_flag_test_and_set_explicit(&chd_fatal, memory_order_relaxed)) {
+			// Count losers entering pause and threads that have written a
+			// message. Keep the process alive until all three are counted.
+			probe := replaceParallelC(t, code, "static atomic_flag chd_fatal", "static _Atomic unsigned test_leaving;\n\nstatic atomic_flag chd_fatal")
+			probe = replaceParallelC(t, probe,
+				"    if (atomic_flag_test_and_set_explicit(&chd_fatal, memory_order_relaxed))\n        for (;;) pause();",
+				`    if (atomic_flag_test_and_set_explicit(&chd_fatal, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&test_leaving, 1, memory_order_relaxed);
         for (;;) pause();
     }`)
-				probe = replaceParallelC(t, probe, "    _Exit(3);", `    atomic_fetch_add_explicit(&test_leaving, 1, memory_order_relaxed);
-    while (atomic_load_explicit(&test_leaving, memory_order_relaxed) != 3) chd_pause_cpu();
-    _Exit(3);`)
+			exit := "    _exit(3);"
+			if tc.name == "fail" {
+				exit = "    _Exit(3);"
 				probe = replaceParallelC(t, probe, "static _Noreturn void chd_fail(", "static inline void chd_pause_cpu(void);\n\nstatic _Noreturn void chd_fail(")
 			}
+			probe = replaceParallelC(t, probe, exit, `    atomic_fetch_add_explicit(&test_leaving, 1, memory_order_relaxed);
+    while (atomic_load_explicit(&test_leaving, memory_order_relaxed) != 3) chd_pause_cpu();
+`+exit)
 			probe = replaceParallelC(t, probe, "static void *chd_worker_main(", `static _Atomic unsigned test_arrived;
 
 static unsigned test_overflow(unsigned depth);
