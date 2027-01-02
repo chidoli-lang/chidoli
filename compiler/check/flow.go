@@ -28,7 +28,6 @@ type Body struct {
 	columnValues int // What maxColumnLoopValues limits, in the loops of columnLoops.
 	calls        []CallTarget
 	attempts     []*ast.Call
-	splitIndices map[*ast.Index]bool
 	copies       map[lexer.Position]*checkedType
 	bindingCount int
 	frameCost    int64
@@ -357,6 +356,8 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		f.checkBorrows()
 		call := n.Body.Stmts[0].(*ast.CallStmt).Call
 		f.checkParallelCallee(call)
+		// What 39.7 adds to the frame is not counted yet: it comes with the
+		// translation to C, which refuses the statement until then (#1495).
 		f.parallel = true
 		f.arguments(call, &path)
 		f.checkBorrows()

@@ -229,19 +229,57 @@ fn main() {}
 	}
 }
 
-func TestParallelPieceCannotBeKept(t *testing.T) {
-	const source = `fn keep(xs: ref []i64) {
-    let kept = xs
+// The state of the statement ends with it.
+func TestStatementsAfterParallel(t *testing.T) {
+	const head = "fn tick() {}\n\nfn two(x: mut i64, y: i64) {}\n\nfn main() {\n    parallel p in parts(1, 1) {\n        tick()\n    }\n"
+	d := Check(parse(t, head+"    var n = 0\n    two(mut n, n)\n}\n"))
+	if d == nil || d.Code != "E5009" || d.Line != 10 || strings.Contains(d.Help, "part") {
+		t.Errorf("expected the ordinary E5009, got %+v", d)
+	}
+	const big = ": [4194304]i32 = zeroed()\n"
+	if d := Check(parse(t, head+"    let a"+big+"    let b"+big+"    let c"+big+"}\n")); d == nil || d.Code != "E4019" {
+		t.Errorf("expected E4019 for the locals after the statement, got %+v", d)
+	}
 }
 
+// 39.1: `parallel` is no keyword, so an extern of that name is a function.
+func TestExternNamedParallelCountsInRoute(t *testing.T) {
+	help := func(name, last string) string {
+		var src strings.Builder
+		fmt.Fprintf(&src, "extern \"par\" fn %s()\n\nfn f1() {\n    %s()\n}\n", name, name)
+		for i := 2; i <= 8; i++ {
+			fmt.Fprintf(&src, "fn f%d() {\n    f%d()\n}\n", i, i-1)
+		}
+		src.WriteString(last)
+		d := Check(parse(t, src.String()))
+		if d == nil {
+			t.Fatal("expected an error")
+		}
+		return d.Code + ": " + d.Help
+	}
+	for _, test := range []struct{ code, last string }{
+		{"E5018", "@noalloc\nfn g() {\n    f8()\n}\nfn main() {}\n"},
+		{"E5021", "fn main() {\n    parallel p in parts(1, 1) {\n        f8()\n    }\n}\n"},
+	} {
+		got, want := help("parallel", test.last), strings.ReplaceAll(help("parallex", test.last), "parallex", "parallel")
+		if got != want || !strings.HasPrefix(got, test.code) || !strings.Contains(got, "…") {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
+
+// 13.5: a literal whose element has no layout gets the error of the call.
+func TestParallelGenericLiteralLayout(t *testing.T) {
+	const source = `fn take[T](a: ref T, xs: ref [][2]T) {}
+
 fn main() {
-    let xs: [2]i64 = zeroed()
+    let b: [9000000]u8 = zeroed()
     parallel p in parts(2, 1) {
-        keep(xs[p])
+        take(b, [[1, 2], [3, 4]])
     }
 }
 `
-	if d := Check(parse(t, source)); d == nil || d.Code != "E6003" || d.Line != 2 {
-		t.Fatalf("expected E6003 for copying the borrowed slice, got %+v", d)
+	if d := Check(parse(t, source)); d == nil || d.Code != "E4012" || d.Line != 6 || d.Column != 9 {
+		t.Fatalf("expected E4012 at take, got %+v", d)
 	}
 }

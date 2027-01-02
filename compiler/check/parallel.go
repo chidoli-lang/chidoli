@@ -115,7 +115,6 @@ func (c *checker) parallelPiece(arg ast.Argument, index *ast.Index, name *ast.Na
 	view := c.sliceType(t.elem)
 	e := c.recordBodyExpr(index, base.subplace(view))
 	c.recordBodyExpr(name, expression{typ: primitives["i64"]})
-	c.function.body.splitIndex(index)
 	if want == unknown {
 		return e
 	}
@@ -138,13 +137,6 @@ func (c *checker) parallelPiece(arg ast.Argument, index *ast.Index, name *ast.Na
 	}
 	c.recordBorrow(arg)
 	return c.require(index, e, want)
-}
-
-func (b *Body) splitIndex(n *ast.Index) {
-	if b.splitIndices == nil {
-		b.splitIndices = make(map[*ast.Index]bool)
-	}
-	b.splitIndices[n] = true
 }
 
 func (c *checker) parallelSource(at lexer.Position, name string) {

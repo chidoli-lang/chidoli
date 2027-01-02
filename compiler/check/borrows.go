@@ -140,9 +140,10 @@ collect:
 			}
 			node = n.Base
 		case *ast.Index:
-			if !f.splitIndices[n] {
-				steps = append(steps, placeStep{}) // All indices match.
-			}
+			// All indices match. For a piece or an element of a part, the
+			// step says no more than the path of its base, as 39.4 wants:
+			// every other place under the base begins with an index too.
+			steps = append(steps, placeStep{})
 			node = n.Base
 		case *ast.Name:
 			steps = append(steps, placeStep{root: f.placeRoot(n)})

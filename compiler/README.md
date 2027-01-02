@@ -5,7 +5,7 @@ C compiler in `CC`: Clang, the default, or GCC (§§12.2, 14.1).
 
 ## Packages
 
-Section numbers refer to the [v0.6.1 specification](../spec/v0.6.1/README.md).
+Section numbers refer to the [v0.7.0 specification](../spec/v0.7.0/README.md).
 
 | Package | Rules |
 | --- | --- |

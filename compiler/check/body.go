@@ -417,12 +417,9 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		e.stringElement = base.known() && base.typ.kind == stringKind
 		return e
 	}
-	if i.known() {
-		if c.stmt.splitIndex == n && base.place() {
-			c.function.body.splitIndex(n)
-		} else {
-			c.planIndex(n, base, i)
-		}
+	// The element of a part is checked once, before the parts (39.6).
+	if i.known() && (c.stmt.splitIndex != n || !base.place()) {
+		c.planIndex(n, base, i)
 	}
 	if base.typ.lanes() {
 		return expression{typ: base.typ.elem}
