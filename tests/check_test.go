@@ -214,6 +214,7 @@ var knownCopySizes = map[string][]int{
 	"39/threads_copy_self_and_ref_run.chi":                       {7, 8},
 	"39/threads_generic_and_all_captures_run.chi":                {8},
 	"39/threads_lanes_masks_copy_run.chi":                        {5},
+	"39/threads_results_and_temporaries_run.chi":                 {336},
 	"39/threads_saves_readbytes_run.chi":                         {32},
 	"39/threads_unaligned_grid_generic_run.chi":                  {3, 3, 3},
 }

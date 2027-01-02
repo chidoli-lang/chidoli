@@ -21,14 +21,15 @@ fn next_of(x: ref Large, by: i64) -> Large {
     }
     y.tag = x.last
     y.last = x.tag
-    return y
+    return copy(y)
 }
 
 // The element is the argument and the place of the result.
 fn step(x: mut Large, t: ref Temp, at: mut i64, got: mut u16, raw: ref []u8) {
     x = next_of(x, t.nums[0] + t.nums[7])
     at += t.tag % 2
-    if read_bytes(raw, mut at) is Some(v) {
+    let pair: Option[u16] = read_bytes(raw, mut at)
+    if pair is Some(v) {
         got = v
     }
 }
