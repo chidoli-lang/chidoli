@@ -83,10 +83,10 @@ func TestBucketLongMinutes(t *testing.T) {
 	// Frame 6: 30 (starts 230 -> incomplete rest; total = 260)
 	times := []float64{40, 60, 50, 50, 30, 30}
 	samples := []longSample{
-		{ElapsedNs: 50_000, EndNs: 51_000, RSSKB: 400, ClockMaxKHz: 900},
-		{ElapsedNs: 80_000, EndNs: 81_000, RSSKB: 550, ClockMaxKHz: 800},
-		{ElapsedNs: 120_000, EndNs: 121_000, RSSKB: 600, ClockMaxKHz: 500},
-		{ElapsedNs: 180_000, EndNs: 181_000, RSSKB: 700, ClockMaxKHz: 700},
+		{ElapsedNs: 50_000, EndNs: 51_000, VSZKB: 2200, RSSKB: 400, ClockMaxKHz: 900},
+		{ElapsedNs: 80_000, EndNs: 81_000, VSZKB: 2100, RSSKB: 550, ClockMaxKHz: 800},
+		{ElapsedNs: 120_000, EndNs: 121_000, VSZKB: 2300, RSSKB: 600, ClockMaxKHz: 500},
+		{ElapsedNs: 180_000, EndNs: 181_000, VSZKB: 2400, RSSKB: 700, ClockMaxKHz: 700},
 		{ElapsedNs: 190_000, Failed: true, Error: "ps failed"},
 	}
 	mins, inc := bucketLongMinutes(times, 100*time.Microsecond, samples)
@@ -99,6 +99,9 @@ func TestBucketLongMinutes(t *testing.T) {
 	// Frame 3 and 4 are tied at 50; first frame in minute 2 is global frame 3.
 	if mins[1].Minute != 2 || mins[1].Frames != 2 || mins[1].MedianUs != 50 || mins[1].P999Us != 50 || mins[1].MaxUs != 50 || mins[1].MaxFrame != 3 || mins[1].RSSMaxKB != 700 {
 		t.Errorf("minute 2 = %+v, want Minute=2 Frames=2 Median=50 P999=50 Max=50 MaxFrame=3 RSSMax=700", mins[1])
+	}
+	if mins[0].VSZMaxKB != 2200 || mins[1].VSZMaxKB != 2400 {
+		t.Errorf("reserved %d and %d KiB, want 2200 and 2400", mins[0].VSZMaxKB, mins[1].VSZMaxKB)
 	}
 	if mins[0].ClockMaxKHz != 900 || mins[1].ClockMaxKHz != 700 {
 		t.Errorf("clocks %d and %d kHz, want 900 and 700", mins[0].ClockMaxKHz, mins[1].ClockMaxKHz)
@@ -658,6 +661,9 @@ func TestExtraEndToEndSmall(t *testing.T) {
 		var out bytes.Buffer
 		if err := printExtraReport(&out, got); err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "| 20480 KiB | 8192 KiB |") {
+			t.Errorf("long report lacks the reserved and resident memory of a minute:\n%s", out.String())
 		}
 		if !strings.Contains(out.String(), "not judged") {
 			t.Errorf("long report missing 'not judged':\n%s", out.String())

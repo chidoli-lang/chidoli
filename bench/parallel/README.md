@@ -65,7 +65,8 @@ calls for three further measurements on the flock (`chidoli_parallel` and
 `c_checked`), alternating which side runs first for each thread count. By
 default they run with `1`, `4`, and all physical cores (up to 64, sorted without
 repeats); `-threads` (for example `-threads 1,4`) chooses other counts, `-sides`
-(`c`, `chidoli`, `c,chidoli` or `chidoli,c`) which sides run and in which order,
+(`c`, `chidoli`, `c,chidoli` or `chidoli,c`) which sides are measured and in which order
+(the 200 frames before a long run are always done by both),
 `-small` runs short sizes for CI, and `-json` writes metadata, every frame time,
 and every sample. Times are not judged because limits have not been set yet; all
 results (hash and sum) of the same number of frames must match bit for bit
@@ -106,7 +107,8 @@ go run ./bench/parallel -measure long -threads 4      # ~80 min: about 40 min pe
   (`/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`, where available)
   every 10 seconds, counting any failed samples. Reports for each complete
   minute the frame count, median, 99.9th percentile, maximum with its frame
-  number, maximum resident memory (reported only, never judged) and the highest
+  number, maximum reserved and resident memory (the resident memory is never
+  judged) and the highest
   clock of a processor, plus any
   trailing incomplete rest. Exits with status `1` if fewer complete minutes than
   requested elapsed, if reserved memory grew after the first minute (before the

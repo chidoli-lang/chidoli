@@ -80,6 +80,7 @@ type longMinute struct {
 	P999Us   float64 `json:"p999_us"`
 	MaxUs    float64 `json:"max_us"`
 	MaxFrame int     `json:"max_frame"`
+	VSZMaxKB int64   `json:"vsz_max_kb,omitempty"`
 	RSSMaxKB int64   `json:"rss_max_kb,omitempty"`
 	// The fastest core seen in this minute, where the system tells it.
 	ClockMaxKHz int64 `json:"clock_max_khz,omitempty"`
@@ -312,6 +313,7 @@ func bucketLongMinutes(times []float64, minuteDur time.Duration, samples []longS
 		lo, hi := int64(m)*int64(minuteDur), int64(m+1)*int64(minuteDur)
 		for _, s := range samples {
 			if !s.Failed && s.ElapsedNs >= lo && s.ElapsedNs < hi && s.EndNs < totalNs {
+				lm.VSZMaxKB = max(lm.VSZMaxKB, s.VSZKB)
 				lm.RSSMaxKB = max(lm.RSSMaxKB, s.RSSKB)
 			}
 			if s.ElapsedNs >= lo && s.ElapsedNs < hi {
@@ -741,6 +743,8 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 		for i, w := range threads {
 			sides := sideOrder(i)
 			calibs := make(map[string]frameStats, 2)
+			// Always both sides: their 200 frames are compared for every number of
+			// threads, and the number of frames comes from the faster one.
 			for _, side := range []string{"c_checked", "chidoli_parallel"} {
 				st, err := runParsed(side, w, opts.calibFrames, calibBin, cfg.timeout, fmt.Sprintf("long calib %s (W=%d)", side, w))
 				if err != nil {
@@ -861,9 +865,12 @@ func printExtraReport(w io.Writer, rep extraReport) error {
 			} else {
 				fmt.Fprintf(&buf, "- Processor clock: the system does not tell it\n")
 			}
-			fmt.Fprintf(&buf, "\n| Minute | Frames | Median | 99.9%% | Max | Max frame | RSS max | Clock max |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+			fmt.Fprintf(&buf, "\n| Minute | Frames | Median | 99.9%% | Max | Max frame | Reserved max | RSS max | Clock max |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 			for _, m := range r.Minutes {
-				rss := "-"
+				vsz, rss := "-", "-"
+				if m.VSZMaxKB > 0 {
+					vsz = fmt.Sprintf("%d KiB", m.VSZMaxKB)
+				}
 				if m.RSSMaxKB > 0 {
 					rss = fmt.Sprintf("%d KiB", m.RSSMaxKB)
 				}
@@ -871,8 +878,8 @@ func printExtraReport(w io.Writer, rep extraReport) error {
 				if m.ClockMaxKHz > 0 {
 					clock = fmt.Sprintf("%.2f GHz", float64(m.ClockMaxKHz)/1e6)
 				}
-				fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %d | %s | %s |\n",
-					m.Minute, m.Frames, fmtFrameUs(m.MedianUs), fmtFrameUs(m.P999Us), fmtFrameUs(m.MaxUs), m.MaxFrame, rss, clock)
+				fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %d | %s | %s | %s |\n",
+					m.Minute, m.Frames, fmtFrameUs(m.MedianUs), fmtFrameUs(m.P999Us), fmtFrameUs(m.MaxUs), m.MaxFrame, vsz, rss, clock)
 			}
 			if r.Incomplete != nil {
 				fmt.Fprintf(&buf, "\nIncomplete rest: %d frames, median %s, 99.9%% %s, max %s (frame %d)\n",

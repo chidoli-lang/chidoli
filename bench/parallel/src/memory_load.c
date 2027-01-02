@@ -61,11 +61,11 @@ int main(int argc, char **argv) {
         fprintf(stderr, "invalid array size: %s\n", argv[1]);
         return 2;
     }
-    size_t n = (size_t)(req_bytes / sizeof(uint64_t));
-    if ((unsigned long long)n != req_bytes / sizeof(uint64_t) || n == 0) {
+    if (req_bytes > SIZE_MAX) {
         fprintf(stderr, "array size out of range: %s\n", argv[1]);
         return 2;
     }
+    size_t n = (size_t)(req_bytes / sizeof(uint64_t));
 
     uint64_t *a = (uint64_t *)malloc(n * sizeof(uint64_t));
     uint64_t *b = (uint64_t *)malloc(n * sizeof(uint64_t));
