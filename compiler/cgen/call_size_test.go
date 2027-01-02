@@ -34,15 +34,15 @@ fn main() {
 		t.Helper()
 		return translateConstantData(t, header+strings.Repeat("    s = step(s)?\n", calls)+footer+rest+"}\n")
 	}
-	const few, short, long = 1, 1000, 2000
+	const short, long = 1000, 2000
 	for _, test := range []struct {
 		form, rest string
-		others     int   // calls with another form, at the start of a function
-		counts     []int // of calls; the growth is measured between two
+		others     int    // calls with another form, at the start of a function
+		counts     [2]int // of calls; the growth is measured between them
 	}{
-		{"CHD_ENTER", "", 0, []int{few}},
-		{"CHD_ENTER_PTR", "", dedicatedParameterCalls, []int{short, long}},
-		{"CHD_ENTER_LOCAL", parallel, 0, []int{short, long}},
+		{"CHD_ENTER", "", 0, [2]int{1, dedicatedParameterCalls}},
+		{"CHD_ENTER_PTR", "", dedicatedParameterCalls, [2]int{short, long}},
+		{"CHD_ENTER_LOCAL", parallel, 0, [2]int{short, long}},
 	} {
 		t.Run(test.form, func(t *testing.T) {
 			var sizes []int
@@ -53,14 +53,12 @@ fn main() {
 					t.Errorf("%d calls of step have %d charges of this form, want %d", calls, got, calls-test.others)
 				}
 			}
-			if len(sizes) < 2 {
-				return
-			}
 			const limit = 360
-			if added := sizes[1] - sizes[0]; added > limit*(long-short) {
-				t.Errorf("generated C grew by %.2f bytes per added call, want at most %d", float64(added)/(long-short), limit)
+			added := float64(sizes[1]-sizes[0]) / float64(test.counts[1]-test.counts[0])
+			if added > limit {
+				t.Errorf("generated C grew by %.2f bytes per added call, want at most %d", added, limit)
 			} else {
-				t.Logf("%.2f bytes per added call", float64(added)/(long-short))
+				t.Logf("%.2f bytes per added call", added)
 			}
 		})
 	}
