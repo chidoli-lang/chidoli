@@ -9,13 +9,6 @@ import (
 	"github.com/chidoli-lang/chidoli/interp"
 )
 
-// parallelTranslated is set to true once the compiler translates the parallel
-// statement (section 39) in libraries, including CHIDOLI_PARALLEL_<start> in
-// `chidoli check --c-header` and `chidoli build --library`.
-const parallelTranslated = false
-
-const parallelSkipReason = "compiler does not translate the parallel statement (section 39) yet"
-
 // parallelStopAnchorPrefixes maps stop codes used in libraryParallelCallCases
 // to the token prefixes allowed at their reported line and column (11.2, 39.6,
 // 39.7, 39.11).
@@ -3099,9 +3092,6 @@ fn main() {
 // TestCompilerLibraryParallelHeader checks rule 39.10 for
 // `chidoli check --c-header` on libraries with and without parallel statements.
 func TestCompilerLibraryParallelHeader(t *testing.T) {
-	if !parallelTranslated {
-		t.Skip(parallelSkipReason)
-	}
 	runner, listed := setupLayoutSectionTest(t, "35")
 	needsLibraryHeader(t, runner)
 	ccs := requireCCompilers(t)
@@ -3147,9 +3137,6 @@ func TestCompilerLibraryParallelHeader(t *testing.T) {
 // its header with `chidoli check --c-header`, linking against C with Clang and
 // real GCC, and checking exact stdout, stderr, and exit code.
 func TestCompilerLibraryParallelCalls(t *testing.T) {
-	if !parallelTranslated {
-		t.Skip(parallelSkipReason)
-	}
 	runner, listed := setupLayoutSectionTest(t, "35")
 	ccs := requireCCompilers(t)
 	cases := buildLibraryParallelCallCases()
@@ -3178,9 +3165,6 @@ func TestCompilerLibraryParallelCalls(t *testing.T) {
 // cases under UndefinedBehaviorSanitizer (all cases) and AddressSanitizer
 // (cases without noSanitize), reusing the 35.10/35.12 sanitizer helpers.
 func TestCompilerLibraryParallelCallsSanitized(t *testing.T) {
-	if !parallelTranslated {
-		t.Skip(parallelSkipReason)
-	}
 	runner, listed := setupLayoutSectionTest(t, "35")
 	ccs := requireCCompilers(t)
 	cases := buildLibraryParallelCallCases()
