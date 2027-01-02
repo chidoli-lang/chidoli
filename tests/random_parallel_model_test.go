@@ -8,33 +8,69 @@ import (
 )
 
 // Random program generator and independent specification model for section 39
-// (parallel execution). Each generated program contains multiple parallel
-// statements covering pieces and elements (ref and mut) across all allowed
-// place kinds and element types, varied parts(n, size) expressions and range
-// shapes, calls into helper and generic functions with loops, chained
-// statements, statements in loops and functions, and stops (R0511 and part
-// stops R0101..R0301, single and multi-part, caught in attempt and uncaught).
+// (parallel execution). Each generated program picks 3 to 8 independent units
+// in a seed-chosen subset and order, covering all legal combinations of
+// (place, piece or element, ref or mut) across all allowed place kinds and
+// element types, varied parts(n, size) expressions and range shapes, helper
+// and generic calls with loops, chained statements, statements in loops and
+// functions, and stops (R0511 and part stops R0101..R0301, single and
+// multi-part, caught in attempt and uncaught) with exact stop locations.
+//
+// Note on 39.6 / 39.10: writes made by parts after another part stops are
+// observed by C in library tests (39.10); this generator does not test them.
 
 type rpCovKind int
 
 const (
-	// Modes and argument forms (39.3).
-	rpCovPieceRef rpCovKind = iota
-	rpCovPieceMut
-	rpCovElemRef
-	rpCovElemMut
+	// Legal combinations of (place, piece|elem, ref|mut) per 39.3.
+	// Forbidden combinations are omitted:
+	// - map_keys with mut (piece or element): forbidden by 39.3 / 25.2 (E5003).
+	// - soa_col as element (ref or mut): columns cannot be indexed (21.10, E4005).
+	rpCovArrayPieceRef rpCovKind = iota
+	rpCovArrayPieceMut
+	rpCovArrayElemRef
+	rpCovArrayElemMut
 
-	// Place kinds (39.3).
-	rpCovPlaceArray
-	rpCovPlaceSlice
-	rpCovPlaceList
-	rpCovPlaceListField
-	rpCovPlacePoolRows
-	rpCovPlaceMapValues
-	rpCovPlaceMapKeys
-	rpCovPlaceSoaCol
-	rpCovPlaceBehindIndex
-	rpCovPlaceNestedStruct
+	rpCovSlicePieceRef
+	rpCovSlicePieceMut
+	rpCovSliceElemRef
+	rpCovSliceElemMut
+
+	rpCovListPieceRef
+	rpCovListPieceMut
+	rpCovListElemRef
+	rpCovListElemMut
+
+	rpCovListFieldPieceRef
+	rpCovListFieldPieceMut
+	rpCovListFieldElemRef
+	rpCovListFieldElemMut
+
+	rpCovPoolRowsPieceRef
+	rpCovPoolRowsPieceMut
+	rpCovPoolRowsElemRef
+	rpCovPoolRowsElemMut
+
+	rpCovMapValuesPieceRef
+	rpCovMapValuesPieceMut
+	rpCovMapValuesElemRef
+	rpCovMapValuesElemMut
+
+	rpCovMapKeysPieceRef
+	rpCovMapKeysElemRef
+
+	rpCovSoaColPieceRef
+	rpCovSoaColPieceMut
+
+	rpCovBehindIndexPieceRef
+	rpCovBehindIndexPieceMut
+	rpCovBehindIndexElemRef
+	rpCovBehindIndexElemMut
+
+	rpCovNestedStructPieceRef
+	rpCovNestedStructPieceMut
+	rpCovNestedStructElemRef
+	rpCovNestedStructElemMut
 
 	// Element types.
 	rpCovTypeI64
@@ -67,17 +103,57 @@ const (
 	rpCovStopR0511ElemLen
 	rpCovStopR0511BadSize
 	rpCovStopR0511NegN
-	rpCovStopR0101
-	rpCovStopR0102
-	rpCovStopR0103
-	rpCovStopR0104
-	rpCovStopR0201
-	rpCovStopR0301
 	rpCovStopNone
 	rpCovStopOnePart
 	rpCovStopMultiPart
 	rpCovStopCaught
 	rpCovStopUncaught
+
+	// Single-part caught stops by code.
+	rpCovStopCaughtOneR0101
+	rpCovStopCaughtOneR0102
+	rpCovStopCaughtOneR0103
+	rpCovStopCaughtOneR0104
+	rpCovStopCaughtOneR0201
+	rpCovStopCaughtOneR0301
+
+	// Winning part stop by code (lowest stopping part index).
+	rpCovStopWinnerR0101
+	rpCovStopWinnerR0102
+	rpCovStopWinnerR0103
+	rpCovStopWinnerR0104
+	rpCovStopWinnerR0201
+	rpCovStopWinnerR0301
+
+	// Losing part stop by code (higher stopping part index in multi-part stop).
+	rpCovStopLoserR0101
+	rpCovStopLoserR0102
+	rpCovStopLoserR0103
+	rpCovStopLoserR0104
+	rpCovStopLoserR0201
+	rpCovStopLoserR0301
+
+	// Winner part position (first=0, middle=0<p<np-1, last=np-1).
+	rpCovStopWinnerFirst
+	rpCovStopWinnerMiddle
+	rpCovStopWinnerLast
+
+	// Uncaught stop winners by code.
+	rpCovStopUncaughtR0511
+	rpCovStopUncaughtR0101
+	rpCovStopUncaughtR0102
+	rpCovStopUncaughtR0103
+	rpCovStopUncaughtR0104
+	rpCovStopUncaughtR0201
+	rpCovStopUncaughtR0301
+
+	// Single-part uncaught stops by code.
+	rpCovStopUncaughtOneR0101
+	rpCovStopUncaughtOneR0102
+	rpCovStopUncaughtOneR0103
+	rpCovStopUncaughtOneR0104
+	rpCovStopUncaughtOneR0201
+	rpCovStopUncaughtOneR0301
 
 	// Calls, loops, chaining, functions.
 	rpCovCallHelper
@@ -91,36 +167,73 @@ const (
 )
 
 var rpCovNames = [rpCovCount]string{
-	"piece_ref", "piece_mut", "elem_ref", "elem_mut",
-	"place_array", "place_slice", "place_list", "place_list_field",
-	"place_pool_rows", "place_map_values", "place_map_keys", "place_soa_col",
-	"place_behind_index", "place_nested_struct",
+	"array_piece_ref", "array_piece_mut", "array_elem_ref", "array_elem_mut",
+	"slice_piece_ref", "slice_piece_mut", "slice_elem_ref", "slice_elem_mut",
+	"list_piece_ref", "list_piece_mut", "list_elem_ref", "list_elem_mut",
+	"list_field_piece_ref", "list_field_piece_mut", "list_field_elem_ref", "list_field_elem_mut",
+	"pool_rows_piece_ref", "pool_rows_piece_mut", "pool_rows_elem_ref", "pool_rows_elem_mut",
+	"map_values_piece_ref", "map_values_piece_mut", "map_values_elem_ref", "map_values_elem_mut",
+	"map_keys_piece_ref", "map_keys_elem_ref",
+	"soa_col_piece_ref", "soa_col_piece_mut",
+	"behind_index_piece_ref", "behind_index_piece_mut", "behind_index_elem_ref", "behind_index_elem_mut",
+	"nested_struct_piece_ref", "nested_struct_piece_mut", "nested_struct_elem_ref", "nested_struct_elem_mut",
+
 	"type_i64", "type_u8", "type_i32", "type_f32", "type_f64",
 	"type_bool", "type_struct", "type_union", "type_handle", "type_lanes",
+
 	"parts_lit", "parts_var", "parts_len", "parts_sum",
 	"range_zero", "range_one", "range_divides", "range_not_divides", "range_size_above_n",
 	"part_start", "part_len", "part_index",
+
 	"stop_r0511_piece_len", "stop_r0511_elem_len", "stop_r0511_bad_size", "stop_r0511_neg_n",
-	"stop_r0101", "stop_r0102", "stop_r0103", "stop_r0104", "stop_r0201", "stop_r0301",
 	"stop_none", "stop_one_part", "stop_multi_part", "stop_caught", "stop_uncaught",
+
+	"stop_caught_one_r0101", "stop_caught_one_r0102", "stop_caught_one_r0103",
+	"stop_caught_one_r0104", "stop_caught_one_r0201", "stop_caught_one_r0301",
+
+	"stop_winner_r0101", "stop_winner_r0102", "stop_winner_r0103",
+	"stop_winner_r0104", "stop_winner_r0201", "stop_winner_r0301",
+
+	"stop_loser_r0101", "stop_loser_r0102", "stop_loser_r0103",
+	"stop_loser_r0104", "stop_loser_r0201", "stop_loser_r0301",
+
+	"stop_winner_first", "stop_winner_middle", "stop_winner_last",
+
+	"stop_uncaught_r0511",
+	"stop_uncaught_r0101", "stop_uncaught_r0102", "stop_uncaught_r0103",
+	"stop_uncaught_r0104", "stop_uncaught_r0201", "stop_uncaught_r0301",
+
+	"stop_uncaught_one_r0101", "stop_uncaught_one_r0102", "stop_uncaught_one_r0103",
+	"stop_uncaught_one_r0104", "stop_uncaught_one_r0201", "stop_uncaught_one_r0301",
+
 	"call_helper", "call_generic", "part_loop", "chain", "in_loop", "in_function",
+}
+
+// rpStopLoc identifies a stop by code, 1-based line, and 1-based column.
+type rpStopLoc struct {
+	Code string
+	Line int
+	Col  int
 }
 
 // randomParallelResult is the expected outcome of running a generated program.
 type randomParallelResult struct {
 	ExitCode    int
 	Stdout      string
-	CaughtStops []string // stop codes caught by attempt, in order (34.6)
-	StopCode    string   // uncaught stop code, empty when ExitCode == 0
+	CaughtStops []rpStopLoc // stops caught by attempt, in order (34.6)
+	Uncaught    *rpStopLoc  // uncaught stop; nil when ExitCode == 0
 }
 
 // randomParallelCase pairs a generated program with its expected result for
 // interpreter tests and for the future multi-threaded compiler test.
 type randomParallelCase struct {
-	Seed   uint64
-	Index  int
-	Source string
-	Want   randomParallelResult
+	Seed        uint64
+	Index       int
+	Source      string
+	Want        randomParallelResult
+	HasNeighbor bool // true if at least one non-stopping piece parallel statement has >= 2 parts
+	UnitCount   int  // total number of top-level units (3..8)
+	UnitOrder   string
 }
 
 // randomParallelPrograms returns count deterministic (source, expected result)
@@ -134,6 +247,99 @@ func randomParallelPrograms(seed uint64, count int) []randomParallelCase {
 	return cases
 }
 
+// randomParallelOverlapModel runs the specification model for (seed, idx) with
+// a faulty partition where each part is extended by one element at its end
+// wherever a next element exists (39.12). It returns the faulty model result
+// and whether the program has any non-stopping piece parallel statement in
+// which a part has a neighbor.
+func randomParallelOverlapModel(seed uint64, idx int) (randomParallelResult, bool) {
+	c, _ := genRandomParallelCaseOpts(seed, idx, rpGenOpts{overlapByOne: true})
+	return c.Want, c.HasNeighbor
+}
+
+// --- Source location lookup ---
+
+// findSourcePos finds the unique line in src containing lineSubstr, then
+// returns the 1-based (line, col) of token within that line. It panics if the
+// line or token is missing or ambiguous.
+func findSourcePos(src, lineSubstr, token string) (int, int) {
+	lines := strings.Split(src, "\n")
+	foundLine := -1
+	for i, ln := range lines {
+		if strings.Contains(ln, lineSubstr) {
+			if foundLine != -1 {
+				panic(fmt.Sprintf("findSourcePos: ambiguous lineSubstr %q (lines %d and %d)", lineSubstr, foundLine+1, i+1))
+			}
+			foundLine = i
+		}
+	}
+	if foundLine == -1 {
+		panic(fmt.Sprintf("findSourcePos: lineSubstr %q not found", lineSubstr))
+	}
+	col := strings.Index(lines[foundLine], token)
+	if col < 0 {
+		panic(fmt.Sprintf("findSourcePos: token %q not found in line %d: %q", token, foundLine+1, lines[foundLine]))
+	}
+	return foundLine + 1, col + 1
+}
+
+// findSourcePosAfter finds the unique line containing lineSubstr, then finds
+// token starting at or after the first occurrence of afterSubstr on that line.
+func findSourcePosAfter(src, lineSubstr, afterSubstr, token string) (int, int) {
+	lines := strings.Split(src, "\n")
+	foundLine := -1
+	for i, ln := range lines {
+		if strings.Contains(ln, lineSubstr) {
+			if foundLine != -1 {
+				panic(fmt.Sprintf("findSourcePosAfter: ambiguous lineSubstr %q", lineSubstr))
+			}
+			foundLine = i
+		}
+	}
+	if foundLine == -1 {
+		panic(fmt.Sprintf("findSourcePosAfter: lineSubstr %q not found", lineSubstr))
+	}
+	ln := lines[foundLine]
+	base := strings.Index(ln, afterSubstr)
+	if base < 0 {
+		panic(fmt.Sprintf("findSourcePosAfter: afterSubstr %q not found in line %d", afterSubstr, foundLine+1))
+	}
+	rel := strings.Index(ln[base:], token)
+	if rel < 0 {
+		panic(fmt.Sprintf("findSourcePosAfter: token %q not found after %q in line %d", token, afterSubstr, foundLine+1))
+	}
+	return foundLine + 1, base + rel + 1
+}
+
+// --- Deterministic O(1) permutations ---
+
+// seedPerm returns a deterministic permutation of 0..n-1 derived from (seed, salt).
+func seedPerm(seed, salt uint64, n int) []int {
+	r := newRNG(seed^salt*0x9e3779b97f4a7c15, int(salt&0x7fffffff))
+	p := make([]int, n)
+	for i := range n {
+		p[i] = i
+	}
+	for i := n - 1; i > 0; i-- {
+		j := r.intn(i + 1)
+		p[i], p[j] = p[j], p[i]
+	}
+	return p
+}
+
+// seedDerangement returns a permutation of 0..len(base)-1 where out[i] != base[i]
+// for every i (len(base) >= 2).
+func seedDerangement(seed, salt uint64, base []int) []int {
+	n := len(base)
+	r := newRNG(seed^salt*0xbf58476d1ce4e5b9, int(salt&0x7fffffff))
+	shift := 1 + r.intn(n-1)
+	out := make([]int, n)
+	for i := range n {
+		out[i] = base[(i+shift)%n]
+	}
+	return out
+}
+
 // --- Model helpers matching the Chidoli helper functions byte-for-byte ---
 
 func rpNumParts(n, size int64) int64 {
@@ -141,6 +347,14 @@ func rpNumParts(n, size int64) int64 {
 		return 0
 	}
 	return (n-1)/size + 1
+}
+
+func rpPartLen(start, sz, n int64, overlapByOne bool) int64 {
+	plen := min(sz, n-start)
+	if overlapByOne && start+plen < n {
+		plen++
+	}
+	return plen
 }
 
 func rpStepCalc(x, idx, start, plen int64) int64 {
@@ -278,15 +492,17 @@ func rpHashLanes(xs [][4]int32) int64 {
 type rpStopSpec struct {
 	kind       int // 0=none, 1=R0511 piece len, 2=R0511 elem len, 3=R0511 bad size, 4=R0511 neg n, 5=part stop
 	partCode1  int // 101, 102, 103, 104, 201, 301
-	partCode2  int // 0 for single-part stop, else second part's code
+	partCode2  int // 0 for single-part stop, else second part's code (must differ from partCode1)
 	stopPart1  int
-	stopPart2  int
+	stopPart2  int // -1 for single-part stop
 	badSizeVal int // 0 or negative
 }
 
 func rpStopCodeStr(code int) string {
 	return fmt.Sprintf("R0%d", code)
 }
+
+var rpPartCodes = [6]int{101, 102, 103, 104, 201, 301}
 
 const rpPrelude = `struct Pair {
     a: i64
@@ -337,18 +553,14 @@ fn generic_copy[T](dst: mut []T, src: ref []T) {
     }
 }
 
-fn generic_swap_elem[T](dst: mut T, src: ref T) {
-    dst = copy(src)
-}
-
 fn par_i64_chain(dst: mut []i64, src: ref []i64, part_sum: mut i64, bias: i64, p_idx: i64, p_start: i64, p_len: i64) {
     var total: i64 = 0
     for i in 0..dst.len {
-        let v = step_calc(wrapping_add(src[i], bias), p_idx, p_start + i, p_len)
-        dst[i] = v
+        let v = step_calc(wrapping_add(src[i], bias), p_idx, p_start + i, p_len) | 1
+        dst[i] = wrapping_add(dst[i], v)
         total = wrapping_add(total, v)
     }
-    part_sum = total
+    part_sum = wrapping_add(part_sum, total | 1)
 }
 
 fn par_i64_via_generic(dst: mut []i64, src: ref []i64, delta: i64) {
@@ -358,28 +570,35 @@ fn par_i64_via_generic(dst: mut []i64, src: ref []i64, delta: i64) {
     }
 }
 
+fn par_i64_add_from(dst: mut []i64, src: ref []i64, delta: i64) {
+    for i in 0..dst.len {
+        dst[i] = wrapping_add(dst[i], wrapping_add(src[i], delta) | 1)
+    }
+}
+
 fn par_i64_elem_add(dst: mut i64, src: ref i64, k: i64) {
-    dst = wrapping_add(wrapping_add(dst, src), k)
+    dst = wrapping_add(dst, wrapping_add(src, k) | 1)
 }
 
 fn par_u8_bool(dst_u: mut []u8, src_u: ref []u8, dst_b: mut []bool, key: u8, p_start: i64) {
     for i in 0..dst_u.len {
-        let v = wrapping_add(src_u[i], wrapping_add(key, u8((p_start + i) & 255)))
+        let add = wrapping_add(src_u[i], wrapping_add(key, u8((p_start + i) & 255))) | 1
+        let v = wrapping_add(dst_u[i], add)
         dst_u[i] = v
         dst_b[i] = (v & 1) == 0
     }
 }
 
 fn par_u8_elem(dst: mut u8, src: ref u8, p_idx: i64) {
-    dst = wrapping_add(src, u8(p_idx & 255))
+    dst = wrapping_add(dst, wrapping_add(src, u8(p_idx & 255)) | 1)
 }
 
 fn par_i32_lanes(dst_v: mut []i32x4, src_v: ref []i32x4, dst_i: mut []i32, lane_elem: i32, p_start: i64) {
     let add_v: i32x4 = filled(lane_elem)
     for i in 0..dst_v.len {
         let w = wrapping_add(src_v[i], add_v)
-        dst_v[i] = w
-        dst_i[i] = wrapping_add(w[0], i32(p_start + i))
+        dst_v[i] = wrapping_add(dst_v[i], w)
+        dst_i[i] = wrapping_add(dst_i[i], wrapping_add(w[0], i32(p_start + i)) | 1)
     }
 }
 
@@ -396,8 +615,8 @@ fn par_floats(dst64: mut []f64, src64: ref []f64, dst32: mut []f32, src32: ref [
             dst64[i] = 0.0 / 0.0
             dst32[i] = 0.0 / 0.0
         } else {
-            dst64[i] = src64[i] * 1.5 + f64(g)
-            dst32[i] = src32[i] * 0.5 - f32(g)
+            dst64[i] = dst64[i] + src64[i] * 1.5 + f64(g)
+            dst32[i] = dst32[i] + src32[i] * 0.5 + f32(g)
         }
     }
 }
@@ -405,7 +624,10 @@ fn par_floats(dst64: mut []f64, src64: ref []f64, dst32: mut []f32, src32: ref [
 fn par_struct_union(dst_p: mut []Pair, src_p: ref []Pair, dst_u: mut []Item, src_u: ref []Item, p_start: i64) {
     for i in 0..dst_p.len {
         let g = p_start + i
-        dst_p[i] = Pair{a: wrapping_add(src_p[i].a, g * 2), b: wrapping_add(src_p[i].b, i32(g))}
+        dst_p[i] = Pair{
+            a: wrapping_add(dst_p[i].a, wrapping_add(src_p[i].a, g * 2) | 1),
+            b: wrapping_add(dst_p[i].b, wrapping_add(src_p[i].b, i32(g)) | 1),
+        }
         match src_u[i] {
             Item.Empty {
                 dst_u[i] = Item.Num(g + 10)
@@ -425,7 +647,7 @@ fn par_soa_cols(xs: mut []f64, ys: mut []f32, tags: mut []i32, ref_tags: ref []i
         let g = p_start + i
         xs[i] = f64(ref_tags[i]) * 0.25 + f64(g)
         ys[i] = f32(g) - 0.5
-        tags[i] = wrapping_add(ref_tags[i], i32(g + 1))
+        tags[i] = wrapping_add(tags[i], wrapping_add(ref_tags[i], i32(g + 1)) | 1)
     }
 }
 
@@ -439,7 +661,7 @@ fn par_pool_handles(out: mut []i64, hs: ref []Handle[i64], pool: ref Pool[i64], 
     for i in 0..out.len {
         match get(pool, hs[i]) {
             Some(v) {
-                out[i] = wrapping_add(v, p_start + i)
+                out[i] = wrapping_add(out[i], wrapping_add(v, p_start + i) | 1)
             }
             None {
                 out[i] = -1
@@ -450,23 +672,23 @@ fn par_pool_handles(out: mut []i64, hs: ref []Handle[i64], pool: ref Pool[i64], 
 
 fn par_pool_rows_bump(rows: mut []i64, delta: i64, p_idx: i64) {
     for i in 0..rows.len {
-        rows[i] = wrapping_add(rows[i], delta + p_idx)
+        rows[i] = wrapping_add(rows[i], wrapping_add(delta, p_idx) | 1)
     }
 }
 
 fn par_map_kv(vals: mut []i64, keys: ref []i64, mult: i64, p_len: i64) {
     for i in 0..vals.len {
-        vals[i] = wrapping_add(wrapping_mul(keys[i], mult), p_len)
+        vals[i] = wrapping_add(vals[i], wrapping_add(wrapping_mul(keys[i], mult), p_len) | 1)
     }
 }
 
 fn par_map_elem(val: mut i64, key: ref i64, p_idx: i64) {
-    val = wrapping_add(val, wrapping_add(key, p_idx))
+    val = wrapping_add(val, wrapping_add(key, p_idx) | 1)
 }
 
 fn par_stop_worker(out: mut []i64, stop_p1: i64, code1: i64, stop_p2: i64, code2: i64, p_idx: i64, p_start: i64) {
     for i in 0..out.len {
-        out[i] = wrapping_add(p_start + i, 100)
+        out[i] = wrapping_add(out[i], wrapping_add(p_start + i, 100) | 1)
     }
     var code: i64 = 0
     if p_idx == stop_p1 {
@@ -501,15 +723,15 @@ fn run_in_fn(dst: mut []i64, src: ref []i64, sums: mut []i64, sz: i64, bias: i64
     }
 }
 
-fn try_stop_step(out: mut []i64, elems: mut []i64, n: i64, sz: i64, sp1: i64, c1: i64, sp2: i64, c2: i64, use_elem: bool) {
-    if use_elem {
-        parallel part in parts(n, sz) {
-            par_i64_elem_add(mut elems[part.index], out[part.index], part.index)
-        }
-    } else {
-        parallel part in parts(n, sz) {
-            par_stop_worker(mut out[part], sp1, c1, sp2, c2, part.index, part.start)
-        }
+fn try_stop_elem(out: mut []i64, elems: mut []i64, n: i64, sz: i64) {
+    parallel part in parts(n, sz) {
+        par_i64_elem_add(mut elems[part.index], out[part.index], part.index)
+    }
+}
+
+fn try_stop_piece(out: mut []i64, n: i64, sz: i64, sp1: i64, c1: i64, sp2: i64, c2: i64) {
+    parallel part in parts(n, sz) {
+        par_stop_worker(mut out[part], sp1, c1, sp2, c2, part.index, part.start)
     }
 }
 
@@ -612,6 +834,78 @@ fn hash_lanes(xs: ref []i32x4) -> i64 {
 
 `
 
+// rpStopLocFor computes the exact (code, line, col) in src for a stop emitted
+// by try_stop_piece, try_stop_elem, or par_stop_worker.
+func rpStopLocFor(src string, kind int, partCode int) rpStopLoc {
+	switch kind {
+	case 1: // R0511 piece len mismatch -> `[` of out[part] in try_stop_piece
+		line, col := findSourcePos(src, "par_stop_worker(mut out[part]", "[")
+		return rpStopLoc{Code: "R0511", Line: line, Col: col}
+	case 2: // R0511 elem len too short -> `[` of elems[part.index] in try_stop_elem
+		line, col := findSourcePos(src, "par_i64_elem_add(mut elems[part.index]", "[")
+		return rpStopLoc{Code: "R0511", Line: line, Col: col}
+	case 3, 4: // R0511 size <= 0 or n < 0 -> `parts` in try_stop_piece
+		fnLine, _ := findSourcePos(src, "fn try_stop_piece(", "fn")
+		lines := strings.Split(src, "\n")
+		partsLine := fnLine + 1 // next line is `    parallel part in parts(n, sz) {`
+		col := strings.Index(lines[partsLine-1], "parts")
+		if col < 0 {
+			panic("rpStopLocFor: parts not found in try_stop_piece")
+		}
+		return rpStopLoc{Code: "R0511", Line: partsLine, Col: col + 1}
+	default: // part stop in par_stop_worker
+		switch partCode {
+		case 101:
+			line, col := findSourcePos(src, "big += 1", "+=")
+			return rpStopLoc{Code: "R0101", Line: line, Col: col}
+		case 102:
+			line, col := findSourcePos(src, "out[0] = 100 / z", "/")
+			return rpStopLoc{Code: "R0102", Line: line, Col: col}
+		case 103:
+			line, col := findSourcePos(src, "out[0] = 1 << u32(sh)", "<<")
+			return rpStopLoc{Code: "R0103", Line: line, Col: col}
+		case 104:
+			line, col := findSourcePos(src, "out[0] = i64(u8(neg))", "u8")
+			return rpStopLoc{Code: "R0104", Line: line, Col: col}
+		case 201:
+			line, col := findSourcePosAfter(src, "out[0] = out[oob]", "= out", "[")
+			return rpStopLoc{Code: "R0201", Line: line, Col: col}
+		case 301:
+			line, col := findSourcePos(src, "assert(false)", "assert")
+			return rpStopLoc{Code: "R0301", Line: line, Col: col}
+		default:
+			panic(fmt.Sprintf("rpStopLocFor: unknown partCode %d", partCode))
+		}
+	}
+}
+
+type rpUnit int
+
+const (
+	rpUnitSliceListChain rpUnit = iota
+	rpUnitArrayGridNested
+	rpUnitU8Bool
+	rpUnitI32Lanes
+	rpUnitFloats
+	rpUnitStructUnion
+	rpUnitPool
+	rpUnitMap
+	rpUnitSoa
+	rpUnitCaughtR0511
+	rpUnitCaughtOnePart
+	rpUnitCaughtMultiPart
+	rpUnitCount
+)
+
+var rpUnitShortNames = [rpUnitCount]string{
+	"s1", "s2", "u8", "i32", "flt", "su", "pool", "map", "soa", "c511", "c1", "c2",
+}
+
+type rpGenOpts struct {
+	overlapByOne bool
+	allDataUnits bool // used by fault generator so every anchor is present
+}
+
 // pickRangeShape chooses (n, size, nExpr, sizeExpr) for a given range shape and
 // parts expression form, recording coverage.
 func pickRangeShape(r *splitMix64, shape, exprForm int, varName string, maxN int, cov *[rpCovCount]int) (n, sz int64, nExpr, szExpr string) {
@@ -683,264 +977,651 @@ func pickRangeShape(r *splitMix64, shape, exprForm int, varName string, maxN int
 }
 
 func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCount]int) {
+	return genRandomParallelCaseOpts(seed, idx, rpGenOpts{})
+}
+
+func genRandomParallelCaseOpts(seed uint64, idx int, opts rpGenOpts) (randomParallelCase, [rpCovCount]int) {
 	r := newRNG(seed, idx)
 	var cov [rpCovCount]int
 	var b strings.Builder
 	var want strings.Builder
-	var caught []string
-	var uncaught string
+	var caught []rpStopLoc
+	var uncaught *rpStopLoc
+	hasNeighbor := false
+
+	// Stratified O(1) schedule per 20-program block (no overflow for any idx >= 0).
+	block := uint64(idx / 20)
+	pos := idx % 20
+	blockSalt := seed ^ block*0x9e3779b97f4a7c15
+	slot := seedPerm(blockSalt, 101, 20)[pos]
+
+	// Independent code permutations for each stop kind.
+	cOneCodePerm := seedPerm(blockSalt, 201, 6)
+	cOnePosPerm := seedPerm(blockSalt, 202, 3)
+	cMultiWinPerm := seedPerm(blockSalt, 203, 6)
+	cMultiLosePerm := seedDerangement(blockSalt, 204, cMultiWinPerm)
+	uOneCodePerm := seedPerm(blockSalt, 205, 6)
+	uOnePosPerm := seedPerm(blockSalt, 206, 3)
+	uMultiWinPerm := seedPerm(blockSalt, 207, 6)
+	uMultiLosePerm := seedDerangement(blockSalt, 208, uMultiWinPerm)
+
+	// Decide uncaught stop (last unit when present).
+	hasUncaught := !opts.allDataUnits && slot >= 6
+	var uncaughtSpec rpStopSpec
+	if hasUncaught {
+		switch {
+		case slot < 12: // 6..11: single-part uncaught stop covering all 6 codes
+			k := slot - 6
+			uncaughtSpec = rpStopSpec{
+				kind:      5,
+				stopPart1: uOnePosPerm[k%3],
+				partCode1: rpPartCodes[uOneCodePerm[k]],
+				stopPart2: -1,
+			}
+		case slot < 18: // 12..17: multi-part uncaught stop with distinct codes & places
+			k := slot - 12
+			winP := k % 2 // 0 (first) or 1 (middle) of 3 parts
+			loseP := winP + 1
+			if winP == 0 && r.chance(1, 2) {
+				loseP = 2
+			}
+			cWin := rpPartCodes[uMultiWinPerm[k]]
+			cLose := rpPartCodes[uMultiLosePerm[k]]
+			p1, c1, p2, c2 := winP, cWin, loseP, cLose
+			if r.chance(1, 2) {
+				p1, c1, p2, c2 = p2, c2, p1, c1
+			}
+			uncaughtSpec = rpStopSpec{
+				kind:      5,
+				stopPart1: p1,
+				partCode1: c1,
+				stopPart2: p2,
+				partCode2: c2,
+			}
+		default: // 18..19: R0511 uncaught stop
+			r511Kind := 1 + (int(block%4)*2+(slot-18))%4
+			badSz := 0
+			if r.chance(1, 2) {
+				badSz = -2
+			}
+			uncaughtSpec = rpStopSpec{kind: r511Kind, badSizeVal: badSz}
+		}
+	}
+
+	// Choose 3 to 8 total units and their order from the RNG.
+	var chosenUnits []rpUnit
+	if opts.allDataUnits {
+		chosenUnits = []rpUnit{
+			rpUnitSliceListChain,
+			rpUnitArrayGridNested,
+			rpUnitU8Bool,
+			rpUnitI32Lanes,
+			rpUnitFloats,
+			rpUnitStructUnion,
+			rpUnitPool,
+			rpUnitMap,
+			rpUnitSoa,
+		}
+	} else {
+		totalUnits := 3 + r.intn(6) // 3..8
+		numBody := totalUnits
+		if hasUncaught {
+			numBody-- // 2..7 body units + 1 uncaught unit = 3..8 total
+		}
+		var guaranteed []rpUnit
+		addGuaranteed := func(u rpUnit) {
+			for _, x := range guaranteed {
+				if x == u {
+					return
+				}
+			}
+			guaranteed = append(guaranteed, u)
+		}
+		// Guarantee stop-unit coverage in every 20-program block.
+		switch {
+		case slot < 6:
+			addGuaranteed(rpUnitCaughtOnePart)
+		case slot < 12:
+			addGuaranteed(rpUnitCaughtMultiPart)
+		case slot < 17:
+			addGuaranteed(rpUnitCaughtR0511)
+		}
+		// Guarantee data-unit coverage in every 20-program block.
+		switch {
+		case slot < 5:
+			addGuaranteed(rpUnitSliceListChain)
+		case slot == 5:
+			addGuaranteed(rpUnitArrayGridNested)
+		case slot == 6:
+			addGuaranteed(rpUnitU8Bool)
+		case slot == 7:
+			addGuaranteed(rpUnitI32Lanes)
+		case slot == 8:
+			addGuaranteed(rpUnitFloats)
+		case slot == 9:
+			addGuaranteed(rpUnitStructUnion)
+		case slot == 10:
+			addGuaranteed(rpUnitPool)
+		case slot == 11:
+			addGuaranteed(rpUnitMap)
+		case slot == 12:
+			addGuaranteed(rpUnitSoa)
+		}
+		// Fill remaining body units randomly from the remaining pool.
+		var rest []rpUnit
+		for u := rpUnit(0); u < rpUnitCount; u++ {
+			found := false
+			for _, g := range guaranteed {
+				if g == u {
+					found = true
+					break
+				}
+			}
+			if !found {
+				rest = append(rest, u)
+			}
+		}
+		for i := len(rest) - 1; i > 0; i-- {
+			j := r.intn(i + 1)
+			rest[i], rest[j] = rest[j], rest[i]
+		}
+		chosenUnits = append(chosenUnits, guaranteed...)
+		for len(chosenUnits) < numBody && len(rest) > 0 {
+			chosenUnits = append(chosenUnits, rest[0])
+			rest = rest[1:]
+		}
+		// Shuffle the order of all body units.
+		for i := len(chosenUnits) - 1; i > 0; i-- {
+			j := r.intn(i + 1)
+			chosenUnits[i], chosenUnits[j] = chosenUnits[j], chosenUnits[i]
+		}
+	}
 
 	b.WriteString(rpPrelude)
 	b.WriteString("fn main() {\n")
 	b.WriteString("    arena work(65536) {\n")
 	b.WriteString("        var fbuf: List[u8] = alloc_list(mut work, 16)\n")
 
-	// --- Scenario 1: Chained arrays, slices, lists, list fields, in-loop, in-fn ---
-	{
-		shape := idx % 5
-		exprForm := idx % 4
-		n, sz, _, szExpr := pickRangeShape(r, shape, exprForm, "s1", 8, &cov)
-		// For .len form, allocate exact length n so s1_arr.len == n.
-		arrLen := n
-		if arrLen == 0 && exprForm != 2 {
-			// Still allocate length 0 slice so piece length matches n == 0.
-			arrLen = 0
+	emitStopCase := func(tag string, spec rpStopSpec, inAttempt bool) {
+		const outLen = 6
+		const elemLen = 2
+		var initOut [outLen]int64
+		var initElem [elemLen]int64
+		for i := range outLen {
+			initOut[i] = int64(20 + i*3)
 		}
-		np := rpNumParts(n, sz)
-		bias1 := int64(1 + r.intn(15))
-		bias2 := int64(1 + r.intn(15))
-
-		// Model arrays/slices/lists of length arrLen.
-		srcArr := make([]int64, arrLen)
-		dstSlice := make([]int64, arrLen)
-		midList := make([]int64, arrLen)
-		boxList := make([]int64, arrLen)
-		sums := make([]int64, np)
-
-		fmt.Fprintf(&b, "        var s1_src: []i64 = alloc_zeroed(mut work, %d)\n", arrLen)
-		for i := range int(arrLen) {
-			v := int64(r.intn(40) - 10)
-			srcArr[i] = v
-			fmt.Fprintf(&b, "        s1_src[%d] = %d\n", i, v)
-		}
-		fmt.Fprintf(&b, "        var s1_dst: []i64 = alloc_zeroed(mut work, %d)\n", arrLen)
-		fmt.Fprintf(&b, "        var s1_list: List[i64] = alloc_list(mut work, %d)\n", max(int(arrLen), 1))
-		for i := range int(arrLen) {
-			v := int64(r.intn(20))
-			midList[i] = v
-			fmt.Fprintf(&b, "        append(mut s1_list, %d)\n", v)
-		}
-		fmt.Fprintf(&b, "        var s1_box = ListBox{xs: alloc_list(mut work, %d), bias: %d}\n", max(int(arrLen), 1), bias2)
-		for i := range int(arrLen) {
-			v := int64(r.intn(20))
-			boxList[i] = v
-			fmt.Fprintf(&b, "        append(mut s1_box.xs, %d)\n", v)
-		}
-		fmt.Fprintf(&b, "        var s1_sums: []i64 = alloc_zeroed(mut work, %d)\n", np)
-		fmt.Fprintf(&b, "        let s1_n: i64 = %d\n", n)
-		fmt.Fprintf(&b, "        let s1_s: i64 = %d\n", sz)
-
-		nExpr := fmt.Sprintf("%d", n)
-		switch exprForm {
-		case 1:
-			nExpr = "s1_n"
-		case 2:
-			nExpr = "s1_src.len"
-		case 3:
-			nExpr = fmt.Sprintf("%d + %d", n/2, n-n/2)
+		for i := range elemLen {
+			initElem[i] = int64(5 + i)
 		}
 
-		// Statement 1a: slice mut piece, slice ref piece, slice mut element, helper + loop.
-		fmt.Fprintf(&b, "        parallel part in parts(%s, %s) {\n", nExpr, szExpr)
-		fmt.Fprintf(&b, "            par_i64_chain(mut s1_dst[part], s1_src[part], mut s1_sums[part.index], %d, part.index, part.start, part.len)\n", bias1)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s1_dst))\n")
-		b.WriteString("        print(hash_i64(s1_sums))\n")
+		fmt.Fprintf(&b, "        var %s_out: [6]i64 = [20, 23, 26, 29, 32, 35]\n", tag)
+		fmt.Fprintf(&b, "        var %s_el: [2]i64 = [5, 6]\n", tag)
 
-		cov[rpCovPieceMut]++
-		cov[rpCovPieceRef]++
-		cov[rpCovElemMut]++
-		cov[rpCovPlaceSlice]++
-		cov[rpCovTypeI64]++
-		cov[rpCovPartIndex]++
-		cov[rpCovPartStart]++
-		cov[rpCovPartLen]++
-		cov[rpCovCallHelper]++
-		cov[rpCovPartLoop]++
-		cov[rpCovStopNone]++
+		var n, sz int64
+		var sp1, c1, sp2, c2 int
+		useElem := false
+		var wantLoc *rpStopLoc
 
-		for k := int64(0); k < np; k++ {
-			start := k * sz
-			plen := min(sz, n-start)
-			var tot int64
-			for i := int64(0); i < plen; i++ {
-				v := rpStepCalc(srcArr[start+i]+bias1, k, start+i, plen)
-				dstSlice[start+i] = v
-				tot += v
+		switch spec.kind {
+		case 0: // no stop (3 parts of size 2)
+			n, sz = 6, 2
+			sp1, c1, sp2, c2 = -1, 0, -1, 0
+			cov[rpCovStopNone]++
+			hasNeighbor = true
+		case 1: // R0511 piece len mismatch (n=5 != 6 or n=7 != 6)
+			n, sz = 5, 2
+			if r.chance(1, 2) {
+				n = 7
 			}
-			sums[k] = tot
-		}
-		fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(dstSlice), rpHashI64(sums))
-
-		// Statement 1b (chained): reads s1_dst, writes s1_list (List[i64]) via generic helper.
-		fmt.Fprintf(&b, "        parallel part in parts(s1_list.len, %d) {\n", sz)
-		fmt.Fprintf(&b, "            par_i64_via_generic(mut s1_list[part], s1_dst[part], %d)\n", bias2)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s1_list))\n")
-
-		cov[rpCovPlaceList]++
-		cov[rpCovCallGeneric]++
-		cov[rpCovChain]++
-		for k := int64(0); k < np; k++ {
-			start := k * sz
-			plen := min(sz, n-start)
-			for i := int64(0); i < plen; i++ {
-				midList[start+i] = dstSlice[start+i] + bias2
-			}
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(midList))
-
-		// Statement 1c (chained, in loop): reads s1_list, writes s1_box.xs (list field),
-		// then reads s1_box.xs as ref piece back into s1_list.
-		b.WriteString("        for step in 0..2 {\n")
-		fmt.Fprintf(&b, "            parallel part in parts(s1_box.xs.len, %d) {\n", sz)
-		b.WriteString("                par_i64_via_generic(mut s1_box.xs[part], s1_list[part], step + 1)\n")
-		b.WriteString("            }\n")
-		b.WriteString("            print(hash_i64(s1_box.xs))\n")
-		fmt.Fprintf(&b, "            parallel part in parts(s1_box.xs.len, %d) {\n", sz)
-		b.WriteString("                par_i64_via_generic(mut s1_list[part], s1_box.xs[part], step)\n")
-		b.WriteString("            }\n")
-		b.WriteString("            print(hash_i64(s1_list))\n")
-		b.WriteString("        }\n")
-
-		cov[rpCovPlaceListField]++
-		cov[rpCovInLoop]++
-		for step := int64(0); step < 2; step++ {
-			for k := int64(0); k < np; k++ {
-				start := k * sz
-				plen := min(sz, n-start)
-				for i := int64(0); i < plen; i++ {
-					boxList[start+i] = midList[start+i] + step + 1
+			sp1, c1, sp2, c2 = -1, 0, -1, 0
+			loc := rpStopLocFor(rpPrelude, 1, 0)
+			wantLoc = &loc
+			cov[rpCovStopR0511PieceLen]++
+		case 2: // R0511 elem len too short (numParts=3 > elemLen=2)
+			n, sz = 6, 2
+			useElem = true
+			sp1, c1, sp2, c2 = -1, 0, -1, 0
+			loc := rpStopLocFor(rpPrelude, 2, 0)
+			wantLoc = &loc
+			cov[rpCovStopR0511ElemLen]++
+		case 3: // R0511 size <= 0
+			n, sz = 6, int64(spec.badSizeVal)
+			sp1, c1, sp2, c2 = -1, 0, -1, 0
+			loc := rpStopLocFor(rpPrelude, 3, 0)
+			wantLoc = &loc
+			cov[rpCovStopR0511BadSize]++
+		case 4: // R0511 n < 0
+			n, sz = -1, 2
+			sp1, c1, sp2, c2 = -1, 0, -1, 0
+			loc := rpStopLocFor(rpPrelude, 4, 0)
+			wantLoc = &loc
+			cov[rpCovStopR0511NegN]++
+		default: // part stop (1 or 2 parts out of 3 parts: 0, 1, 2)
+			n, sz = 6, 2
+			sp1, c1 = spec.stopPart1, spec.partCode1
+			sp2, c2 = spec.stopPart2, spec.partCode2
+			winPart, winCode, loseCode := sp1, c1, 0
+			if sp2 >= 0 {
+				cov[rpCovStopMultiPart]++
+				if sp2 < sp1 {
+					winPart, winCode, loseCode = sp2, c2, c1
+				} else {
+					loseCode = c2
+				}
+				recordLoserCov(&cov, loseCode)
+			} else {
+				cov[rpCovStopOnePart]++
+				if inAttempt {
+					recordCaughtOneCov(&cov, winCode)
+				} else {
+					recordUncaughtOneCov(&cov, winCode)
 				}
 			}
-			fmt.Fprintf(&want, "%d\n", rpHashI64(boxList))
+			recordWinnerCov(&cov, winCode)
+			switch winPart {
+			case 0:
+				cov[rpCovStopWinnerFirst]++
+			case 2:
+				cov[rpCovStopWinnerLast]++
+			default:
+				cov[rpCovStopWinnerMiddle]++
+			}
+			loc := rpStopLocFor(rpPrelude, 5, winCode)
+			wantLoc = &loc
+		}
+
+		var callExpr string
+		if useElem {
+			callExpr = fmt.Sprintf("try_stop_elem(mut %s_out, mut %s_el, %d, %d)", tag, tag, n, sz)
+		} else {
+			callExpr = fmt.Sprintf("try_stop_piece(mut %s_out, %d, %d, %d, %d, %d, %d)", tag, n, sz, sp1, c1, sp2, c2)
+		}
+
+		if inAttempt {
+			fmt.Fprintf(&b, "        arena %s_att(4096) {\n", tag)
+			fmt.Fprintf(&b, "            match attempt(mut %s_att, %s) {\n", tag, callExpr)
+			b.WriteString("                Ok {\n                    print(0)\n                }\n")
+			b.WriteString("                Err(st) {\n                    print(st.code)\n                }\n")
+			b.WriteString("            }\n")
+			b.WriteString("        }\n")
+			fmt.Fprintf(&b, "        print(hash_i64(%s_out))\n", tag)
+			fmt.Fprintf(&b, "        print(hash_i64(%s_el))\n", tag)
+
+			if wantLoc == nil {
+				np := rpNumParts(n, sz)
+				for k := int64(0); k < np; k++ {
+					start := k * sz
+					plen := rpPartLen(start, sz, n, opts.overlapByOne)
+					for i := int64(0); i < plen; i++ {
+						initOut[start+i] += (start + i + 100) | 1
+					}
+				}
+				fmt.Fprintf(&want, "0\n%d\n%d\n", rpHashI64(initOut[:]), rpHashI64(initElem[:]))
+			} else {
+				cov[rpCovStopCaught]++
+				caught = append(caught, *wantLoc)
+				var numCode int
+				fmt.Sscanf(wantLoc.Code, "R%d", &numCode)
+				fmt.Fprintf(&want, "%d\n%d\n%d\n", numCode, rpHashI64(initOut[:]), rpHashI64(initElem[:]))
+			}
+		} else {
+			fmt.Fprintf(&b, "        %s\n", callExpr)
+			fmt.Fprintf(&b, "        print(hash_i64(%s_out))\n", tag)
+			if wantLoc != nil {
+				cov[rpCovStopUncaught]++
+				recordUncaughtWinnerCov(&cov, wantLoc.Code)
+				locCopy := *wantLoc
+				uncaught = &locCopy
+			} else {
+				np := rpNumParts(n, sz)
+				for k := int64(0); k < np; k++ {
+					start := k * sz
+					plen := rpPartLen(start, sz, n, opts.overlapByOne)
+					for i := int64(0); i < plen; i++ {
+						initOut[start+i] += (start + i + 100) | 1
+					}
+				}
+				fmt.Fprintf(&want, "%d\n", rpHashI64(initOut[:]))
+			}
+		}
+	}
+
+	var orderNames []string
+	for _, u := range chosenUnits {
+		orderNames = append(orderNames, rpUnitShortNames[u])
+		switch u {
+		case rpUnitSliceListChain:
+			shape := r.intn(5)
+			exprForm := r.intn(4)
+			if opts.allDataUnits {
+				shape = 2 // divides, >= 2 parts
+				exprForm = 2
+			} else if slot < 5 {
+				shape = slot
+				exprForm = slot % 4
+			}
+			n, sz, _, szExpr := pickRangeShape(r, shape, exprForm, "s1", 8, &cov)
+			arrLen := n
+			np := rpNumParts(n, sz)
+			if np >= 2 {
+				hasNeighbor = true
+			}
+			bias1 := int64(1 + r.intn(15))
+			bias2 := int64(1 + r.intn(15))
+
+			srcArr := make([]int64, arrLen)
+			dstSlice := make([]int64, arrLen)
+			midList := make([]int64, arrLen)
+			boxList := make([]int64, arrLen)
+			sums := make([]int64, np)
+
+			fmt.Fprintf(&b, "        var s1_src: []i64 = alloc_zeroed(mut work, %d)\n", arrLen)
+			for i := range int(arrLen) {
+				v := int64(r.intn(40) - 10)
+				srcArr[i] = v
+				fmt.Fprintf(&b, "        s1_src[%d] = %d\n", i, v)
+			}
+			fmt.Fprintf(&b, "        var s1_dst: []i64 = alloc_zeroed(mut work, %d)\n", arrLen)
+			fmt.Fprintf(&b, "        var s1_list: List[i64] = alloc_list(mut work, %d)\n", max(int(arrLen), 1))
+			for i := range int(arrLen) {
+				v := int64(r.intn(20))
+				midList[i] = v
+				fmt.Fprintf(&b, "        append(mut s1_list, %d)\n", v)
+			}
+			fmt.Fprintf(&b, "        var s1_box = ListBox{xs: alloc_list(mut work, %d), bias: %d}\n", max(int(arrLen), 1), bias2)
+			for i := range int(arrLen) {
+				v := int64(r.intn(20))
+				boxList[i] = v
+				fmt.Fprintf(&b, "        append(mut s1_box.xs, %d)\n", v)
+			}
+			fmt.Fprintf(&b, "        var s1_sums: []i64 = alloc_zeroed(mut work, %d)\n", np)
+			fmt.Fprintf(&b, "        let s1_n: i64 = %d\n", n)
+			fmt.Fprintf(&b, "        let s1_s: i64 = %d\n", sz)
+
+			nExpr := fmt.Sprintf("%d", n)
+			switch exprForm {
+			case 1:
+				nExpr = "s1_n"
+			case 2:
+				nExpr = "s1_src.len"
+			case 3:
+				nExpr = fmt.Sprintf("%d + %d", n/2, n-n/2)
+			}
+
+			// 1a: slice piece mut, slice piece ref, slice elem mut (additive).
+			fmt.Fprintf(&b, "        parallel part in parts(%s, %s) {\n", nExpr, szExpr)
+			fmt.Fprintf(&b, "            par_i64_chain(mut s1_dst[part], s1_src[part], mut s1_sums[part.index], %d, part.index, part.start, part.len)\n", bias1)
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s1_dst))\n")
+			b.WriteString("        print(hash_i64(s1_sums))\n")
+
+			cov[rpCovSlicePieceMut]++
+			cov[rpCovSlicePieceRef]++
+			cov[rpCovSliceElemMut]++
+			cov[rpCovTypeI64]++
+			cov[rpCovPartIndex]++
+			cov[rpCovPartStart]++
+			cov[rpCovPartLen]++
+			cov[rpCovCallHelper]++
+			cov[rpCovPartLoop]++
+			cov[rpCovStopNone]++
+
 			for k := int64(0); k < np; k++ {
 				start := k * sz
-				plen := min(sz, n-start)
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				var tot int64
 				for i := int64(0); i < plen; i++ {
-					midList[start+i] = boxList[start+i] + step
+					v := rpStepCalc(srcArr[start+i]+bias1, k, start+i, plen) | 1
+					dstSlice[start+i] += v
+					tot += v
+				}
+				sums[k] += tot | 1
+			}
+			fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(dstSlice), rpHashI64(sums))
+
+			// 1b (chained): list piece mut, slice piece ref via generic helper.
+			fmt.Fprintf(&b, "        parallel part in parts(s1_list.len, %d) {\n", sz)
+			fmt.Fprintf(&b, "            par_i64_via_generic(mut s1_list[part], s1_dst[part], %d)\n", bias2)
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s1_list))\n")
+
+			cov[rpCovListPieceMut]++
+			cov[rpCovSlicePieceRef]++
+			cov[rpCovCallGeneric]++
+			cov[rpCovChain]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					midList[start+i] = dstSlice[start+i] + bias2
 				}
 			}
 			fmt.Fprintf(&want, "%d\n", rpHashI64(midList))
-		}
 
-		// Statement 1d (in function): calls run_in_fn reading s1_box.xs, writing s1_dst.
-		fmt.Fprintf(&b, "        run_in_fn(mut s1_dst, s1_box.xs, mut s1_sums, %d, %d)\n", sz, bias1+1)
-		b.WriteString("        print(hash_i64(s1_dst))\n")
-		b.WriteString("        print(hash_i64(s1_sums))\n")
+			// 1c (chained, in loop): list field piece mut + list piece ref, then list piece mut + list field piece ref.
+			b.WriteString("        for step in 0..2 {\n")
+			fmt.Fprintf(&b, "            parallel part in parts(s1_box.xs.len, %d) {\n", sz)
+			b.WriteString("                par_i64_via_generic(mut s1_box.xs[part], s1_list[part], step + 1)\n")
+			b.WriteString("            }\n")
+			b.WriteString("            print(hash_i64(s1_box.xs))\n")
+			fmt.Fprintf(&b, "            parallel part in parts(s1_box.xs.len, %d) {\n", sz)
+			b.WriteString("                par_i64_add_from(mut s1_list[part], s1_box.xs[part], step + 1)\n")
+			b.WriteString("            }\n")
+			b.WriteString("            print(hash_i64(s1_list))\n")
+			b.WriteString("        }\n")
 
-		cov[rpCovInFunction]++
-		for k := int64(0); k < np; k++ {
-			start := k * sz
-			plen := min(sz, n-start)
-			var tot int64
-			for i := int64(0); i < plen; i++ {
-				v := rpStepCalc(boxList[start+i]+bias1+1, k, start+i, plen)
-				dstSlice[start+i] = v
-				tot += v
+			cov[rpCovListFieldPieceMut]++
+			cov[rpCovListPieceRef]++
+			cov[rpCovListPieceMut]++
+			cov[rpCovListFieldPieceRef]++
+			cov[rpCovInLoop]++
+			for step := int64(0); step < 2; step++ {
+				for k := int64(0); k < np; k++ {
+					start := k * sz
+					plen := rpPartLen(start, sz, n, opts.overlapByOne)
+					for i := int64(0); i < plen; i++ {
+						boxList[start+i] = midList[start+i] + step + 1
+					}
+				}
+				fmt.Fprintf(&want, "%d\n", rpHashI64(boxList))
+				for k := int64(0); k < np; k++ {
+					start := k * sz
+					plen := rpPartLen(start, sz, n, opts.overlapByOne)
+					for i := int64(0); i < plen; i++ {
+						midList[start+i] += (boxList[start+i] + step + 1) | 1
+					}
+				}
+				fmt.Fprintf(&want, "%d\n", rpHashI64(midList))
 			}
-			sums[k] = tot
-		}
-		fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(dstSlice), rpHashI64(sums))
-	}
 
-	// --- Scenario 2: Arrays, nested structs, places behind indices, generic parallel callee ---
-	{
-		sz := int64(2 + r.intn(3)) // 2..4 (covers divides & not-divides on len 8)
-		np := rpNumParts(8, sz)
-		row := r.intn(3)
-		srcRow := (row + 1) % 3
+			// 1d (in function): calls run_in_fn reading s1_box.xs, writing s1_dst and s1_sums.
+			fmt.Fprintf(&b, "        run_in_fn(mut s1_dst, s1_box.xs, mut s1_sums, %d, %d)\n", sz, bias1+1)
+			b.WriteString("        print(hash_i64(s1_dst))\n")
+			b.WriteString("        print(hash_i64(s1_sums))\n")
 
-		var outerArr [8]int64
-		var grid [3][8]int64
-		var elemDst [8]int64
+			cov[rpCovInFunction]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				var tot int64
+				for i := int64(0); i < plen; i++ {
+					v := rpStepCalc(boxList[start+i]+bias1+1, k, start+i, plen) | 1
+					dstSlice[start+i] += v
+					tot += v
+				}
+				sums[k] += tot | 1
+			}
+			fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(dstSlice), rpHashI64(sums))
 
-		b.WriteString("        var s2_outer = Outer{inner: Inner{arr: zeroed(), tag: 1}, bias: 5}\n")
-		b.WriteString("        var s2_grid: [3][8]i64 = zeroed()\n")
-		b.WriteString("        var s2_elems: [8]i64 = zeroed()\n")
-		for i := range 8 {
-			v1 := int64(r.intn(50) - 20)
-			v2 := int64(r.intn(50) - 20)
-			outerArr[i] = v1
-			grid[srcRow][i] = v2
-			fmt.Fprintf(&b, "        s2_outer.inner.arr[%d] = %d\n", i, v1)
-			fmt.Fprintf(&b, "        s2_grid[%d][%d] = %d\n", srcRow, i, v2)
-		}
+			// 1e: elements of slice (ref/mut), list (ref/mut), list field (ref/mut).
+			fmt.Fprintf(&b, "        parallel part in parts(s1_list.len, %d) {\n", sz)
+			b.WriteString("            par_i64_elem_add(mut s1_list[part.index], s1_src[part.index], part.index + 1)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s1_list))\n")
+			fmt.Fprintf(&b, "        parallel part in parts(s1_box.xs.len, %d) {\n", sz)
+			b.WriteString("            par_i64_elem_add(mut s1_box.xs[part.index], s1_list[part.index], part.index + 2)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s1_box.xs))\n")
+			fmt.Fprintf(&b, "        parallel part in parts(s1_box.xs.len, %d) {\n", sz)
+			b.WriteString("            par_i64_elem_add(mut s1_sums[part.index], s1_box.xs[part.index], part.index + 3)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s1_sums))\n")
 
-		// Statement 2a: generic callee on nested struct array piece & behind-index piece.
-		fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
-		fmt.Fprintf(&b, "            generic_copy(mut s2_grid[%d][part], s2_outer.inner.arr[part])\n", row)
-		b.WriteString("        }\n")
-		fmt.Fprintf(&b, "        print(hash_i64(s2_grid[%d]))\n", row)
+			cov[rpCovListElemMut]++
+			cov[rpCovSliceElemRef]++
+			cov[rpCovListFieldElemMut]++
+			cov[rpCovListElemRef]++
+			cov[rpCovSliceElemMut]++
+			cov[rpCovListFieldElemRef]++
+			for k := int64(0); k < np; k++ {
+				midList[k] += (srcArr[k] + k + 1) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(midList))
+			for k := int64(0); k < np; k++ {
+				boxList[k] += (midList[k] + k + 2) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(boxList))
+			for k := int64(0); k < np; k++ {
+				sums[k] += (boxList[k] + k + 3) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(sums))
 
-		cov[rpCovPlaceArray]++
-		cov[rpCovPlaceNestedStruct]++
-		cov[rpCovPlaceBehindIndex]++
-		cov[rpCovCallGeneric]++
-		for i := range 8 {
-			grid[row][i] = outerArr[i]
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(grid[row][:]))
+		case rpUnitArrayGridNested:
+			sz := int64(2 + r.intn(3)) // 2..4 (covers divides & not-divides on len 8; np >= 2)
+			np := rpNumParts(8, sz)
+			hasNeighbor = true
+			row := r.intn(3)
+			srcRow := (row + 1) % 3
 
-		// Statement 2b: mut element behind index & ref element in nested struct.
-		fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
-		fmt.Fprintf(&b, "            generic_swap_elem(mut s2_elems[part.index], s2_outer.inner.arr[part.index])\n")
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s2_elems))\n")
+			var outerArr [8]int64
+			var grid [3][8]int64
+			var arr1 [8]int64
+			var arr2 [8]int64
 
-		cov[rpCovElemMut]++
-		cov[rpCovElemRef]++
-		for k := int64(0); k < np; k++ {
-			elemDst[k] = outerArr[k]
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(elemDst[:]))
+			b.WriteString("        var s2_outer = Outer{inner: Inner{arr: zeroed(), tag: 1}, bias: 5}\n")
+			b.WriteString("        var s2_grid: [3][8]i64 = zeroed()\n")
+			b.WriteString("        var s2_arr1: [8]i64 = zeroed()\n")
+			b.WriteString("        var s2_arr2: [8]i64 = zeroed()\n")
+			for i := range 8 {
+				v1 := int64(r.intn(50) - 20)
+				v2 := int64(r.intn(50) - 20)
+				v3 := int64(r.intn(50) - 20)
+				outerArr[i] = v1
+				grid[srcRow][i] = v2
+				arr2[i] = v3
+				fmt.Fprintf(&b, "        s2_outer.inner.arr[%d] = %d\n", i, v1)
+				fmt.Fprintf(&b, "        s2_grid[%d][%d] = %d\n", srcRow, i, v2)
+				fmt.Fprintf(&b, "        s2_arr2[%d] = %d\n", i, v3)
+			}
 
-		// Statement 2c: mut element of nested struct array, ref element behind index.
-		fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
-		fmt.Fprintf(&b, "            par_i64_elem_add(mut s2_outer.inner.arr[part.index], s2_grid[%d][part.index], part.index + 2)\n", srcRow)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s2_outer.inner.arr))\n")
+			// 2a: behind-index piece mut, nested-struct piece ref (additive).
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			fmt.Fprintf(&b, "            par_i64_add_from(mut s2_grid[%d][part], s2_outer.inner.arr[part], 1)\n", row)
+			b.WriteString("        }\n")
+			fmt.Fprintf(&b, "        print(hash_i64(s2_grid[%d]))\n", row)
 
-		for k := int64(0); k < np; k++ {
-			outerArr[k] = outerArr[k] + grid[srcRow][k] + k + 2
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(outerArr[:]))
+			cov[rpCovBehindIndexPieceMut]++
+			cov[rpCovNestedStructPieceRef]++
+			cov[rpCovCallHelper]++
+			cov[rpCovTypeI64]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, 8, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					grid[row][start+i] += (outerArr[start+i] + 1) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(grid[row][:]))
 
-		// Statement 2d: mut piece of nested struct array, ref piece behind index.
-		fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
-		fmt.Fprintf(&b, "            par_i64_via_generic(mut s2_outer.inner.arr[part], s2_grid[%d][part], 3)\n", row)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s2_outer.inner.arr))\n")
+			// 2b: behind-index elem mut (row of grid as destination!), nested-struct elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			fmt.Fprintf(&b, "            par_i64_elem_add(mut s2_grid[%d][part.index], s2_outer.inner.arr[part.index], part.index + 1)\n", row)
+			b.WriteString("        }\n")
+			fmt.Fprintf(&b, "        print(hash_i64(s2_grid[%d]))\n", row)
 
-		for i := range 8 {
-			outerArr[i] = grid[row][i] + 3
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(outerArr[:]))
-	}
+			cov[rpCovBehindIndexElemMut]++
+			cov[rpCovNestedStructElemRef]++
+			for k := int64(0); k < np; k++ {
+				grid[row][k] += (outerArr[k] + k + 1) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(grid[row][:]))
 
-	// --- Scenario 3: Varied element types (rotate two groups per program) ---
-	// Group 0: u8 + bool
-	// Group 1: i32 + lanes (i32x4)
-	// Group 2: f32 + f64 (including -0.0, +0.0, NaN)
-	// Group 3: struct (Pair) + union (Item)
-	gA := idx % 4
-	gB := (idx + 1 + r.intn(3)) % 4
-	for _, grp := range []int{gA, gB} {
-		switch grp {
-		case 0: // u8 + bool
+			// 2c: nested-struct elem mut, behind-index elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			fmt.Fprintf(&b, "            par_i64_elem_add(mut s2_outer.inner.arr[part.index], s2_grid[%d][part.index], part.index + 2)\n", srcRow)
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s2_outer.inner.arr))\n")
+
+			cov[rpCovNestedStructElemMut]++
+			cov[rpCovBehindIndexElemRef]++
+			for k := int64(0); k < np; k++ {
+				outerArr[k] += (grid[srcRow][k] + k + 2) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(outerArr[:]))
+
+			// 2d: nested-struct piece mut, behind-index piece ref (additive).
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			fmt.Fprintf(&b, "            par_i64_add_from(mut s2_outer.inner.arr[part], s2_grid[%d][part], 3)\n", row)
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s2_outer.inner.arr))\n")
+
+			cov[rpCovNestedStructPieceMut]++
+			cov[rpCovBehindIndexPieceRef]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, 8, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					outerArr[start+i] += (grid[row][start+i] + 3) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(outerArr[:]))
+
+			// 2e: array piece mut + array piece ref (generic_copy + additive).
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			b.WriteString("            generic_copy(mut s2_arr1[part], s2_arr2[part])\n")
+			b.WriteString("        }\n")
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			b.WriteString("            par_i64_add_from(mut s2_arr1[part], s2_arr2[part], 5)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s2_arr1))\n")
+
+			cov[rpCovArrayPieceMut]++
+			cov[rpCovArrayPieceRef]++
+			cov[rpCovCallGeneric]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, 8, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					arr1[start+i] = arr2[start+i]
+				}
+			}
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, 8, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					arr1[start+i] += (arr2[start+i] + 5) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(arr1[:]))
+
+			// 2f: array elem mut + array elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
+			b.WriteString("            par_i64_elem_add(mut s2_arr1[part.index], s2_arr2[part.index], part.index + 4)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s2_arr1))\n")
+
+			cov[rpCovArrayElemMut]++
+			cov[rpCovArrayElemRef]++
+			for k := int64(0); k < np; k++ {
+				arr1[k] += (arr2[k] + k + 4) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(arr1[:]))
+
+		case rpUnitU8Bool:
 			const n = 7
 			sz := int64(2 + r.intn(3))
 			np := rpNumParts(n, sz)
+			hasNeighbor = true
 			var srcU [n]uint8
 			var dstU [n]uint8
 			var dstB [n]bool
@@ -968,19 +1649,31 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 
 			cov[rpCovTypeU8]++
 			cov[rpCovTypeBool]++
-			for i := range n {
-				v := srcU[i] + key + uint8(i)
-				dstU[i] = v
-				dstB[i] = (v & 1) == 0
+			cov[rpCovArrayPieceMut]++
+			cov[rpCovArrayPieceRef]++
+			cov[rpCovArrayElemMut]++
+			cov[rpCovArrayElemRef]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					g := start + i
+					add := (srcU[g] + key + uint8(g&255)) | 1
+					v := dstU[g] + add
+					dstU[g] = v
+					dstB[g] = (v & 1) == 0
+				}
 			}
 			for k := int64(0); k < np; k++ {
-				elemU[k] = dstU[k] + uint8(k)
+				elemU[k] += (dstU[k] + uint8(k&255)) | 1
 			}
 			fmt.Fprintf(&want, "%d\n%d\n%d\n", rpHashU8(dstU[:]), rpHashBool(dstB[:]), rpHashU8(elemU[:]))
 
-		case 1: // i32 + lanes (i32x4), including lane element v[part.index]
+		case rpUnitI32Lanes:
 			const n = 6
-			sz := int64(2) // 3 parts <= 4 lanes so lv[part.index] is in range!
+			sz := int64(2) // 3 parts <= 4 lanes so s3_lv[part.index] is in range
+			np := rpNumParts(n, sz)
+			hasNeighbor = true
 			var srcV [n][4]int32
 			var dstV [n][4]int32
 			var dstI [n]int32
@@ -1010,22 +1703,29 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 
 			cov[rpCovTypeI32]++
 			cov[rpCovTypeLanes]++
-			for k := int64(0); k < 3; k++ {
+			cov[rpCovArrayPieceMut]++
+			cov[rpCovArrayPieceRef]++
+			for k := int64(0); k < np; k++ {
 				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
 				le := laneArg[k]
-				for i := int64(0); i < sz; i++ {
+				for i := int64(0); i < plen; i++ {
 					g := start + i
+					var w [4]int32
 					for l := range 4 {
-						dstV[g][l] = srcV[g][l] + le
+						w[l] = srcV[g][l] + le
+						dstV[g][l] += w[l]
 					}
-					dstI[g] = dstV[g][0] + int32(g)
+					dstI[g] += (w[0] + int32(g)) | 1
 				}
 			}
 			fmt.Fprintf(&want, "%d\n%d\n", rpHashLanes(dstV[:]), rpHashI32(dstI[:]))
 
-		case 2: // f32 + f64 (including -0.0, +0.0, NaN)
+		case rpUnitFloats:
 			const n = 6
-			sz := int64(2 + r.intn(2)) // 2 or 3
+			sz := int64(2 + r.intn(2)) // 2 or 3 (both have a part boundary at g >= 3)
+			np := rpNumParts(n, sz)
+			hasNeighbor = true
 			var src64 [n]float64
 			var dst64 [n]float64
 			var src32 [n]float32
@@ -1036,8 +1736,9 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 			b.WriteString("        var s3_s32: [6]f32 = zeroed()\n")
 			b.WriteString("        var s3_d32: [6]f32 = zeroed()\n")
 			for i := range n {
-				v64 := float64(r.intn(10)-4) * 0.5
-				v32 := float32(r.intn(10)-4) * 0.5
+				// Positive values so additive updates for g >= 3 are strictly positive.
+				v64 := float64(1+r.intn(8)) * 0.5
+				v32 := float32(1+r.intn(8)) * 0.5
 				src64[i] = v64
 				src32[i] = v32
 				fmt.Fprintf(&b, "        s3_s64[%d] = %.1f\n", i, v64)
@@ -1048,7 +1749,6 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 			b.WriteString("        }\n")
 			b.WriteString("        print(hash_f64(s3_d64, mut fbuf))\n")
 			b.WriteString("        print(hash_f32(s3_d32, mut fbuf))\n")
-			// Explicit comparisons for NaN and zeros.
 			b.WriteString("        print(s3_d64[2] == s3_d64[2])\n")
 			b.WriteString("        print(s3_d64[0] == s3_d64[1])\n")
 			b.WriteString("        print(1.0 / s3_d64[0] < 0.0)\n")
@@ -1056,27 +1756,36 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 
 			cov[rpCovTypeF32]++
 			cov[rpCovTypeF64]++
-			for i := range n {
-				switch i {
-				case 0:
-					dst64[i] = math.Copysign(0, -1)
-					dst32[i] = float32(math.Copysign(0, -1))
-				case 1:
-					dst64[i] = 0.0
-					dst32[i] = 0.0
-				case 2:
-					dst64[i] = math.NaN()
-					dst32[i] = float32(math.NaN())
-				default:
-					dst64[i] = src64[i]*1.5 + float64(i)
-					dst32[i] = src32[i]*0.5 - float32(i)
+			cov[rpCovArrayPieceMut]++
+			cov[rpCovArrayPieceRef]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					g := start + i
+					switch g {
+					case 0:
+						dst64[g] = math.Copysign(0, -1)
+						dst32[g] = float32(math.Copysign(0, -1))
+					case 1:
+						dst64[g] = 0.0
+						dst32[g] = 0.0
+					case 2:
+						dst64[g] = math.NaN()
+						dst32[g] = float32(math.NaN())
+					default:
+						dst64[g] = dst64[g] + src64[g]*1.5 + float64(g)
+						dst32[g] = dst32[g] + src32[g]*0.5 + float32(g)
+					}
 				}
 			}
 			fmt.Fprintf(&want, "%d\n%d\nfalse\ntrue\ntrue\ntrue\n", rpHashF64(dst64[:]), rpHashF32(dst32[:]))
 
-		default: // struct (Pair) + union (Item)
+		case rpUnitStructUnion:
 			const n = 5
 			sz := int64(2)
+			np := rpNumParts(n, sz)
+			hasNeighbor = true
 			var srcP [n]rpPair
 			var dstP [n]rpPair
 			var srcU [n]rpItem
@@ -1113,346 +1822,414 @@ func genRandomParallelCase(seed uint64, idx int) (randomParallelCase, [rpCovCoun
 
 			cov[rpCovTypeStruct]++
 			cov[rpCovTypeUnion]++
-			for i := range n {
-				g := int64(i)
-				dstP[i] = rpPair{a: srcP[i].a + g*2, b: srcP[i].b + int32(g)}
-				switch srcU[i].kind {
-				case rpItemEmpty:
-					dstU[i] = rpItem{kind: rpItemNum, num: g + 10}
-				case rpItemNum:
-					dstU[i] = rpItem{kind: rpItemSmall, small: uint8((srcU[i].num + g) & 255)}
-				case rpItemSmall:
-					dstU[i] = rpItem{kind: rpItemEmpty}
+			cov[rpCovArrayPieceMut]++
+			cov[rpCovArrayPieceRef]++
+			for k := int64(0); k < np; k++ {
+				start := k * sz
+				plen := rpPartLen(start, sz, n, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					g := start + i
+					dstP[g] = rpPair{
+						a: dstP[g].a + ((srcP[g].a + g*2) | 1),
+						b: dstP[g].b + ((srcP[g].b + int32(g)) | 1),
+					}
+					switch srcU[g].kind {
+					case rpItemEmpty:
+						dstU[g] = rpItem{kind: rpItemNum, num: g + 10}
+					case rpItemNum:
+						dstU[g] = rpItem{kind: rpItemSmall, small: uint8((srcU[g].num + g) & 255)}
+					case rpItemSmall:
+						dstU[g] = rpItem{kind: rpItemEmpty}
+					}
 				}
 			}
 			fmt.Fprintf(&want, "%d\n%d\n", rpHashPairs(dstP[:]), rpHashItems(dstU[:]))
-		}
-	}
 
-	// --- Scenario 4: Pool rows + handles, Map keys/values, soa columns ---
-	{
-		// 4a: Pool[i64] + Handle[i64]
-		const pn = 5
-		psz := int64(2)
-		var poolRows [pn]int64
-		var hOut [pn]int64
-		delta := int64(1 + r.intn(10))
+		case rpUnitPool:
+			const pn = 5
+			psz := int64(2)
+			pnp := rpNumParts(pn, psz)
+			hasNeighbor = true
+			var poolRows [pn]int64
+			var pOut [pn]int64
+			var hOut [pn]int64
+			delta := int64(1 + r.intn(10))
 
-		b.WriteString("        var s4_pool: Pool[i64] = alloc_pool(mut work, 8)\n")
-		b.WriteString("        var s4_hs: []Handle[i64] = alloc_zeroed(mut work, 5)\n")
-		b.WriteString("        var s4_hout: [5]i64 = zeroed()\n")
-		for i := range pn {
-			v := int64(10 + r.intn(50))
-			poolRows[i] = v
-			fmt.Fprintf(&b, "        s4_hs[%d] = insert(mut s4_pool, %d)\n", i, v)
-		}
-		// Bump pool rows in parallel, then look up handles in parallel.
-		fmt.Fprintf(&b, "        parallel part in parts(s4_pool.rows.len, %d) {\n", psz)
-		fmt.Fprintf(&b, "            par_pool_rows_bump(mut s4_pool.rows[part], %d, part.index)\n", delta)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s4_pool.rows))\n")
-
-		fmt.Fprintf(&b, "        parallel part in parts(s4_hs.len, %d) {\n", psz)
-		b.WriteString("            par_pool_handles(mut s4_hout[part], s4_hs[part], s4_pool, part.start)\n")
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s4_hout))\n")
-
-		cov[rpCovPlacePoolRows]++
-		cov[rpCovTypeHandle]++
-		for k := int64(0); k < rpNumParts(pn, psz); k++ {
-			start := k * psz
-			plen := min(psz, pn-start)
-			for i := int64(0); i < plen; i++ {
-				poolRows[start+i] += delta + k
+			b.WriteString("        var s4_pool: Pool[i64] = alloc_pool(mut work, 8)\n")
+			b.WriteString("        var s4_hs: []Handle[i64] = alloc_zeroed(mut work, 5)\n")
+			b.WriteString("        var s4_pout: [5]i64 = zeroed()\n")
+			b.WriteString("        var s4_hout: [5]i64 = zeroed()\n")
+			for i := range pn {
+				v := int64(10 + r.intn(50))
+				poolRows[i] = v
+				fmt.Fprintf(&b, "        s4_hs[%d] = insert(mut s4_pool, %d)\n", i, v)
 			}
-		}
-		for i := range pn {
-			hOut[i] = poolRows[i] + int64(i)
-		}
-		fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(poolRows[:]), rpHashI64(hOut[:]))
-
-		// 4b: Map[i64, i64] keys (ref) and values (mut) — both piece and element.
-		const mn = 4
-		msz := int64(2)
-		var mKeys [mn]int64
-		var mVals [mn]int64
-		mult := int64(2 + r.intn(5))
-
-		b.WriteString("        var s4_map: Map[i64, i64] = alloc_map(mut work, 8)\n")
-		for i := range mn {
-			k := int64(100 + i*7)
-			v := int64(r.intn(30))
-			mKeys[i] = k
-			mVals[i] = v
-			fmt.Fprintf(&b, "        drop put(mut s4_map, %d, %d)\n", k, v)
-		}
-		fmt.Fprintf(&b, "        parallel part in parts(s4_map.keys.len, %d) {\n", msz)
-		fmt.Fprintf(&b, "            par_map_kv(mut s4_map.values[part], s4_map.keys[part], %d, part.len)\n", mult)
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s4_map.values))\n")
-
-		fmt.Fprintf(&b, "        parallel part in parts(s4_map.keys.len, %d) {\n", msz)
-		b.WriteString("            par_map_elem(mut s4_map.values[part.index], s4_map.keys[part.index], part.index)\n")
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_i64(s4_map.values))\n")
-
-		cov[rpCovPlaceMapKeys]++
-		cov[rpCovPlaceMapValues]++
-		for k := int64(0); k < rpNumParts(mn, msz); k++ {
-			start := k * msz
-			plen := min(msz, mn-start)
-			for i := int64(0); i < plen; i++ {
-				mVals[start+i] = mKeys[start+i]*mult + plen
-			}
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(mVals[:]))
-		for k := int64(0); k < rpNumParts(mn, msz); k++ {
-			mVals[k] = mVals[k] + mKeys[k] + k
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashI64(mVals[:]))
-
-		// 4c: soa [6]Dot columns (mut and ref).
-		const sn = 6
-		ssz := int64(2)
-		var dotX [sn]float64
-		var dotY [sn]float32
-		var dotTag [sn]int32
-		var refTag [sn]int32
-
-		b.WriteString("        var s4_dots: soa [6]Dot = zeroed()\n")
-		b.WriteString("        var s4_rtag: [6]i32 = zeroed()\n")
-		for i := range sn {
-			t := int32(r.intn(30) - 10)
-			refTag[i] = t
-			fmt.Fprintf(&b, "        s4_rtag[%d] = %d\n", i, t)
-		}
-		fmt.Fprintf(&b, "        parallel part in parts(6, %d) {\n", ssz)
-		b.WriteString("            par_soa_cols(mut s4_dots.x[part], mut s4_dots.y[part], mut s4_dots.tag[part], s4_rtag[part], part.start)\n")
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_f64(s4_dots.x, mut fbuf))\n")
-		b.WriteString("        print(hash_f32(s4_dots.y, mut fbuf))\n")
-		b.WriteString("        print(hash_i32(s4_dots.tag))\n")
-
-		// Second statement blends mut y with ref x and ref tag columns of the same soa array.
-		fmt.Fprintf(&b, "        parallel part in parts(6, %d) {\n", ssz)
-		b.WriteString("            par_soa_blend(mut s4_dots.y[part], s4_dots.x[part], s4_dots.tag[part])\n")
-		b.WriteString("        }\n")
-		b.WriteString("        print(hash_f32(s4_dots.y, mut fbuf))\n")
-
-		cov[rpCovPlaceSoaCol]++
-		for i := range sn {
-			dotX[i] = float64(refTag[i])*0.25 + float64(i)
-			dotY[i] = float32(i) - 0.5
-			dotTag[i] = refTag[i] + int32(i+1)
-		}
-		fmt.Fprintf(&want, "%d\n%d\n%d\n", rpHashF64(dotX[:]), rpHashF32(dotY[:]), rpHashI32(dotTag[:]))
-		for i := range sn {
-			dotY[i] = dotY[i] + float32(dotX[i]) + float32(dotTag[i])*0.25
-		}
-		fmt.Fprintf(&want, "%d\n", rpHashF32(dotY[:]))
-	}
-
-	// --- Scenario 5: Stops inside attempt (caught + rollback check) ---
-	// Cycle deterministically through all stop kinds so defaultRandomCount=20
-	// hits every single one at least once.
-	partCodes := []int{101, 102, 103, 104, 201, 301}
-	emitStopAttempt := func(tag string, spec rpStopSpec, inAttempt bool) {
-		const outLen = 6
-		const elemLen = 2
-		var initOut [outLen]int64
-		var initElem [elemLen]int64
-		for i := range outLen {
-			initOut[i] = int64(20 + i*3)
-		}
-		for i := range elemLen {
-			initElem[i] = int64(5 + i)
-		}
-
-		fmt.Fprintf(&b, "        var %s_out: [6]i64 = [20, 23, 26, 29, 32, 35]\n", tag)
-		fmt.Fprintf(&b, "        var %s_el: [2]i64 = [5, 6]\n", tag)
-
-		var n, sz int64
-		var sp1, c1, sp2, c2 int
-		useElem := false
-		var wantCode string
-
-		switch spec.kind {
-		case 0: // no stop
-			n, sz = 6, 2
-			sp1, c1, sp2, c2 = -1, 0, -1, 0
-			cov[rpCovStopNone]++
-		case 1: // R0511 piece len mismatch (n=5 != 6 or n=7 != 6)
-			n, sz = 5, 2
-			if r.chance(1, 2) {
-				n = 7
-			}
-			sp1, c1, sp2, c2 = -1, 0, -1, 0
-			wantCode = "R0511"
-			cov[rpCovStopR0511PieceLen]++
-		case 2: // R0511 elem len too short (numParts=3 > elemLen=2)
-			n, sz = 6, 2
-			useElem = true
-			sp1, c1, sp2, c2 = -1, 0, -1, 0
-			wantCode = "R0511"
-			cov[rpCovStopR0511ElemLen]++
-		case 3: // R0511 size <= 0
-			n, sz = 6, int64(spec.badSizeVal)
-			sp1, c1, sp2, c2 = -1, 0, -1, 0
-			wantCode = "R0511"
-			cov[rpCovStopR0511BadSize]++
-		case 4: // R0511 n < 0
-			n, sz = -1, 2
-			sp1, c1, sp2, c2 = -1, 0, -1, 0
-			wantCode = "R0511"
-			cov[rpCovStopR0511NegN]++
-		default: // part stop (1 or 2 parts out of 3 parts: 0, 1, 2)
-			n, sz = 6, 2
-			sp1, c1 = spec.stopPart1, spec.partCode1
-			sp2, c2 = spec.stopPart2, spec.partCode2
-			if sp2 >= 0 {
-				cov[rpCovStopMultiPart]++
-				if sp1 < sp2 {
-					wantCode = rpStopCodeStr(c1)
-				} else {
-					wantCode = rpStopCodeStr(c2)
-				}
-			} else {
-				cov[rpCovStopOnePart]++
-				wantCode = rpStopCodeStr(c1)
-			}
-			recordPartStopCov(&cov, c1)
-			if sp2 >= 0 {
-				recordPartStopCov(&cov, c2)
-			}
-		}
-
-		if inAttempt {
-			fmt.Fprintf(&b, "        arena %s_att(4096) {\n", tag)
-			fmt.Fprintf(&b, "            match attempt(mut %s_att, try_stop_step(mut %s_out, mut %s_el, %d, %d, %d, %d, %d, %d, %t)) {\n",
-				tag, tag, tag, n, sz, sp1, c1, sp2, c2, useElem)
-			b.WriteString("                Ok {\n                    print(0)\n                }\n")
-			b.WriteString("                Err(st) {\n                    print(st.code)\n                }\n")
-			b.WriteString("            }\n")
+			// pool_rows piece mut.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_pool.rows.len, %d) {\n", psz)
+			fmt.Fprintf(&b, "            par_pool_rows_bump(mut s4_pool.rows[part], %d, part.index)\n", delta)
 			b.WriteString("        }\n")
-			fmt.Fprintf(&b, "        print(hash_i64(%s_out))\n", tag)
-			fmt.Fprintf(&b, "        print(hash_i64(%s_el))\n", tag)
+			b.WriteString("        print(hash_i64(s4_pool.rows))\n")
 
-			if wantCode == "" {
-				for i := range outLen {
-					initOut[i] = int64(i) + 100
+			// pool_rows piece ref.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_pool.rows.len, %d) {\n", psz)
+			b.WriteString("            par_i64_add_from(mut s4_pout[part], s4_pool.rows[part], 2)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_pout))\n")
+
+			// pool_rows elem mut.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_pool.rows.len, %d) {\n", psz)
+			b.WriteString("            par_i64_elem_add(mut s4_pool.rows[part.index], s4_pout[part.index], part.index + 1)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_pool.rows))\n")
+
+			// pool_rows elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_pool.rows.len, %d) {\n", psz)
+			b.WriteString("            par_i64_elem_add(mut s4_pout[part.index], s4_pool.rows[part.index], part.index + 2)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_pout))\n")
+
+			// Handle lookup in parallel.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_hs.len, %d) {\n", psz)
+			b.WriteString("            par_pool_handles(mut s4_hout[part], s4_hs[part], s4_pool, part.start)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_hout))\n")
+
+			cov[rpCovPoolRowsPieceMut]++
+			cov[rpCovPoolRowsPieceRef]++
+			cov[rpCovPoolRowsElemMut]++
+			cov[rpCovPoolRowsElemRef]++
+			cov[rpCovTypeHandle]++
+			for k := int64(0); k < pnp; k++ {
+				start := k * psz
+				plen := rpPartLen(start, psz, pn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					poolRows[start+i] += (delta + k) | 1
 				}
-				fmt.Fprintf(&want, "0\n%d\n%d\n", rpHashI64(initOut[:]), rpHashI64(initElem[:]))
-			} else {
-				cov[rpCovStopCaught]++
-				caught = append(caught, wantCode)
-				// Print stop code numeric value (e.g. "R0511" -> 511).
-				var numCode int
-				fmt.Sscanf(wantCode, "R%d", &numCode)
-				fmt.Fprintf(&want, "%d\n%d\n%d\n", numCode, rpHashI64(initOut[:]), rpHashI64(initElem[:]))
 			}
-		} else {
-			fmt.Fprintf(&b, "        try_stop_step(mut %s_out, mut %s_el, %d, %d, %d, %d, %d, %d, %t)\n",
-				tag, tag, n, sz, sp1, c1, sp2, c2, useElem)
-			fmt.Fprintf(&b, "        print(hash_i64(%s_out))\n", tag)
-			if wantCode != "" {
-				cov[rpCovStopUncaught]++
-				uncaught = wantCode
-			} else {
-				for i := range outLen {
-					initOut[i] = int64(i) + 100
+			fmt.Fprintf(&want, "%d\n", rpHashI64(poolRows[:]))
+			for k := int64(0); k < pnp; k++ {
+				start := k * psz
+				plen := rpPartLen(start, psz, pn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					pOut[start+i] += (poolRows[start+i] + 2) | 1
 				}
-				fmt.Fprintf(&want, "%d\n", rpHashI64(initOut[:]))
 			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(pOut[:]))
+			for k := int64(0); k < pnp; k++ {
+				poolRows[k] += (pOut[k] + k + 1) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(poolRows[:]))
+			for k := int64(0); k < pnp; k++ {
+				pOut[k] += (poolRows[k] + k + 2) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(pOut[:]))
+			for k := int64(0); k < pnp; k++ {
+				start := k * psz
+				plen := rpPartLen(start, psz, pn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					hOut[start+i] += (poolRows[start+i] + start + i) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(hOut[:]))
+
+		case rpUnitMap:
+			const mn = 4
+			msz := int64(2)
+			mnp := rpNumParts(mn, msz)
+			hasNeighbor = true
+			var mKeys [mn]int64
+			var mVals [mn]int64
+			var mvOut [mn]int64
+			mult := int64(2 + r.intn(5))
+
+			b.WriteString("        var s4_map: Map[i64, i64] = alloc_map(mut work, 8)\n")
+			b.WriteString("        var s4_mvout: [4]i64 = zeroed()\n")
+			for i := range mn {
+				k := int64(100 + i*7)
+				v := int64(r.intn(30))
+				mKeys[i] = k
+				mVals[i] = v
+				fmt.Fprintf(&b, "        drop put(mut s4_map, %d, %d)\n", k, v)
+			}
+			// map_values piece mut + map_keys piece ref (mut keys forbidden by E5003).
+			fmt.Fprintf(&b, "        parallel part in parts(s4_map.keys.len, %d) {\n", msz)
+			fmt.Fprintf(&b, "            par_map_kv(mut s4_map.values[part], s4_map.keys[part], %d, part.len)\n", mult)
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_map.values))\n")
+
+			// map_values piece ref.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_map.values.len, %d) {\n", msz)
+			b.WriteString("            par_i64_add_from(mut s4_mvout[part], s4_map.values[part], 3)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_mvout))\n")
+
+			// map_values elem mut + map_keys elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_map.keys.len, %d) {\n", msz)
+			b.WriteString("            par_map_elem(mut s4_map.values[part.index], s4_map.keys[part.index], part.index)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_map.values))\n")
+
+			// map_values elem ref.
+			fmt.Fprintf(&b, "        parallel part in parts(s4_map.values.len, %d) {\n", msz)
+			b.WriteString("            par_i64_elem_add(mut s4_mvout[part.index], s4_map.values[part.index], 4)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_i64(s4_mvout))\n")
+
+			cov[rpCovMapValuesPieceMut]++
+			cov[rpCovMapKeysPieceRef]++
+			cov[rpCovMapValuesPieceRef]++
+			cov[rpCovMapValuesElemMut]++
+			cov[rpCovMapKeysElemRef]++
+			cov[rpCovMapValuesElemRef]++
+			for k := int64(0); k < mnp; k++ {
+				start := k * msz
+				plen := rpPartLen(start, msz, mn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					mVals[start+i] += (mKeys[start+i]*mult + plen) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(mVals[:]))
+			for k := int64(0); k < mnp; k++ {
+				start := k * msz
+				plen := rpPartLen(start, msz, mn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					mvOut[start+i] += (mVals[start+i] + 3) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(mvOut[:]))
+			for k := int64(0); k < mnp; k++ {
+				mVals[k] += (mKeys[k] + k) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(mVals[:]))
+			for k := int64(0); k < mnp; k++ {
+				mvOut[k] += (mVals[k] + 4) | 1
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashI64(mvOut[:]))
+
+		case rpUnitSoa:
+			const sn = 6
+			ssz := int64(2)
+			snp := rpNumParts(sn, ssz)
+			hasNeighbor = true
+			var dotX [sn]float64
+			var dotY [sn]float32
+			var dotTag [sn]int32
+			var refTag [sn]int32
+
+			b.WriteString("        var s4_dots: soa [6]Dot = zeroed()\n")
+			b.WriteString("        var s4_rtag: [6]i32 = zeroed()\n")
+			for i := range sn {
+				tv := int32(r.intn(30) - 10)
+				refTag[i] = tv
+				fmt.Fprintf(&b, "        s4_rtag[%d] = %d\n", i, tv)
+			}
+			// soa_col piece mut (columns cannot be indexed as elements: 21.10, E4005).
+			fmt.Fprintf(&b, "        parallel part in parts(6, %d) {\n", ssz)
+			b.WriteString("            par_soa_cols(mut s4_dots.x[part], mut s4_dots.y[part], mut s4_dots.tag[part], s4_rtag[part], part.start)\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_f64(s4_dots.x, mut fbuf))\n")
+			b.WriteString("        print(hash_f32(s4_dots.y, mut fbuf))\n")
+			b.WriteString("        print(hash_i32(s4_dots.tag))\n")
+
+			// soa_col piece mut + soa_col piece ref.
+			fmt.Fprintf(&b, "        parallel part in parts(6, %d) {\n", ssz)
+			b.WriteString("            par_soa_blend(mut s4_dots.y[part], s4_dots.x[part], s4_dots.tag[part])\n")
+			b.WriteString("        }\n")
+			b.WriteString("        print(hash_f32(s4_dots.y, mut fbuf))\n")
+
+			cov[rpCovSoaColPieceMut]++
+			cov[rpCovSoaColPieceRef]++
+			for k := int64(0); k < snp; k++ {
+				start := k * ssz
+				plen := rpPartLen(start, ssz, sn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					g := start + i
+					dotX[g] = float64(refTag[g])*0.25 + float64(g)
+					dotY[g] = float32(g) - 0.5
+					dotTag[g] += (refTag[g] + int32(g+1)) | 1
+				}
+			}
+			fmt.Fprintf(&want, "%d\n%d\n%d\n", rpHashF64(dotX[:]), rpHashF32(dotY[:]), rpHashI32(dotTag[:]))
+			for k := int64(0); k < snp; k++ {
+				start := k * ssz
+				plen := rpPartLen(start, ssz, sn, opts.overlapByOne)
+				for i := int64(0); i < plen; i++ {
+					g := start + i
+					dotY[g] = dotY[g] + float32(dotX[g]) + float32(dotTag[g])*0.25
+				}
+			}
+			fmt.Fprintf(&want, "%d\n", rpHashF32(dotY[:]))
+
+		case rpUnitCaughtR0511:
+			kind := r.intn(5)
+			if slot >= 12 && slot < 17 {
+				kind = slot - 12
+			}
+			badSz := 0
+			if r.chance(1, 2) {
+				badSz = -2
+			}
+			emitStopCase("s5a", rpStopSpec{kind: kind, badSizeVal: badSz}, true)
+			if kind == 3 { // Both 0 and a negative size in one program.
+				emitStopCase("s5z", rpStopSpec{kind: kind, badSizeVal: -2 - badSz}, true)
+			}
+
+		case rpUnitCaughtOnePart:
+			codeIdx := r.intn(6)
+			winP := r.intn(3)
+			if slot < 6 {
+				codeIdx = cOneCodePerm[slot]
+				winP = cOnePosPerm[slot%3]
+			}
+			emitStopCase("s5b", rpStopSpec{
+				kind:      5,
+				stopPart1: winP,
+				partCode1: rpPartCodes[codeIdx],
+				stopPart2: -1,
+			}, true)
+
+		case rpUnitCaughtMultiPart:
+			var cWin, cLose, winP int
+			if slot >= 6 && slot < 12 {
+				k := slot - 6
+				cWin = rpPartCodes[cMultiWinPerm[k]]
+				cLose = rpPartCodes[cMultiLosePerm[k]]
+				winP = k % 2 // 0 (first) or 1 (middle)
+			} else {
+				wi := r.intn(6)
+				li := (wi + 1 + r.intn(5)) % 6
+				cWin = rpPartCodes[wi]
+				cLose = rpPartCodes[li]
+				winP = r.intn(2)
+			}
+			loseP := winP + 1
+			if winP == 0 && r.chance(1, 2) {
+				loseP = 2
+			}
+			p1, c1, p2, c2 := winP, cWin, loseP, cLose
+			if r.chance(1, 2) {
+				p1, c1, p2, c2 = p2, c2, p1, c1
+			}
+			emitStopCase("s5c", rpStopSpec{
+				kind:      5,
+				stopPart1: p1,
+				partCode1: c1,
+				stopPart2: p2,
+				partCode2: c2,
+			}, true)
 		}
 	}
 
-	// Always run two caught-attempt cases per program:
-	// 1) An R0511 or no-stop case (cycling 0..4 by idx%5).
-	// 2) A part-stop case (cycling single-part and multi-part across all 6 codes).
-	var spec1 rpStopSpec
-	switch idx % 5 {
-	case 0:
-		spec1 = rpStopSpec{kind: 0}
-	case 1:
-		spec1 = rpStopSpec{kind: 1}
-	case 2:
-		spec1 = rpStopSpec{kind: 2}
-	case 3:
-		badSz := 0
-		if idx%10 >= 5 {
-			badSz = -2
-		}
-		spec1 = rpStopSpec{kind: 3, badSizeVal: badSz}
-	case 4:
-		spec1 = rpStopSpec{kind: 4}
-	}
-	emitStopAttempt("s5a", spec1, true)
-
-	c1 := partCodes[idx%len(partCodes)]
-	var spec2 rpStopSpec
-	if idx%2 == 0 {
-		// Single part stops (0, 1, or 2).
-		spec2 = rpStopSpec{kind: 5, stopPart1: r.intn(3), partCode1: c1, stopPart2: -1}
-	} else {
-		// Two parts stop with different codes; lowest part must win.
-		c2 := partCodes[(idx+1)%len(partCodes)]
-		p1 := r.intn(2) // 0 or 1
-		p2 := p1 + 1    // 1 or 2
-		if r.chance(1, 2) {
-			p1, p2 = p2, p1 // test reverse specification order too
-		}
-		spec2 = rpStopSpec{kind: 5, stopPart1: p1, partCode1: c1, stopPart2: p2, partCode2: c2}
-	}
-	emitStopAttempt("s5b", spec2, true)
-
-	// --- Scenario 6: Optional uncaught stop at end (~1/3 of programs) ---
-	if idx%3 == 2 {
-		var spec3 rpStopSpec
-		switch (idx / 3) % 4 {
-		case 0:
-			spec3 = rpStopSpec{kind: 1}
-		case 1:
-			spec3 = rpStopSpec{kind: 3, badSizeVal: 0}
-		case 2:
-			spec3 = rpStopSpec{kind: 5, stopPart1: 1, partCode1: partCodes[idx%len(partCodes)], stopPart2: -1}
-		default:
-			spec3 = rpStopSpec{kind: 5, stopPart1: 2, partCode1: 301, stopPart2: 0, partCode2: partCodes[idx%len(partCodes)]}
-		}
-		emitStopAttempt("s6", spec3, false)
+	if hasUncaught {
+		orderNames = append(orderNames, "uncaught")
+		emitStopCase("s6", uncaughtSpec, false)
 	}
 
 	b.WriteString("    }\n}\n")
 
 	exitCode := 0
-	if uncaught != "" {
+	if uncaught != nil {
 		exitCode = 101
 	}
 	return randomParallelCase{
-		Seed:   seed,
-		Index:  idx,
-		Source: b.String(),
+		Seed:        seed,
+		Index:       idx,
+		Source:      b.String(),
+		HasNeighbor: hasNeighbor,
+		UnitCount:   len(orderNames),
+		UnitOrder:   strings.Join(orderNames, ","),
 		Want: randomParallelResult{
 			ExitCode:    exitCode,
 			Stdout:      want.String(),
 			CaughtStops: caught,
-			StopCode:    uncaught,
+			Uncaught:    uncaught,
 		},
 	}, cov
 }
 
-func recordPartStopCov(cov *[rpCovCount]int, code int) {
+func recordCaughtOneCov(cov *[rpCovCount]int, code int) {
 	switch code {
 	case 101:
-		cov[rpCovStopR0101]++
+		cov[rpCovStopCaughtOneR0101]++
 	case 102:
-		cov[rpCovStopR0102]++
+		cov[rpCovStopCaughtOneR0102]++
 	case 103:
-		cov[rpCovStopR0103]++
+		cov[rpCovStopCaughtOneR0103]++
 	case 104:
-		cov[rpCovStopR0104]++
+		cov[rpCovStopCaughtOneR0104]++
 	case 201:
-		cov[rpCovStopR0201]++
+		cov[rpCovStopCaughtOneR0201]++
 	case 301:
-		cov[rpCovStopR0301]++
+		cov[rpCovStopCaughtOneR0301]++
+	}
+}
+
+func recordUncaughtOneCov(cov *[rpCovCount]int, code int) {
+	switch code {
+	case 101:
+		cov[rpCovStopUncaughtOneR0101]++
+	case 102:
+		cov[rpCovStopUncaughtOneR0102]++
+	case 103:
+		cov[rpCovStopUncaughtOneR0103]++
+	case 104:
+		cov[rpCovStopUncaughtOneR0104]++
+	case 201:
+		cov[rpCovStopUncaughtOneR0201]++
+	case 301:
+		cov[rpCovStopUncaughtOneR0301]++
+	}
+}
+
+func recordWinnerCov(cov *[rpCovCount]int, code int) {
+	switch code {
+	case 101:
+		cov[rpCovStopWinnerR0101]++
+	case 102:
+		cov[rpCovStopWinnerR0102]++
+	case 103:
+		cov[rpCovStopWinnerR0103]++
+	case 104:
+		cov[rpCovStopWinnerR0104]++
+	case 201:
+		cov[rpCovStopWinnerR0201]++
+	case 301:
+		cov[rpCovStopWinnerR0301]++
+	}
+}
+
+func recordLoserCov(cov *[rpCovCount]int, code int) {
+	switch code {
+	case 101:
+		cov[rpCovStopLoserR0101]++
+	case 102:
+		cov[rpCovStopLoserR0102]++
+	case 103:
+		cov[rpCovStopLoserR0103]++
+	case 104:
+		cov[rpCovStopLoserR0104]++
+	case 201:
+		cov[rpCovStopLoserR0201]++
+	case 301:
+		cov[rpCovStopLoserR0301]++
+	}
+}
+
+func recordUncaughtWinnerCov(cov *[rpCovCount]int, code string) {
+	switch code {
+	case "R0511":
+		cov[rpCovStopUncaughtR0511]++
+	case "R0101":
+		cov[rpCovStopUncaughtR0101]++
+	case "R0102":
+		cov[rpCovStopUncaughtR0102]++
+	case "R0103":
+		cov[rpCovStopUncaughtR0103]++
+	case "R0104":
+		cov[rpCovStopUncaughtR0104]++
+	case "R0201":
+		cov[rpCovStopUncaughtR0201]++
+	case "R0301":
+		cov[rpCovStopUncaughtR0301]++
 	}
 }
