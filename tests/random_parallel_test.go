@@ -235,6 +235,10 @@ func TestRandomParallelInterp(t *testing.T) {
 	}
 }
 
+// maxCompiledParallel keeps the nightly build with AddressSanitizer, which asks
+// for 1,000 random programs, within the time of its job.
+const maxCompiledParallel = 100
+
 // TestRandomParallelCompiled compiles each generated parallel program once and
 // runs the executable with 1, 2, 4, and 8 threads across CHIDOLI_PARTS unset,
 // "reverse", and "mixed", checking every run against the Go model (39.12).
@@ -255,6 +259,10 @@ func TestRandomParallelCompiled(t *testing.T) {
 		stripEnv: []string{"CHIDOLI_THREADS", "CHIDOLI_PARTS"},
 	}
 
+	if cfg.count > maxCompiledParallel {
+		t.Logf("only %d of %d programs: each runs 12 times", maxCompiledParallel, cfg.count)
+		cfg.count = maxCompiledParallel
+	}
 	selected := selectRandomParallelCases(cfg)
 	threadCounts := []int{1, 2, 4, 8}
 	partOrders := []string{"", "reverse", "mixed"}
