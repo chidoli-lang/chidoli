@@ -1,0 +1,38 @@
+// rule: 39.4, 38.3, 38.4
+// expect: run
+// stdout:
+// 10
+// 11
+// 12
+// 13
+// end
+struct Names {
+    list: List[i64]
+    heads: []i64
+    base: i64
+}
+
+fn combine(dst: mut []i64, src: ref []i64, base: i64) {
+    for i in 0..dst.len {
+        dst[i] = src[i] + base
+    }
+}
+
+fn main() {
+    arena a(256) {
+        var names = Names{
+            list: alloc_list(mut a, 4),
+            heads: alloc_zeroed(mut a, 4),
+            base: 10,
+        }
+        for i in 0..4 {
+            append(mut names.list, i)
+        }
+        parallel part in parts(names.heads.len, 2) {
+            combine(mut names.heads[part], names.list[part], names.base)
+        }
+        for i in 0..names.heads.len {
+            print(names.heads[i])
+        }
+    }
+}

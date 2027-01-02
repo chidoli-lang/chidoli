@@ -1,0 +1,16 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 14 column 14
+struct Tile {
+    links: [4]i64
+}
+
+fn work(rows: mut [][4]i64, links: ref []i64) {
+    rows[0][0] = links[0] + 1
+}
+
+fn main() {
+    var tiles: soa [4]Tile = zeroed()
+    parallel part in parts(4, 2) {
+        work(mut tiles.links[part], tiles[0].links)
+    }
+}

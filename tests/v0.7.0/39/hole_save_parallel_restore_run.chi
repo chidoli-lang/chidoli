@@ -1,0 +1,35 @@
+// rule: 39.4, 32.4
+// expect: run
+// stdout:
+// 10
+// 11
+// 1
+// 2
+// end
+struct World {
+    enemies: Pool[i64]
+}
+
+fn scale(rows: mut []i64) {
+    for i in 0..rows.len {
+        rows[i] += 9
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var world = World{enemies: alloc_pool(mut a, 2)}
+        drop insert(mut world.enemies, 1)
+        drop insert(mut world.enemies, 2)
+        var saves: Saves[World] = alloc_saves(mut a, world, 1)
+        save(mut saves, 0, world)
+        parallel part in parts(world.enemies.rows.len, 1) {
+            scale(mut world.enemies.rows[part])
+        }
+        print(world.enemies.rows[0])
+        print(world.enemies.rows[1])
+        restore(mut world, saves, 0)
+        print(world.enemies.rows[0])
+        print(world.enemies.rows[1])
+    }
+}
