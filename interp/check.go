@@ -80,10 +80,11 @@ type checker struct {
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
 
-	curFn     *FnDecl
-	scopes    []map[string]localVar
-	inConst   bool
-	loopDepth int
+	curFn       *FnDecl
+	curParallel *ParallelStmt
+	scopes      []map[string]localVar
+	inConst     bool
+	loopDepth   int
 
 	globalBytes int64 // the sizes of the global constants so far (12.6)
 }
@@ -917,6 +918,8 @@ func (c *checker) checkStmt(st Stmt) {
 		s.Slot, _ = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
+	case *ParallelStmt:
+		c.checkParallelStmt(s)
 	case *BreakStmt:
 		if c.loopDepth == 0 {
 			failf("E5005: break outside loop at %d:%d", s.Pos.Line, s.Pos.Col)
@@ -1447,6 +1450,10 @@ func (c *checker) checkMulDiv(b *BinaryExpr, expected *Type) *Type {
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	t := c.checkExprAllowRows(e, expected)
+	if t != nil && t.Kind == TyPart {
+		pos := exprPos(e)
+		failf("E4042: invalid use of part name at %d:%d", pos.Line, pos.Col)
+	}
 	if t != nil && t.Kind == TySoaColumn {
 		pos := exprPos(e)
 		failf("E4005: column can only be passed as a slice argument at %d:%d", pos.Line, pos.Col)
@@ -1641,6 +1648,20 @@ checkBase:
 		case *ParenExpr:
 			x.Typ = bt
 		case *FieldExpr:
+			if bt != nil && bt.Kind == TyPart {
+				switch x.Field {
+				case "index":
+					x.IsPartField, x.FieldIdx, x.PartSlot, x.Typ = true, 0, c.curParallel.PartIndexSlot, TypeI64
+				case "start":
+					x.IsPartField, x.FieldIdx, x.PartSlot, x.Typ = true, 1, c.curParallel.PartStartSlot, TypeI64
+				case "len":
+					x.IsPartField, x.FieldIdx, x.PartSlot, x.Typ = true, 2, c.curParallel.PartLenSlot, TypeI64
+				default:
+					failf("E4005: unknown part field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				}
+				bt = TypeI64
+				continue
+			}
 			if bt != nil && bt.Kind == TySoaColumn {
 				failf("E4005: column has no field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
 			}
@@ -1699,6 +1720,24 @@ checkBase:
 			x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
 			bt = x.Typ
 		case *IndexExpr:
+			if x.IsPartPiece {
+				if bt == nil {
+					failf("E4006: cannot index at %d:%d", x.LBracket.Line, x.LBracket.Col)
+				}
+				switch bt.Kind {
+				case TyArray, TySlice, TyList, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn:
+					c.checkExprAllowRows(x.Index, nil)
+					x.Typ = NewSliceType(bt.Elem)
+					bt = x.Typ
+					continue
+				case TyStr, TySoaArray, TySoaSlice,
+					TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
+					pos := exprPos(x.Index)
+					failf("E4042: cannot take piece of type %q at %d:%d", bt.Name, pos.Line, pos.Col)
+				default:
+					failf("E4006: cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
+				}
+			}
 			if bt.Kind == TySoaColumn {
 				failf("E4005: cannot index column at %d:%d", x.LBracket.Line, x.LBracket.Col)
 			}
@@ -1823,6 +1862,10 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 		}
 	}
 	t := c.checkExprAllowRows(arg, paramTyp)
+	if t != nil && t.Kind == TyPart {
+		pos := exprPos(arg)
+		failf("E4042: invalid use of part name at %d:%d", pos.Line, pos.Col)
+	}
 	if t.Kind == TyMapKeys && !isRef {
 		pos := exprPos(arg)
 		failf("E5003: map keys cannot be mutated at %d:%d", pos.Line, pos.Col)
@@ -2420,7 +2463,7 @@ func isPlace(e Expr, visits *uint64) bool {
 		}
 		switch x := cur.(type) {
 		case *IdentExpr:
-			res = true
+			res = x.Typ == nil || x.Typ.Kind != TyPart
 		case *ParenExpr:
 			if x.placeState != memoUnknown {
 				res = x.placeState == memoTrue
@@ -2432,7 +2475,7 @@ func isPlace(e Expr, visits *uint64) bool {
 		case *FieldExpr:
 			if x.placeState != memoUnknown {
 				res = x.placeState == memoTrue
-			} else if x.IsLen || x.IsSwizzle {
+			} else if x.IsLen || x.IsSwizzle || x.IsPartField {
 				x.placeState = memoFalse
 				res = false
 			} else {
@@ -2545,6 +2588,8 @@ func stmtCost(st Stmt, placeVisits *uint64) int64 {
 		return cost + stmtCost(s.Body, placeVisits)
 	case *ArenaStmt:
 		return 24 + exprCost(s.Capacity, false, placeVisits) + stmtCost(s.Body, placeVisits)
+	case *ParallelStmt:
+		return parallelOuterCost(s, placeVisits)
 	case *BreakStmt, *ContinueStmt:
 		return 0
 	case *ReturnStmt:

@@ -51,6 +51,7 @@ const (
 	TyF64x8
 	TyBoolx4
 	TyBoolx8
+	TyPart
 )
 
 type StructField struct {
@@ -235,6 +236,7 @@ var (
 	TypeBool   = &Type{Kind: TyBool, Name: "bool", Size: 1, Align: 1}
 	TypeStr    = &Type{Kind: TyStr, Name: "str", Size: 16, Align: 1}
 	TypeArena  = &Type{Kind: TyArena, Name: "Arena", Size: 0, Align: 1}
+	TypePart   = &Type{Kind: TyPart, Name: "part", Size: 0, Align: 1}
 	TypeF32x4  = &Type{Kind: TyF32x4, Name: "f32x4", Size: 16, Align: 4, Elem: TypeF32, Len: 4}
 	TypeF32x8  = &Type{Kind: TyF32x8, Name: "f32x8", Size: 32, Align: 4, Elem: TypeF32, Len: 8}
 	TypeI32x4  = &Type{Kind: TyI32x4, Name: "i32x4", Size: 16, Align: 4, Elem: TypeI32, Len: 4}
@@ -646,7 +648,7 @@ func (t *Type) storage() storage {
 	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return storeBytes
-	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn:
+	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyPart:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -673,7 +675,7 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return numNone
 	case TyDistinct:
@@ -699,7 +701,7 @@ func (t *Type) IsPrimitive() bool {
 		return true
 	case TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
 		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap,
-		TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
+		TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
@@ -717,7 +719,7 @@ func (t *Type) IsView() bool {
 	case TySlice, TySoaSlice, TyList, TyStr, TyMap, TySaves:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
@@ -743,7 +745,7 @@ func (t *Type) isIndexable() bool {
 	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySaves, TySoaColumn, TyResource,
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySaves, TySoaColumn, TyResource, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
@@ -817,7 +819,7 @@ func (t *Type) partsHaveBytes(seen map[*Type]bool) bool {
 		}
 		return true
 	case TyHandle, TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows,
-		TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource:
+		TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource, TyPart:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -851,7 +853,7 @@ func (t *Type) equal(other *Type, seen map[typePair]struct{}, steps *int) bool {
 	}
 	var eq bool
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena,
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return true
 	case TyStruct, TyUnion:
@@ -899,7 +901,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource,
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySaves, TySoaColumn, TyResource, TyPart,
 		TyF32x4, TyF32x8, TyI32x4, TyI32x8, TyU32x4, TyU32x8, TyF64x4, TyF64x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
