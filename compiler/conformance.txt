@@ -5752,11 +5752,13 @@ v0.7.0/39/exclusivity_non_overlapping_run.chi
 v0.7.0/39/hole_attempt_world_multi_stop_run.chi
 v0.7.0/39/hole_callee_assign_piece_e5003.chi
 v0.7.0/39/hole_callee_store_piece_e6003.chi
+v0.7.0/39/hole_column_and_field_below_e5009.chi
 v0.7.0/39/hole_column_array_field_slice_e5009.chi
 v0.7.0/39/hole_column_piece_and_other_col_elem_run.chi
 v0.7.0/39/hole_defer_in_part_run.chi
 v0.7.0/39/hole_elem_and_mut_piece_e5009.chi
 v0.7.0/39/hole_elem_and_neighbor_e5009.chi
+v0.7.0/39/hole_field_below_and_column_e5009.chi
 v0.7.0/39/hole_float_partial_sums_run.chi
 v0.7.0/39/hole_float_sums_put_together_run.chi
 v0.7.0/39/hole_generic_copies_piece_e4020.chi
