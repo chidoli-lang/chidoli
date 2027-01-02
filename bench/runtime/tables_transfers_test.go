@@ -1305,8 +1305,7 @@ func TestTablesWordComparison(t *testing.T) {
 // TestTablesAndTransfersCheckCounts pins, for common.h and the checked C of
 // table_pool, table_list, and transfers, the full set of functions, each
 // function's counts of chk_* calls and explicit stop checks (stop_now, _Exit,
-// exit, abort), and the two condition halves that no behavioral test can
-// distinguish.
+// exit, abort), and the condition halves listed in wantConds.
 func TestTablesAndTransfersCheckCounts(t *testing.T) {
 	type checkCounts map[string]int
 	type fileCounts map[string]checkCounts
@@ -1410,9 +1409,12 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 	}
 
 	wantConds := map[string]map[string][]string{
+		"common.h": {
+			"chk_idx": {"i < 0"},
+		},
 		"table_pool_checked.c": {
 			"alloc_zeroed_u8": {"start > a->cap"},
-			"pool_alloc":      {"r > a->cap"},
+			"pool_alloc":      {"s > a->cap", "n > (a->cap - s) / (int64_t)sizeof(chd_slot)", "r > a->cap"},
 		},
 		"table_list_checked.c": {
 			"alloc_zeroed_u8": {"start > a->cap"},
@@ -1463,7 +1465,7 @@ func TestTablesAndTransfersCheckCounts(t *testing.T) {
 
 		// Compare whole-file totals (with matched function headers and static
 		// prototypes removed) against the sum over matched functions so a
-		// function in another layout cannot be missed.
+		// function with checks in another layout cannot be missed.
 		bodyOnly := protoRe.ReplaceAllString(funcRe.ReplaceAllString(clean, "$2$3"), "")
 		if wholeChk := len(chkCallRe.FindAllStringIndex(bodyOnly, -1)); wholeChk != sumChk {
 			t.Errorf("%s: whole-file chk_* calls = %d, sum over functions = %d", file, wholeChk, sumChk)
