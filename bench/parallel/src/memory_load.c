@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "invalid array size: %s\n", argv[1]);
         return 2;
     }
-    if (req_bytes > SIZE_MAX) {
+    if ((unsigned long long)(size_t)req_bytes != req_bytes) {
         fprintf(stderr, "array size out of range: %s\n", argv[1]);
         return 2;
     }
