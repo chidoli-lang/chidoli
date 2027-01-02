@@ -1,5 +1,5 @@
 // rule: 39.3, 21.10, 24.4
-// expect: compile-error E4005 line 12 column 17
+// expect: compile-error E4001 line 12 column 14
 struct Dot {
     x: f32
 }
