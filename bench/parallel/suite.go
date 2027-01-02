@@ -20,7 +20,7 @@ import (
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
-//go:embed src/parallel_common.h src/bench_sleep.c src/flock_checked.c src/picture_checked.c src/triad_checked.c src/empty_checked.c src/flock.chi src/flock_loop.chi src/picture.chi src/picture_loop.chi src/triad.chi src/triad_loop.chi src/empty.chi
+//go:embed src/parallel_common.h src/bench_sleep.c src/memory_load.c src/flock_checked.c src/picture_checked.c src/triad_checked.c src/empty_checked.c src/flock.chi src/flock_loop.chi src/picture.chi src/picture_loop.chi src/triad.chi src/triad_loop.chi src/empty.chi
 var suiteFS embed.FS
 
 type criterionStatus string
@@ -774,8 +774,12 @@ func parseEmptyOutput(out string, emptyIters, idleIters, wantParts int) (emptyMe
 	return emptyMeanUs, idleTimesUs, nil
 }
 
+// runContext ends what runs when the command is told to stop; only -measure
+// replaces it.
+var runContext = context.Background()
+
 func runCmdWithEnv(timeout time.Duration, env []string, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(runContext, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	if len(env) > 0 {

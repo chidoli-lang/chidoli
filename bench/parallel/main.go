@@ -68,6 +68,10 @@ type config struct {
 	seed                                                  uint64
 	jsonOut                                               string
 	timeout                                               time.Duration // of each run
+	measure                                               string
+	threads                                               []int
+	minutes                                               int
+	sides                                                 []string // empty: both, in turn
 }
 
 func (c config) hasDefaultSettings() bool {
@@ -118,6 +122,9 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 		os.Exit(2)
+	}
+	if cfg.measure != "" {
+		os.Exit(runExtraMain(cfg))
 	}
 	rep, err := executeSuite(cfg)
 	if err != nil && !errors.Is(err, errMismatch) {
@@ -174,6 +181,11 @@ func parseArgs(args []string) (config, error) {
 	fs.IntVar(&cfg.idleIters, "idle", defaultIdleIters, "after-2ms-idle iterations")
 	fs.Uint64Var(&cfg.seed, "seed", defaultSeed, "PRNG seed")
 	fs.StringVar(&cfg.jsonOut, "json", "", "write metadata and all frame times as JSON")
+	var threadsStr, sidesStr string
+	fs.StringVar(&cfg.measure, "measure", "", "extra measurement to run: delays, load, or long")
+	fs.StringVar(&threadsStr, "threads", "", "comma-separated thread counts (1..64), only with -measure")
+	fs.StringVar(&sidesStr, "sides", "", "sides to run in this order: c, chidoli or both with a comma; only with -measure")
+	fs.IntVar(&cfg.minutes, "minutes", 30, "duration in minutes, only with -measure long")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -182,7 +194,50 @@ func parseArgs(args []string) (config, error) {
 	}
 	setFlags := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+	switch cfg.measure {
+	case "":
+		if setFlags["threads"] {
+			return cfg, errors.New("-threads is only valid with -measure")
+		}
+		if setFlags["sides"] {
+			return cfg, errors.New("-sides is only valid with -measure")
+		}
+		if setFlags["minutes"] {
+			return cfg, errors.New("-minutes is only valid with -measure long")
+		}
+	case "delays", "load", "long":
+		for _, name := range []string{
+			"rounds", "frames", "width", "height", "part-rows", "picture-frames",
+			"triad-count", "triad-part", "triad-frames", "empty", "idle",
+		} {
+			if setFlags[name] {
+				return cfg, fmt.Errorf("-%s is not valid with -measure %s", name, cfg.measure)
+			}
+		}
+		if cfg.measure != "long" && setFlags["minutes"] {
+			return cfg, errors.New("-minutes is only valid with -measure long")
+		}
+		if setFlags["threads"] {
+			th, err := parseThreadsFlag(threadsStr)
+			if err != nil {
+				return cfg, err
+			}
+			cfg.threads = th
+		}
+		if setFlags["sides"] {
+			sides, err := parseSidesFlag(sidesStr)
+			if err != nil {
+				return cfg, err
+			}
+			cfg.sides = sides
+		}
+	default:
+		return cfg, fmt.Errorf("unknown -measure %q (want delays, load, or long)", cfg.measure)
+	}
 	if cfg.small {
+		if cfg.measure == "long" && !setFlags["minutes"] {
+			cfg.minutes = 2
+		}
 		if !setFlags["rounds"] {
 			cfg.rounds = 1
 		}
@@ -254,6 +309,9 @@ func parseArgs(args []string) (config, error) {
 	}
 	if cfg.spin != 0 && cfg.spin != 1 {
 		return cfg, errors.New("spin must be 0 or 1")
+	}
+	if cfg.measure == "long" && (cfg.minutes < 1 || cfg.minutes > 1440) {
+		return cfg, errors.New("minutes must be from 1 to 1440")
 	}
 	return cfg, nil
 }
