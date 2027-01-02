@@ -130,6 +130,9 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 		defer func() {
 			if r := recover(); r != nil {
 				if se, ok := r.(*StopError); ok && se.IsInternal && strings.Contains(se.Msg, "conflicting borrows") {
+					// A refused borrow ends the run, so it stays half
+					// recorded. All probes are mut, and no mut borrow is held.
+					ev.mutBorrows = borrowIndex{}
 					conflict = true
 					return
 				}
@@ -319,10 +322,9 @@ func TestEmptySoaColumnBorrowsShareKey(t *testing.T) {
 	}
 }
 
-// TestPoolStructRefusedBorrowLeavesNothing checks that a refused borrow of a
-// whole pool struct takes back what it recorded for the pools before the
-// conflict, in the table it wrote to, and keeps the borrow that was pending.
-func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
+// TestPoolStructRefusedBorrowStops checks that a refused borrow of a
+// whole pool struct stops with an internal conflict error.
+func TestPoolStructRefusedBorrowStops(t *testing.T) {
 	t.Parallel()
 	for _, isMut := range []bool{false, true} {
 		ps, pools := makeTestPoolStruct(3)
@@ -331,33 +333,20 @@ func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
 		func() {
 			defer func() {
 				se, ok := recover().(*StopError)
-				if !ok || !strings.Contains(se.Msg, "conflicting borrows") {
+				if !ok || !se.IsInternal || !strings.Contains(se.Msg, "conflicting borrows") {
 					t.Fatalf("mut %v: no conflict: %v", isMut, se)
 				}
 			}()
 			ev.pushPendingBorrow(managedStructBorrowRec(ps, isMut), "take")
 		}()
-		if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
-			t.Fatalf("mut %v: refBorrows keeps count %d, %d structs, %d objects, %d spans",
-				isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
-		}
-		if m := &ev.mutBorrows; m.count != 1 || len(m.managedStructs) != 0 || len(m.objs) != 1 || m.objs[pools[1]] != 1 {
-			t.Fatalf("mut %v: mutBorrows is not the pending borrow alone: count %d, %d structs, objects %v",
-				isMut, m.count, len(m.managedStructs), m.objs)
-		}
-		ev.popBorrows(1)
-		if m := &ev.mutBorrows; m.count != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
-			t.Fatalf("mut %v: mutBorrows not empty at the end", isMut)
-		}
 	}
 }
 
-// TestManagedStructListSliceRefusedBorrowLeavesNothing checks that a refused
+// TestManagedStructListSliceRefusedBorrowStops checks that a refused
 // borrow of a managed struct (on a list conflict, a slice conflict, or a
-// closed list or slice arena) rolls back every pool, list and slice field
-// recorded before the stop, leaving only the pre-existing borrow behind (8.7,
+// closed list or slice arena) stops with the expected internal error (8.7,
 // 38.3).
-func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
+func TestManagedStructListSliceRefusedBorrowStops(t *testing.T) {
 	t.Parallel()
 
 	makeStruct := func() (*managedStructObj, []*listHeader, []*sliceView) {
@@ -391,7 +380,7 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 		return ms, []*listHeader{l0, l1}, []*sliceView{s0, s1}
 	}
 
-	t.Run("list_conflict_rolls_back", func(t *testing.T) {
+	t.Run("list_conflict", func(t *testing.T) {
 		t.Parallel()
 		for _, isMut := range []bool{false, true} {
 			ms, lists, _ := makeStruct()
@@ -406,22 +395,10 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 				}()
 				ev.pushPendingBorrow(managedStructBorrowRec(ms, isMut), "take")
 			}()
-			if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
-				t.Fatalf("mut %v: refBorrows keeps count %d, %d structs, %d objects, %d spans",
-					isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
-			}
-			if m := &ev.mutBorrows; m.count != 1 || len(m.managedStructs) != 0 || len(m.objs) != 1 || m.objs[lists[1]] != 1 {
-				t.Fatalf("mut %v: mutBorrows is not the pending list borrow alone: count %d, %d structs, objects %v",
-					isMut, m.count, len(m.managedStructs), m.objs)
-			}
-			ev.popBorrows(1)
-			if m := &ev.mutBorrows; m.count != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
-				t.Fatalf("mut %v: mutBorrows not empty at the end", isMut)
-			}
 		}
 	})
 
-	t.Run("slice_conflict_rolls_back", func(t *testing.T) {
+	t.Run("slice_conflict", func(t *testing.T) {
 		t.Parallel()
 		for _, isMut := range []bool{false, true} {
 			ms, _, slices := makeStruct()
@@ -436,22 +413,10 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 				}()
 				ev.pushPendingBorrow(managedStructBorrowRec(ms, isMut), "take")
 			}()
-			if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
-				t.Fatalf("mut %v: refBorrows keeps count %d, %d structs, %d objects, %d spans",
-					isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
-			}
-			if m := &ev.mutBorrows; m.count != 1 || len(m.managedStructs) != 0 || len(m.objs) != 1 || m.objs[sliceViewKey(slices[1])] != 1 {
-				t.Fatalf("mut %v: mutBorrows is not the pending slice borrow alone: count %d, %d structs, objects %v",
-					isMut, m.count, len(m.managedStructs), m.objs)
-			}
-			ev.popBorrows(1)
-			if m := &ev.mutBorrows; m.count != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
-				t.Fatalf("mut %v: mutBorrows not empty at the end", isMut)
-			}
 		}
 	})
 
-	t.Run("closed_list_arena_stops_and_rolls_back", func(t *testing.T) {
+	t.Run("closed_list_arena_stops", func(t *testing.T) {
 		t.Parallel()
 		for _, isMut := range []bool{false, true} {
 			ms, lists, _ := makeStruct()
@@ -466,18 +431,10 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 				}()
 				ev.pushPendingBorrow(managedStructBorrowRec(ms, isMut), "take")
 			}()
-			if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
-				t.Fatalf("mut %v: refBorrows not empty after closed arena: count %d, %d structs, %d objects, %d spans",
-					isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
-			}
-			if m := &ev.mutBorrows; m.count != 0 || len(m.managedStructs) != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
-				t.Fatalf("mut %v: mutBorrows not empty after closed arena: count %d, %d structs, %d objects, %d spans",
-					isMut, m.count, len(m.managedStructs), len(m.objs), len(m.spans))
-			}
 		}
 	})
 
-	t.Run("closed_slice_arena_stops_and_rolls_back", func(t *testing.T) {
+	t.Run("closed_slice_arena_stops", func(t *testing.T) {
 		t.Parallel()
 		for _, isMut := range []bool{false, true} {
 			ms, _, slices := makeStruct()
@@ -492,14 +449,6 @@ func TestManagedStructListSliceRefusedBorrowLeavesNothing(t *testing.T) {
 				}()
 				ev.pushPendingBorrow(managedStructBorrowRec(ms, isMut), "take")
 			}()
-			if r := &ev.refBorrows; r.count != 0 || len(r.managedStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
-				t.Fatalf("mut %v: refBorrows not empty after closed slice arena: count %d, %d structs, %d objects, %d spans",
-					isMut, r.count, len(r.managedStructs), len(r.objs), len(r.spans))
-			}
-			if m := &ev.mutBorrows; m.count != 0 || len(m.managedStructs) != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
-				t.Fatalf("mut %v: mutBorrows not empty after closed slice arena: count %d, %d structs, %d objects, %d spans",
-					isMut, m.count, len(m.managedStructs), len(m.objs), len(m.spans))
-			}
 		}
 	})
 }

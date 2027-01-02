@@ -540,7 +540,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opNewComposite, typ: x.Typ})
 		for i, fi := range x.Fields {
 			f := x.Typ.Fields[i]
-			if x.Typ.IsPoolStruct && (f.Type.Kind == TyPool || f.Type.Kind == TyList || f.Type.Kind == TySlice) {
+			if x.Typ.IsManagedStruct && (f.Type.Kind == TyPool || f.Type.Kind == TyList || f.Type.Kind == TySlice) {
 				l.lowerExpr(fi.Value)
 				l.emit(instr{op: opStorePart, arg: int(f.Offset), arg2: i, typ: f.Type})
 			} else {
@@ -588,7 +588,7 @@ func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {
 		}
 		return
 	case *StructLitExpr:
-		if !x.Typ.IsPoolStruct {
+		if !x.Typ.IsManagedStruct {
 			for i, fi := range x.Fields {
 				f := x.Typ.Fields[i]
 				l.lowerCompositePart(fi.Value, off+int(f.Offset), f.Type)
