@@ -1788,6 +1788,7 @@ fn read_local(world: ref state.World) -> i64 {
 
 fn change_local(world: mut state.World) {
     world.step += 5
+    world.log[0] = 8
     append(mut world.log, 20)
     world.marks[1] = 9
 }
@@ -1813,6 +1814,7 @@ fn main() {
         print(state.summary(world))
 
         state.rollback(mut world, saves, 0)
+        print(state.summary(world))
         print(read_local(world))
         print(world.log.len)
         print(world.log[0])
@@ -1828,7 +1830,7 @@ fn main() {
     }
 }
 `
-	const wantStdout = "11\n63\n11\n1\n4\n3\n100\n"
+	const wantStdout = "11\n67\n14\n11\n1\n4\n3\n100\n"
 
 	dir := t.TempDir()
 	writeCLIFile(t, filepath.Join(dir, "state.chi"), stateSrc)
@@ -1850,25 +1852,22 @@ fn main() {
 	if err != nil {
 		t.Fatalf("compiler build failed: %v", err)
 	}
-	cRes := compRunner.runCompiledExe(dir, exePath)
-	if err := compRunner.checkExecOK(cRes, 0, "compiler run", nil); err != nil {
-		t.Fatal(err)
-	}
-	if cRes.stdout != wantStdout {
-		t.Fatalf("compiler stdout = %q, want %q", cRes.stdout, wantStdout)
-	}
-	if cRes.stderr != "" {
-		t.Fatalf("compiler stderr = %q, want none", cRes.stderr)
-	}
-
-	iRes := interpRunner.execCmd(dir, interpRunner.bin, "main.chi")
-	if err := interpRunner.checkExecOK(iRes, 0, "interp run", nil); err != nil {
-		t.Fatal(err)
-	}
-	if iRes.stdout != wantStdout {
-		t.Fatalf("interp stdout = %q, want %q", iRes.stdout, wantStdout)
-	}
-	if iRes.stderr != "" {
-		t.Fatalf("interp stderr = %q, want none", iRes.stderr)
+	for _, run := range []struct {
+		name   string
+		runner testRunner
+		res    execResult
+	}{
+		{"compiler", compRunner, compRunner.runCompiledExe(dir, exePath)},
+		{"interp", interpRunner, interpRunner.execCmd(dir, interpRunner.bin, "main.chi")},
+	} {
+		if err := run.runner.checkExecOK(run.res, 0, run.name+" run", nil); err != nil {
+			t.Fatal(err)
+		}
+		if run.res.stdout != wantStdout {
+			t.Fatalf("%s stdout = %q, want %q", run.name, run.res.stdout, wantStdout)
+		}
+		if run.res.stderr != "" {
+			t.Fatalf("%s stderr = %q, want none", run.name, run.res.stderr)
+		}
 	}
 }

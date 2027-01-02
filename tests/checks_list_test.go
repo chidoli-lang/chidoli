@@ -702,7 +702,7 @@ func TestCompilerChecksList(t *testing.T) {
 				"    lookups: i64\n" +
 				"}\n" +
 				"\n" +
-				"fn sum_slice(xs: ref []i64) {\n" +
+				"fn print_slice(xs: ref []i64) {\n" +
 				"    for i in 0..xs.len {\n" +
 				"        print(xs[i])\n" +
 				"    }\n" +
@@ -715,8 +715,8 @@ func TestCompilerChecksList(t *testing.T) {
 				"    for i in 0..names.heads.len {\n" +
 				"        print(names.heads[i])\n" +
 				"    }\n" +
-				"    sum_slice(names.list)\n" +
-				"    sum_slice(names.heads)\n" +
+				"    print_slice(names.list)\n" +
+				"    print_slice(names.heads)\n" +
 				"}\n" +
 				"\n" +
 				"fn bump_managed(names: mut Names) {\n" +

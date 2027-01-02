@@ -380,11 +380,11 @@ type rmwProgram struct {
 // rmwSanitizeIndex chooses 12 indices per defaultRandomCount to run under both
 // UBSan and ASan when CHIDOLI_SANITIZE is unset or 0. For the default seed
 // (CHIDOLI_RANDOM_SEED=1), this sample covers all 14 element kinds (with Item,
-// Vec3 and Handle[i64] each reached as both a list and a slice field) and every
-// sanitizer coverage target.
+// Vec3, Handle[i64] and i32x4 each reached as both a list and a slice field)
+// and every sanitizer coverage target.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15:
+	case 1, 2, 4, 5, 8, 10, 11, 12, 16, 17, 18, 19:
 		return true
 	}
 	return false
@@ -481,14 +481,15 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	u := uint64(idx)
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ (u+1)*0xbf58476d1ce4e5b9 | 1)
 	nElems := uint64(len(rmwElems))
-	// These factors and offsets were found by trying. Since 5*12 - 3*3 = 51 is
-	// coprime to 14, all 196 pairs occur, and within the default 20 programs of
-	// seed 1 every kind reaches a save with restore and a discarded attempt;
-	// Item, Vec3 and Handle[i64] reach both as a list and as a slice field.
-	// TestRandomManagedWideGenerator checks it.
-	q, r := (u/nElems)%nElems, u%nElems
-	elemAIdx := int((q*3 + r*5 + 7) % nElems)
-	elemBIdx := int((q*12 + r*3 + 6) % nElems)
+	// These factors and offsets were found by trying. Since 4*1 - 13*7 = -87 is
+	// coprime to 14, all 196 pairs occur in the first 196 indices, and within
+	// the default 20 programs of seed 1 every kind reaches a save with restore
+	// and a discarded attempt; Item, Vec3, Handle[i64] and i32x4 reach both as
+	// a list and as a slice field. TestRandomManagedWideGenerator checks it.
+	v := u + 10
+	q, r := (v/nElems)%nElems, v%nElems
+	elemAIdx := int((q*4 + r*13 + 5) % nElems)
+	elemBIdx := int((q*7 + r + 13) % nElems)
 	c := rmwConfig{
 		rng:           rng,
 		numPools:      int(u % 3),
@@ -1153,6 +1154,9 @@ func checkRMWExpected(impl string, res execResult, fn string, p rmwProgram) erro
 func TestRandomManagedWideGenerator(t *testing.T) {
 	t.Parallel()
 	const sampleN = 400
+	nElems := len(rmwElems)
+	pairCount := nElems * nElems
+	seenPairs := make(map[[2]int]bool, pairCount)
 	var tot [rmwCovCount]int
 	var defCov [rmwCovCount]int
 	var sanCov [rmwCovCount]int
@@ -1174,6 +1178,9 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	}
 	for i := range sampleN {
 		p := genManagedWideProgram(1, i)
+		if i < pairCount {
+			seenPairs[[2]int{p.elemAIdx, p.elemBIdx}] = true
+		}
 		if i < defaultRandomCount {
 			defOrders[p.numPools][p.fieldOrder]++
 			defWorldSizes[p.numPools][p.worldSize]++
@@ -1289,7 +1296,10 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	if len(seedOrders[p0.numPools]) < 2 {
 		t.Errorf("seeds 1..8 at idx=0 (pools=%d) covered only %d World field order(s), want >= 2", p0.numPools, len(seedOrders[p0.numPools]))
 	}
-	newKindIndices := []int{10, 11, 12} // Item, Vec3, Handle[i64]
+	if len(seenPairs) != pairCount {
+		t.Errorf("first %d indices covered %d distinct (elemA, elemB) pairs, want %d", pairCount, len(seenPairs), pairCount)
+	}
+	newKindIndices := []int{10, 11, 12, 13} // Item, Vec3, Handle[i64], i32x4
 	for _, e := range newKindIndices {
 		spec := rmwElems[e]
 		op := defElemOps[e]
