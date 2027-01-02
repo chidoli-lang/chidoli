@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -117,7 +119,7 @@ func TestAttemptSavesSnapshotByteBound(t *testing.T) {
 		})
 		pUnits := ev.allocPool(ar, capacity, unitTyp, pos)
 		pItems := ev.allocPool(ar, capacity, TypeI64, pos)
-		ps := &poolStructObj{
+		ps := &managedStructObj{
 			typ:   worldTyp,
 			mem:   &memObj{buf: make([]byte, worldTyp.Size)},
 			pools: []*poolObj{pUnits, nil, pItems, nil},
@@ -541,4 +543,224 @@ func BenchmarkSnapshotSaves(b *testing.B) {
 			snap.restore()
 		}
 	})
+}
+
+// TestManagedArgRoomUsesPlaceSize checks that managedArgRoom and
+// computeManagedPlaceLayout match the constants of 38.5 with zero allocations
+// on the attempt room path, handle a struct with no list or slice field, stop
+// on a nil field, preserve overflow detection (including in
+// computeManagedPlaceLayout), and stop on a closed list or slice arena (32.3,
+// 34.3, 38.5, 38.6).
+func TestManagedArgRoomUsesPlaceSize(t *testing.T) {
+	openMem := &memObj{buf: make([]byte, 256)}
+	// Struct size (38.1): Pool[i64] (40) + List[i64] (24) + []i32 (16) + i64 (8) = 88.
+	// Place size (32.3, 38.5):
+	//   struct bytes: 88
+	//   pool metadata: roundUp8(2 * 12) = 24  -> rowsOff[0]  = 88 + 24 = 112
+	//   pool rows:     roundUp8(2 * 8)  = 16  -> listOff[0]  = 112 + 16 = 128
+	//   list elements: roundUp8(3 * 8)  = 24  -> sliceOff[0] = 128 + 24 = 152
+	//   slice elems:   roundUp8(3 * 4)  = 16  (sliceSize[0] = 12)
+	//   total: 88 + 24 + 16 + 24 + 16 = 168.
+	const (
+		wantPlaceSize  = 168
+		wantRowsOff0   = 112
+		wantListOff0   = 128
+		wantSliceOff0  = 152
+		wantSliceSize0 = 12
+	)
+	typ := ComputeStructLayout("W", []StructField{
+		{Name: "p", Type: NewPoolType(TypeI64)},
+		{Name: "l", Type: NewListType(TypeI64)},
+		{Name: "s", Type: NewSliceType(TypeI32)},
+		{Name: "n", Type: TypeI64},
+	})
+	p := &poolObj{id: 1, mem: openMem, elemSize: 8, elemType: TypeI64, capacity: 2}
+	lh := &listHeader{mem: openMem, elemType: TypeI64, capacity: 3}
+	sv := &sliceView{mem: openMem, elemType: TypeI32, length: 3}
+	ms := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, lh, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+
+	ev := &evaluator{}
+	slot := localSlot{ref: ms}
+	room := ev.managedArgRoom(typ, slot)
+	layout := computeManagedPlaceLayout(typ, ms, nil)
+	if room.overflow || room.total != wantPlaceSize {
+		t.Fatalf("managedArgRoom = (%d, overflow=%v), want (%d, false)", room.total, room.overflow, wantPlaceSize)
+	}
+	if layout.placeSize != wantPlaceSize || layout.rowsOff[0] != wantRowsOff0 ||
+		layout.listOff[0] != wantListOff0 || layout.sliceOff[0] != wantSliceOff0 ||
+		layout.sliceSize[0] != wantSliceSize0 {
+		t.Fatalf("layout = %+v, want placeSize=%d rowsOff[0]=%d listOff[0]=%d sliceOff[0]=%d sliceSize[0]=%d",
+			layout, wantPlaceSize, wantRowsOff0, wantListOff0, wantSliceOff0, wantSliceSize0)
+	}
+
+	// Zero allocations on the attempt room path.
+	if allocs := testing.AllocsPerRun(100, func() {
+		r := ev.managedArgRoom(typ, slot)
+		if r.overflow || r.total != wantPlaceSize {
+			t.Fatalf("unexpected room: %+v", r)
+		}
+	}); allocs != 0 {
+		t.Fatalf("managedArgRoom allocated %.1f times per run, want 0", allocs)
+	}
+
+	// Struct with no list and no slice field (lists and slices nil).
+	// Struct size: Pool[i64] (40) + i64 (8) = 48.
+	// Pool capacity 5: metadata roundUp8(5 * 12) = 64 -> rowsOff[0] = 48 + 64 = 112;
+	// rows roundUp8(5 * 8) = 40; total = 48 + 64 + 40 = 152.
+	const (
+		wantPoolOnlySize = 152
+		wantPoolOnlyRows = 112
+	)
+	typPoolOnly := ComputeStructLayout("PoolOnly", []StructField{
+		{Name: "p", Type: NewPoolType(TypeI64)},
+		{Name: "n", Type: TypeI64},
+	})
+	p5 := &poolObj{id: 2, mem: openMem, elemSize: 8, elemType: TypeI64, capacity: 5}
+	msPoolOnly := &managedStructObj{
+		typ:   typPoolOnly,
+		mem:   &memObj{buf: make([]byte, typPoolOnly.Size)},
+		pools: []*poolObj{p5, nil},
+	}
+	roomPoolOnly := ev.managedArgRoom(typPoolOnly, localSlot{ref: msPoolOnly})
+	layoutPoolOnly := computeManagedPlaceLayout(typPoolOnly, msPoolOnly, nil)
+	if roomPoolOnly.overflow || roomPoolOnly.total != wantPoolOnlySize {
+		t.Fatalf("pool-only managedArgRoom = (%d, overflow=%v), want (%d, false)",
+			roomPoolOnly.total, roomPoolOnly.overflow, wantPoolOnlySize)
+	}
+	if layoutPoolOnly.placeSize != wantPoolOnlySize || layoutPoolOnly.rowsOff[0] != wantPoolOnlyRows ||
+		len(layoutPoolOnly.listOff) != 0 || len(layoutPoolOnly.sliceOff) != 0 {
+		t.Fatalf("pool-only layout = %+v, want placeSize=%d rowsOff[0]=%d empty lists/slices",
+			layoutPoolOnly, wantPoolOnlySize, wantPoolOnlyRows)
+	}
+
+	// Nil list slot stops via internalf.
+	msNilList := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, nil, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	func() {
+		defer func() {
+			se, ok := recover().(*StopError)
+			if !ok || !se.IsInternal || !strings.Contains(se.Msg, "nil list field") {
+				t.Fatalf("nil list managedArgRoom: want internal nil list field stop, got %v", se)
+			}
+		}()
+		ev.managedArgRoom(typ, localSlot{ref: msNilList})
+	}()
+
+	// Overflow on huge list capacity never wraps in managedArgRoom, and stops
+	// in computeManagedPlaceLayout (both uint64 overflow and total > MaxInt64).
+	msOverflow := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, {mem: openMem, elemType: TypeI64, capacity: math.MaxInt64}, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	if r := ev.managedArgRoom(typ, localSlot{ref: msOverflow}); !r.overflow {
+		t.Fatalf("overflow managedArgRoom = %+v, want overflow=true", r)
+	}
+	func() {
+		defer func() {
+			se, ok := recover().(*StopError)
+			if !ok || !se.IsInternal || !strings.Contains(se.Msg, "overflow") {
+				t.Fatalf("overflow computeManagedPlaceLayout: want internal overflow stop, got %v", se)
+			}
+		}()
+		computeManagedPlaceLayout(typ, msOverflow, nil)
+	}()
+
+	// Total fits in uint64 (no roomSum.overflow) but exceeds math.MaxInt64.
+	msOverMaxInt64 := &managedStructObj{
+		typ:    typ,
+		mem:    &memObj{buf: make([]byte, typ.Size)},
+		pools:  []*poolObj{p, nil, nil, nil},
+		lists:  []*listHeader{nil, {mem: openMem, elemType: TypeI64, capacity: 1 << 60}, nil, nil},
+		slices: []*sliceView{nil, nil, sv, nil},
+	}
+	func() {
+		defer func() {
+			se, ok := recover().(*StopError)
+			if !ok || !se.IsInternal || !strings.Contains(se.Msg, "overflow") {
+				t.Fatalf("MaxInt64 computeManagedPlaceLayout: want internal overflow stop, got %v", se)
+			}
+		}()
+		computeManagedPlaceLayout(typ, msOverMaxInt64, nil)
+	}()
+
+	// Closed arena on second list field and on second slice field stops.
+	typTwo := ComputeStructLayout("W2", []StructField{
+		{Name: "p", Type: NewPoolType(TypeI64)},
+		{Name: "l0", Type: NewListType(TypeI64)},
+		{Name: "l1", Type: NewListType(TypeI64)},
+		{Name: "s0", Type: NewSliceType(TypeI32)},
+		{Name: "s1", Type: NewSliceType(TypeI32)},
+	})
+	closedMem := &memObj{arena: &arenaObj{closed: true}}
+	for _, tc := range []struct {
+		name   string
+		lists  []*listHeader
+		slices []*sliceView
+	}{
+		{
+			name: "closed_second_list",
+			lists: []*listHeader{
+				nil,
+				{mem: openMem, elemType: TypeI64, capacity: 1},
+				{mem: closedMem, elemType: TypeI64, capacity: 1},
+				nil,
+				nil,
+			},
+			slices: []*sliceView{
+				nil,
+				nil,
+				nil,
+				{mem: openMem, elemType: TypeI32, length: 1},
+				{mem: openMem, elemType: TypeI32, length: 1},
+			},
+		},
+		{
+			name: "closed_second_slice",
+			lists: []*listHeader{
+				nil,
+				{mem: openMem, elemType: TypeI64, capacity: 1},
+				{mem: openMem, elemType: TypeI64, capacity: 1},
+				nil,
+				nil,
+			},
+			slices: []*sliceView{
+				nil,
+				nil,
+				nil,
+				{mem: openMem, elemType: TypeI32, length: 1},
+				{mem: closedMem, elemType: TypeI32, length: 1},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msClosed := &managedStructObj{
+				typ:    typTwo,
+				mem:    &memObj{buf: make([]byte, typTwo.Size)},
+				pools:  []*poolObj{p, nil, nil, nil, nil},
+				lists:  tc.lists,
+				slices: tc.slices,
+			}
+			defer func() {
+				se, ok := recover().(*StopError)
+				if !ok || !se.IsInternal || !strings.Contains(se.Msg, "closed arena") {
+					t.Fatalf("%s managedArgRoom: want closed arena stop, got %v", tc.name, se)
+				}
+			}()
+			ev.managedArgRoom(typTwo, localSlot{ref: msClosed})
+		})
+	}
 }

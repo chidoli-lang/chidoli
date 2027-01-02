@@ -2,6 +2,7 @@ package interp
 
 import (
 	"fmt"
+	"math"
 )
 
 // savesPlaceLayout is the layout of one place in a Saves[T] (32.3, 38.5), used
@@ -14,34 +15,77 @@ type savesPlaceLayout struct {
 	sliceSize []int64 // byte size of each slice field's elements
 }
 
-func computeManagedPlaceLayout(typ *Type, pools []*poolObj, lists []*listHeader, slices []*sliceView) savesPlaceLayout {
-	cur := roundUp(typ.Size, 8)
-	rowsOff := make([]int64, len(pools))
-	for i, p := range pools {
-		cur += roundUp(p.capacity*12, 8)
-		rowsOff[i] = cur
-		cur += roundUp(p.capacity*p.elemSize, 8)
+// managedPlaceSize computes the exact byte size of one Saves place (32.3,
+// 38.5) and the attempt room of a Pool or managed struct argument (34.3,
+// 38.6) without allocating offset tables. When layout is non-nil, it also
+// records the offsets and slice byte sizes in layout.
+func managedPlaceSize(typ *Type, ms *managedStructObj, single *poolObj, layout *savesPlaceLayout) roomSum {
+	var r roomSum
+	r.addPart(uint64(typ.Size))
+	if ms == nil {
+		if single == nil {
+			internalf("nil pool in managedPlaceSize")
+		}
+		r.addMul(single.capacity, 12)
+		if layout != nil {
+			layout.rowsOff[0] = int64(r.total)
+		}
+		r.addMul(single.capacity, single.elemSize)
+	} else {
+		for i := range ms.poolCount() {
+			p := ms.poolAt(i)
+			if p == nil {
+				internalf("nil pool field in managedPlaceSize")
+			}
+			r.addMul(p.capacity, 12)
+			if layout != nil {
+				layout.rowsOff[i] = int64(r.total)
+			}
+			r.addMul(p.capacity, p.elemSize)
+		}
+		for i := range ms.listCount() {
+			lh := ms.listAt(i)
+			if lh == nil {
+				internalf("nil list field in managedPlaceSize")
+			}
+			if layout != nil {
+				layout.listOff[i] = int64(r.total)
+			}
+			r.addMul(lh.capacity, lh.elemType.Size)
+		}
+		for i := range ms.sliceCount() {
+			sv := ms.sliceAt(i)
+			if sv == nil {
+				internalf("nil slice field in managedPlaceSize")
+			}
+			if layout != nil {
+				layout.sliceOff[i] = int64(r.total)
+				layout.sliceSize[i] = sv.length * sv.elemType.Size
+			}
+			r.addMul(sv.length, sv.elemType.Size)
+		}
 	}
-	listOff := make([]int64, len(lists))
-	for i, lh := range lists {
-		listOff[i] = cur
-		cur += roundUp(lh.capacity*lh.elemType.Size, 8)
+	if layout != nil {
+		layout.placeSize = int64(r.total)
 	}
-	sliceOff := make([]int64, len(slices))
-	sliceSize := make([]int64, len(slices))
-	for i, sv := range slices {
-		sliceOff[i] = cur
-		nBytes := sv.length * sv.elemType.Size
-		sliceSize[i] = nBytes
-		cur += roundUp(nBytes, 8)
+	return r
+}
+
+func computeManagedPlaceLayout(typ *Type, ms *managedStructObj, single *poolObj) savesPlaceLayout {
+	var layout savesPlaceLayout
+	if ms == nil {
+		layout.rowsOff = make([]int64, 1)
+	} else {
+		layout.rowsOff = make([]int64, ms.poolCount())
+		layout.listOff = make([]int64, ms.listCount())
+		layout.sliceOff = make([]int64, ms.sliceCount())
+		layout.sliceSize = make([]int64, ms.sliceCount())
 	}
-	return savesPlaceLayout{
-		placeSize: cur,
-		rowsOff:   rowsOff,
-		listOff:   listOff,
-		sliceOff:  sliceOff,
-		sliceSize: sliceSize,
+	r := managedPlaceSize(typ, ms, single, &layout)
+	if r.overflow || r.total > math.MaxInt64 {
+		internalf("managed place size overflow")
 	}
+	return layout
 }
 
 type savedPlace struct {
@@ -66,39 +110,19 @@ func checkSaves(s *savesObj) {
 	checkArena(s.mem)
 }
 
-func (ev *evaluator) unpackWorld(typ *Type, ref any) (ps *poolStructObj, single *poolObj, n int) {
+func (ev *evaluator) unpackWorld(typ *Type, ref any) (ms *managedStructObj, single *poolObj, n int) {
 	switch typ.Kind {
 	case TyPool:
 		p, _ := ref.(*poolObj)
 		checkPool(p)
 		return nil, p, 1
 	case TyStruct:
-		ps, _ := ref.(*poolStructObj)
-		checkPoolStruct(ps, &ev.poolFieldVisits)
-		return ps, nil, ps.poolCount()
+		ms, _ := ref.(*managedStructObj)
+		checkManagedStruct(ms, &ev.managedFieldVisits)
+		return ms, nil, ms.poolCount()
 	default:
 		panic(fmt.Sprintf("unexpected saves target type kind %d", typ.Kind))
 	}
-}
-
-func (ev *evaluator) extractWorldParts(typ *Type, ref any) ([]*poolObj, []*listHeader, []*sliceView) {
-	ps, single, n := ev.unpackWorld(typ, ref)
-	if ps == nil {
-		return []*poolObj{single}, nil, nil
-	}
-	pools := make([]*poolObj, n)
-	for i := range n {
-		pools[i] = ps.poolAt(i)
-	}
-	lists := make([]*listHeader, ps.listCount())
-	for i := range lists {
-		lists[i] = ps.listAt(i)
-	}
-	slices := make([]*sliceView, ps.sliceCount())
-	for i := range slices {
-		slices[i] = ps.sliceAt(i)
-	}
-	return pools, lists, slices
 }
 
 func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int64, pos Pos) *savesObj {
@@ -113,13 +137,17 @@ func (ev *evaluator) allocSaves(ar *arenaObj, elemTyp *Type, worldRef any, n int
 			elemType: elemTyp,
 		}
 	}
-	pools, lists, slices := ev.extractWorldParts(elemTyp, worldRef)
-	layout := computeManagedPlaceLayout(elemTyp, pools, lists, slices)
+	ms, single, nPools := ev.unpackWorld(elemTyp, worldRef)
+	layout := computeManagedPlaceLayout(elemTyp, ms, single)
 	starts := ev.reserveArena(ar, n, "negative saves count", pos,
 		arenaRange{align: 8, elem: layout.placeSize},
 	)
-	ids := make([]uint32, len(pools))
-	for i, p := range pools {
+	ids := make([]uint32, nPools)
+	for i := range nPools {
+		p := single
+		if ms != nil {
+			p = ms.poolAt(i)
+		}
 		ids[i] = p.id
 	}
 	s := &savesObj{
@@ -149,14 +177,14 @@ func (s *savesObj) listElemSize(i int) int64 {
 	return s.elemType.Fields[s.elemType.listFieldIdx[i]].Type.Elem.Size
 }
 
-func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos Pos) {
+func (s *savesObj) checkWorldIDs(ms *managedStructObj, single *poolObj, n int, pos Pos) {
 	if n != len(s.poolIDs) {
 		stopf("R0510", pos, "world does not match saves")
 	}
 	for i := range n {
 		p := single
-		if ps != nil {
-			p = ps.poolAt(i)
+		if ms != nil {
+			p = ms.poolAt(i)
 		}
 		if p.id != s.poolIDs[i] {
 			stopf("R0510", pos, "world does not match saves")
@@ -166,13 +194,13 @@ func (s *savesObj) checkWorldIDs(ps *poolStructObj, single *poolObj, n int, pos 
 
 func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any, pos Pos) {
 	checkSaves(s)
-	ps, single, n := ev.unpackWorld(s.elemType, worldRef)
+	ms, single, n := ev.unpackWorld(s.elemType, worldRef)
 	idx := checkIndex(iv, signed, s.count, pos)
-	s.checkWorldIDs(ps, single, n, pos)
+	s.checkWorldIDs(ms, single, n, pos)
 
 	base := s.placeOff(idx)
-	if ps != nil {
-		copy(s.mem.buf[base:base+int64(len(ps.mem.buf))], ps.mem.buf)
+	if ms != nil {
+		copy(s.mem.buf[base:base+int64(len(ms.mem.buf))], ms.mem.buf)
 	}
 	if s.places == nil {
 		s.places = make(map[int64]*savedPlace)
@@ -180,8 +208,8 @@ func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any,
 	place := s.places[idx]
 	if place == nil {
 		var listLens []int64
-		if ps != nil && ps.listCount() > 0 {
-			listLens = make([]int64, ps.listCount())
+		if ms != nil && ms.listCount() > 0 {
+			listLens = make([]int64, ms.listCount())
 		}
 		place = &savedPlace{
 			pools:    make([]savedPoolMeta, n),
@@ -191,22 +219,22 @@ func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any,
 	}
 	for i := range n {
 		p := single
-		if ps != nil {
-			p = ps.poolAt(i)
+		if ms != nil {
+			p = ms.poolAt(i)
 		}
 		place.pools[i].save(p, s.mem.buf[base+s.layout.rowsOff[i]:])
 	}
-	if ps != nil {
-		for i := range ps.listCount() {
-			lh := ps.listAt(i)
+	if ms != nil {
+		for i := range ms.listCount() {
+			lh := ms.listAt(i)
 			place.listLens[i] = lh.length
 			nBytes := lh.length * lh.elemType.Size
 			if nBytes > 0 {
 				copy(s.mem.buf[base+s.layout.listOff[i]:base+s.layout.listOff[i]+nBytes], lh.mem.buf[lh.off:lh.off+nBytes])
 			}
 		}
-		for i := range ps.sliceCount() {
-			sv := ps.sliceAt(i)
+		for i := range ms.sliceCount() {
+			sv := ms.sliceAt(i)
 			nBytes := sv.length * sv.elemType.Size
 			if nBytes > 0 {
 				copy(s.mem.buf[base+s.layout.sliceOff[i]:base+s.layout.sliceOff[i]+nBytes], sv.mem.buf[sv.off:sv.off+nBytes])
@@ -217,9 +245,9 @@ func (ev *evaluator) saveWorld(s *savesObj, iv Value, signed bool, worldRef any,
 
 func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bool, pos Pos) {
 	checkSaves(s)
-	ps, single, n := ev.unpackWorld(s.elemType, worldRef)
+	ms, single, n := ev.unpackWorld(s.elemType, worldRef)
 	idx := checkIndex(iv, signed, s.count, pos)
-	s.checkWorldIDs(ps, single, n, pos)
+	s.checkWorldIDs(ms, single, n, pos)
 
 	saved := s.places[idx]
 	if saved == nil {
@@ -227,27 +255,27 @@ func (ev *evaluator) restoreWorld(worldRef any, s *savesObj, iv Value, signed bo
 	}
 
 	base := s.placeOff(idx)
-	if ps != nil {
-		copy(ps.mem.buf, s.mem.buf[base:base+int64(len(ps.mem.buf))])
+	if ms != nil {
+		copy(ms.mem.buf, s.mem.buf[base:base+int64(len(ms.mem.buf))])
 	}
 	for i := range n {
 		p := single
-		if ps != nil {
-			p = ps.poolAt(i)
+		if ms != nil {
+			p = ms.poolAt(i)
 		}
 		saved.pools[i].restore(p, s.mem.buf[base+s.layout.rowsOff[i]:])
 	}
-	if ps != nil {
-		for i := range ps.listCount() {
-			lh := ps.listAt(i)
+	if ms != nil {
+		for i := range ms.listCount() {
+			lh := ms.listAt(i)
 			lh.length = saved.listLens[i]
 			nBytes := lh.length * lh.elemType.Size
 			if nBytes > 0 {
 				copy(lh.mem.buf[lh.off:lh.off+nBytes], s.mem.buf[base+s.layout.listOff[i]:base+s.layout.listOff[i]+nBytes])
 			}
 		}
-		for i := range ps.sliceCount() {
-			sv := ps.sliceAt(i)
+		for i := range ms.sliceCount() {
+			sv := ms.sliceAt(i)
 			nBytes := sv.length * sv.elemType.Size
 			if nBytes > 0 {
 				copy(sv.mem.buf[sv.off:sv.off+nBytes], s.mem.buf[base+s.layout.sliceOff[i]:base+s.layout.sliceOff[i]+nBytes])

@@ -843,11 +843,11 @@ func TestPoolStructBorrowVisitsFieldsOnce(t *testing.T) {
 	}
 	// 4 calls: read_world (32), edit_world (32), read_twice (32 on first ref, 0
 	// on second), edit_world (32) = 128. The last one conflicts if read_twice
-	// leaves a borrow behind. A separate arena pass in checkPoolStruct would
+	// leaves a borrow behind. A separate arena pass in checkManagedStruct would
 	// add 32 for each of the five arguments.
 	const wantVisits = 128
-	if st.poolFieldVisits != wantVisits {
-		t.Fatalf("poolFieldVisits = %d, want %d", st.poolFieldVisits, wantVisits)
+	if st.managedFieldVisits != wantVisits {
+		t.Fatalf("managedFieldVisits = %d, want %d", st.managedFieldVisits, wantVisits)
 	}
 
 	// Verify borrow conflicts and valid borrows involving a pool struct.
@@ -953,7 +953,7 @@ fn f_two_pools(a: mut Pool[i64], b: mut Pool[i64]) {}
 				{Name: "p1", Type: NewPoolType(TypeI64)},
 				{Name: "x", Type: TypeI64},
 			})
-			ps := &poolStructObj{
+			ps := &managedStructObj{
 				typ:   psTyp,
 				mem:   &memObj{buf: make([]byte, psTyp.Size)},
 				pools: []*poolObj{p0, p1, nil},
@@ -964,7 +964,7 @@ fn f_two_pools(a: mut Pool[i64], b: mut Pool[i64]) {}
 				ar1.closed = true
 			}
 			expectInternal(t, "pool_struct_closed_arena", "access through closed arena", func() {
-				ev.pushPoolStructBorrow(poolStructBorrowRec(ps, false), "f")
+				ev.pushManagedStructBorrow(managedStructBorrowRec(ps, false), "f")
 			})
 		})
 	}

@@ -81,7 +81,7 @@ func (ev *evaluator) attemptArgRoom(pt *Type, slot localSlot) roomSum {
 	case TyList:
 		return listArgRoom(slot)
 	case TyPool:
-		return ev.poolArgRoom(pt, slot)
+		return ev.managedArgRoom(pt, slot)
 	case TyMap:
 		return mapArgRoom(pt, slot)
 	case TySaves:
@@ -90,7 +90,7 @@ func (ev *evaluator) attemptArgRoom(pt *Type, slot localSlot) roomSum {
 		return arenaArgRoom(slot)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			return ev.poolArgRoom(pt, slot)
+			return ev.managedArgRoom(pt, slot)
 		}
 		return valueArgRoom(pt)
 	default:
@@ -118,7 +118,7 @@ func snapshotAttemptArg(pt *Type, slot localSlot) attemptSnapshot {
 		return snapshotArenaArg(slot)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			return snapshotPoolStructArg(slot)
+			return snapshotManagedStructArg(slot)
 		}
 		return snapshotValueArg(pt, slot)
 	default:
@@ -227,10 +227,10 @@ func (s *listSnap) restore() {
 
 func (s *listSnap) finishKept() {}
 
-// Pool[E] and pool struct snapshots.
+// Pool[E] and managed struct snapshots.
 
-type poolSnap struct {
-	ps         *poolStructObj
+type managedSnap struct {
+	ms         *managedStructObj
 	pools      []*poolObj
 	poolSnaps  []savedPoolMeta
 	listSnaps  []listSnap
@@ -238,46 +238,34 @@ type poolSnap struct {
 	bytes      []byte
 }
 
-func (ev *evaluator) poolArgRoom(pt *Type, slot localSlot) roomSum {
-	pools, lists, slices := ev.extractWorldParts(pt, slot.ref)
-	var r roomSum
-	r.addPart(uint64(pt.Size))
-	for _, p := range pools {
-		r.addMul(p.capacity, 12)
-		r.addMul(p.capacity, p.elemSize)
-	}
-	for _, lh := range lists {
-		r.addMul(lh.capacity, lh.elemType.Size)
-	}
-	for _, sv := range slices {
-		r.addMul(sv.length, sv.elemType.Size)
-	}
-	return r
+func (ev *evaluator) managedArgRoom(pt *Type, slot localSlot) roomSum {
+	ms, single, _ := ev.unpackWorld(pt, slot.ref)
+	return managedPlaceSize(pt, ms, single, nil)
 }
 
 func snapshotPoolArg(slot localSlot) attemptSnapshot {
 	po := slot.ref.(*poolObj)
 	var state savedPoolMeta
 	state.save(po, nil)
-	return &poolSnap{
+	return &managedSnap{
 		pools:     []*poolObj{po},
 		poolSnaps: []savedPoolMeta{state},
 	}
 }
 
-func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
-	ps := slot.ref.(*poolStructObj)
-	n := ps.poolCount()
+func snapshotManagedStructArg(slot localSlot) attemptSnapshot {
+	ms := slot.ref.(*managedStructObj)
+	n := ms.poolCount()
 	pools := make([]*poolObj, n)
 	poolSnaps := make([]savedPoolMeta, n)
 	for j := range n {
-		po := ps.poolAt(j)
+		po := ms.poolAt(j)
 		pools[j] = po
 		poolSnaps[j].save(po, nil)
 	}
-	listSnaps := make([]listSnap, ps.listCount())
+	listSnaps := make([]listSnap, ms.listCount())
 	for j := range listSnaps {
-		lh := ps.listAt(j)
+		lh := ms.listAt(j)
 		nBytes := lh.length * lh.elemType.Size
 		listSnaps[j] = listSnap{
 			list:   lh,
@@ -285,9 +273,9 @@ func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
 			bytes:  copyBytes(lh.mem.buf[lh.off : lh.off+nBytes]),
 		}
 	}
-	sliceSnaps := make([]bytesSnap, ps.sliceCount())
+	sliceSnaps := make([]bytesSnap, ms.sliceCount())
 	for j := range sliceSnaps {
-		sv := ps.sliceAt(j)
+		sv := ms.sliceAt(j)
 		nBytes := sv.length * sv.elemType.Size
 		sliceSnaps[j] = bytesSnap{
 			mem:   sv.mem,
@@ -295,17 +283,17 @@ func snapshotPoolStructArg(slot localSlot) attemptSnapshot {
 			bytes: copyBytes(sv.mem.buf[sv.off : sv.off+nBytes]),
 		}
 	}
-	return &poolSnap{
-		ps:         ps,
+	return &managedSnap{
+		ms:         ms,
 		pools:      pools,
 		poolSnaps:  poolSnaps,
 		listSnaps:  listSnaps,
 		sliceSnaps: sliceSnaps,
-		bytes:      copyBytes(ps.mem.buf),
+		bytes:      copyBytes(ms.mem.buf),
 	}
 }
 
-func (s *poolSnap) restore() {
+func (s *managedSnap) restore() {
 	for i := range s.poolSnaps {
 		s.poolSnaps[i].restore(s.pools[i], nil)
 	}
@@ -316,11 +304,11 @@ func (s *poolSnap) restore() {
 		s.sliceSnaps[i].restore()
 	}
 	if len(s.bytes) > 0 {
-		copy(s.ps.mem.buf, s.bytes)
+		copy(s.ms.mem.buf, s.bytes)
 	}
 }
 
-func (s *poolSnap) finishKept() {}
+func (s *managedSnap) finishKept() {}
 
 // Map[K, V] snapshots.
 
