@@ -1,0 +1,56 @@
+// rule: 39.3, 39.6, 21.10
+// expect: run
+// stdout:
+// 14336
+// end
+struct Cell {
+    v: Vec3
+    flag: bool
+    tag: u8
+}
+
+fn work_vec3(vs: mut []Vec3, start: i64) {
+    for i in 0..vs.len {
+        let f = f32(start + i)
+        vs[i] = Vec3{x: f, y: f + 1.0, z: f + 2.0}
+    }
+}
+
+fn work_swizzle_read(v: mut Vec3, idx: i64) {
+    let p = v.zx
+    v.x = p.x + f32(idx)
+    v.z = p.y * 2.0
+}
+
+fn work_soa(vs: mut []Vec3, fs: mut []bool, tags: ref []u8, start: i64) {
+    for i in 0..vs.len {
+        let f = f32(start + i) + f32(tags[i])
+        vs[i].y = f
+        fs[i] = ((start + i) % 2) == 0
+    }
+}
+
+fn main() {
+    var vs: [64]Vec3 = zeroed()
+    parallel p in parts(64, 1) {
+        work_vec3(mut vs[p], p.start)
+    }
+    parallel p in parts(64, 1) {
+        work_swizzle_read(mut vs[p.index], p.index)
+    }
+    var cells: soa [64]Cell = zeroed()
+    for i in 0..64 {
+        cells[i].tag = u8(i)
+    }
+    parallel p in parts(64, 1) {
+        work_soa(mut cells.v[p], mut cells.flag[p], cells.tag[p], p.start)
+    }
+    var sum: f32 = 0.0
+    for i in 0..64 {
+        sum += vs[i].x + vs[i].y + vs[i].z + cells[i].v.y
+        if cells[i].flag {
+            sum += 1.0
+        }
+    }
+    print(sum)
+}

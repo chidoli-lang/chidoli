@@ -1,0 +1,69 @@
+// rule: 39.6, 39.8
+// expect: run
+// caught: stop R0201 line 20 column 61
+// caught: stop R0201 line 25 column 55
+// caught: stop R0102 line 33 column 40
+// stdout:
+// 201
+// 201
+// 102
+// 0
+// end
+fn work(out: mut i64, a: i64, b: i64) {
+    out = a + b
+}
+
+fn run_arg_stop(out: mut []i64, vals: ref []i64, divs: ref []i64, idxs: ref []i64, mode: i64) {
+    if mode == 0 {
+        // Part 7 stops on arg 2 (bounds), parts 8..15 stop on arg 1 (div by zero)
+        parallel p in parts(16, 1) {
+            work(mut out[p.index], 100 / divs[p.index], vals[idxs[p.index]])
+        }
+    } else if mode == 1 {
+        // Only last part (15) stops in arg evaluation
+        parallel p in parts(16, 1) {
+            work(mut out[p.index], vals[p.index], vals[p.index + 1])
+        }
+    } else {
+        // Two consecutive parallel statements: first succeeds, second stops in last part
+        parallel p in parts(16, 1) {
+            work(mut out[p.index], vals[p.index], p.start)
+        }
+        parallel p in parts(16, 1) {
+            work(mut out[p.index], 100 / (15 - p.index), p.len)
+        }
+    }
+}
+
+fn main() {
+    var vals: [16]i64 = zeroed()
+    var divs: [16]i64 = zeroed()
+    var idxs: [16]i64 = zeroed()
+    for i in 0..16 {
+        vals[i] = i + 1
+        if i < 8 {
+            divs[i] = 1
+        } else {
+            divs[i] = 0
+        }
+        if i == 7 {
+            idxs[i] = 99
+        } else {
+            idxs[i] = i
+        }
+    }
+    var out: [16]i64 = zeroed()
+    arena room(1024) {
+        for m in 0..3 {
+            match attempt(mut room, run_arg_stop(mut out, vals, divs, idxs, m)) {
+                Ok {
+                    print(0)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+        }
+    }
+    print(out[0] + out[15])
+}

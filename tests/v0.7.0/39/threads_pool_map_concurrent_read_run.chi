@@ -1,0 +1,95 @@
+// rule: 39.5, 39.6, 39.9
+// expect: run
+// stdout:
+// 499056
+// end
+struct Item {
+    val: i64
+    tag: u8
+}
+
+fn read_pool_and_map(
+    out: mut i64,
+    p: ref Pool[Item],
+    live: ref []Handle[Item],
+    stale: ref []Handle[Item],
+    mi: ref Map[i64, i64],
+    mh: ref Map[Handle[Item], i64],
+    idx: i64,
+) {
+    var acc: i64 = 0
+    for i in 0..live.len {
+        if get(p, live[i]) is Some(it) {
+            acc += it.val + i64(it.tag)
+        }
+        if get(mh, live[i]) is Some(v) {
+            acc += v
+        }
+    }
+    for i in 0..stale.len {
+        if get(p, stale[i]) is Some(it) {
+            acc += 100000 + it.val
+        }
+        if get(mh, stale[i]) is Some(v) {
+            acc += v * 10
+        }
+    }
+    for i in 0..p.rows.len {
+        let h = handle_at(p, i)
+        if get(p, h) is Some(it) {
+            acc += it.val
+        }
+    }
+    for k in 0..40 {
+        if get(mi, k) is Some(v) {
+            acc += v
+        }
+    }
+    out = acc + idx
+}
+
+fn main() {
+    arena room(65536) {
+        var p: Pool[Item] = alloc_pool(mut room, 32)
+        var live: List[Handle[Item]] = alloc_list(mut room, 32)
+        var stale: List[Handle[Item]] = alloc_list(mut room, 32)
+        var mh: Map[Handle[Item], i64] = alloc_map(mut room, 64)
+        for i in 0..20 {
+            let h = insert(mut p, Item{val: i * 10, tag: u8(i)})
+            drop put(mut mh, h, i + 1)
+            if i % 2 == 0 {
+                drop remove(mut p, h)
+                drop remove(mut mh, h)
+                append(mut stale, h)
+            } else {
+                append(mut live, h)
+            }
+        }
+        for i in 0..10 {
+            let h = insert(mut p, Item{val: 500 + i, tag: u8(i + 50)})
+            drop put(mut mh, h, 100 + i)
+            append(mut live, h)
+        }
+
+        var mi: Map[i64, i64] = alloc_map(mut room, 64)
+        for k in 0..30 {
+            drop put(mut mi, k, k * 3 + 1)
+        }
+        for k in 0..15 {
+            drop remove(mut mi, k * 2)
+        }
+        for k in 0..5 {
+            drop put(mut mi, k * 2, k * 100)
+        }
+
+        var out: [32]i64 = zeroed()
+        parallel part in parts(32, 1) {
+            read_pool_and_map(mut out[part.index], p, live, stale, mi, mh, part.index)
+        }
+        var sum: i64 = 0
+        for i in 0..32 {
+            sum += out[i]
+        }
+        print(sum)
+    }
+}

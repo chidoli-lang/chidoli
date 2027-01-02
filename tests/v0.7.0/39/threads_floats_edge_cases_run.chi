@@ -1,0 +1,139 @@
+// rule: 39.6, 39.9, 39.12
+// expect: run
+// stdout:
+// 32
+// 9223372036854775808
+// 1
+// 1
+// end
+struct FloatRes {
+    neg_zero: f64
+    sqrt_neg_zero: f64
+    pos_zero: f64
+    neg_inf: f64
+    pos_inf: f64
+    nan_is_nan: bool
+    sub64: f64
+    sub32: f32
+    round_even_down: f64
+    round_even_up: f64
+    lane_sub32: f32
+    lane_neg_zero: f32
+}
+
+fn compute_one(a: f64, b: f64) -> FloatRes {
+    let nz = -0.0
+    let pz = 0.0
+    let snz = sqrt(nz)
+    let ninf = 1.0 / nz
+    let pinf = 1.0 / pz
+    let nan = pz / pz
+    // Subnormal f64: start at 1.0, halve 1074 times -> 2^-1074 (smallest subnormal)
+    var s64 = a
+    for i in 0..1074 {
+        s64 = s64 * 0.5
+    }
+    // Subnormal f32: start at 1.0, halve 149 times -> 2^-149 (smallest subnormal)
+    var s32: f32 = f32(a)
+    for i in 0..149 {
+        s32 = s32 * f32(0.5)
+    }
+    // Round-to-nearest-even ties: ulp(1.0) = 2^-52, half-ulp = 2^-53
+    var half_ulp = a
+    for i in 0..53 {
+        half_ulp = half_ulp * 0.5
+    }
+    let ulp = half_ulp * 2.0
+    let r_down = a + half_ulp
+    let r_up = (a + ulp) + half_ulp
+
+    // Lanes: subnormal and signed zero
+    let v_sub: f32x4 = filled(s32)
+    let v_two: f32x4 = filled(f32(2.0))
+    let v_res = v_sub * v_two
+    let v_nz: f32x4 = filled(f32(b))
+    let v_snz = sqrt(v_nz)
+
+    return FloatRes{
+        neg_zero: nz + nz,
+        sqrt_neg_zero: snz,
+        pos_zero: nz + pz,
+        neg_inf: ninf,
+        pos_inf: pinf,
+        nan_is_nan: nan != nan,
+        sub64: s64,
+        sub32: s32,
+        round_even_down: r_down,
+        round_even_up: r_up,
+        lane_sub32: v_res[0],
+        lane_neg_zero: v_snz[0],
+    }
+}
+
+fn work_floats(out: mut FloatRes, a: f64, b: f64) {
+    out = compute_one(a, b)
+}
+
+fn f64_bits(room: mut Arena, x: f64) -> u64 {
+    var buf: List[u8] = alloc_list(mut room, 16)
+    append_bytes(mut buf, x)
+    var at: i64 = 0
+    let opt: Option[u64] = read_bytes(buf, mut at)
+    if opt is Some(bits) {
+        return bits
+    }
+    return u64(0)
+}
+
+fn f32_bits(room: mut Arena, x: f32) -> u32 {
+    var buf: List[u8] = alloc_list(mut room, 16)
+    append_bytes(mut buf, x)
+    var at: i64 = 0
+    let opt: Option[u32] = read_bytes(buf, mut at)
+    if opt is Some(bits) {
+        return bits
+    }
+    return u32(0)
+}
+
+fn main() {
+    let ref_res = compute_one(1.0, -0.0)
+    var out: [32]FloatRes = zeroed()
+    parallel p in parts(32, 1) {
+        work_floats(mut out[p.index], 1.0, -0.0)
+    }
+    arena room(65536) {
+        let r_nz = f64_bits(mut room, ref_res.neg_zero)
+        let r_snz = f64_bits(mut room, ref_res.sqrt_neg_zero)
+        let r_pz = f64_bits(mut room, ref_res.pos_zero)
+        let r_ninf = f64_bits(mut room, ref_res.neg_inf)
+        let r_pinf = f64_bits(mut room, ref_res.pos_inf)
+        let r_s64 = f64_bits(mut room, ref_res.sub64)
+        let r_s32 = f32_bits(mut room, ref_res.sub32)
+        let r_rd = f64_bits(mut room, ref_res.round_even_down)
+        let r_ru = f64_bits(mut room, ref_res.round_even_up)
+        let r_ls32 = f32_bits(mut room, ref_res.lane_sub32)
+        let r_lnz = f32_bits(mut room, ref_res.lane_neg_zero)
+
+        var ok: i64 = 0
+        for i in 0..32 {
+            assert(f64_bits(mut room, out[i].neg_zero) == r_nz)
+            assert(f64_bits(mut room, out[i].sqrt_neg_zero) == r_snz)
+            assert(f64_bits(mut room, out[i].pos_zero) == r_pz)
+            assert(f64_bits(mut room, out[i].neg_inf) == r_ninf)
+            assert(f64_bits(mut room, out[i].pos_inf) == r_pinf)
+            assert(out[i].nan_is_nan == ref_res.nan_is_nan)
+            assert(f64_bits(mut room, out[i].sub64) == r_s64)
+            assert(f32_bits(mut room, out[i].sub32) == r_s32)
+            assert(f64_bits(mut room, out[i].round_even_down) == r_rd)
+            assert(f64_bits(mut room, out[i].round_even_up) == r_ru)
+            assert(f32_bits(mut room, out[i].lane_sub32) == r_ls32)
+            assert(f32_bits(mut room, out[i].lane_neg_zero) == r_lnz)
+            ok += 1
+        }
+        print(ok)
+        print(r_nz)
+        print(r_s64)
+        print(r_s32)
+    }
+}

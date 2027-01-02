@@ -1,0 +1,127 @@
+// rule: 39.3, 39.6, 28.3
+// expect: run
+// stdout:
+// 404
+// end
+fn work_f32x4(out: mut []f32, src: ref []f32, start: i64) {
+    if out.len >= 4 {
+        let v = load4(src, 0)
+        let add: f32x4 = filled(f32(start))
+        store4(mut out, 0, v + add)
+        let tail = out.len - 4
+        let v2 = load4(src, tail)
+        store4(mut out, tail, v2 + add)
+    }
+}
+
+fn work_f32x8(out: mut []f32, src: ref []f32, start: i64) {
+    if out.len >= 8 {
+        let v = load8(src, 0)
+        let add: f32x8 = filled(f32(start))
+        store8(mut out, 0, v + add)
+        let tail = out.len - 8
+        let v2 = load8(src, tail)
+        store8(mut out, tail, v2 + add)
+    }
+}
+
+fn work_i32x8(out: mut []i32, src: ref []i32, start: i64) {
+    if out.len >= 8 {
+        let v = load8(src, 0)
+        let add: i32x8 = filled(i32(start))
+        store8(mut out, 0, wrapping_add(v, add))
+        let tail = out.len - 8
+        let v2 = load8(src, tail)
+        store8(mut out, tail, wrapping_add(v2, add))
+    }
+}
+
+fn work_f64x4(out: mut []f64, src: ref []f64, start: i64) {
+    if out.len >= 4 {
+        let v = load4(src, 0)
+        let add: f64x4 = filled(f64(start))
+        store4(mut out, 0, v + add)
+        let tail = out.len - 4
+        let v2 = load4(src, tail)
+        store4(mut out, tail, v2 + add)
+    }
+}
+
+fn work_masks4(out: mut []boolx4, a: ref []f32x4, b: ref []f32x4) {
+    for i in 0..out.len {
+        out[i] = a[i] < b[i]
+    }
+}
+
+fn work_masks8(out: mut []boolx8, a: ref []i32x8, b: ref []i32x8) {
+    for i in 0..out.len {
+        out[i] = a[i] < b[i]
+    }
+}
+
+fn work_arr_copy(dst: mut [][5]u8, src: ref [][5]u8) {
+    for i in 0..dst.len {
+        dst[i] = copy(src[i])
+    }
+}
+
+fn main() {
+    var src: [65]f32 = zeroed()
+    var out: [65]f32 = zeroed()
+    for i in 0..65 {
+        src[i] = f32(i)
+    }
+    parallel p in parts(65, 5) {
+        work_f32x4(mut out[p], src[p], p.start)
+    }
+    parallel p in parts(65, 9) {
+        work_f32x8(mut out[p], src[p], p.start)
+    }
+    var si: [41]i32 = zeroed()
+    var oi: [41]i32 = zeroed()
+    var sf: [41]f64 = zeroed()
+    var of: [41]f64 = zeroed()
+    for i in 0..41 {
+        si[i] = i32(i)
+        sf[i] = f64(i)
+    }
+    parallel p in parts(41, 9) {
+        work_i32x8(mut oi[p], si[p], p.start)
+    }
+    parallel p in parts(41, 5) {
+        work_f64x4(mut of[p], sf[p], p.start)
+    }
+    var a4: [16]f32x4 = zeroed()
+    var b4: [16]f32x4 = zeroed()
+    var m4: [16]boolx4 = zeroed()
+    var a8: [16]i32x8 = zeroed()
+    var b8: [16]i32x8 = zeroed()
+    var m8: [16]boolx8 = zeroed()
+    for i in 0..16 {
+        a4[i] = filled(f32(i))
+        b4[i] = filled(f32(8))
+        a8[i] = filled(i32(i))
+        b8[i] = filled(i32(8))
+    }
+    parallel p in parts(16, 1) {
+        work_masks4(mut m4[p], a4[p], b4[p])
+    }
+    parallel p in parts(16, 1) {
+        work_masks8(mut m8[p], a8[p], b8[p])
+    }
+    var src_arr: [16][5]u8 = zeroed()
+    var dst_arr: [16][5]u8 = zeroed()
+    for i in 0..16 {
+        for j in 0..5 {
+            src_arr[i][j] = u8((i + j) % 200)
+        }
+    }
+    parallel p in parts(16, 1) {
+        work_arr_copy(mut dst_arr[p], src_arr[p])
+    }
+    var sum: i64 = i64(out[0] + out[64]) + i64(oi[0]) + i64(oi[40]) + i64(of[0]) + i64(of[40])
+    for i in 0..16 {
+        sum += count_of(m4[i]) + count_of(m8[i]) + i64(dst_arr[i][4])
+    }
+    print(sum)
+}

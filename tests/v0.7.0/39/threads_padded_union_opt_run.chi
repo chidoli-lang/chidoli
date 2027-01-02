@@ -1,0 +1,89 @@
+// rule: 39.3, 39.6, 39.9
+// expect: run
+// stdout:
+// 21959
+// end
+struct Padded {
+    a: u8
+    b: i64
+    c: u8
+}
+
+union Tag {
+    Empty
+    Byte(u8)
+    Pair(Padded)
+}
+
+fn work_padded(xs: mut []Padded, start: i64) {
+    for i in 0..xs.len {
+        xs[i].a = u8((start + i) % 200)
+        xs[i].b = (start + i) * 7
+        xs[i].c = u8((start + i + 5) % 200)
+    }
+}
+
+fn work_padded_one_field(x: mut Padded, idx: i64) {
+    x.a = u8(idx % 127)
+}
+
+fn work_union(xs: mut []Tag, start: i64) {
+    for i in 0..xs.len {
+        let k = start + i
+        if k % 3 == 0 {
+            xs[i] = Tag.Empty
+        } else if k % 3 == 1 {
+            xs[i] = Tag.Byte(u8(k % 200))
+        } else {
+            xs[i] = Tag.Pair(Padded{a: u8(k % 100), b: k, c: u8(k % 50)})
+        }
+    }
+}
+
+fn work_opt(xs: mut []Option[u8], start: i64) {
+    for i in 0..xs.len {
+        let k = start + i
+        if k % 2 == 0 {
+            xs[i] = Some(u8(k % 250))
+        } else {
+            xs[i] = None
+        }
+    }
+}
+
+fn main() {
+    var ps: [64]Padded = zeroed()
+    var ts: [64]Tag = zeroed()
+    var os: [64]Option[u8] = zeroed()
+    parallel p in parts(64, 1) {
+        work_padded(mut ps[p], p.start)
+    }
+    parallel p in parts(64, 1) {
+        work_padded_one_field(mut ps[p.index], p.index + 1)
+    }
+    parallel p in parts(64, 1) {
+        work_union(mut ts[p], p.start)
+    }
+    parallel p in parts(64, 1) {
+        work_opt(mut os[p], p.start)
+    }
+    var sum: i64 = 0
+    for i in 0..64 {
+        sum += i64(ps[i].a) + ps[i].b + i64(ps[i].c)
+        match ts[i] {
+            Tag.Empty {
+                sum += 1
+            }
+            Tag.Byte(v) {
+                sum += i64(v)
+            }
+            Tag.Pair(q) {
+                sum += i64(q.a) + q.b + i64(q.c)
+            }
+        }
+        if os[i] is Some(v) {
+            sum += i64(v)
+        }
+    }
+    print(sum)
+}

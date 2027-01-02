@@ -1,0 +1,47 @@
+// rule: 39.6, 39.7, 39.9
+// expect: run
+// caught: stop R0401 line 16 column 21
+// stdout:
+// 1696
+// 401
+// end
+fn big_rec(depth: i64, seed: i64) -> i64 {
+    var buf: [32000]i64 = zeroed()
+    buf[0] = seed + depth
+    buf[16000] = seed * 3 + depth
+    buf[31999] = seed * 7 + depth
+    if depth <= 1 {
+        return buf[0] + buf[16000] + buf[31999]
+    }
+    return buf[0] + big_rec(depth - 1, seed + 1)
+}
+
+fn work_big(out: mut i64, depth: i64, idx: i64) {
+    out = big_rec(depth, idx)
+}
+
+fn run_big(out: mut []i64, depth: i64) {
+    parallel p in parts(out.len, 1) {
+        work_big(mut out[p.index], depth, p.index)
+    }
+}
+
+fn main() {
+    var out: [16]i64 = zeroed()
+    run_big(mut out, 2)
+    var sum: i64 = 0
+    for i in 0..16 {
+        sum += out[i]
+    }
+    print(sum)
+    arena room(512) {
+        match attempt(mut room, run_big(mut out, 3)) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

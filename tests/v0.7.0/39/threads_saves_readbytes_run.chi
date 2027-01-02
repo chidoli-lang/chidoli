@@ -1,0 +1,97 @@
+// rule: 39.5, 39.6, 39.9
+// expect: run
+// stdout:
+// 5445
+// 5286
+// end
+struct Inner {
+    a: u8
+    b: f32
+    c: [3]i16
+}
+
+struct Outer {
+    tag: u16
+    inn: Inner
+    opt: Option[i32]
+}
+
+struct Body {
+    x: i64
+    y: f64
+}
+
+struct World {
+    bodies: Pool[Body]
+}
+
+fn touch_saves(s: ref Saves[World]) {}
+
+fn step_bodies(rows: mut []Body, s: ref Saves[World], raw: ref []u8, text: ref str, idx: i64) {
+    var at: i64 = 0
+    var delta: i64 = 0
+    let opt_o: Option[Outer] = read_bytes(raw, mut at)
+    if copy(opt_o) is Some(v) {
+        delta += i64(v.tag) + i64(v.inn.a) + i64(v.inn.b) + i64(v.inn.c[2])
+        if v.opt is Some(n) {
+            delta += i64(n)
+        }
+    }
+    if text.len == 11 {
+        delta += i64(text[idx % text.len])
+    }
+    if checked_add(idx, 10) is Some(v) {
+        delta += v
+    }
+    delta += saturating_sub(idx, 5)
+    for i in 0..rows.len {
+        rows[i].x += delta
+        rows[i].y += f64(i) * 0.5
+    }
+    touch_saves(s)
+}
+
+fn main() {
+    arena room(65536) {
+        var w = World{bodies: alloc_pool(mut room, 32)}
+        var hs: List[Handle[Body]] = alloc_list(mut room, 32)
+        for i in 0..16 {
+            append(mut hs, insert(mut w.bodies, Body{x: i * 10, y: f64(i) * 0.25}))
+        }
+        var saves: Saves[World] = alloc_saves(mut room, w, 4)
+        save(mut saves, 0, w)
+
+        var buf: List[u8] = alloc_list(mut room, 256)
+        let sample = Outer{
+            tag: u16(42),
+            inn: Inner{a: u8(9), b: f32(3.5), c: [i16(1), i16(2), i16(3)]},
+            opt: Some(i32(77)),
+        }
+        append_bytes(mut buf, sample)
+        let text: str = "hello-world"
+
+        parallel p in parts(w.bodies.rows.len, 2) {
+            step_bodies(mut w.bodies.rows[p], saves, buf, text, p.index)
+        }
+        save(mut saves, 1, w)
+        restore(mut w, saves, 0)
+        parallel p in parts(w.bodies.rows.len, 1) {
+            step_bodies(mut w.bodies.rows[p], saves, buf, text, p.index)
+        }
+        var sum: i64 = 0
+        for i in 0..hs.len {
+            if get(w.bodies, hs[i]) is Some(b) {
+                sum += b.x + i64(b.y * 4.0)
+            }
+        }
+        print(sum)
+        restore(mut w, saves, 1)
+        var sum2: i64 = 0
+        for i in 0..hs.len {
+            if get(w.bodies, hs[i]) is Some(b) {
+                sum2 += b.x + i64(b.y * 4.0)
+            }
+        }
+        print(sum2)
+    }
+}

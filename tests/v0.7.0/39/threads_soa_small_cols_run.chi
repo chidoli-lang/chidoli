@@ -1,0 +1,45 @@
+// rule: 39.3, 39.6, 21.10
+// expect: run
+// stdout:
+// 8474
+// end
+struct Small {
+    a: u8
+    b: bool
+    c: u16
+    d: Option[u8]
+}
+
+fn work_cols(a: mut []u8, b: mut []bool, c: mut []u16, d: mut []Option[u8], start: i64) {
+    for i in 0..a.len {
+        let k = start + i
+        a[i] = u8(k % 250)
+        b[i] = (k % 2) == 0
+        c[i] = u16(k * 3)
+        if k % 3 == 0 {
+            d[i] = Some(u8(k % 100))
+        } else {
+            d[i] = None
+        }
+    }
+}
+
+fn main() {
+    arena room(4096) {
+        var s: soa []Small = alloc_zeroed(mut room, 63)
+        parallel p in parts(63, 1) {
+            work_cols(mut s.a[p], mut s.b[p], mut s.c[p], mut s.d[p], p.start)
+        }
+        var sum: i64 = 0
+        for i in 0..63 {
+            sum += i64(s[i].a) + i64(s[i].c)
+            if s[i].b {
+                sum += 1
+            }
+            if s[i].d is Some(v) {
+                sum += i64(v)
+            }
+        }
+        print(sum)
+    }
+}

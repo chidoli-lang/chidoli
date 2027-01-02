@@ -1,0 +1,104 @@
+// rule: 39.1, 39.6, 7.12, 34.4
+// expect: run
+// caught: stop R0102 line 29 column 15
+// stdout:
+// 102
+// 1
+// 2528
+// end
+union Mode {
+    Add(i64)
+    Scale(i64)
+}
+
+fn add_k(xs: mut []i64, k: i64) {
+    for i in 0..xs.len {
+        xs[i] += k
+    }
+}
+
+fn scale_k(xs: mut []i64, k: i64) {
+    for i in 0..xs.len {
+        xs[i] *= k
+    }
+}
+
+fn fail_part(x: mut i64, idx: i64, fail_idx: i64) {
+    x += 100
+    if idx == fail_idx {
+        x = x / (idx - fail_idx)
+    }
+}
+
+fn from_match(xs: mut []i64, m: Mode) {
+    match m {
+        Mode.Add(k) {
+            parallel p in parts(xs.len, 2) {
+                add_k(mut xs[p], k + p.index)
+            }
+        }
+        Mode.Scale(k) {
+            parallel p in parts(xs.len, 3) {
+                scale_k(mut xs[p], k)
+            }
+        }
+    }
+}
+
+fn cleanup_par(xs: mut []i64, fail_idx: i64) {
+    parallel p in parts(xs.len, 1) {
+        fail_part(mut xs[p.index], p.index, fail_idx)
+    }
+}
+
+fn with_defer(xs: mut []i64, fail_idx: i64) {
+    defer cleanup_par(mut xs, fail_idx)
+    for i in 0..xs.len {
+        xs[i] += 1
+    }
+}
+
+fn rec_par(xs: mut []i64, depth: i64) {
+    if depth <= 0 {
+        return
+    }
+    parallel p in parts(xs.len, 2) {
+        add_k(mut xs[p], depth)
+    }
+    rec_par(mut xs, depth - 1)
+}
+
+fn main() {
+    var xs: [16]i64 = zeroed()
+    for iter in 0..4 {
+        parallel p in parts(xs.len, 3) {
+            add_k(mut xs[p], iter + 1)
+        }
+    }
+    from_match(mut xs, Mode.Add(10))
+    from_match(mut xs, Mode.Scale(2))
+    rec_par(mut xs, 4)
+    arena room(1024) {
+        match attempt(mut room, with_defer(mut xs, 5)) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        match attempt(mut room, with_defer(mut xs, -1)) {
+            Ok {
+                print(1)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+    var sum: i64 = 0
+    for i in 0..16 {
+        sum += xs[i]
+    }
+    print(sum)
+}

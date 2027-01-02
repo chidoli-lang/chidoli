@@ -1,0 +1,151 @@
+// rule: 39.2, 39.3, 39.6, 24.4
+// expect: run
+// stdout:
+// 5564
+// end
+type Meters = distinct f32
+
+type Tag = distinct u16
+
+let global_k: i64 = 77
+
+struct Big {
+    tag: Tag
+    data: [32]i64
+}
+
+struct Item {
+    v: i64
+}
+
+fn fill_generic[T](xs: mut []T, val: ref T) {
+    for i in 0..xs.len {
+        xs[i] = copy(val)
+    }
+}
+
+fn run_generic[T](xs: mut []T, val: ref T, chunk: i64) {
+    parallel p in parts(xs.len, chunk) {
+        fill_generic(mut xs[p], val)
+    }
+}
+
+fn use_all_captures(
+    out: mut i64,
+    big: ref Big,
+    arr: ref [16]i64,
+    v2: Vec2,
+    v3: Vec3,
+    v4: Vec4,
+    lanes: f32x4,
+    mask: boolx4,
+    opt: Option[i64],
+    h: Handle[Item],
+    p: ref Pool[Item],
+    m: Meters,
+    t: Tag,
+    gk: i64,
+    param: i64,
+    loop_i: i64,
+    idx: i64,
+) {
+    var acc: i64 = big.data[idx % 32] + arr[idx % 16] + i64(u16(big.tag)) + i64(u16(t))
+    acc += i64(v2.x + v3.y + v4.z + f32(m))
+    acc += count_of(mask) + i64(lanes[0])
+    if opt is Some(v) {
+        acc += v
+    }
+    if get(p, h) is Some(it) {
+        acc += it.v
+    }
+    acc += gk + param + loop_i + idx
+    out = acc
+}
+
+fn f_i64(out: mut i64, x: i64, idx: i64) {
+    out = x + idx
+}
+
+fn f_f64(out: mut i64, x: f64, idx: i64) {
+    out = i64(x * 10.0) + idx
+}
+
+fn run_with_captures(out: mut []i64, param: i64, p: ref Pool[Item], h: Handle[Item]) {
+    var big: Big = zeroed()
+    big.tag = Tag(u16(9))
+    for i in 0..32 {
+        big.data[i] = i * 3
+    }
+    var arr: [16]i64 = zeroed()
+    for i in 0..16 {
+        arr[i] = i + 10
+    }
+    let v2 = Vec2{x: 1.0, y: 2.0}
+    let v3 = Vec3{x: 3.0, y: 4.0, z: 5.0}
+    let v4 = Vec4{x: 6.0, y: 7.0, z: 8.0, w: 9.0}
+    let lanes: f32x4 = filled(f32(2.0))
+    let other: f32x4 = filled(f32(5.0))
+    let mask: boolx4 = lanes < other
+    let opt: Option[i64] = Some(42)
+    let m = Meters(f32(12.0))
+    let t = Tag(u16(5))
+    for loop_i in 0..2 {
+        parallel part in parts(out.len, 2) {
+            use_all_captures(
+                mut out[part.index],
+                big,
+                arr,
+                v2,
+                v3,
+                v4,
+                lanes,
+                mask,
+                opt,
+                h,
+                p,
+                m,
+                t,
+                global_k,
+                param,
+                loop_i,
+                part.index,
+            )
+        }
+    }
+}
+
+fn main() {
+    var a1: [16]i64 = zeroed()
+    var a2: [16]u8 = zeroed()
+    var a3: [16]Meters = zeroed()
+    run_generic(mut a1, 13, 3)
+    run_generic(mut a2, u8(7), 2)
+    run_generic(mut a3, Meters(f32(4.0)), 5)
+
+    var s1: [16]i64 = zeroed()
+    var s2: [16]i64 = zeroed()
+    if true {
+        let x: i64 = 100
+        parallel p in parts(16, 1) {
+            f_i64(mut s1[p.index], x, p.index)
+        }
+    }
+    if true {
+        let x: f64 = 3.5
+        parallel p in parts(16, 1) {
+            f_f64(mut s2[p.index], x, p.index)
+        }
+    }
+
+    arena room(4096) {
+        var pool: Pool[Item] = alloc_pool(mut room, 8)
+        let h = insert(mut pool, Item{v: 100})
+        var out: [16]i64 = zeroed()
+        run_with_captures(mut out, 55, pool, h)
+        var sum: i64 = 0
+        for i in 0..16 {
+            sum += out[i] + a1[i] + i64(a2[i]) + i64(f32(a3[i])) + s1[i] + s2[i]
+        }
+        print(sum)
+    }
+}

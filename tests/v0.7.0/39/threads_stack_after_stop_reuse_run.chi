@@ -1,0 +1,48 @@
+// rule: 39.6, 39.7, 39.9
+// expect: run
+// caught: stop R0102 line 10 column 19
+// stdout:
+// 102
+// 1
+// end
+fn down_or_stop(n: i64, stop_at: i64) {
+    if n == stop_at {
+        let x = 1 / (n - stop_at)
+        assert(x == 0)
+    }
+    if n > 0 {
+        down_or_stop(n - 1, stop_at)
+    }
+}
+
+fn work(idx: i64) {
+    if idx >= 32 {
+        down_or_stop(2000, 100)
+    } else {
+        down_or_stop(2500, -1)
+    }
+}
+
+fn run_par() {
+    parallel p in parts(64, 1) {
+        work(p.index)
+    }
+}
+
+fn main() {
+    arena room(256) {
+        match attempt(mut room, run_par()) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+    // Also test exact limit on worker threads after deep stop in a previous parallel
+    parallel p in parts(64, 1) {
+        down_or_stop(2500, -1)
+    }
+    print(1)
+}
