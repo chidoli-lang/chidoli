@@ -12,6 +12,7 @@ fn down(n: i64) {
 }
 
 fn boom() {
+    let padding: [2048]i32 = zeroed()
     parallel part in parts(2, 1) {
         down(3437)
     }

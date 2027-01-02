@@ -8,7 +8,6 @@
 // 11
 // 12
 // 9
-// 9
 // end
 fn set_val(out: mut i64, v: i64) {
     out = v
@@ -19,7 +18,7 @@ fn main() {
     parallel part in parts(10, 4) {
         set_val(mut exact[part.index], 10 + part.index)
     }
-    var more: [5]i64 = [9, 9, 9, 9, 9]
+    var more: [4]i64 = [9, 9, 9, 9]
     parallel part in parts(10, 4) {
         set_val(mut more[part.index], 10 + part.index)
     }

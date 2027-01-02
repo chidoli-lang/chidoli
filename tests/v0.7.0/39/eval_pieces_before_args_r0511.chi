@@ -1,0 +1,11 @@
+// rule: 39.6
+// expect: stop R0511 line 9 column 23
+fn work(n: i64, xs: ref []i64) {}
+
+fn main() {
+    let xs: [3]i64 = zeroed()
+    var z: i64 = 0
+    parallel part in parts(4, 2) {
+        work(1 / z, xs[part])
+    }
+}
