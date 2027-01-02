@@ -114,6 +114,10 @@ fn main() {
 func TestParallelFlowAndHelp(t *testing.T) {
 	const update = "fn update(xs: mut []i64, n: i64) {}\n"
 	const head = update + "fn main() {\n"
+	const number = "fn number(n: i64) -> i64 {\n    return n\n}\n\n"
+	const parallelCall = "fn main() {\n    parallel p in parts(1, 1) {\n        "
+	const parallelEnd = "\n    }\n}\n"
+	const parallelHelp = "Write a function without a result that calls it and uses the result, and call that here."
 	for _, test := range []struct {
 		name, src, code, anchor, help string
 	}{
@@ -131,6 +135,15 @@ func TestParallelFlowAndHelp(t *testing.T) {
 			"E3001", "missing(", ""},
 		{"phase 5 before source", "fn worker(x: mut i64) {\n    print(x)\n}\nfn main() {\n    var x = 0\n    parallel p in parts(1, 1) {\n        worker(mut x)\n    }\n}\n",
 			"E5020", "mut x)", "Give each its own piece"},
+		// 39.11 takes precedence over 37.8 for the call in the block.
+		{"discarded i64 in parallel", number + parallelCall + "number(1)" + parallelEnd,
+			"E4017", "number(1)", parallelHelp},
+		{"discarded Result in parallel", "fn check() -> Result[bool] {\n    return Ok\n}\n\n" + parallelCall + "check()" + parallelEnd,
+			"E4017", "check()\n", parallelHelp},
+		{"discarded generic result in parallel", "fn identity[T](x: T) -> T {\n    return copy(x)\n}\n\n" + parallelCall + "identity(1)" + parallelEnd,
+			"E4017", "identity(1)", parallelHelp},
+		{"discarded i64 in parallel worker", number + "fn worker() {\n    number(1)\n}\n\n" + parallelCall + "worker()" + parallelEnd,
+			"E4017", "number(1)", "Write `drop f(x)` if the value is not needed, or give it a name with `let`."},
 		{"generic source before initialization", `@noalloc
 fn show(n: i64) {
     print(n)
@@ -157,6 +170,9 @@ fn main() {}
 			d := Check(parse(t, test.src))
 			if d == nil || d.Code != test.code || d.Line != line || d.Column != column || !strings.Contains(d.Help, test.help) {
 				t.Fatalf("got %+v, want %s at %d:%d with help containing %q", d, test.code, line, column, test.help)
+			}
+			if test.code == "E4017" && (d.Message != "call result cannot be discarded" || d.Help != test.help) {
+				t.Fatalf("got message %q and help %q, want discarded call result with help %q", d.Message, d.Help, test.help)
 			}
 		})
 	}

@@ -119,7 +119,7 @@ func (c *checker) checkCall(n *ast.Call, want *checkedType, statement, attempted
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if c.stmt.part != nil && !noResult {
-		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", c.discardHelp(fn, b))
+		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "Write a function without a result that calls it and uses the result, and call that here.")
 		return invalid()
 	}
 	opening := userFunction && c.opening(fn)
