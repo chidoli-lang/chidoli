@@ -1,0 +1,12 @@
+// rule: 39.4, 22.6, 21.10
+// expect: compile-error E5009 line 10 column 14
+fn work(xs: mut []f32, v: Vec2) {
+    xs[0] = v.y + 1.0
+}
+
+fn main() {
+    var ps: soa [4]Vec2 = zeroed()
+    parallel part in parts(4, 2) {
+        work(mut ps.x[part], ps[0].yx)
+    }
+}

@@ -1,0 +1,25 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 22 column 18
+struct World {
+    enemies: Pool[i64]
+    score: i64
+}
+
+fn work(xs: mut []i64, world: ref World) {
+    xs[0] = world.score
+}
+
+fn main() {
+    arena a(512) {
+        var world = World{
+            enemies: alloc_pool(mut a, 4),
+            score: 7,
+        }
+        for i in 0..4 {
+            drop insert(mut world.enemies, i)
+        }
+        parallel part in parts(world.enemies.rows.len, 2) {
+            work(mut world.enemies.rows[part], world)
+        }
+    }
+}

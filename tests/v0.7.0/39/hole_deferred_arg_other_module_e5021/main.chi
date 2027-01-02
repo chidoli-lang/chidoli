@@ -1,0 +1,10 @@
+// rule: 39.5, 7.12, 29.2
+// expect: compile-error E5021 line 8 column 16
+import worker
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        worker.work(mut xs[part])
+    }
+}

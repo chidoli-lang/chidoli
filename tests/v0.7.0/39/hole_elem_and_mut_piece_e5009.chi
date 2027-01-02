@@ -1,0 +1,10 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 8 column 14
+fn work(one: mut i64, xs: mut []i64) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part.index], mut xs[part])
+    }
+}
