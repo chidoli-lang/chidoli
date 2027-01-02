@@ -21,11 +21,12 @@ var parallelStopAnchorPrefixes = map[string][]string{
 }
 
 // guardedStackHelperC is a shared C translation unit (39.12, 35.9, 35.12) that
-// runs a worker on another thread whose stack is the smallest page-aligned
-// stack covering `told_stack` plus the probed worker overhead, with a PROT_NONE
-// guard page directly below it. Before starting the worker it fills the usable
-// stack with 0xA5; after checking pthread_join it measures the high-water mark
-// and verifies that actual stack consumption stayed within `told_stack`.
+// runs a worker on another thread. The worker calls guarded_mark right before
+// it calls the library. That makes everything from the first page boundary at
+// or below `told_stack` bytes under the worker's frame inaccessible, and fills
+// what is left with 0xA5, so less than one page more than the promise is free.
+// After the worker has returned, and still on its thread, the lowest byte that
+// changed shows how deep the library went: at most `told_stack` bytes.
 const guardedStackHelperC = `#define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #ifdef __APPLE__
@@ -42,185 +43,78 @@ const guardedStackHelperC = `#define _POSIX_C_SOURCE 200809L
 #define MAP_ANONYMOUS MAP_ANON
 #endif
 
-struct guarded_probe_ctx {
-    void *stack_base;
-    size_t stack_sz;
-    size_t overhead;
-    int ok;
-};
+/* Bytes under the worker's frame that guarded_mark itself may use. */
+#define MARK_FRAMES 4096
 
-static void *guarded_probe_worker(void *arg) {
-    volatile uint8_t anchor = 0;
-    struct guarded_probe_ctx *p = (struct guarded_probe_ctx *)arg;
-    uintptr_t base = (uintptr_t)p->stack_base;
-    uintptr_t top = base + p->stack_sz;
-    uintptr_t cur = (uintptr_t)&anchor;
-    if (cur < base || cur >= top) {
-        p->ok = 0;
-        return NULL;
-    }
-    p->overhead = (size_t)(top - cur);
-    p->ok = 1;
-    return NULL;
-}
-
-static int probe_worker_overhead(size_t page, size_t *out_overhead) {
-    static int probed = 0;
-    static size_t cached = 0;
-    if (probed) {
-        *out_overhead = cached;
-        return 1;
-    }
-    size_t probe_sz = (page > 65536) ? page : 65536;
-    size_t total = page + probe_sz;
-    void *region = mmap(NULL, total, PROT_READ | PROT_WRITE,
-                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (region == MAP_FAILED) {
-        return 0;
-    }
-    if (mprotect(region, page, PROT_NONE) != 0) {
-        munmap(region, total);
-        return 0;
-    }
-    void *stack_addr = (char *)region + page;
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) != 0) {
-        munmap(region, total);
-        return 0;
-    }
-    if (pthread_attr_setstack(&attr, stack_addr, probe_sz) != 0) {
-        pthread_attr_destroy(&attr);
-        munmap(region, total);
-        return 0;
-    }
-    struct guarded_probe_ctx pctx;
-    pctx.stack_base = stack_addr;
-    pctx.stack_sz = probe_sz;
-    pctx.overhead = 0;
-    pctx.ok = 0;
-    pthread_t th;
-    if (pthread_create(&th, &attr, guarded_probe_worker, &pctx) != 0) {
-        pthread_attr_destroy(&attr);
-        munmap(region, total);
-        return 0;
-    }
-    int jrc = pthread_join(th, NULL);
-    pthread_attr_destroy(&attr);
-    if (jrc != 0) {
-        return 0;
-    }
-    munmap(region, total);
-    if (!pctx.ok) {
-        return 0;
-    }
-    cached = pctx.overhead;
-    probed = 1;
-    *out_overhead = cached;
-    return 1;
-}
-
-struct guarded_run_ctx {
-    void *stack_base;
-    size_t stack_sz;
+static struct {
+    uintptr_t base, low, here;
+    size_t page, told;
     void *(*fn)(void *);
     void *arg;
-    size_t entry_off;
     int ok;
-};
+} guarded;
 
-static void *guarded_trampoline(void *arg) {
-    volatile uint8_t anchor = 0;
-    struct guarded_run_ctx *c = (struct guarded_run_ctx *)arg;
-    uintptr_t base = (uintptr_t)c->stack_base;
-    uintptr_t top = base + c->stack_sz;
-    uintptr_t cur = (uintptr_t)&anchor;
-    if (cur < base || cur >= top) {
-        c->ok = 0;
-        return NULL;
+__attribute__((noinline)) void guarded_mark(void) {
+    /* The caller's stack pointer: above the saved frame and return address. */
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0) + 2 * sizeof(void *);
+    uintptr_t low = (here - guarded.told) / guarded.page * guarded.page;
+    if (low <= guarded.base ||
+        mprotect((void *)guarded.base, low - guarded.base, PROT_NONE) != 0) {
+        return;
     }
-    c->entry_off = (size_t)(cur - base);
-    c->ok = 1;
-    void *(*volatile call)(void *) = c->fn;
-    (void)call(c->arg);
-    return NULL;
+    memset((void *)low, 0xA5, here - MARK_FRAMES - low);
+    guarded.low = low;
+    guarded.here = here;
 }
 
-static size_t measure_pattern_low(const uint8_t *base, size_t limit) {
-    size_t i = 0;
-    const uint64_t pat = 0xA5A5A5A5A5A5A5A5ULL;
-    while (i + 8 <= limit) {
-        uint64_t v = 0;
-        memcpy(&v, base + i, sizeof(v));
-        if (v != pat) {
-            break;
-        }
-        i += 8;
+static void *guarded_thread(void *unused) {
+    (void)unused;
+    (void)guarded.fn(guarded.arg);
+    if (guarded.here == 0) {
+        return NULL;
     }
-    while (i < limit && base[i] == 0xA5) {
-        i++;
+    const volatile uint8_t *at = (const volatile uint8_t *)guarded.low;
+    while ((uintptr_t)at < guarded.here - MARK_FRAMES && *at == 0xA5) {
+        ++at;
     }
-    return i;
+    guarded.ok = guarded.here - (uintptr_t)at <= guarded.told;
+    return NULL;
 }
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg) {
     long ps = sysconf(_SC_PAGESIZE);
-    size_t page = (ps > 0) ? (size_t)ps : 4096;
-    size_t overhead = 0;
-    if (!probe_worker_overhead(page, &overhead)) {
+    if (ps <= 0) {
         return 0;
     }
-    size_t stack_sz = ((told_stack + overhead + 256 + page - 1) / page) * page;
-    size_t total = page + stack_sz;
-    void *region = mmap(NULL, total, PROT_READ | PROT_WRITE,
+    size_t page = (size_t)ps;
+    size_t size = (told_stack / page + 2) * page + (size_t)256 * 1024;
+    void *region = mmap(NULL, size, PROT_READ | PROT_WRITE,
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (region == MAP_FAILED) {
         return 0;
     }
-    if (mprotect(region, page, PROT_NONE) != 0) {
-        munmap(region, total);
-        return 0;
-    }
-    uint8_t *stack_addr = (uint8_t *)region + page;
-    memset(stack_addr, 0xA5, stack_sz);
+    memset(&guarded, 0, sizeof guarded);
+    guarded.base = (uintptr_t)region;
+    guarded.page = page;
+    guarded.told = told_stack;
+    guarded.fn = fn;
+    guarded.arg = arg;
     pthread_attr_t attr;
+    pthread_t thread;
     if (pthread_attr_init(&attr) != 0) {
-        munmap(region, total);
+        munmap(region, size);
         return 0;
     }
-    if (pthread_attr_setstack(&attr, stack_addr, stack_sz) != 0) {
-        pthread_attr_destroy(&attr);
-        munmap(region, total);
-        return 0;
+    int rc = pthread_attr_setstack(&attr, region, size);
+    if (rc == 0) {
+        rc = pthread_create(&thread, &attr, guarded_thread, NULL);
     }
-    struct guarded_run_ctx rctx;
-    rctx.stack_base = stack_addr;
-    rctx.stack_sz = stack_sz;
-    rctx.fn = fn;
-    rctx.arg = arg;
-    rctx.entry_off = 0;
-    rctx.ok = 0;
-    pthread_t th;
-    if (pthread_create(&th, &attr, guarded_trampoline, &rctx) != 0) {
-        pthread_attr_destroy(&attr);
-        munmap(region, total);
-        return 0;
-    }
-    int jrc = pthread_join(th, NULL);
     pthread_attr_destroy(&attr);
-    if (jrc != 0) {
+    if (rc == 0 && pthread_join(thread, NULL) != 0) {
         return 0;
     }
-    if (!rctx.ok || rctx.entry_off < told_stack) {
-        munmap(region, total);
-        return 0;
-    }
-    size_t low = measure_pattern_low(stack_addr, rctx.entry_off);
-    size_t used = (low < rctx.entry_off) ? (rctx.entry_off - low) : 0;
-    munmap(region, total);
-    if (used == 0 || used > told_stack) {
-        return 0;
-    }
-    return 1;
+    munmap(region, size);
+    return rc == 0 && guarded.ok;
 }
 `
 
@@ -969,6 +863,7 @@ int32_t dp_run(int32_t *out, int64_t out_len_);
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct dp_ctx {
     int32_t out[4];
@@ -977,6 +872,7 @@ struct dp_ctx {
 
 static void *dp_worker(void *arg) {
     struct dp_ctx *c = (struct dp_ctx *)arg;
+    guarded_mark();
     c->rc = dp_run(c->out, 4);
     return NULL;
 }
@@ -1042,6 +938,7 @@ func buildLimitDriverC(header, startFn, callFn string, sTooLow, sMin, sOneShort,
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct lim_ctx {
     int64_t xs[5];
@@ -1051,6 +948,7 @@ struct lim_ctx {
 
 static void *lim_worker(void *arg) {
     struct lim_ctx *c = (struct lim_ctx *)arg;
+    guarded_mark();
     c->rc_nonempty = %s(c->xs, 5);
     c->rc_empty = %s(NULL, 0);
     return NULL;
@@ -1251,6 +1149,7 @@ int32_t umax_over(uint8_t pad);
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct umax_ctx {
     int run_over;
@@ -1260,6 +1159,7 @@ struct umax_ctx {
 
 static void *umax_worker(void *arg) {
     struct umax_ctx *c = (struct umax_ctx *)arg;
+    guarded_mark();
     c->rc_e = umax_exact();
     if (c->run_over) {
         c->rc_o = umax_over(0);
@@ -1575,7 +1475,7 @@ static void *rp_worker(void *arg) {
         return NULL;
     }
     // Worker has 6 MiB stack; promising 5 MiB (5242880) leaves ample headroom (35.9)
-    // and covers 65536 + 4 * (2488 + 1048576) = 4269792.
+    // and covers 65536 + 4 * (2512 + 1048576) = 4269888.
     int32_t rc = rp_start(work, 4096, 5242880);
     printf("start:%d\n", (int)rc);
 
@@ -1813,7 +1713,7 @@ export "sp_nested_attempt" fn sp_nested_attempt(out: mut []i64, kinds: ref []i64
 					//   cost(inner_attempt):
 					//     cost(sp_attempt) + 8 (literal 3 in mw.val += 3) = 960.
 					//   cost(sp_nested_attempt):
-					//     256 + 16*3 + 8 (result) + 24 (arena) + 8 (128)
+					//     256 + 16*3 + 8 (result) + 24 (arena) + 8 (136)
 					//   + 512 (attempt) + 16 (Result[i64, Stop]) + 8 (inner_attempt call: i64) + 16*4 (args)
 					//   + 8 (code) + 8 (expr code) + 8 (stop) + 8 (stop.code) + 8 (-stop.code)
 					//   = 984.
@@ -1872,7 +1772,7 @@ static void *sp_worker(void *arg) {
         return NULL;
     }
     // Worker has 6 MiB stack; promising 5 MiB (5242880) leaves ample headroom (35.9)
-    // and covers 65536 + 4 * (2544 + 1048576) = 4270016.
+    // and covers 65536 + 4 * (2552 + 1048576) = 4270048.
     int32_t rc = sp_start(work, 256, 5242880);
     struct Box *mw = NULL, *rw = NULL;
     int32_t rcm = sp_open(blk_m, 256, 5, &mw);
@@ -2265,6 +2165,7 @@ int32_t tp_sum(const struct State *st, int64_t *result_);
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct tp_ctx {
     struct State *st;
@@ -2274,6 +2175,7 @@ struct tp_ctx {
 
 static void *tp_worker(void *arg) {
     struct tp_ctx *c = (struct tp_ctx *)arg;
+    guarded_mark();
     c->rc = tp_step(c->st, c->add);
     return NULL;
 }
@@ -2435,6 +2337,7 @@ int32_t pb_bigframe(int64_t n, const int64_t *vals, int64_t vals_len_);
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct pb_ctx {
     int32_t rc_down_ok;
@@ -2451,6 +2354,7 @@ struct pb_ctx {
 
 static void *pb_worker(void *arg) {
     struct pb_ctx *c = (struct pb_ctx *)arg;
+    guarded_mark();
     int64_t d_ok[3] = {3434, 3434, 3434};
     c->rc_down_ok = pb_down(c->down_ok, 3, d_ok, 3);
     int64_t d_over[3] = {3434, 3435, 3434};
@@ -2644,6 +2548,7 @@ int32_t br_after_caught(int64_t *xs, int64_t xs_len_, bool over, int64_t *result
 #include <stdlib.h>
 
 int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
 
 struct br_ok_ctx {
     int64_t xs[4];
@@ -2653,6 +2558,7 @@ struct br_ok_ctx {
 
 static void *br_ok_worker(void *arg) {
     struct br_ok_ctx *c = (struct br_ok_ctx *)arg;
+    guarded_mark();
     c->rc_fit = br_after_ok(c->xs, 4, false);
     c->rc_over = br_after_ok(c->xs, 4, true);
     return NULL;
@@ -2669,6 +2575,7 @@ struct br_caught_ctx {
 
 static void *br_caught_worker(void *arg) {
     struct br_caught_ctx *c = (struct br_caught_ctx *)arg;
+    guarded_mark();
     c->rc_fit = br_after_caught(c->xs_fit, 4, false, &c->code_fit);
     c->rc_over = br_after_caught(c->xs_over, 4, true, &c->code_over);
     return NULL;
@@ -2829,8 +2736,8 @@ func TestLibraryParallelHeaderCasesValid(t *testing.T) {
 // TestLibraryParallelCallCasesValid verifies everything in
 // libraryParallelCallCases that does not need compiler translation of parallel:
 // stop anchors point to the right tokens (11.2, 39.6, 39.7), each .chi library
-// is accepted by the interpreter, the non-opening parallel functions run in the
-// interpreter as ordinary programs, and every C driver compiles cleanly under
+// is accepted by the interpreter, the example runs there, and the functions of
+// res_par.chi do in both orders, and every C driver compiles cleanly under
 // C11 against its hand-written 35.5+39.10 header (and with CHIDOLI_SANITIZED=1
 // when !noSanitize).
 func TestLibraryParallelCallCasesValid(t *testing.T) {
@@ -3067,10 +2974,6 @@ fn main() {
 }
 `
 		writeCLIFile(t, filepath.Join(dir, "res_main.chi"), resMainSrc)
-		res2 := runner.execCmd(dir, interpBin, "res_main.chi")
-		if err := runner.checkExecOK(res2, 0, "interp res_main.chi", nil); err != nil {
-			t.Fatal(err)
-		}
 		want2 := strings.Join([]string{
 			"50", "50",
 			"2", "11", "26",
@@ -3080,13 +2983,69 @@ fn main() {
 			"1", "7", "70", "700", "6", "7", "14",
 			"40", "50", "54", "36", "255", "24", "48", "73",
 		}, "\n") + "\n"
-		if res2.stdout != want2 {
-			t.Fatalf("interp res_main.chi stdout mismatch:\n%s", diffOutput(want2, res2.stdout))
-		}
-		if res2.stderr != "" {
-			t.Fatalf("interp res_main.chi unexpected stderr: %q", res2.stderr)
+		for _, order := range []string{"", "reverse"} {
+			res2 := runner.execCmdEnv(dir, []string{"CHIDOLI_PARTS=" + order}, interpBin, "res_main.chi")
+			if err := runner.checkExecOK(res2, 0, "interp res_main.chi", nil); err != nil {
+				t.Fatal(err)
+			}
+			if res2.stdout != want2 {
+				t.Fatalf("interp res_main.chi stdout mismatch:\n%s", diffOutput(want2, res2.stdout))
+			}
+			if res2.stderr != "" {
+				t.Fatalf("interp res_main.chi unexpected stderr: %q", res2.stderr)
+			}
 		}
 	})
+}
+
+// TestGuardedStackHelper checks that guardedStackHelperC tells a stack just
+// inside its promise from one just outside.
+func TestGuardedStackHelper(t *testing.T) {
+	runner := testRunner{timeout: processTimeout}
+	const driver = `#include <stddef.h>
+#include <stdint.h>
+
+int run_on_guarded_stack(size_t told_stack, void *(*fn)(void *), void *arg);
+void guarded_mark(void);
+
+static __attribute__((noinline)) void use(size_t n) {
+    volatile uint8_t block[n];
+    for (size_t i = n; i > 0; --i) {
+        block[i - 1] = 1;
+    }
+}
+
+static void *worker(void *arg) {
+    guarded_mark();
+    use(*(size_t *)arg);
+    return NULL;
+}
+
+int main(int argc, char **argv) {
+    (void)argv;
+    size_t n = argc > 1 ? 1000016 : 999000;
+    return run_on_guarded_stack(1000000, worker, &n) ? 0 : 3;
+}
+`
+	for _, cc := range requireCCompilers(t) {
+		t.Run(cc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "helper.c"), guardedStackHelperC)
+			writeCLIFile(t, filepath.Join(dir, "driver.c"), driver)
+			res := runner.execCmd(dir, cc.path, "-std=c11", "-O2", "-pthread", "helper.c", "driver.c", "-o", "helper")
+			if err := runner.checkExecOK(res, 0, "compile the helper", nil); err != nil {
+				t.Fatal(err)
+			}
+			exe := filepath.Join(dir, "helper")
+			if err := runner.checkExecOK(runner.execCmd(dir, exe), 0, "inside the promise", nil); err != nil {
+				t.Fatal(err)
+			}
+			// The helper refuses it, or the guard ends it with a signal.
+			if res := runner.execCmd(dir, exe, "over"); res.exitCode == 0 {
+				t.Fatal("16 bytes more than the promise were not noticed")
+			}
+		})
+	}
 }
 
 // TestCompilerLibraryParallelHeader checks rule 39.10 for
