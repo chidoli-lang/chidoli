@@ -130,6 +130,7 @@ type exitInfo struct{ hasDefer, propagates bool }
 
 type flowCheck struct {
 	*Body
+	layout          func(*checkedType) int64
 	first           *lexer.Diagnostic
 	ownerDepth, top int
 	slots           map[*lexer.Token]int
@@ -177,6 +178,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 			body := c.bodies[n]
 			f := flowCheck{
 				Body:          body,
+				layout:        c.layout,
 				ownerDepth:    bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
 				setDepth:      bits.Len(uint(body.bindingCount)),
 				localDepth:    make([]int, body.bindingCount),
@@ -188,13 +190,11 @@ func (c *checker) checkFlow(program *ast.Program) {
 			if node := c.resources[n]; c.exported(n) && node != nil && node.distance != 0 {
 				f.errorWithHelp(n.Name.Position, "E5019", "exported function uses resources", "A stop runs no `defer`, so a resource opened here would stay open. Let C open it.")
 			}
-			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind == "ref" || p.Mode.Kind == "mut" {
 					f.frameCost += 16
 				} else {
-					c.layout(f.types[p.Type])
 					f.addStorage(f.types[p.Type])
 				}
 			}
@@ -219,18 +219,20 @@ func (f *flowCheck) addStorage(t *checkedType) {
 	if t == nil {
 		return
 	}
+	// A container's layout need not compute the layout of its element.
+	// Charge the type's own layout when it occurs as a value.
 	if frame := f.partFrame; frame != nil {
 		if len(f.fn.TypeParams) != 0 {
 			frame.types = append(frame.types, t)
 		} else {
-			frame.cost += t.size
+			frame.cost += f.layout(t)
 		}
 		return
 	}
 	if len(f.fn.TypeParams) != 0 {
 		f.frameTypes = append(f.frameTypes, t)
 	} else {
-		f.frameCost += t.size
+		f.frameCost += f.layout(t)
 	}
 }
 
