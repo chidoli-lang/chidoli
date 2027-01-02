@@ -12,6 +12,7 @@ type reachRule uint8
 const (
 	noAllocRule reachRule = iota
 	resourceRule
+	parallelRule
 )
 
 type callGraph map[*ast.Function]*callNode
@@ -111,11 +112,12 @@ func (site callSite) route(program *ast.Program, file lexer.FileIndex, rule reac
 		site = site.callee.best
 	}
 	last := 4
-	if rule == noAllocRule {
-		if site.name.Text != "arena" {
+	if rule != resourceRule {
+		// An extern may be called `parallel`, which is no keyword (39.1).
+		if site.external || site.name.Text != "arena" && site.name.Text != "parallel" {
 			functions++
 		} else {
-			last++ // The arena is printed in addition to the function names.
+			last++ // The statement is printed in addition to the function names.
 		}
 		names = append(names, site.name)
 	}

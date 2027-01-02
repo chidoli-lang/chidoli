@@ -145,6 +145,9 @@ type flowCheck struct {
 	rowReads        []placeStep
 	held            map[placeStep]int
 	borrowSteps     int // Counts borrow analysis work for borrow_flow_test.go.
+	parallel        bool
+	parallelCalls   callGraph
+	program         *ast.Program
 }
 
 type flowPath struct {
@@ -162,15 +165,18 @@ type flowLoop struct {
 
 func (c *checker) checkFlow(program *ast.Program) {
 	c.resources.reachSources(resourceRule)
+	c.parallelCalls.reachSources(parallelRule)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
 			body := c.bodies[n]
 			f := flowCheck{
-				Body:       body,
-				ownerDepth: bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
-				setDepth:   bits.Len(uint(body.bindingCount)),
-				localDepth: make([]int, body.bindingCount),
+				Body:          body,
+				ownerDepth:    bits.Len(uint(body.bindingCount + len(n.Params) + len(body.arms))),
+				setDepth:      bits.Len(uint(body.bindingCount)),
+				localDepth:    make([]int, body.bindingCount),
+				parallelCalls: c.parallelCalls,
+				program:       program,
 			}
 			f.frameCost = FixedFrameCost + 512*int64(len(body.attempts))
 			f.checkAttempts(c.resources, program)
@@ -205,7 +211,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 }
 
 func (f *flowCheck) addStorage(t *checkedType) {
-	if t == nil {
+	if t == nil || f.parallel {
 		return
 	}
 	if len(f.fn.TypeParams) != 0 {
@@ -344,6 +350,18 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		} else {
 			f.arguments(n.Call, &path)
 		}
+	case *ast.Parallel:
+		f.expr(n.Count, &path, true, true)
+		f.expr(n.Size, &path, true, true)
+		f.checkBorrows()
+		call := n.Body.Stmts[0].(*ast.CallStmt).Call
+		f.checkParallelCallee(call)
+		// What 39.7 adds to the frame is not counted yet: it comes with the
+		// translation to C, which refuses the statement until then (#1495).
+		f.parallel = true
+		f.arguments(call, &path)
+		f.checkBorrows()
+		f.parallel = false
 	case *ast.If:
 		type branchEnd struct {
 			at    lexer.Position
@@ -479,7 +497,7 @@ func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	b := f.Call(call).Builtin
 	for i, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
-		if info.borrowed {
+		if info.borrowed && !f.parallel {
 			f.frameCost += 16
 		}
 		if arg.Mut.Line != 0 {

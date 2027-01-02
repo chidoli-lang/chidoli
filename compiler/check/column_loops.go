@@ -312,7 +312,7 @@ func (c *checker) independentBlock(block *ast.Block, in *loopInputs) bool {
 					return false
 				}
 			}
-		case *ast.CallStmt, *ast.For, *ast.Arena, *ast.Match, *ast.Defer, *ast.Jump:
+		case *ast.CallStmt, *ast.For, *ast.Parallel, *ast.Arena, *ast.Match, *ast.Defer, *ast.Jump:
 			return false
 		default:
 			panic("unexpected statement syntax")

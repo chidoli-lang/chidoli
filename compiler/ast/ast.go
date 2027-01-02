@@ -122,9 +122,10 @@ func (p *Program) QualifiedName(name lexer.Token, separator string) string {
 
 type Function struct {
 	At
-	Export    *Export
-	NoAlloc   bool
-	BodyCalls uint32 // Number of call nodes parsed in the body.
+	Export      *Export
+	NoAlloc     bool
+	BodyCalls   uint32 // Number of call nodes parsed in the body.
+	HasParallel bool
 	Generic
 	Name   lexer.Token
 	Params []Member
@@ -329,6 +330,13 @@ type Arena struct {
 	Body     *Block
 }
 
+type Parallel struct {
+	At
+	Part        lexer.Token
+	Count, Size Expr
+	Body        *Block
+}
+
 type Match struct {
 	At
 	Value Expr
@@ -362,6 +370,7 @@ func (*Assign) stmt()   {}
 func (*CallStmt) stmt() {}
 func (*If) stmt()       {}
 func (*For) stmt()      {}
+func (*Parallel) stmt() {}
 func (*Arena) stmt()    {}
 func (*Match) stmt()    {}
 func (*Defer) stmt()    {}
