@@ -254,7 +254,12 @@ func TestTablesAndTransfersStackBudget(t *testing.T) {
 //     exceeding the slot region implies exceeding the row region, so the second
 //     capacity check stops as well (the first prevents signed overflow in
 //     s + n * sizeof(chd_slot)).
-//   - Checks inside bench_main: bench_main constructs its own bounded inputs
+//   - chk_add_i64(row.uses, depth) in walk_buckets: an overflow wraps to a
+//     negative number, and the chk_i64_to_u64 conversion around it stops.
+//   - chk_u64_to_i64(h & mask) in intern: a value too large becomes a
+//     negative index, and chk_idx stops.
+//   - The other checks inside bench_main (the stack-budget and arena-opening
+//     checks there are tested): bench_main constructs its own bounded inputs
 //     and is not parameterized by caller-supplied out-of-range values.
 func TestTablesAndTransfersCheckedChecks(t *testing.T) {
 	dir := t.TempDir()
@@ -588,6 +593,15 @@ int main(int argc, char **argv) {
         score_rows(&names, 0);
         return 0;
     }
+    if (strcmp(m, "score_salt_add_ovf") == 0) {
+        Names names = make_names(&a, 2, 4);
+        (void)intern(&names, text, 0, 6, 3);
+        ROW(0).uses = 0;
+        ROW(0).length = 0;
+        ROW(0).hash = 1;
+        score_rows(&names, INT64_MAX);
+        return 0;
+    }
     if (strcmp(m, "adjust_mul_hi") == 0) {
         Names names = make_names(&a, 2, 4);
         (void)intern(&names, text, 0, 6, 3);
@@ -691,6 +705,7 @@ int main(int argc, char **argv) {
 				{"score_mul_hi", 101},
 				{"score_inner_add_ovf", 101},
 				{"score_add_ovf", 101},
+				{"score_salt_add_ovf", 101},
 				{"adjust_mul_hi", 101},
 				{"adjust_add_ovf", 101},
 				{"adjust_outer_add_ovf", 101},
