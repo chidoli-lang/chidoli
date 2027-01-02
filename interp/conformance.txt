@@ -3038,6 +3038,12 @@ v0.7.0/11/stack_args_eval_before_check.chi
 v0.7.0/11/stack_boundary_exact_fit.chi
 v0.7.0/11/stack_boundary_one_over_stop.chi
 v0.7.0/11/stack_copy_as_len_receiver_cost_stop.chi
+v0.7.0/11/stack_generic_list_option_boundary_valid.chi
+v0.7.0/11/stack_generic_list_option_one_over_r0401.chi
+v0.7.0/11/stack_generic_pool_option_boundary_valid.chi
+v0.7.0/11/stack_generic_pool_option_one_over_r0401.chi
+v0.7.0/11/stack_generic_slice_result_boundary_valid.chi
+v0.7.0/11/stack_generic_slice_result_one_over_r0401.chi
 v0.7.0/11/stack_large_local_struct_padding.chi
 v0.7.0/11/stack_large_param_stop.chi
 v0.7.0/11/stack_large_result_stop.chi
