@@ -52,6 +52,33 @@ a.chi:3:5:   field values: offset 8, size 32
 	}
 }
 
+// 39.3 and 39.9. Capture repeated names in expressions and reuse a ref slice.
+func TestParallelRepeatedCaptures(t *testing.T) {
+	const source = `fn work(out: mut i64, a: i64, b: i64, first: ref []i64, second: ref []i64) {
+    out = a * first[0] + b * second[1]
+}
+
+fn main() {
+    let x = 3
+    let k = 5
+    var out: [4]i64 = zeroed()
+    arena a(64) {
+        var xs: []i64 = alloc_zeroed(mut a, 2)
+        xs[0] = 7
+        xs[1] = 11
+        parallel p in parts(out.len, 1) {
+            work(mut out[p.index], x + k, x * k - x, xs, xs)
+        }
+    }
+    for i in 0..out.len {
+        print(out[i])
+    }
+}
+`
+	t.Setenv("CHIDOLI_THREADS", "4")
+	runProgram(t, source, "188\n188\n188\n188\n", "")
+}
+
 // 39.3, 26.1. Every part gets the same resource as `ref`.
 func TestParallelResource(t *testing.T) {
 	linkDir(t)

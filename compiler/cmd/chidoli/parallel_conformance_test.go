@@ -122,10 +122,20 @@ func parallelCFlags(t *testing.T, sanitizer string) []string {
 	if sanitizer != "" {
 		flags = append(flags, "-g", "-fsanitize="+sanitizer)
 	}
-	if sanitizer == "thread" && family == clangCompiler && runtime.GOOS == "darwin" {
+	if sanitizer == "thread" {
 		// The deepest checked call chains exceed the sanitizer's shadow stack.
 		// Keep memory accesses and synchronization instrumented.
-		flags = append(flags, "-mllvm", "-tsan-instrument-func-entry-exit=false")
+		switch family {
+		case clangCompiler:
+			flags = append(flags, "-mllvm", "-tsan-instrument-func-entry-exit=false")
+		case gccCompiler:
+			const param = "tsan-instrument-func-entry-exit=0"
+			cmd := testCommand(t, cc, "--param", param, "-Werror", "-x", "c", "-c", "-o", filepath.Join(t.TempDir(), "probe.o"), "-")
+			cmd.Stdin = strings.NewReader("int main(void) { return 0; }\n")
+			if cmd.Run() == nil {
+				flags = append(flags, "--param", param)
+			}
+		}
 	}
 	if sanitizer != "address" && runtime.GOOS == "darwin" {
 		flags = append(flags, "-Wl,-stack_size,0x14800000")

@@ -20,6 +20,8 @@ var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", 
 var cParallel string
 
 var cParallelState, cParallelStopAndRun = cutRuntimeMarker(cParallel, "CHD_PARALLEL_CAPTURE")
+var cParallelStateBeforeThreads, cParallelStateAfterThreads, _ = strings.Cut(cParallelState, " * CHD_THREAD_OBJECTS\n")
+var cParallelThreadObjects, cParallelStateTail, _ = strings.Cut(cParallelStateAfterThreads, " * CHD_THREAD_OBJECTS_END\n")
 var cParallelStop, cParallelDispatch = cutRuntimeMarker(cParallelStopAndRun, "CHD_PARALLEL_RUN")
 var cParallelRun, cParallelSequential = cutRuntimeMarker(cParallelDispatch, "CHD_PARALLEL_SEQUENTIAL")
 
@@ -299,16 +301,20 @@ func (g *generator) runtime(unoptimized bool) (string, string) {
 	abi := cABIPrologue
 	stopPath := "    " + path
 	if g.program.HasParallel() {
-		state := fillRuntimePlaceholder(cParallelState, "CHD_PART_BYTES", fmt.Sprintf("UINT64_C(%d)", check.PartBudget), 1)
+		state := cParallelStateBeforeThreads + cParallelStateTail
 		stateRuntime += cParallelRun
 		if threaded {
+			state = cParallelStateBeforeThreads + cParallelThreadObjects + cParallelStateTail
 			state = fillRuntimePlaceholder(state, "static chd_run_state chd_run = { .budget = CHD_INITIAL_BUDGET };",
-				"static chd_run_state *chd_current_run(void);\n#define chd_run (*chd_current_run())", 1)
-			stateRuntime += fillRuntimePlaceholder(cParallelThreads, "CHD_MAIN_BUDGET", fmt.Sprint(check.StackBudget), 1)
+				fmt.Sprintf(`static chd_run_state chd_main_run = { .budget = %d };
+static _Thread_local chd_run_state *chd_current_run = &chd_main_run;
+#define chd_run (*chd_current_run)`, check.StackBudget), 1)
+			stateRuntime += cParallelThreads
 		} else {
 			state = fillRuntimePlaceholder(state, "CHD_INITIAL_BUDGET", "0", 1)
-			stateRuntime += fillRuntimePlaceholder(cParallelSequential, "/* CHD_PART_ORDER */", "", 1)
+			stateRuntime += cParallelSequential
 		}
+		state = fillRuntimePlaceholder(state, "CHD_PART_BYTES", fmt.Sprintf("UINT64_C(%d)", check.PartBudget), 1)
 		abi = fillRuntimePlaceholder(abi, "static uint64_t chd_used[1];\n", state, 1)
 		stopPath = cParallelStop + stopPath
 	}

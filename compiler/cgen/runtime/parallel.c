@@ -11,6 +11,17 @@ typedef struct {
 /*
  * Static objects                                 Scope and access in a part
  * chd_run (chd_used, budget, stop, jump)           Per thread; replaced for each part.
+ * CHD_THREAD_OBJECTS
+ * chd_main_run                                    Only the thread of main reads or writes it.
+ * chd_current_run                                 Per thread; starts at chd_main_run, set once on worker entry.
+ * chd_workers                                     Main sets up and joins; worker and main synchronize on state and result.
+ *                                                 Handler reads only the lock-free guard bounds.
+ * chd_worker_count                                Only the thread of main reads or writes it.
+ * chd_part_order                                  Set before workers start; read only during dispatch.
+ * chd_active_job                                  Main publishes before offering work and clears after every worker is done.
+ *                                                 A worker reads only after acquiring the offer.
+ * chd_fatal                                       Shared lock-free flag; claimed by fatal exit paths and the signal handler.
+ * CHD_THREAD_OBJECTS_END
  * chd_guard_low/high, chd_altstack                 Per thread; setup and signal handler only.
  * chd_open, chd_top, chd_region, chd_region_low/high
  *                                                 Shared; arena setup or signal handler only.
@@ -75,23 +86,14 @@ static __attribute__((noinline)) void chd_parallel(const chd_parallel_site *site
         chd_stop("R0401", site->line, site->column, "stack budget exceeded");
     if (count == 0) return;
 
-    int order = 0;
-    /* CHD_PART_ORDER */
     chd_run_state caller = chd_run;
     chd_part_stop first = {0};
-    int64_t lowest = count;
-    for (int64_t k = 0; k < count; ++k) {
-        int64_t index = k;
-        if (order == 1) index = count - 1 - k;
-        if (order == 2) index = k % 2 ? k / 2 : count - 1 - k / 2;
+    for (int64_t index = 0; index < count; ++index) {
         int64_t start = index * size;
         int64_t left = n - start;
         chd_part_args args = {captures, index, start, left < size ? left : size};
         chd_part_stop stop = chd_run_part(site, &args);
-        if (stop.code && index < lowest) {
-            lowest = index;
-            first = stop;
-        }
+        if (stop.code && !first.code) first = stop;
     }
     chd_run = caller;
     if (first.code) chd_stop(first.code, first.line, first.column, first.text);

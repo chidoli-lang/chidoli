@@ -50,14 +50,6 @@ typedef struct {
 static chd_worker chd_workers[CHD_MAX_THREADS - 1];
 static int chd_worker_count, chd_part_order;
 static chd_job *chd_active_job;
-static pthread_key_t chd_run_key;
-static bool chd_has_run_key;
-static chd_run_state chd_main_run = {.budget = CHD_MAIN_BUDGET};
-
-static chd_run_state *chd_current_run(void) {
-    chd_run_state *run = chd_has_run_key ? pthread_getspecific(chd_run_key) : NULL;
-    return run ? run : &chd_main_run;
-}
 
 static inline void chd_pause_cpu(void) {
 #if defined(__x86_64__) || defined(__i386__)
@@ -105,10 +97,12 @@ static void chd_work(chd_job *job, bool shared, chd_part_result *result) {
 
 static void *chd_worker_main(void *arg) {
     chd_worker *worker = arg;
-    bool ready = pthread_setspecific(chd_run_key, &worker->run) == 0;
-#if !CHD_ASAN
+    chd_current_run = &worker->run;
+#if CHD_ASAN
+    bool ready = true;
+#else
     stack_t alternate = {.ss_sp = worker->alternate, .ss_size = CHD_SIGNAL_STACK};
-    ready = ready && sigaltstack(&alternate, NULL) == 0;
+    bool ready = sigaltstack(&alternate, NULL) == 0;
 #endif
     chd_sync(pthread_mutex_lock(&worker->mutex));
     atomic_store_explicit(&worker->state, ready ? CHD_IDLE : CHD_UNAVAILABLE, memory_order_release);
@@ -168,8 +162,7 @@ static void chd_finish_work(chd_worker *worker) {
 
 static __attribute__((noinline)) void chd_parallel(const chd_parallel_site *site,
         const void *captures, int64_t n, int64_t size, int64_t count) {
-    chd_run_state *run = chd_current_run();
-    if (run->used[0] + CHD_PART_BUDGET > run->budget)
+    if (chd_main_run.used[0] + CHD_PART_BUDGET > chd_main_run.budget)
         chd_stop("R0401", site->line, site->column, "stack budget exceeded");
     if (count == 0) return;
 
@@ -185,10 +178,10 @@ static __attribute__((noinline)) void chd_parallel(const chd_parallel_site *site
         }
     }
 
-    chd_run_state caller = *run;
+    chd_run_state caller = chd_main_run;
     chd_part_result first = {0};
     chd_work(&job, workers != 0, &first);
-    *run = caller;
+    chd_main_run = caller;
     for (int i = 0; i < workers; ++i) {
         chd_worker *worker = &chd_workers[i];
         chd_finish_work(worker);
@@ -315,9 +308,6 @@ static void chd_pool_start(void) {
     if (page <= 0) return;
     size_t guard_size = (size_t)page;
 #endif
-    if (pthread_key_create(&chd_run_key, NULL) != 0) return;
-    chd_has_run_key = true;
-
     sigset_t mask, original;
     sigfillset(&mask);
     sigdelset(&mask, SIGSEGV);
@@ -332,10 +322,6 @@ static void chd_pool_start(void) {
     while (chd_worker_count < threads - 1 && chd_start_worker(&chd_workers[chd_worker_count], guard_size))
         ++chd_worker_count;
     chd_sync(pthread_sigmask(SIG_SETMASK, &original, NULL));
-    if (chd_worker_count == 0) {
-        pthread_key_delete(chd_run_key);
-        chd_has_run_key = false;
-    }
 }
 
 static void chd_pool_finish(void) {
@@ -349,7 +335,6 @@ static void chd_pool_finish(void) {
         chd_sync(pthread_join(worker->thread, NULL));
         chd_release_worker(worker);
     }
-    if (chd_has_run_key) pthread_key_delete(chd_run_key);
 }
 
 #if !CHD_ASAN
