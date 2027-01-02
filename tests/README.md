@@ -263,8 +263,9 @@ check `chidoli fmt --check`, run a subset under `--sanitize` and
 and have generator tests (`TestRandomManagedStructsGenerator`,
 `TestRandomManagedWideGenerator`).
 
-`TestRandomParallelInterp`, `TestRandomParallelOverlap`,
-`TestRandomParallelCovers` and `TestRandomParallelFaults`
+`TestRandomParallelInterp`, `TestRandomParallelCompiled`,
+`TestRandomParallelOverlap`, `TestRandomParallelCovers` and
+`TestRandomParallelFaults`
 (`random_parallel_test.go`, `random_parallel_model_test.go`) cover section 39
 (`parallel` statements, rule 39.12). Each generated program chooses 3 to 8
 independent units in varied order with an independent Go model, covering these
@@ -295,7 +296,12 @@ stops are checked by library tests per 39.10, not here).
 the code, line and column of every caught and uncaught stop against the model
 (using a smaller count with `-short`, and following the three variables below
 with `CHIDOLI_RANDOM_ONLY` generating only the requested index).
-`TestRandomParallelOverlap` checks each non-stopping statement on its own:
+`TestRandomParallelCompiled` compiles each program once, runs it with 1, 2, 3,
+4 and 8 threads, each with `CHIDOLI_PARTS` unset, `reverse` and `mixed`,
+compares the same with the model, and stderr with that of the first run, text
+included; it has the count cap of `TestRandomSavesBytes`.
+`TestRandomParallelCompareFaults` and `TestRandomParallelStripEnv` check that
+comparison and the environment of the runs. `TestRandomParallelOverlap` checks each non-stopping statement on its own:
 extending each non-final part by one element in any statement with a `mut`
 piece and at least two parts must change stdout, and running part 0 twice in
 any non-empty statement must change stdout. `TestRandomParallelCovers` verifies

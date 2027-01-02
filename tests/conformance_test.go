@@ -1084,7 +1084,8 @@ type testRunner struct {
 	maxOutput     int64         // 0 means maxOutputBytes per stream
 	sanitize      sanitizeMode
 	env           []string
-	stripEnv      []string
+	// stripEnv names variables that programs do not inherit; env and the variables of one run come after it.
+	stripEnv []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 	// knownWarnings stands for knownCCWarnings in the tests of the runner, if not nil.

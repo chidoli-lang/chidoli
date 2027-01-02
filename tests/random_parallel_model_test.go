@@ -258,7 +258,7 @@ type rpStmtInfo struct {
 }
 
 // randomParallelCase pairs a generated program with its expected result for
-// interpreter tests and for the future multi-threaded compiler test.
+// the tests of the interpreter and of the compiled program with threads.
 type randomParallelCase struct {
 	Seed      uint64
 	Index     int
