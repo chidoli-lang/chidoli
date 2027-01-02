@@ -1,0 +1,21 @@
+// rule: 39.3, 5.10, 9.6
+// expect: compile-error E4020 line 7 column 27
+struct SliceBox {
+    xs: []i64
+}
+
+fn pack(xs: mut []i64) -> SliceBox {
+    return SliceBox{xs: xs}
+}
+
+fn work(xs: mut []i64) {
+    let box = pack(mut xs)
+    assert(box.xs.len >= 0)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part])
+    }
+}

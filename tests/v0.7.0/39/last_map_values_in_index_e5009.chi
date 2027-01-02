@@ -1,0 +1,20 @@
+// rule: 39.4, 8.7, 25.5
+// expect: compile-error E5009 line 17 column 19
+fn apply(xs: mut []i64, limit: i64) {
+    for i in 0..xs.len {
+        xs[i] += limit
+    }
+}
+
+fn main() {
+    let limits: [4]i64 = [10, 20, 30, 40]
+    arena a(256) {
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        for i in 0..4 {
+            drop put(mut m, i, i)
+        }
+        parallel part in parts(m.values.len, 2) {
+            apply(mut m.values[part], limits[m.values[part.index]])
+        }
+    }
+}

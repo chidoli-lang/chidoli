@@ -1,0 +1,20 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 17 column 19
+fn apply(xs: mut []i64, limit: i64) {
+    for i in 0..xs.len {
+        xs[i] += limit
+    }
+}
+
+fn main() {
+    let limits: [4]i64 = [10, 20, 30, 40]
+    arena a(256) {
+        var b: Pool[i64] = alloc_pool(mut a, 4)
+        for i in 0..4 {
+            drop insert(mut b, i)
+        }
+        parallel part in parts(b.rows.len, 2) {
+            apply(mut b.rows[part], limits[b.rows[part.index]])
+        }
+    }
+}

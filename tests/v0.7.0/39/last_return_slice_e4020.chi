@@ -1,0 +1,17 @@
+// rule: 39.3, 5.10, 9.6
+// expect: compile-error E4020 line 3 column 29
+fn borrow(xs: mut []i64) -> []i64 {
+    return xs
+}
+
+fn work(xs: mut []i64) {
+    let view = borrow(mut xs)
+    assert(view.len >= 0)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part])
+    }
+}

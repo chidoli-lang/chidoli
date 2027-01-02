@@ -1,0 +1,17 @@
+// rule: 39.3, 5.10, 9.6, 24.5
+// expect: compile-error E6003 line 8 column 28
+struct Holder[T] {
+    xs: []T
+}
+
+fn keep[T](xs: mut []T) {
+    let saved = Holder{xs: xs}
+    assert(saved.xs.len >= 0)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        keep(mut xs[part])
+    }
+}

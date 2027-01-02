@@ -1,0 +1,32 @@
+// rule: 39.6, 7.12, 11.2
+// expect: stop R0102 line 23 column 23
+fn add_all(xs: mut []i64, delta: i64) {
+    for i in 0..xs.len {
+        xs[i] += delta
+    }
+}
+
+fn check_after(xs: ref []i64, idx: i64, start: i64) {
+    // Must not run for the stopping part, and must run after add_all.
+    assert(idx != 1)
+    assert(xs[0] == (start + 1) * 10 + 5)
+    assert(xs[1] == (start + 2) * 10 + 5)
+}
+
+fn work(xs: mut []i64, idx: i64, start: i64) {
+    defer check_after(xs, idx, start)
+    defer add_all(mut xs, 5)
+    for i in 0..xs.len {
+        xs[i] = (start + i + 1) * 10
+    }
+    if idx == 1 {
+        xs[0] = xs[0] / (idx - 1)
+    }
+}
+
+fn main() {
+    var xs: [6]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part], part.index, part.start)
+    }
+}

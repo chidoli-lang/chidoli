@@ -1,0 +1,56 @@
+// rule: 39.4, 8.7, 25.5, 39.6
+// expect: run
+// stdout:
+// 301
+// 303
+// 105
+// 107
+// 209
+// 211
+// 220
+// 222
+// 324
+// 326
+// 128
+// 130
+// end
+fn add_limit(xs: mut []i64, limit: i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] += limit + start + i
+    }
+}
+
+fn main() {
+    let limits: [3]i64 = [100, 200, 300]
+    arena a(1024) {
+        var m1: Map[i64, i64] = alloc_map(mut a, 6)
+        var m2: Map[i64, i64] = alloc_map(mut a, 3)
+        for i in 0..6 {
+            drop put(mut m1, i, i + 1)
+        }
+        drop put(mut m2, 0, 2)
+        drop put(mut m2, 1, 0)
+        drop put(mut m2, 2, 1)
+        parallel part in parts(m1.values.len, 2) {
+            add_limit(mut m1.values[part], limits[m2.values[part.index]], part.start)
+        }
+        for i in 0..m1.values.len {
+            print(m1.values[i])
+        }
+
+        var b1: Pool[i64] = alloc_pool(mut a, 6)
+        var b2: Pool[i64] = alloc_pool(mut a, 3)
+        for i in 0..6 {
+            drop insert(mut b1, i + 20)
+        }
+        drop insert(mut b2, 1)
+        drop insert(mut b2, 2)
+        drop insert(mut b2, 0)
+        parallel part in parts(b1.rows.len, 2) {
+            add_limit(mut b1.rows[part], limits[b2.rows[part.index]], part.start)
+        }
+        for i in 0..b1.rows.len {
+            print(b1.rows[i])
+        }
+    }
+}
