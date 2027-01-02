@@ -14,7 +14,7 @@
 // cost(dive) = 256 + 8 (n) + 16 (b) + 17 (n < 0) + 16 (mut b.items)
 //            + 16,776,732 (None) + 8 (n) + 17 (n > 1) + 24 (n - 1) + 16 (mut b)
 //            = 16,777,110
-// 416 + 4 * 16,777,110 = 67,108,856 <= 67,108,864, and 4 bytes more in dive do not fit.
+// 416 + 4 * 16,777,110 = 67,108,856 <= 67,108,864. The pair one_over has 4 bytes more in each dive.
 struct Big {
     data: [16776728]u8
 }

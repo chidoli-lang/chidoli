@@ -1,21 +1,20 @@
 // rule: 11.3, 11.4, 11.2, 5.5, 5.11
-// expect: stop R0401 line 31 column 9
+// expect: stop R0401 line 30 column 9
 // stdout:
-// 5
 // 4
 // 3
 // 2
 // end
-// size(Result[Big, i32]) = 4 + 16,776,740 = 16,776,744
+// size(Result[Big, i32]) = 4 + 16,776,744 = 16,776,748
 // cost(main) = 256 + 24 (arena) + 16 (b) + 8 (0) + 16 (literal)
 //            + 16 (alloc_zeroed) + 16 (mut a) + 8 (0) + 8 (n) + 16 (mut b) + 8 (0)
 //            = 392
 // cost(dive) = 256 + 8 (n) + 16 (b) + 17 (n < 0) + 8 (index 0) + 4 (1)
-//            + 16,776,744 (Err(1)) + 8 (n) + 17 (n > 1) + 24 (n - 1) + 16 (mut b)
-//            = 16,777,118
-// 392 + 5 * 16,777,118 = 83,885,982 > 67,108,864
+//            + 16,776,748 (Err(1)) + 8 (n) + 17 (n > 1) + 24 (n - 1) + 16 (mut b)
+//            = 16,777,122
+// 392 + 4 * 16,777,122 = 67,108,880 > 67,108,864, so the fourth call does not fit.
 struct Big {
-    data: [16776740]u8
+    data: [16776744]u8
 }
 
 struct SliceBox[T] {
@@ -35,7 +34,7 @@ fn dive(n: i64, b: mut SliceBox[Big]) {
 fn main() {
     arena a(0) {
         var b: SliceBox[Big] = SliceBox{items: alloc_zeroed(mut a, 0)}
-        dive(5, mut b)
+        dive(4, mut b)
     }
     print(0)
 }

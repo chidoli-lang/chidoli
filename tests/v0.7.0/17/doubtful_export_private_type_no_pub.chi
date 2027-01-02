@@ -11,7 +11,7 @@ export "a_g" fn g(a: ref Bad) {
     print(1)
 }
 
-fn f() {
+fn main() {
     let x: bool = g(1)
     print(x)
 }
