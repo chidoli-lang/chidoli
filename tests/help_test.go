@@ -20,8 +20,8 @@ const (
 	helpDue
 )
 
-// helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4, 37.8, 38.9 or 39.11.
+// helpAlwaysDue lists the codes of which every trigger has a row in a
+// table that TestHelpClassificationComplete reads.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true, "E2011": true, "E2012": true, "E2013": true,
@@ -610,12 +610,12 @@ var helpDueEntries = map[string]bool{
 	"32/type_struct_field_e4020.chi":              true,
 
 	// Rule 39.11, 37.8, 28.7, 21.7, 13.5: Parallel execution
-	"39/callee_result_fn_e4017.chi":            true,
-	"39/callee_result_generic_e4017.chi":       true,
-	"39/elem_lanes_mut_e5008.chi":              true,
-	"39/piece_column_generic_ref_t_e4005.chi":  true,
-	"39/syntax_brace_next_line_e2006.chi":      true,
-	"39/syntax_parallel_for_e2006.chi":         true,
+	"39/callee_result_fn_e4017.chi":           true,
+	"39/callee_result_generic_e4017.chi":      true,
+	"39/elem_lanes_mut_e5008.chi":             true,
+	"39/piece_column_generic_ref_t_e4005.chi": true,
+	"39/syntax_brace_next_line_e2006.chi":     true,
+	"39/syntax_parallel_for_e2006.chi":        true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1344,9 +1344,10 @@ var helpNotDueEntries = map[string]bool{
 	"38/slice_of_managed_e4020.chi":                      true,
 	"38/union_payload_managed_e4020.chi":                 true,
 	// Rule 39: no help row in 39.11 or 13.5
-	"39/piece_column_wrong_elem_e4001.chi":               true,
-	"39/piece_generic_ref_t_e4020.chi":                   true,
-	"39/syntax_range_instead_of_parts_e2001.chi":         true,
+	"39/piece_column_param_array_e4001.chi":      true,
+	"39/piece_column_wrong_elem_e4001.chi":       true,
+	"39/piece_generic_ref_t_e4020.chi":           true,
+	"39/syntax_range_instead_of_parts_e2001.chi": true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -2383,7 +2384,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 }
 
 type helpContentCase struct {
-	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
+	rule     string             // spec rule of the help table, such as 13.5
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
 	path     string             // path under tests/<currentVersion>/, or version-prefixed (e.g. "v0.7.0/...") when the help is new in that version; mutually exclusive with src

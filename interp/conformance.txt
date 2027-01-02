@@ -4329,10 +4329,12 @@ v0.7.0/39/multi_generic_fn_run.chi
 v0.7.0/39/multi_in_loop_run.chi
 v0.7.0/39/multi_in_module_run/
 v0.7.0/39/multi_sequential_run.chi
+v0.7.0/39/names_call_statement_run.chi
 v0.7.0/39/names_fields_run.chi
 v0.7.0/39/names_functions_run.chi
 v0.7.0/39/names_part_is_parallel_run.chi
 v0.7.0/39/names_part_is_parts_run.chi
+v0.7.0/39/names_statement_start_run.chi
 v0.7.0/39/names_vars_and_params_run.chi
 v0.7.0/39/order_length_before_stack_r0511.chi
 v0.7.0/39/order_n_before_size_r0102.chi
@@ -4383,6 +4385,7 @@ v0.7.0/39/stack_39_7_down_exact_run.chi
 v0.7.0/39/stack_39_7_down_over_r0401.chi
 v0.7.0/39/stack_39_7_each_part_own_budget_run.chi
 v0.7.0/39/stack_39_7_part_exact_byte_run.chi
+v0.7.0/39/stack_39_7_part_frame_too_large_no_parts_run.chi
 v0.7.0/39/stack_39_7_part_frame_too_large_r0401.chi
 v0.7.0/39/stack_39_7_part_one_byte_over_r0401.chi
 v0.7.0/39/stop_first_part_r0301.chi

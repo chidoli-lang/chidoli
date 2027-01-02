@@ -1,0 +1,30 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 5
+// 7
+// 8
+// end
+
+struct Box {
+    v: i64
+}
+
+fn show(parallel: mut i64) {
+    parallel += 1
+    print(parallel)
+}
+
+fn main() {
+    var parallel: i64 = 4
+    show(mut parallel)
+    parallel = 7
+    print(parallel)
+    boxed()
+}
+
+fn boxed() {
+    var parallel = Box{v: 0}
+    parallel.v = 8
+    print(parallel.v)
+}
