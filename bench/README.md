@@ -3,7 +3,7 @@
 Compile-time and run-time workloads, measurements, and smoke checks for
 Chidoli v0.6.1. Targets:
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
-[`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (D19).
+[`docs/design/performance.md`](../docs/design/performance.md) (D19).
 
 ## Layout
 
@@ -66,7 +66,7 @@ go run ./bench/runtime -only saves,bytes
 # Per-path times of calls_rare (record only)
 go run ./bench/runtime -paths
 
-# D19 acceptance check (5 processes, 3 repetitions per place; about 15 minutes)
+# D19 acceptance check (5 processes, 3 repetitions per place; about 40 minutes)
 go run ./bench/runtime -accept
 
 # Generator, compile-time smoke, and run-time tests

@@ -69,10 +69,15 @@ func readPatchedWorkloadC(t *testing.T, file string, count, warmup, measured int
 	return src
 }
 
-// TestCheckedCBudgetBoundaries checks rules 11.3 and 11.4 for every timed
-// helper in the checked C baselines: the budget check must pass when the
-// remaining budget equals the helper's exact rule-11.3 cost and stop with
-// exit code 101 when one byte less remains.
+// TestCheckedCBudgetBoundaries checks rules 11.3 and 11.4 for the timed
+// helpers in particles_columns, handles, slices, and particles_lanes: the
+// budget check must pass when the remaining budget equals the helper's exact
+// rule-11.3 cost and stop with exit code 101 when one byte less remains.
+// The other checked C baselines with stack-budget checks are covered by
+// TestSpritesBudgetBoundaries, TestMapsBudgetBoundaries,
+// TestSavesAndBytesBudgetBoundaries, TestAttemptsCheckedRecovery,
+// TestPictureStackBudget, TestLaneKindsStackBudget, and
+// TestTablesAndTransfersStackBudget.
 func TestCheckedCBudgetBoundaries(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {

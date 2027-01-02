@@ -42,7 +42,10 @@ When a `.chi` source or section 30 changes, compare the two again:
 
 In `table_pool` and `table_list` no two different words have the same hash, so
 the comparisons of length and bytes always find them equal, and the checksum
-cannot show a wrong one.
+cannot show a wrong one; `TestTablesWordComparison` checks that path with a
+shorter hash. No handle of the pool in `table_pool` is ever used, so what its
+slots and handles hold does not reach the checksum, which shows no fault in them
+(`handles` and `spawn` read elements by handle).
 
 ## Differences between Chidoli and C baselines
 
@@ -91,4 +94,7 @@ sections 14.7 and 14.9 not replicated in C:
   inline it; the library's is `noinline`.
   In `calls_rare` it also tests the slots and rows of the pool in one step and writes
   the world in place; Chidoli makes two tests and builds it from temporaries (35.10).
+- `spawn_checked.c` does not compare the generation of a reused slot with the
+  lowest of the pool (10.10), which the generated C does, so the target is
+  harder there, not easier.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
