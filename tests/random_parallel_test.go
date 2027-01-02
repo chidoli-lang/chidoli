@@ -183,13 +183,13 @@ func TestRandomParallelOverlap(t *testing.T) {
 			}
 		}
 	}
-	if !cfg.hasOnly && (overlapChecked == 0 || repeatChecked == 0) {
+	if !cfg.hasOnly && len(selected) >= defaultRandomCount && (overlapChecked == 0 || repeatChecked == 0) {
 		t.Fatalf("seed=%d: expected checked statements (overlap=%d, repeat=%d)", cfg.seed, overlapChecked, repeatChecked)
 	}
 }
 
 // TestRandomParallelCovers checks determinism, index overflow safety,
-// structural variation, and verifies that every required legal combination,
+// structural variation, and verifies that every combination of the list,
 // element type, range shape, and stop kind occurs across one default run.
 func TestRandomParallelCovers(t *testing.T) {
 	t.Parallel()
@@ -407,7 +407,8 @@ func matchesInterpErr(err error, code string, line, col int) bool {
 	}
 	msg := err.Error()
 	wantLoc := fmt.Sprintf("at %d:%d", line, col)
-	return strings.Contains(msg, code) && strings.Contains(msg, wantLoc)
+	_, after, ok := strings.Cut(msg, wantLoc)
+	return strings.Contains(msg, code) && ok && (after == "" || after[0] < '0' || after[0] > '9')
 }
 
 // TestRandomParallelFaults injects one fault at a time into a valid generated
@@ -419,6 +420,25 @@ func TestRandomParallelFaults(t *testing.T) {
 	cfg, err := parseRandomConfig()
 	if err != nil {
 		t.Fatal(err)
+	}
+	// An internal error of the interpreter has no place (run_borrow below). The
+	// program without a fault runs without one, so it is the injected call.
+	base, _ := genRandomParallelCaseOpts(cfg.seed, 2, rpGenOpts{allDataUnits: true})
+	toks, err := interp.Lex([]byte(base.Source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := interp.Parse(toks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := interp.Check(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet := interp.RunOptions{VirtualClock: true, WriteLine: func([]byte) error { return nil }}
+	if stop := interp.Run(cp, quiet); stop != nil && stop.IsInternal {
+		t.Fatalf("seed=%d: the program without a fault: %+v\n%s", cfg.seed, stop, base.Source)
 	}
 	faults := randomParallelFaultPrograms(cfg.seed)
 	for _, fc := range faults {

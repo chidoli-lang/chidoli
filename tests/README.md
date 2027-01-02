@@ -259,8 +259,8 @@ and have generator tests (`TestRandomManagedStructsGenerator`,
 `TestRandomParallelCovers` and `TestRandomParallelFaults`
 (`random_parallel_test.go`, `random_parallel_model_test.go`) cover section 39
 (`parallel` statements, rule 39.12). Each generated program chooses 3 to 8
-independent units in varied order with an independent Go model, covering every
-legal combination of place, piece or element, and `ref` or `mut` (arrays,
+independent units in varied order with an independent Go model, covering these
+combinations of place, piece or element, and `ref` or `mut` (arrays,
 slices, lists, list fields, pool rows, map values, indexed places and nested
 structs as `ref`/`mut` pieces and elements; map keys as `ref` pieces and
 elements; `soa` columns as `ref`/`mut` pieces); element types by form — pieces
@@ -272,7 +272,7 @@ grid rows (`[8]i64` passed to `mut []i64`), plus `i32x4` lane indexing as a
 value argument; `parts(n, size)` with literals, variables, `.len` and sums over
 empty, single, dividing, non-dividing, oversized, and size-1 (up to 12 parts)
 ranges; `part.start`, `part.len` and `part.index`; additive and swapping
-updates (also in single-part cases); helper and generic calls with loops,
+updates (the additive ones also in single-part cases); helper and generic calls with loops,
 chained statements, statements in loops and functions; and `R0511` (piece
 length, element length, two wrong lengths checked left to right, non-positive
 size, negative `n`), a caught `R0201` while evaluating part arguments

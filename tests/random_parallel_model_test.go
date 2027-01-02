@@ -403,10 +403,13 @@ func rpStepCalc(x, idx, start, plen int64) int64 {
 	return acc
 }
 
+// The factor of the hashes is larger than every change that an overlap or a
+// second run of a part makes to an element, so two changes cannot cancel out.
+
 func rpHashI64(xs []int64) int64 {
 	var h int64 = 17
 	for _, v := range xs {
-		h = h*31 + v
+		h = h*1000003 + v
 	}
 	return h
 }
@@ -414,7 +417,7 @@ func rpHashI64(xs []int64) int64 {
 func rpHashU8(xs []uint8) int64 {
 	var h int64 = 23
 	for _, v := range xs {
-		h = h*31 + int64(v)
+		h = h*1000003 + int64(v)
 	}
 	return h
 }
@@ -422,7 +425,7 @@ func rpHashU8(xs []uint8) int64 {
 func rpHashI32(xs []int32) int64 {
 	var h int64 = 29
 	for _, v := range xs {
-		h = h*31 + int64(v)
+		h = h*1000003 + int64(v)
 	}
 	return h
 }
@@ -434,7 +437,7 @@ func rpHashBool(xs []bool) int64 {
 		if v {
 			b = 1
 		}
-		h = h*31 + b
+		h = h*1000003 + b
 	}
 	return h
 }
@@ -479,8 +482,8 @@ type rpPair struct {
 func rpHashPairs(xs []rpPair) int64 {
 	var h int64 = 41
 	for _, p := range xs {
-		h = h*31 + p.a
-		h = h*31 + int64(p.b)
+		h = h*1000003 + p.a
+		h = h*1000003 + int64(p.b)
 	}
 	return h
 }
@@ -504,13 +507,13 @@ func rpHashItems(xs []rpItem) int64 {
 	for _, it := range xs {
 		switch it.kind {
 		case rpItemEmpty:
-			h = h*31 + 1
+			h = h*1000003 + 1
 		case rpItemNum:
-			h = h*31 + 2
-			h = h*31 + it.num
+			h = h*1000003 + 2
+			h = h*1000003 + it.num
 		case rpItemSmall:
-			h = h*31 + 3
-			h = h*31 + int64(it.small)
+			h = h*1000003 + 3
+			h = h*1000003 + int64(it.small)
 		}
 	}
 	return h
@@ -520,7 +523,7 @@ func rpHashLanes(xs [][4]int32) int64 {
 	var h int64 = 53
 	for _, v := range xs {
 		for l := range 4 {
-			h = h*31 + int64(v[l])
+			h = h*1000003 + int64(v[l])
 		}
 	}
 	return h
@@ -534,10 +537,6 @@ type rpStopSpec struct {
 	stopPart1  int
 	stopPart2  int // -1 for single-part stop
 	badSizeVal int // 0 or negative
-}
-
-func rpStopCodeStr(code int) string {
-	return fmt.Sprintf("R0%d", code)
 }
 
 var rpPartCodes = [6]int{101, 102, 103, 104, 201, 301}
@@ -817,7 +816,7 @@ fn try_stop_two_lens(a: mut []i64, b: ref []i64, n: i64, sz: i64) {
 fn hash_i64(xs: ref []i64) -> i64 {
     var h: i64 = 17
     for i in 0..xs.len {
-        h = wrapping_add(wrapping_mul(h, 31), xs[i])
+        h = wrapping_add(wrapping_mul(h, 1000003), xs[i])
     }
     return h
 }
@@ -825,7 +824,7 @@ fn hash_i64(xs: ref []i64) -> i64 {
 fn hash_u8(xs: ref []u8) -> i64 {
     var h: i64 = 23
     for i in 0..xs.len {
-        h = wrapping_add(wrapping_mul(h, 31), i64(xs[i]))
+        h = wrapping_add(wrapping_mul(h, 1000003), i64(xs[i]))
     }
     return h
 }
@@ -833,7 +832,7 @@ fn hash_u8(xs: ref []u8) -> i64 {
 fn hash_i32(xs: ref []i32) -> i64 {
     var h: i64 = 29
     for i in 0..xs.len {
-        h = wrapping_add(wrapping_mul(h, 31), i64(xs[i]))
+        h = wrapping_add(wrapping_mul(h, 1000003), i64(xs[i]))
     }
     return h
 }
@@ -842,7 +841,7 @@ fn hash_bool(xs: ref []bool) -> i64 {
     var h: i64 = 37
     for i in 0..xs.len {
         let b: i64 = select(xs[i], 1, 0)
-        h = wrapping_add(wrapping_mul(h, 31), b)
+        h = wrapping_add(wrapping_mul(h, 1000003), b)
     }
     return h
 }
@@ -874,8 +873,8 @@ fn hash_f64(xs: ref []f64, buf: mut List[u8]) -> u64 {
 fn hash_pairs(xs: ref []Pair) -> i64 {
     var h: i64 = 41
     for i in 0..xs.len {
-        h = wrapping_add(wrapping_mul(h, 31), xs[i].a)
-        h = wrapping_add(wrapping_mul(h, 31), i64(xs[i].b))
+        h = wrapping_add(wrapping_mul(h, 1000003), xs[i].a)
+        h = wrapping_add(wrapping_mul(h, 1000003), i64(xs[i].b))
     }
     return h
 }
@@ -885,15 +884,15 @@ fn hash_items(xs: ref []Item) -> i64 {
     for i in 0..xs.len {
         match xs[i] {
             Item.Empty {
-                h = wrapping_add(wrapping_mul(h, 31), 1)
+                h = wrapping_add(wrapping_mul(h, 1000003), 1)
             }
             Item.Num(v) {
-                h = wrapping_add(wrapping_mul(h, 31), 2)
-                h = wrapping_add(wrapping_mul(h, 31), v)
+                h = wrapping_add(wrapping_mul(h, 1000003), 2)
+                h = wrapping_add(wrapping_mul(h, 1000003), v)
             }
             Item.Small(u) {
-                h = wrapping_add(wrapping_mul(h, 31), 3)
-                h = wrapping_add(wrapping_mul(h, 31), i64(u))
+                h = wrapping_add(wrapping_mul(h, 1000003), 3)
+                h = wrapping_add(wrapping_mul(h, 1000003), i64(u))
             }
         }
     }
@@ -905,7 +904,7 @@ fn hash_lanes(xs: ref []i32x4) -> i64 {
     for i in 0..xs.len {
         let v = xs[i]
         for l in 0..4 {
-            h = wrapping_add(wrapping_mul(h, 31), i64(v[l]))
+            h = wrapping_add(wrapping_mul(h, 1000003), i64(v[l]))
         }
     }
     return h
@@ -1783,8 +1782,9 @@ func genRandomParallelCaseOpts(seed uint64, idx int, opts rpGenOpts) (randomPara
 			fmt.Fprintf(&b, "        parallel part in parts(8, %d) {\n", sz)
 			b.WriteString("            par_row_bump(mut s2_grid[part.index], 7, part.index)\n")
 			b.WriteString("        }\n")
-			b.WriteString("        print(hash_i64(s2_grid[0]))\n")
-			b.WriteString("        print(hash_i64(s2_grid[1]))\n")
+			for k := range grid {
+				fmt.Fprintf(&b, "        print(hash_i64(s2_grid[%d]))\n", k)
+			}
 
 			cov[rpCovElemRow]++
 			_, rep = nextStmt("s2_grid_row_elem", false, np)
@@ -1795,7 +1795,9 @@ func genRandomParallelCaseOpts(seed uint64, idx int, opts rpGenOpts) (randomPara
 					}
 				}
 			}
-			fmt.Fprintf(&want, "%d\n%d\n", rpHashI64(grid[0][:]), rpHashI64(grid[1][:]))
+			for k := range grid {
+				fmt.Fprintf(&want, "%d\n", rpHashI64(grid[k][:]))
+			}
 
 		case rpUnitU8Bool:
 			const n = 7
