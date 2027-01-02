@@ -5,9 +5,9 @@ rule number and checks the expected error code, exit code or output. The
 format is defined by section 15 of the specification. There are two versions in
 this tree:
 
-- `tests/v0.6.1/`: the older conformance suite for v0.6.1 (frozen), which the
+- `tests/v0.6.1/`: the older conformance suite for v0.6.1 (frozen).
+- `tests/v0.7.0/`: the conformance suite for v0.7.0 (current, frozen), which the
   compiler implements.
-- `tests/v0.7.0/`: the conformance suite for v0.7.0 (current, frozen).
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
