@@ -1,0 +1,10 @@
+// rule: 39.3, 6.20
+// expect: compile-error E5003 line 8 column 21
+fn put_one(b: mut u8) {}
+
+fn main() {
+    var s: str = "abcd"
+    parallel part in parts(s.len, 1) {
+        put_one(mut s[part.index])
+    }
+}

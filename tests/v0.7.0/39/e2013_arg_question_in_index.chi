@@ -1,0 +1,16 @@
+// rule: 39.1
+// expect: compile-error E2013 line 9 column 34
+fn fill(xs: mut []i64, v: i64) {}
+
+fn run(opt: Option[i64]) -> Option[i64] {
+    var xs: [4]i64 = zeroed()
+    let ys: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part], ys[opt?])
+    }
+    return Some(0)
+}
+
+fn main() {
+    drop run(Some(0))
+}

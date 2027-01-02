@@ -1,0 +1,12 @@
+// rule: 39.1, 23.12
+// expect: compile-error E2013 line 10 column 28
+import util
+
+fn fill(xs: mut []i64, first: i64) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part], util.helper(part.start))
+    }
+}

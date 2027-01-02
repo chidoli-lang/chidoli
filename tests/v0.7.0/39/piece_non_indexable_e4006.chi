@@ -1,0 +1,10 @@
+// rule: 39.3, 6.12
+// expect: compile-error E4006 line 8 column 15
+fn take(xs: ref []i64) {}
+
+fn main() {
+    let n: i64 = 4
+    parallel part in parts(4, 2) {
+        take(n[part])
+    }
+}

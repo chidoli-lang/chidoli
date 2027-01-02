@@ -1,0 +1,10 @@
+// rule: 39.3, 3.14
+// expect: compile-error E5008 line 8 column 21
+fn put_one(x: mut i64) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 1) {
+        put_one(mut (xs[part.index]))
+    }
+}

@@ -1,0 +1,99 @@
+// rule: 39.3
+// expect: run
+// stdout:
+// 98
+// 10
+// 20
+// 42
+// 6
+// 30
+// end
+struct Dot {
+    x: i64
+}
+
+fn set_i64(dst: mut i64, v: i64) {
+    dst = v
+}
+
+fn fill_row(row: mut []i64, v: i64) {
+    for i in 0..row.len {
+        row[i] = v
+    }
+}
+
+fn read_byte(out: mut i64, b: ref u8) {
+    out = i64(b)
+}
+
+fn read_dot(out: mut i64, d: Dot) {
+    out = d.x
+}
+
+fn read_lane(out: mut i64, v: ref i32) {
+    out = i64(v)
+}
+
+fn read_grid(out: mut i64, v: i64, lim: i64) {
+    out = v + lim
+}
+
+fn work_grid(grid: mut [][8]i64, limits: ref []i64) -> i64 {
+    parallel part in parts(2, 1) {
+        fill_row(mut grid[part.index], 10 * (part.index + 1))
+    }
+    var out: [2]i64 = zeroed()
+    parallel part in parts(2, 1) {
+        read_grid(mut out[part.index], grid[part.index][part.index], limits[part.index + 1])
+    }
+    return out[0] + out[1]
+}
+
+fn main() {
+    let text: str = "ab"
+    var bytes_out: [2]i64 = zeroed()
+    parallel part in parts(2, 1) {
+        read_byte(mut bytes_out[part.index], text[part.index])
+    }
+    print(bytes_out[1])
+    var dots: soa [2]Dot = zeroed()
+    dots[0].x = 10
+    dots[1].x = 20
+    var dot_out: [2]i64 = zeroed()
+    parallel part in parts(2, 1) {
+        read_dot(mut dot_out[part.index], dots[part.index])
+    }
+    print(dot_out[0])
+    print(dot_out[1])
+    var grid: [2][8]i64 = zeroed()
+    let limits: [3]i64 = [0, 5, 7]
+    print(work_grid(mut grid, limits))
+    let lane_src: [4]i32 = [1, 2, 3, 4]
+    let lanes: i32x4 = load4(lane_src, 0)
+    var lane_out: [4]i64 = zeroed()
+    parallel part in parts(4, 1) {
+        read_lane(mut lane_out[part.index], lanes[part.index])
+    }
+    print(lane_out[1] + lane_out[3])
+    arena a(1024) {
+        var ls: List[i64] = alloc_list(mut a, 2)
+        append(mut ls, 0)
+        append(mut ls, 0)
+        var p: Pool[i64] = alloc_pool(mut a, 2)
+        drop insert(mut p, 0)
+        drop insert(mut p, 0)
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        drop put(mut m, 1, 0)
+        drop put(mut m, 2, 0)
+        parallel part in parts(2, 1) {
+            set_i64(mut ls[part.index], 10)
+        }
+        parallel part in parts(2, 1) {
+            set_i64(mut p.rows[part.index], 5)
+        }
+        parallel part in parts(2, 1) {
+            set_i64(mut m.values[part.index], m.keys[part.index] + ls[part.index] + p.rows[part.index])
+        }
+        print(m.values[0] + m.values[1] - 3)
+    }
+}

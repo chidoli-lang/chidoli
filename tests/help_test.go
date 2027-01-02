@@ -608,6 +608,15 @@ var helpDueEntries = map[string]bool{
 	"21/soa_slice_escape_field_e4020.chi":         true,
 	"25/map_in_struct_field_e4020.chi":            true,
 	"32/type_struct_field_e4020.chi":              true,
+
+	// Rule 39.11, 37.8, 28.7, 21.7, 13.5: Parallel execution
+	"39/callee_result_fn_e4017.chi":       true,
+	"39/callee_result_generic_e4017.chi":  true,
+	"39/elem_lanes_mut_e5008.chi":         true,
+	"39/elem_of_column_e4005.chi":         true,
+	"39/syntax_block_one_line_e2006.chi":  true,
+	"39/syntax_brace_next_line_e2006.chi": true,
+	"39/syntax_parallel_for_e2006.chi":    true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -1335,6 +1344,15 @@ var helpNotDueEntries = map[string]bool{
 	"38/saves_restore_no_pool_e4001.chi":                 true,
 	"38/slice_of_managed_e4020.chi":                      true,
 	"38/union_payload_managed_e4020.chi":                 true,
+	// Rule 39: no help row in 39.11 or 13.5
+	"39/piece_column_generic_ref_t_e4001.chi":    true,
+	"39/piece_column_param_array_e4001.chi":      true,
+	"39/piece_column_wrong_elem_e4001.chi":       true,
+	"39/piece_generic_ref_t_e4001.chi":           true,
+	"39/syntax_other_word_for_parts_e2001.chi":   true,
+	"39/syntax_parts_one_arg_e2001.chi":          true,
+	"39/syntax_parts_three_args_e2001.chi":       true,
+	"39/syntax_range_instead_of_parts_e2001.chi": true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -1749,10 +1767,10 @@ func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
 }
 
 // TestHelpClassificationComplete checks that every compile-error diagnostic in
-// suiteVersions whose code has a trigger in 13.5 is classified as due or not
+// suiteVersions whose code has a trigger in a help table is classified as due or not
 // due, that every entry in helpDueEntries and helpNotDueEntries matches a real
 // diagnostic without overlap (requiring path:line:column for multi-error
-// programs), and that helpAlwaysDue and helpPartialCodes match the 13.5 table.
+// programs), and that helpAlwaysDue and helpPartialCodes match the tables.
 func TestHelpClassificationComplete(t *testing.T) {
 	t.Parallel()
 	cur := currentVersion()
@@ -2398,9 +2416,8 @@ func checkExclusiveRange(help string) error {
 }
 
 // helpContentCases checks the definite tokens (program names, functions, types,
-// files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4, 32.8, 33.7,
-// 34.10, 35.11, 37.8 and 38.9 without fixing the wording.
+// files, operators or keywords) required by the help tables,
+// such as 13.5, without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -2651,6 +2668,26 @@ var helpContentCases = []helpContentCase{
 	{"38.9", "saves_no_pool_e4020", "E4020", "38/saves_no_pool_type_e4020.chi", "", []string{"pool", "list"}, []string{"[]T", "world"}, nil, nil},
 	{"38.9", "export_param_list_e4020", "E4020", "38/export_param_list_e4020.chi", "", []string{"struct", "world", "slice"}, []string{"[]T", "pool"}, nil, nil},
 	{"38.9", "export_result_list_e4020", "E4020", "38/export_result_list_e4020.chi", "", []string{"struct", "world", "slice"}, []string{"[]T", "pool"}, nil, nil},
+	// Rule 39.11: Parallel execution
+	{"39.11", "parallel_for_e2006", "E2006", "39/syntax_parallel_for_e2006.chi", "", []string{"parallel", "parts("}, nil, nil, nil},
+	{"39.11", "block_not_call_e2013", "E2013", "39/e2013_stmt_let.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "block_empty_e2013", "E2013", "39/e2013_empty_block.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "block_second_stmt_e2013", "E2013", "39/e2013_second_call.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "arg_call_e2013", "E2013", "39/e2013_arg_call_conversion.chi", "", []string{"let", "function"}, nil, nil, nil},
+	{"39.11", "arg_move_e2013", "E2013", "39/e2013_arg_move.chi", "", []string{"let", "function"}, nil, nil, nil},
+	{"39.11", "arg_question_e2013", "E2013", "39/e2013_arg_question.chi", "", []string{"let", "function"}, nil, nil, nil},
+	{"39.11", "callee_not_program_e4041", "E4041", "39/callee_builtin_void_e4041.chi", "", []string{"function", "call"}, nil, nil, nil},
+	{"39.11", "piece_whole_soa_slice_e4042", "E4042", "39/piece_soa_slice_e4042.chi", "", []string{"columns"}, []string{"part.start"}, nil, nil},
+	{"39.11", "piece_whole_soa_array_e4042", "E4042", "39/piece_soa_array_e4042.chi", "", []string{"columns"}, []string{"part.start"}, nil, nil},
+	{"39.11", "part_other_use_e4042", "E4042", "39/part_bare_arg_e4042.chi", "", []string{"part.start", "part.len", "part.index"}, []string{"columns"}, nil, nil},
+	{"39.11", "piece_other_use_e4042", "E4042", "39/piece_dot_len_e4042.chi", "", []string{"part.start", "part.len", "part.index"}, []string{"columns"}, nil, nil},
+	{"39.11", "arg_copy_e6001", "E6001", "39/arg_copy_e6001.chi", "", []string{"ref"}, nil, nil, nil},
+	{"39.11", "overlap_piece_e5009", "E5009", "39/e5009_piece_and_elem.chi", "", []string{"part", "before"}, nil, nil, nil},
+	{"13.5", "overlapping_mut_parts", "E5009", "39/e5009_parts_n_and_size.chi", "", []string{"mut", "let"}, nil, nil, nil},
+	{"39.11", "mut_shared_e5020", "E5020", "39/e5020_mut_scalar.chi", "", []string{"piece", "element", "part.index"}, nil, nil, nil},
+	{"39.11", "source_direct_e5021", "E5021", "39/source_print_e5021.chi", "", []string{"before", "after"}, nil, []string{"work", "print"}, nil},
+	{"39.11", "source_chain_e5021", "E5021", "39/example_39_5_e5021.chi", "", []string{"before", "after"}, nil, []string{"work", "show", "print"}, nil},
+	{"39.11", "source_other_module_e5021", "E5021", "39/source_other_module_chain_e5021/main.chi", "", []string{"before", "after"}, nil, []string{"work", "util.show", "print"}, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
@@ -3141,6 +3178,70 @@ func TestHelp38_9PairwiseDistinct(t *testing.T) {
 	}
 }
 
+// TestHelp39_11PairwiseDistinct checks that every 39.11 row's specification help
+// text satisfies its own helpContentCases entry and fails every other 39.11 row
+// with the same error code.
+func TestHelp39_11PairwiseDistinct(t *testing.T) {
+	t.Parallel()
+	type rowSpec struct {
+		triggers []string
+		help     string
+	}
+	rows := []rowSpec{
+		{[]string{"parallel_for_e2006"}, "Write `parallel part in parts(n, size) {` and one call in the block."},
+		{[]string{"block_not_call_e2013", "block_empty_e2013", "block_second_stmt_e2013"}, "Write a function that does the work of one part, and call only that."},
+		{[]string{"arg_call_e2013", "arg_move_e2013", "arg_question_e2013"}, "Do it before the statement, with `let`, or in the function."},
+		{[]string{"callee_not_program_e4041"}, "Write a function of your own, and call it here."},
+		{[]string{"piece_whole_soa_slice_e4042", "piece_whole_soa_array_e4042"}, "Pass its columns one by one: `mut ps.x[part]`."},
+		{[]string{"part_other_use_e4042", "piece_other_use_e4042"}, "Use `part.start`, `part.len` or `part.index`, or pass a piece as a whole argument: `xs[part]`."},
+		{[]string{"arg_copy_e6001"}, "Pass it to a `ref` parameter."},
+		{[]string{"overlap_piece_e5009"}, "Another part may be writing there. Copy what you need before the statement, or write into a second array."},
+		{[]string{"mut_shared_e5020"}, "All parts run at the same time. Give each its own piece, `mut xs[part]`, or its own element, `mut sums[part.index]`, and put these together afterwards."},
+		{[]string{"source_direct_e5021"}, "`work` calls `print`. Do this before or after the statement."},
+		{[]string{"source_chain_e5021"}, "`work` calls `show`, which calls `print`. Do this before or after the statement."},
+		{[]string{"source_other_module_e5021"}, "`work` calls `util.show`, which calls `print`. Do this before or after the statement."},
+	}
+	byTrigger := make(map[string]helpContentCase)
+	for _, tc := range helpContentCases {
+		if tc.rule == "39.11" {
+			byTrigger[tc.trigger] = tc
+		}
+	}
+	seen := make(map[string]bool)
+	for i, r := range rows {
+		for _, trig := range r.triggers {
+			tc, ok := byTrigger[trig]
+			if !ok {
+				t.Fatalf("missing 39.11 helpContentCases entry %q", trig)
+			}
+			seen[trig] = true
+			if err := checkHelpCase(tc, r.help); err != nil {
+				t.Errorf("row %q fails its own spec text: %v", trig, err)
+			}
+			for j, other := range rows {
+				if i == j {
+					continue
+				}
+				if strings.HasPrefix(trig, "source_") && strings.HasPrefix(other.triggers[0], "source_") {
+					continue
+				}
+				otherTC := byTrigger[other.triggers[0]]
+				if otherTC.code != tc.code {
+					continue
+				}
+				if err := checkHelpCase(tc, other.help); err == nil {
+					t.Errorf("row %q (%s) accepts spec text of %q: %q", trig, tc.code, other.triggers[0], other.help)
+				}
+			}
+		}
+	}
+	for trig := range byTrigger {
+		if !seen[trig] {
+			t.Errorf("39.11 helpContentCases entry %q not checked by TestHelp39_11PairwiseDistinct", trig)
+		}
+	}
+}
+
 // inOlderSuite says whether a suite before the current one has the program.
 func inOlderSuite(path string) bool {
 	for _, v := range suiteVersions[:len(suiteVersions)-1] {
@@ -3152,8 +3253,7 @@ func inOlderSuite(path string) bool {
 }
 
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7,
-// 28.7, 29.6, 31.4, 32.8, 33.7, 34.10, 35.11, 37.8 and 38.9) has the expected
+// helpContentCases has the expected
 // error code and names the definite tokens required by the specification.
 func TestCompilerHelpContent(t *testing.T) {
 	runner := setupCLITest(t, implConfig{

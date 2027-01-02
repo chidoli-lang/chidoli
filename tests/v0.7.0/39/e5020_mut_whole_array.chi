@@ -1,0 +1,10 @@
+// rule: 39.3
+// expect: compile-error E5020 line 8 column 14
+fn fill(xs: mut []i64) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs)
+    }
+}

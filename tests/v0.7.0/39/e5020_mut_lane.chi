@@ -1,0 +1,10 @@
+// rule: 39.3, 28.3
+// expect: compile-error E5020 line 8 column 14
+fn take(x: mut f32) {}
+
+fn main() {
+    var v: f32x4 = zeroed()
+    parallel part in parts(4, 1) {
+        take(mut v[0])
+    }
+}

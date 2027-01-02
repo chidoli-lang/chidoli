@@ -1,0 +1,14 @@
+// rule: 39.5
+// expect: compile-error E5021 line 12 column 9
+fn work(n: i64) {
+    let bs: [2]u8 = [65, 66]
+    arena a(64) {
+        let s: str = copy_string(mut a, bs)
+    }
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        work(part.start)
+    }
+}

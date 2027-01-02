@@ -1,0 +1,14 @@
+// rule: 39.1
+// expect: compile-error E2013 line 12 column 23
+fn idx(n: i64) -> i64 {
+    return n
+}
+
+fn fill(xs: mut []i64, first: i64) {}
+
+fn main() {
+    var grid: [2][4]i64 = zeroed()
+    parallel part in parts(4, 2) {
+        fill(mut grid[idx(0)][part], part.start)
+    }
+}

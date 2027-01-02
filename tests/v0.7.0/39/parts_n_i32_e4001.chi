@@ -1,0 +1,10 @@
+// rule: 39.2
+// expect: compile-error E4001 line 7 column 28
+fn tick(n: i64) {}
+
+fn main() {
+    let n: i32 = 4
+    parallel part in parts(n, 1) {
+        tick(part.start)
+    }
+}

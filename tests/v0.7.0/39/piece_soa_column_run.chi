@@ -1,0 +1,64 @@
+// rule: 39.3, 24.6
+// expect: run
+// stdout:
+// 10
+// 26
+// 14
+// end
+struct Dot {
+    x: i64
+    vx: i64
+}
+
+struct Pair[T] {
+    first: T
+    second: T
+}
+
+fn add_to(xs: mut []i64, delta: i64) {
+    for i in 0..xs.len {
+        xs[i] += delta
+    }
+}
+
+fn sum_into(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn step_slice(ps: mut soa []Dot) -> i64 {
+    parallel part in parts(ps.len, 2) {
+        add_to(mut ps.x[part], 4)
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(ps.len, 2) {
+        sum_into(mut sums[part.index], ps.x[part])
+    }
+    return sums[0] + sums[1]
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    for i in 0..4 {
+        ps[i].x = i
+    }
+    parallel part in parts(ps.len, 2) {
+        add_to(mut ps.x[part], 1)
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(ps.len, 2) {
+        sum_into(mut sums[part.index], ps.x[part])
+    }
+    print(sums[0] + sums[1])
+    print(step_slice(mut ps))
+    var pairs: soa [4]Pair[i64] = zeroed()
+    for i in 0..4 {
+        pairs[i].first = i + 2
+    }
+    var p_sums: [2]i64 = zeroed()
+    parallel part in parts(pairs.len, 2) {
+        sum_into(mut p_sums[part.index], pairs.first[part])
+    }
+    print(p_sums[0] + p_sums[1])
+}

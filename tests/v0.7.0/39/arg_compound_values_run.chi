@@ -1,0 +1,37 @@
+// rule: 39.1, 39.3
+// expect: run
+// stdout:
+// 15
+// 17
+// end
+struct Box {
+    v: i64
+}
+
+union Shape {
+    Circle(i64)
+    Dot
+}
+
+fn sum(out: mut i64, b: Box, s: Shape, xs: [2]i64, o: Option[i64]) {
+    var n = b.v + xs[0] + xs[1]
+    if o is None {
+        n += 1
+    }
+    match s {
+        Shape.Circle(r) {
+            n += r
+        }
+        Shape.Dot {}
+    }
+    out = n
+}
+
+fn main() {
+    var out: [2]i64 = zeroed()
+    parallel part in parts(3, 2) {
+        sum(mut out[part.index], Box{v: part.start}, Shape.Circle(part.index + 10), [part.len, 2], None)
+    }
+    print(out[0])
+    print(out[1])
+}

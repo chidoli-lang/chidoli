@@ -1,0 +1,27 @@
+// rule: 39.5, 29.2, 17.1
+// expect: compile-error E5021 line 19 column 9
+// expect: compile-error E5021 line 25 column 9
+fn first(n: i64) {
+    if n > 0 {
+        second(n - 1)
+    }
+    print(n)
+}
+
+fn second(n: i64) {
+    if n > 0 {
+        first(n - 1)
+    }
+}
+
+fn from_first() {
+    parallel part in parts(4, 1) {
+        first(part.start)
+    }
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        second(part.start)
+    }
+}

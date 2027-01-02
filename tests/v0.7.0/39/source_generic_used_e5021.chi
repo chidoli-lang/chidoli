@@ -1,0 +1,16 @@
+// rule: 39.5
+// expect: compile-error E5021 line 9 column 9
+fn bad[T](xs: mut []T) {
+    print(xs.len)
+}
+
+fn run_par[T](xs: mut []T) {
+    parallel part in parts(xs.len, 2) {
+        bad(mut xs[part])
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    run_par(mut xs)
+}

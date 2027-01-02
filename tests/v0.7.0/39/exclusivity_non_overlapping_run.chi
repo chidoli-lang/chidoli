@@ -1,0 +1,109 @@
+// rule: 39.4
+// expect: run
+// stdout:
+// 10
+// 14
+// 14
+// 10
+// 26
+// 12
+// end
+struct Dot {
+    x: i64
+    vx: i64
+}
+
+struct Pair {
+    a: [4]i64
+    b: [4]i64
+    n: i64
+}
+
+struct World {
+    a: Pool[i64]
+    b: Pool[i64]
+}
+
+fn fill(xs: mut []i64, base: i64) {
+    for i in 0..xs.len {
+        xs[i] = base + i
+    }
+}
+
+fn blend(xs: mut []i64, vs: ref []i64) {
+    for i in 0..xs.len {
+        xs[i] += vs[i]
+    }
+}
+
+fn blend_both(xs: mut []i64, vs: mut []i64) {
+    for i in 0..xs.len {
+        xs[i] += 1
+        vs[i] += 1
+    }
+}
+
+fn add_pair(a: mut []i64, b: mut []i64, n: i64) {
+    for i in 0..a.len {
+        a[i] = n + i
+        b[i] = n + i
+    }
+}
+
+fn sum_two(out: mut i64, a: ref []i64, b: ref []i64) {
+    for i in 0..a.len {
+        out += a[i] + b[i]
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part], 1 + part.start)
+    }
+    print(xs[0] + xs[1] + xs[2] + xs[3])
+    var ps: soa [4]Dot = zeroed()
+    for i in 0..4 {
+        ps[i].x = i
+        ps[i].vx = 1
+    }
+    parallel part in parts(ps.len, 2) {
+        blend(mut ps.x[part], ps.vx[part])
+    }
+    parallel part in parts(ps.len, 2) {
+        blend_both(mut ps.x[part], mut ps.vx[part])
+    }
+    print(ps[0].x + ps[1].x + ps[2].x + ps[3].x)
+    var pair = Pair{a: zeroed(), b: zeroed(), n: 3}
+    parallel part in parts(pair.a.len, 2) {
+        add_pair(mut pair.a[part], mut pair.b[part], pair.n)
+    }
+    print(pair.a[0] + pair.a[1] + pair.a[2] + pair.a[3])
+    arena a(2048) {
+        var w = World{
+            a: alloc_pool(mut a, 4),
+            b: alloc_pool(mut a, 4),
+        }
+        for i in 0..4 {
+            drop insert(mut w.a, i)
+            drop insert(mut w.b, 1)
+        }
+        parallel part in parts(w.a.rows.len, 2) {
+            blend(mut w.a.rows[part], w.b.rows[part])
+        }
+        print(w.a.rows[0] + w.a.rows[1] + w.a.rows[2] + w.a.rows[3])
+        var m: Map[i64, i64] = alloc_map(mut a, 8)
+        for i in 1..5 {
+            drop put(mut m, i, 4)
+        }
+        parallel part in parts(m.values.len, 2) {
+            blend(mut m.values[part], m.keys[part])
+        }
+        print(m.values[0] + m.values[1] + m.values[2] + m.values[3])
+    }
+    var ref_sums: [2]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        sum_two(mut ref_sums[part.index], xs[part], xs[part])
+    }
+    print(ref_sums[0] + ref_sums[1] - 8)
+}

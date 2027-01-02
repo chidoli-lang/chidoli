@@ -1,0 +1,15 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 13 column 14
+struct Pair {
+    a: [4]i64
+    b: [4]i64
+}
+
+fn fill(xs: mut []i64, p: ref Pair) {}
+
+fn main() {
+    var s: Pair = zeroed()
+    parallel part in parts(s.a.len, 2) {
+        fill(mut s.a[part], s)
+    }
+}

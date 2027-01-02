@@ -1,0 +1,5 @@
+pub fn fill(xs: mut []i64, first: i64) {
+    for i in 0..xs.len {
+        xs[i] = first + i
+    }
+}

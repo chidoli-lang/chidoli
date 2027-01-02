@@ -1,0 +1,14 @@
+// rule: 39.5
+// expect: compile-error E5021 line 12 column 9
+fn work(n: i64) {
+    arena a(256) {
+        let p: Pool[i64] = alloc_pool(mut a, 2)
+        let s: Saves[Pool[i64]] = alloc_saves(mut a, p, 2)
+    }
+}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        work(part.start)
+    }
+}

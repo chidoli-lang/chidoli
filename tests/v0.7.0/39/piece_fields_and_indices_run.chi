@@ -1,0 +1,92 @@
+// rule: 39.3
+// expect: run
+// stdout:
+// 10
+// 14
+// 18
+// 22
+// 36
+// end
+struct Dot {
+    x: i64
+}
+
+struct Holder {
+    arr: [4]i64
+    dots: soa [4]Dot
+}
+
+struct Managed {
+    sl: []i64
+    ls: List[i64]
+}
+
+fn fill(xs: mut []i64, base: i64) {
+    for i in 0..xs.len {
+        xs[i] = base + i
+    }
+}
+
+fn sum_into(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn work_grid(grid: mut [][8]i64) -> i64 {
+    parallel part in parts(8, 4) {
+        fill(mut grid[2][part], 1 + part.start)
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(8, 4) {
+        sum_into(mut sums[part.index], grid[2][part])
+    }
+    return sums[0] + sums[1]
+}
+
+fn main() {
+    var h: Holder = zeroed()
+    parallel part in parts(h.arr.len, 2) {
+        fill(mut h.arr[part], 1 + part.start)
+    }
+    var s1: [2]i64 = zeroed()
+    parallel part in parts(h.arr.len, 2) {
+        sum_into(mut s1[part.index], h.arr[part])
+    }
+    print(s1[0] + s1[1])
+    parallel part in parts(h.dots.len, 2) {
+        fill(mut h.dots.x[part], 2 + part.start)
+    }
+    var s2: [2]i64 = zeroed()
+    parallel part in parts(h.dots.len, 2) {
+        sum_into(mut s2[part.index], h.dots.x[part])
+    }
+    print(s2[0] + s2[1])
+    arena a(512) {
+        var m = Managed{
+            sl: alloc_zeroed(mut a, 4),
+            ls: alloc_list(mut a, 4),
+        }
+        for i in 0..4 {
+            append(mut m.ls, 0)
+        }
+        parallel part in parts(m.sl.len, 2) {
+            fill(mut m.sl[part], 3 + part.start)
+        }
+        var s3: [2]i64 = zeroed()
+        parallel part in parts(m.sl.len, 2) {
+            sum_into(mut s3[part.index], m.sl[part])
+        }
+        print(s3[0] + s3[1])
+        parallel part in parts(m.ls.len, 2) {
+            fill(mut m.ls[part], 4 + part.start)
+        }
+        var s4: [2]i64 = zeroed()
+        parallel part in parts(m.ls.len, 2) {
+            sum_into(mut s4[part.index], m.ls[part])
+        }
+        print(s4[0] + s4[1])
+    }
+    var grid: [3][8]i64 = zeroed()
+    print(work_grid(mut grid))
+}

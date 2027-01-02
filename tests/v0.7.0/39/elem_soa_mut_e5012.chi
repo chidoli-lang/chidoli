@@ -1,0 +1,14 @@
+// rule: 39.3, 21.4
+// expect: compile-error E5012 line 12 column 21
+struct Dot {
+    x: f32
+}
+
+fn put_one(d: mut Dot) {}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 1) {
+        put_one(mut ps[part.index])
+    }
+}

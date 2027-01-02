@@ -1,0 +1,10 @@
+// rule: 39.3
+// expect: compile-error E4001 line 8 column 14
+fn take(xs: ref List[i64]) {}
+
+fn main() {
+    let xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        take(xs[part])
+    }
+}

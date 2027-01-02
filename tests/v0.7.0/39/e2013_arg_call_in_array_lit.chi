@@ -1,0 +1,13 @@
+// rule: 39.1
+// expect: compile-error E2013 line 11 column 15
+fn helper(n: i64) -> i64 {
+    return n
+}
+
+fn take(xs: [1]i64) {}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        take([helper(1)])
+    }
+}

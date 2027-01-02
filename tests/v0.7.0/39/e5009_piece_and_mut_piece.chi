@@ -1,0 +1,10 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 8 column 15
+fn blend(a: mut []i64, b: mut []i64) {}
+
+fn main() {
+    var xs: [10]i64 = zeroed()
+    parallel part in parts(xs.len, 4) {
+        blend(mut xs[part], mut xs[part])
+    }
+}

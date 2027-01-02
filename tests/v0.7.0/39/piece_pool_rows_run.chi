@@ -1,0 +1,58 @@
+// rule: 39.3
+// expect: run
+// stdout:
+// 10
+// 26
+// end
+struct Body {
+    mass: i64
+}
+
+struct World {
+    bodies: Pool[Body]
+}
+
+fn bump(rows: mut []Body, delta: i64) {
+    for i in 0..rows.len {
+        rows[i].mass += delta
+    }
+}
+
+fn sum_mass(out: mut i64, rows: ref []Body) {
+    for i in 0..rows.len {
+        out += rows[i].mass
+    }
+}
+
+fn step(world: mut World) -> i64 {
+    parallel part in parts(world.bodies.rows.len, 2) {
+        bump(mut world.bodies.rows[part], 5)
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(world.bodies.rows.len, 2) {
+        sum_mass(mut sums[part.index], world.bodies.rows[part])
+    }
+    return sums[0] + sums[1]
+}
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[Body] = alloc_pool(mut a, 4)
+        for i in 0..4 {
+            drop insert(mut p, Body{mass: i})
+        }
+        parallel part in parts(p.rows.len, 2) {
+            bump(mut p.rows[part], 1)
+        }
+        var p_sums: [2]i64 = zeroed()
+        parallel part in parts(p.rows.len, 2) {
+            sum_mass(mut p_sums[part.index], p.rows[part])
+        }
+        print(p_sums[0] + p_sums[1])
+        var w = World{bodies: alloc_pool(mut a, 4)}
+        for i in 0..4 {
+            drop insert(mut w.bodies, Body{mass: i})
+        }
+        print(step(mut w))
+    }
+}

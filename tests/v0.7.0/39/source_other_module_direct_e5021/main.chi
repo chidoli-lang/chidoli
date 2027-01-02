@@ -1,0 +1,9 @@
+// rule: 39.5, 23.12
+// expect: compile-error E5021 line 7 column 14
+import util
+
+fn main() {
+    parallel part in parts(4, 1) {
+        util.work(part.start)
+    }
+}

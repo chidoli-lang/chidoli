@@ -1,0 +1,39 @@
+// rule: 39.3
+// expect: run
+// stdout:
+// 10
+// 40
+// end
+fn add_vals(vs: mut []i64, delta: i64) {
+    for i in 0..vs.len {
+        vs[i] += delta
+    }
+}
+
+fn sum_into(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var m: Map[i64, i64] = alloc_map(mut a, 8)
+        for i in 1..5 {
+            drop put(mut m, i, i * 10)
+        }
+        var k_sums: [2]i64 = zeroed()
+        parallel part in parts(m.keys.len, 2) {
+            sum_into(mut k_sums[part.index], m.keys[part])
+        }
+        print(k_sums[0] + k_sums[1])
+        parallel part in parts(m.values.len, 2) {
+            add_vals(mut m.values[part], -15)
+        }
+        var v_sums: [2]i64 = zeroed()
+        parallel part in parts(m.values.len, 2) {
+            sum_into(mut v_sums[part.index], m.values[part])
+        }
+        print(v_sums[0] + v_sums[1])
+    }
+}

@@ -1,0 +1,10 @@
+// rule: 39.2, 4.3
+// expect: compile-error E3001 line 9 column 11
+fn tick(n: i64) {}
+
+fn main() {
+    parallel part in parts(4, 2) {
+        tick(part.start)
+    }
+    print(part.index)
+}

@@ -1,0 +1,14 @@
+// rule: 39.3, 6.20
+// expect: compile-error E5003 line 7 column 18
+fn fill(xs: mut []i64) {}
+
+fn run(xs: ref []i64) {
+    parallel part in parts(xs.len, 2) {
+        fill(mut xs[part])
+    }
+}
+
+fn main() {
+    let xs: [4]i64 = zeroed()
+    run(xs)
+}

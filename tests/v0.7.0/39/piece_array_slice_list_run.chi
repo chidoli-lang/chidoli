@@ -1,0 +1,56 @@
+// rule: 39.3
+// expect: run
+// stdout:
+// 10
+// 22
+// 30
+// end
+fn write_vals(xs: mut []i64, base: i64) {
+    for i in 0..xs.len {
+        xs[i] = base + i
+    }
+}
+
+fn sum_into(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn test_slice(sl: mut []i64) -> i64 {
+    parallel part in parts(sl.len, 2) {
+        write_vals(mut sl[part], 4 + part.start)
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(sl.len, 2) {
+        sum_into(mut sums[part.index], sl[part])
+    }
+    return sums[0] + sums[1]
+}
+
+fn main() {
+    var arr: [4]i64 = zeroed()
+    parallel part in parts(arr.len, 2) {
+        write_vals(mut arr[part], 1 + part.start)
+    }
+    var arr_sums: [2]i64 = zeroed()
+    parallel part in parts(arr.len, 2) {
+        sum_into(mut arr_sums[part.index], arr[part])
+    }
+    print(arr_sums[0] + arr_sums[1])
+    print(test_slice(mut arr))
+    arena a(256) {
+        var ls: List[i64] = alloc_list(mut a, 4)
+        for i in 0..4 {
+            append(mut ls, 0)
+        }
+        parallel part in parts(ls.len, 2) {
+            write_vals(mut ls[part], 6 + part.start)
+        }
+        var ls_sums: [2]i64 = zeroed()
+        parallel part in parts(ls.len, 2) {
+            sum_into(mut ls_sums[part.index], ls[part])
+        }
+        print(ls_sums[0] + ls_sums[1])
+    }
+}

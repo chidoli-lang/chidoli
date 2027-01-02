@@ -1,0 +1,3 @@
+pub fn work(n: i64) {
+    print(n)
+}

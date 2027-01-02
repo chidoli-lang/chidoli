@@ -1,0 +1,15 @@
+// rule: 39.3, 21.10
+// expect: compile-error E4001 line 13 column 14
+
+struct Dot {
+    x: f32
+}
+
+fn take(xs: ref [4]f32) {}
+
+fn main() {
+    let ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        take(ps.x[part])
+    }
+}

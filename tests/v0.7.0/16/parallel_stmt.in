@@ -1,0 +1,19 @@
+fn fill(xs: mut []i64, first: i64) {}
+
+fn main() {
+    var xs: [10]i64 = zeroed()
+    let   parallel = 1
+    parallel   part   in   parts ( xs.len , 4 , ){
+      fill ( mut   xs [ part ] , part.start )
+    }
+    parallel part in parts(
+      xs.len,
+      2 +
+      2,
+    ){
+        fill(
+          mut xs[part],
+          part.start,
+        )
+    }
+}

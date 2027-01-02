@@ -1,0 +1,13 @@
+// rule: 39.1
+// expect: run
+// stdout:
+// 3
+// end
+
+fn parallel(n: i64) {
+    print(n)
+}
+
+fn main() {
+    parallel(3)
+}

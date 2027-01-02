@@ -1,0 +1,13 @@
+// rule: 39.3
+// expect: compile-error E5020 line 10 column 18
+fn fill(xs: mut []i64) {}
+
+fn main() {
+    arena a(1024) {
+        var m: Map[i64, i64] = alloc_map(mut a, 4)
+        drop put(mut m, 1, 10)
+        parallel part in parts(m.values.len, 1) {
+            fill(mut m.values)
+        }
+    }
+}

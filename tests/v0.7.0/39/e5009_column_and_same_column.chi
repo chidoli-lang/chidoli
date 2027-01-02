@@ -1,0 +1,15 @@
+// rule: 39.4, 21.10
+// expect: compile-error E5009 line 13 column 15
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn blend(a: mut []f32, b: ref []f32) {}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    parallel part in parts(ps.len, 2) {
+        blend(mut ps.x[part], ps.x[part])
+    }
+}
