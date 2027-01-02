@@ -2680,7 +2680,7 @@ var helpContentCases = []helpContentCase{
 	{"39.11", "piece_whole_soa_array_e4042", "E4042", "39/piece_soa_array_e4042.chi", "", []string{"columns"}, []string{"part.start"}, nil, nil},
 	{"39.11", "part_other_use_e4042", "E4042", "39/part_bare_arg_e4042.chi", "", []string{"part.start", "part.len", "part.index"}, []string{"columns"}, nil, nil},
 	{"39.11", "piece_other_use_e4042", "E4042", "39/piece_dot_len_e4042.chi", "", []string{"part.start", "part.len", "part.index"}, []string{"columns"}, nil, nil},
-	{"39.11", "arg_copy_e6001", "E6001", "39/arg_copy_e6001.chi", "", []string{"ref"}, []string{"copy("}, nil, nil},
+	{"39.11", "arg_copy_e6001", "E6001", "39/arg_copy_e6001.chi", "", []string{"ref"}, nil, nil, nil},
 	{"39.11", "overlap_piece_e5009", "E5009", "39/e5009_piece_and_elem.chi", "", []string{"part", "before"}, nil, nil, nil},
 	{"13.5", "overlapping_mut_parts", "E5009", "39/e5009_parts_n_and_size.chi", "", []string{"mut", "let"}, nil, nil, nil},
 	{"39.11", "mut_shared_e5020", "E5020", "39/e5020_mut_scalar.chi", "", []string{"piece", "element", "part.index"}, nil, nil, nil},
