@@ -1,0 +1,78 @@
+// rule: 39.3, 39.6, 33.3
+// expect: run
+// stdout:
+// 64
+// end
+struct Large {
+    tag: u8
+    nums: [40]i64
+    last: u8
+}
+
+struct Temp {
+    tag: i64
+    nums: [8]i64
+}
+
+fn next_of(x: ref Large, by: i64) -> Large {
+    var y: Large = zeroed()
+    for i in 0..40 {
+        y.nums[i] = x.nums[39 - i] + by
+    }
+    y.tag = x.last
+    y.last = x.tag
+    return y
+}
+
+// The element is the argument and the place of the result.
+fn step(x: mut Large, t: ref Temp, at: mut i64, got: mut u16, raw: ref []u8) {
+    x = next_of(x, t.nums[0] + t.nums[7])
+    at += t.tag % 2
+    if read_bytes(raw, mut at) is Some(v) {
+        got = v
+    }
+}
+
+fn main() {
+    var xs: [64]Large = zeroed()
+    var at: [64]i64 = zeroed()
+    var got: [64]u16 = zeroed()
+    var raw: [9]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    for i in 0..64 {
+        xs[i].tag = u8(i)
+        xs[i].last = u8(i + 100)
+        for j in 0..40 {
+            xs[i].nums[j] = i * 100 + j
+        }
+        at[i] = i % 8
+    }
+    parallel p in parts(64, 1) {
+        // Each part makes a value of its own for the second argument.
+        step(
+            mut xs[p.index],
+            Temp{tag: p.index, nums: [p.index * 400, 0, 0, 0, 0, 0, 0, p.index * 600]},
+            mut at[p.index],
+            mut got[p.index],
+            raw,
+        )
+    }
+    var right: i64 = 0
+    for i in 0..64 {
+        assert(i64(xs[i].tag) == i + 100)
+        assert(i64(xs[i].last) == i)
+        for j in 0..40 {
+            assert(xs[i].nums[j] == i * 100 + 39 - j + i * 1000)
+        }
+        // Two bytes from place from on, if there are two.
+        let from = i % 8 + i % 2
+        if from <= 7 {
+            assert(at[i] == from + 2)
+            assert(i64(got[i]) == from + 1 + 256 * (from + 2))
+        } else {
+            assert(at[i] == from)
+            assert(got[i] == 0)
+        }
+        right += 1
+    }
+    print(right)
+}

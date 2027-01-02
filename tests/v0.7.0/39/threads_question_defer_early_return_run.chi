@@ -1,8 +1,9 @@
 // rule: 39.5, 39.6, 7.12
 // expect: run
-// caught: stop R0102 line 27 column 20
+// caught: stop R0102 line 28 column 20
 // stdout:
 // 102
+// 0
 // 424
 // end
 union Fail {
@@ -63,6 +64,10 @@ fn main() {
             }
         }
     }
+    for i in 1..16 {
+        xs[0] += xs[i]
+    }
+    print(xs[0])
     // Now run without stopping (indices 1..4)
     var ys: [4]i64 = zeroed()
     parallel p in parts(4, 1) {

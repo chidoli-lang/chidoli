@@ -1,4 +1,4 @@
-// rule: 39.3, 39.6, 28.3
+// rule: 39.3, 39.6, 9.4, 28.3, 28.4
 // expect: run
 // stdout:
 // 404
@@ -74,9 +74,18 @@ fn main() {
     parallel p in parts(65, 5) {
         work_f32x4(mut out[p], src[p], p.start)
     }
+    for i in 0..65 {
+        assert(out[i] == f32(i + i / 5 * 5))
+    }
     parallel p in parts(65, 9) {
         work_f32x8(mut out[p], src[p], p.start)
     }
+    for i in 0..63 {
+        assert(out[i] == f32(i + i / 9 * 9))
+    }
+    // The last part has two elements, too few for eight lanes.
+    assert(out[63] == 123.0)
+    assert(out[64] == 124.0)
     var si: [41]i32 = zeroed()
     var oi: [41]i32 = zeroed()
     var sf: [41]f64 = zeroed()
@@ -90,6 +99,10 @@ fn main() {
     }
     parallel p in parts(41, 5) {
         work_f64x4(mut of[p], sf[p], p.start)
+    }
+    for i in 0..41 {
+        assert(oi[i] == select(i < 36, i32(i + i / 9 * 9), 0))
+        assert(of[i] == select(i < 40, f64(i + i / 5 * 5), 0.0))
     }
     var a4: [16]f32x4 = zeroed()
     var b4: [16]f32x4 = zeroed()

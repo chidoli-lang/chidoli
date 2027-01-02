@@ -19,7 +19,7 @@ fn work(idx: i64) {
     if idx >= 32 {
         down_or_stop(2000, 100)
     } else {
-        down_or_stop(2500, -1)
+        down_or_stop(2599, -1)
     }
 }
 
@@ -40,9 +40,10 @@ fn main() {
             }
         }
     }
-    // Also test exact limit on worker threads after deep stop in a previous parallel
+    // 2601 calls of 403 bytes are the most that fit beside the frame of the part
+    // (296 bytes), also on a thread whose last part stopped far down.
     parallel p in parts(64, 1) {
-        down_or_stop(2500, -1)
+        down_or_stop(2600, -1)
     }
     print(1)
 }

@@ -25,6 +25,7 @@ struct World {
     bodies: Pool[Body]
 }
 
+// A part can only pass saves on: a restore needs a world that it may write.
 fn touch_saves(s: ref Saves[World]) {}
 
 fn step_bodies(rows: mut []Body, s: ref Saves[World], raw: ref []u8, text: ref str, idx: i64) {

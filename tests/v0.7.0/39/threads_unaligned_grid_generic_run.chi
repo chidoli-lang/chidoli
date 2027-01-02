@@ -45,6 +45,7 @@ fn main() {
     run_swap(mut grid)
     var sum2: i64 = 0
     for i in 0..64 {
+        assert(i64(grid[i][0]) == (i ^ 1) + 10)
         sum2 += i64(grid[i][0]) + i64(grid[i][1]) + i64(grid[i][2])
     }
     print(sum1)

@@ -3,45 +3,48 @@
 // stdout:
 // 1
 // end
-fn touch_empty(xs: mut [][0]i64, idx: i64) {
+fn touch_empty(xs: mut [][0]i64, seen: mut i64, idx: i64) {
     for i in 0..xs.len {
         let n = xs[i].len
         assert(n == 0)
     }
-    assert(idx >= 0)
+    assert(xs.len == 1)
+    seen += idx + 1
 }
 
-fn touch_one_empty(x: mut [0]i64, idx: i64) {
+fn touch_one_empty(x: mut [0]i64, seen: mut i64, idx: i64) {
     assert(x.len == 0)
-    assert(idx >= 0)
+    seen += idx * 2
 }
 
-fn touch_rows(rows: mut []i64) {
-    for i in 0..rows.len {
-        rows[i] += 1
-    }
+fn never_called(rows: mut []i64) {
+    assert(rows.len < 0)
 }
 
 fn main() {
     var zs: [64][0]i64 = zeroed()
+    var seen: [64]i64 = zeroed()
     parallel p in parts(64, 1) {
-        touch_empty(mut zs[p], p.index)
+        touch_empty(mut zs[p], mut seen[p.index], p.index)
     }
     parallel p in parts(64, 1) {
-        touch_one_empty(mut zs[p.index], p.index)
+        touch_one_empty(mut zs[p.index], mut seen[p.index], p.index)
+    }
+    for i in 0..64 {
+        assert(seen[i] == i * 3 + 1)
     }
     arena room(4096) {
         var pool: Pool[i64] = alloc_pool(mut room, 16)
         var m: Map[i64, i64] = alloc_map(mut room, 16)
         var lst: List[i64] = alloc_list(mut room, 16)
         parallel p in parts(0, 1) {
-            touch_rows(mut pool.rows[p])
+            never_called(mut pool.rows[p])
         }
         parallel p in parts(0, 1) {
-            touch_rows(mut m.values[p])
+            never_called(mut m.values[p])
         }
         parallel p in parts(0, 1) {
-            touch_rows(mut lst[p])
+            never_called(mut lst[p])
         }
     }
     print(1)

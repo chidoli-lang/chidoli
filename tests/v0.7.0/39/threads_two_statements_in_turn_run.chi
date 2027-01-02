@@ -1,0 +1,49 @@
+// rule: 39.6, 39.8, 39.9
+// expect: run
+// stdout:
+// 2000
+// end
+fn add_small(out: mut i64, k: i64, idx: i64) {
+    out += k * 3 + idx
+}
+
+fn add_large(out: mut []i32, ks: ref [40]i32, start: i64) {
+    for i in 0..out.len {
+        out[i] += ks[start + i] + ks[39]
+    }
+}
+
+// A thread that comes late to one statement must not take a part of the next
+// one with the function, the values or the range of the one before.
+fn main() {
+    var a: [7]i64 = zeroed()
+    var b: [33]i32 = zeroed()
+    var ks: [40]i32 = zeroed()
+    for round in 0..2000 {
+        ks[round % 33] += 1
+        ks[39] = i32(round % 5)
+        parallel p in parts(7, 1) {
+            add_small(mut a[p.index], round, p.index)
+        }
+        parallel p in parts(33, 2) {
+            add_large(mut b[p], ks, p.start)
+        }
+    }
+    for i in 0..7 {
+        // 3 * (0 + 1 + ... + 1999) and the index 2000 times.
+        assert(a[i] == 5997000 + 2000 * i)
+    }
+    for i in 0..33 {
+        // Round i + 33 * j adds 1 to ks[i], which every round from then on adds.
+        var want: i64 = 4000
+        var first = i
+        for j in 0..61 {
+            if first < 2000 {
+                want += 2000 - first
+            }
+            first += 33
+        }
+        assert(i64(b[i]) == want)
+    }
+    print(2000)
+}

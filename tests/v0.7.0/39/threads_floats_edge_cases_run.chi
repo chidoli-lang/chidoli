@@ -1,10 +1,14 @@
-// rule: 39.6, 39.9, 39.12
+// rule: 22.1, 39.6, 39.9, 39.12
 // expect: run
 // stdout:
 // 32
 // 9223372036854775808
 // 1
 // 1
+// 4607182418800017408
+// 4607182418800017410
+// 2
+// 2147483648
 // end
 struct FloatRes {
     neg_zero: f64
@@ -70,8 +74,8 @@ fn compute_one(a: f64, b: f64) -> FloatRes {
     }
 }
 
-fn work_floats(out: mut FloatRes, a: f64, b: f64) {
-    out = compute_one(a, b)
+fn work_floats(out: mut FloatRes, ab: ref []f64) {
+    out = compute_one(ab[0], ab[1])
 }
 
 fn f64_bits(room: mut Arena, x: f64) -> u64 {
@@ -97,10 +101,13 @@ fn f32_bits(room: mut Arena, x: f32) -> u32 {
 }
 
 fn main() {
+    // The clock is never negative: the C compiler cannot compute the results.
+    let one = select(clock_ns() < 0, 2.0, 1.0)
+    let ab: [2]f64 = [one, -0.0 * one]
     let ref_res = compute_one(1.0, -0.0)
     var out: [32]FloatRes = zeroed()
     parallel p in parts(32, 1) {
-        work_floats(mut out[p.index], 1.0, -0.0)
+        work_floats(mut out[p.index], ab)
     }
     arena room(65536) {
         let r_nz = f64_bits(mut room, ref_res.neg_zero)
@@ -135,5 +142,9 @@ fn main() {
         print(r_nz)
         print(r_s64)
         print(r_s32)
+        print(r_rd)
+        print(r_ru)
+        print(r_ls32)
+        print(r_lnz)
     }
 }

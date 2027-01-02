@@ -40,6 +40,11 @@ fn main() {
     parallel p in parts(17, 1) {
         fill_pair(mut pa.a[p], mut pa.b[p], mut pa.c[p], p.start)
     }
+    for i in 0..17 {
+        assert(i64(pa.a[i]) == i)
+        assert(i64(pa.b[i]) == i + 3)
+        assert(pa.c[i] == (i % 2 == 0))
+    }
     parallel p in parts(17, 1) {
         fill_pair_elem(mut pa.a[p.index], mut pa.b[p.index], mut pa.c[p.index], p.index)
     }

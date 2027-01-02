@@ -4474,6 +4474,7 @@ v0.7.0/39/threads_large_frames_in_parts_run.chi
 v0.7.0/39/threads_padded_union_opt_run.chi
 v0.7.0/39/threads_pool_map_concurrent_read_run.chi
 v0.7.0/39/threads_question_defer_early_return_run.chi
+v0.7.0/39/threads_results_and_temporaries_run.chi
 v0.7.0/39/threads_saves_readbytes_run.chi
 v0.7.0/39/threads_signed_min_and_float_conv_stop_run.chi
 v0.7.0/39/threads_small_elems_run.chi
@@ -4482,6 +4483,7 @@ v0.7.0/39/threads_stack_after_stop_reuse_run.chi
 v0.7.0/39/threads_step2_eval_order_run.chi
 v0.7.0/39/threads_stop_all_codes_race_run.chi
 v0.7.0/39/threads_stop_in_args_and_last_run.chi
+v0.7.0/39/threads_two_statements_in_turn_run.chi
 v0.7.0/39/threads_unaligned_grid_generic_run.chi
 v0.7.0/39/threads_unusual_part_counts_run.chi
 v0.7.0/39/threads_vec3_swizzle_soa_run.chi

@@ -1,0 +1,16 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 14 column 14
+fn fill(out: mut []i64, more: bool) {
+    for i in 0..out.len {
+        out[i] = select(more, 1, 2)
+    }
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    let n = xs.len
+    parallel part in parts(8, 2) {
+        // The right side never runs here, but it reads what the part writes.
+        fill(mut xs[part], n > 8 and xs[0] == 0)
+    }
+}

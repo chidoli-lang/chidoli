@@ -1,4 +1,4 @@
-// rule: 39.3, 39.6, 6.20
+// rule: 39.3, 39.6, 6.20, 9.4
 // expect: run
 // stdout:
 // 4544
@@ -9,10 +9,10 @@ struct Boxed {
 }
 
 fn self_copy(x: mut Boxed, shared: ref [7]u8, idx: i64) {
-    x = copy(x)
     x.buf = copy(shared)
     x.tag = u8(idx % 200)
     x.buf[0] = u8((idx + 1) % 200)
+    x = copy(x)
 }
 
 fn main() {

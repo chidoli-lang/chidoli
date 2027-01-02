@@ -42,6 +42,10 @@ fn main() {
     parallel p in parts(64, 1) {
         fill_bool(mut c[p], p.start)
     }
+    for i in 0..64 {
+        assert(i64(a[i]) == i)
+        assert(c[i] == (i % 2 == 0))
+    }
     parallel p in parts(64, 1) {
         set_u8(mut a[p.index], p.index + 3)
     }
@@ -50,6 +54,7 @@ fn main() {
     }
     var sum: i64 = 0
     for i in 0..64 {
+        assert(c[i] == (i % 2 == 1))
         sum += i64(a[i]) + i64(b[i])
         if c[i] {
             sum += 1
