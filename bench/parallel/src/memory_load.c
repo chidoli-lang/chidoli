@@ -104,13 +104,10 @@ int main(int argc, char **argv) {
         }
         uint64_t *dst = dir == 0 ? a : b;
         const uint64_t *src = dir == 0 ? b : a;
-        uint64_t acc = step;
         for (size_t i = 0; i < len; i++) {
-            uint64_t v = src[pos + i] + acc;
-            dst[pos + i] = v;
-            acc ^= v;
+            dst[pos + i] = src[pos + i] + step;
         }
-        sink = acc;
+        sink = dst[pos + len - 1];
         bytes_moved += (uint64_t)len * 2ULL * (uint64_t)sizeof(uint64_t);
         step += 0x9e3779b97f4a7c15ULL;
         pos += len;

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -81,10 +82,10 @@ func TestBucketLongMinutes(t *testing.T) {
 	// Frame 6: 30 (starts 230 -> incomplete rest; total = 260)
 	times := []float64{40, 60, 50, 50, 30, 30}
 	samples := []longSample{
-		{ElapsedNs: 50_000, VSZKB: 1000, RSSKB: 400},
-		{ElapsedNs: 80_000, VSZKB: 1000, RSSKB: 550},
-		{ElapsedNs: 120_000, VSZKB: 1000, RSSKB: 600},
-		{ElapsedNs: 180_000, VSZKB: 1000, RSSKB: 700},
+		{ElapsedNs: 50_000, EndNs: 51_000, RSSKB: 400, ClockMaxKHz: 900},
+		{ElapsedNs: 80_000, EndNs: 81_000, RSSKB: 550, ClockMaxKHz: 800},
+		{ElapsedNs: 120_000, EndNs: 121_000, RSSKB: 600, ClockMaxKHz: 500},
+		{ElapsedNs: 180_000, EndNs: 181_000, RSSKB: 700, ClockMaxKHz: 700},
 		{ElapsedNs: 190_000, Failed: true, Error: "ps failed"},
 	}
 	mins, inc := bucketLongMinutes(times, 100*time.Microsecond, samples)
@@ -97,6 +98,9 @@ func TestBucketLongMinutes(t *testing.T) {
 	// Frame 3 and 4 are tied at 50; first frame in minute 2 is global frame 3.
 	if mins[1].Minute != 2 || mins[1].Frames != 2 || mins[1].MedianUs != 50 || mins[1].P999Us != 50 || mins[1].MaxUs != 50 || mins[1].MaxFrame != 3 || mins[1].RSSMaxKB != 700 {
 		t.Errorf("minute 2 = %+v, want Minute=2 Frames=2 Median=50 P999=50 Max=50 MaxFrame=3 RSSMax=700", mins[1])
+	}
+	if mins[0].ClockMaxKHz != 900 || mins[1].ClockMaxKHz != 700 {
+		t.Errorf("clocks %d and %d kHz, want 900 and 700", mins[0].ClockMaxKHz, mins[1].ClockMaxKHz)
 	}
 	if inc == nil {
 		t.Fatalf("expected incomplete rest, got nil")
@@ -117,7 +121,8 @@ func TestCheckMemGrowth(t *testing.T) {
 	minDur := 60 * time.Second
 	totDur := 180 * time.Second
 	s := func(sec int, vsz int64) longSample {
-		return longSample{ElapsedNs: int64(sec) * int64(time.Second), VSZKB: vsz, RSSKB: 100}
+		ns := int64(sec) * int64(time.Second)
+		return longSample{ElapsedNs: ns, EndNs: ns + 1000, VSZKB: vsz, RSSKB: 100}
 	}
 
 	t.Run("no_growth", func(t *testing.T) {
@@ -152,6 +157,15 @@ func TestCheckMemGrowth(t *testing.T) {
 		}
 	})
 
+	t.Run("read_until_printing_began", func(t *testing.T) {
+		late := s(179, 999)
+		late.EndNs = int64(181 * time.Second)
+		g := checkMemGrowth([]longSample{s(60, 200), s(120, 200), late}, minDur, totDur)
+		if !g.Checked || g.Grew || g.MaxLaterVSZKB != 200 {
+			t.Fatalf("got %+v, want a sample that ended while printing ignored", g)
+		}
+	})
+
 	t.Run("too_few_samples", func(t *testing.T) {
 		// Only 1 valid sample after first minute before totalFrameDur (one failed, one while printing).
 		samples := []longSample{
@@ -176,6 +190,11 @@ func TestExtraFlagsRefusedCombinations(t *testing.T) {
 		{"-measure", "bogus"},
 		{"-threads", "1,4"},
 		{"-minutes", "10"},
+		{"-sides", "c"},
+		{"-measure", "delays", "-sides", ""},
+		{"-measure", "delays", "-sides", "c,c"},
+		{"-measure", "delays", "-sides", "c,other"},
+		{"-measure", "long", "-minutes", "1441"},
 		{"-measure", "delays", "-minutes", "10"},
 		{"-measure", "load", "-minutes", "10"},
 		{"-measure", "delays", "-rounds", "2"},
@@ -206,11 +225,11 @@ func TestExtraFlagsRefusedCombinations(t *testing.T) {
 	}
 
 	// Valid combinations.
-	cfg, err := parseArgs([]string{"-measure", "long", "-threads", "4,1,4", "-minutes", "15", "-birds", "500", "-seed", "7"})
+	cfg, err := parseArgs([]string{"-measure", "long", "-threads", "4,1,4", "-minutes", "15", "-birds", "500", "-seed", "7", "-sides", "chidoli,c"})
 	if err != nil {
 		t.Fatalf("parseArgs valid long: %v", err)
 	}
-	if cfg.measure != "long" || !slices.Equal(cfg.threads, []int{1, 4}) || cfg.minutes != 15 || cfg.birds != 500 || cfg.seed != 7 {
+	if cfg.measure != "long" || !slices.Equal(cfg.threads, []int{1, 4}) || cfg.minutes != 15 || !slices.Equal(cfg.sides, []string{"chidoli_parallel", "c_checked"}) || cfg.birds != 500 || cfg.seed != 7 {
 		t.Fatalf("unexpected parsed config: %+v", cfg)
 	}
 
@@ -321,16 +340,36 @@ func TestMemoryLoadProgram(t *testing.T) {
 func TestMemoryLoadEarlyExitFails(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
-	earlyScript := filepath.Join(tmpDir, "early.sh")
-	if err := os.WriteFile(earlyScript, []byte("#!/bin/sh\necho ready\nexit 0\n"), 0o755); err != nil {
+	early := filepath.Join(tmpDir, "early.sh")
+	// Ends at once, without a result: an error whether that is seen at once or
+	// only after the end of the input.
+	if err := os.WriteFile(early, []byte("#!/bin/sh\necho ready\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err := runMemoryLoad(earlyScript, 1024, func() (string, error) {
-		time.Sleep(50 * time.Millisecond)
+	_, _, _, err := runMemoryLoad(early, 1024, func() (string, error) { return "ok", nil })
+	if err == nil || !strings.Contains(err.Error(), "ended early") {
+		t.Fatalf("load without a result: got %v, want an error that it ended early", err)
+	}
+
+	// Ends at once with a result that looks right: only the time of its end
+	// shows that the flock ran without a load. The file appears right before.
+	gone := filepath.Join(tmpDir, "gone")
+	script := "#!/bin/sh\necho ready\necho 5 5\n: > '" + gone + "'\n"
+	if err := os.WriteFile(early, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err = runMemoryLoad(early, 1024, func() (string, error) {
+		for i := 0; i < 1000; i++ {
+			if _, err := os.Stat(gone); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(time.Second) // for the shell to end and be waited for
 		return "ok", nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "ended early") {
-		t.Fatalf("expected early-exit error, got %v", err)
+		t.Fatalf("load that ended before the flock: got %v, want an error that it ended early", err)
 	}
 }
 
@@ -341,7 +380,7 @@ func TestLongFailedSamplesCounted(t *testing.T) {
 		sampleMem:      func(int) (int64, int64, error) { return 0, 0, errors.New("ps unavailable") },
 		sampleClock:    func() (int64, int64, bool) { return 0, 0, false },
 	}
-	_, samples, failed, clkAvail, err := runLongProcess(5*time.Second, nil, "sh", []string{"-c", "sleep 0.08"}, opts)
+	_, samples, failed, clkAvail, err := runLongProcess(context.Background(), 30*time.Second, nil, "sh", []string{"-c", "sleep 0.5"}, opts)
 	if err != nil {
 		t.Fatalf("runLongProcess: %v", err)
 	}
@@ -350,6 +389,120 @@ func TestLongFailedSamplesCounted(t *testing.T) {
 	}
 	if clkAvail {
 		t.Errorf("clockAvail = true, want false")
+	}
+}
+
+func TestFullSizes(t *testing.T) {
+	t.Parallel()
+	o := defaultExtraOpts(false)
+	if o.minuteDur != time.Minute || o.sampleInterval != 10*time.Second || o.calibFrames != 200 ||
+		o.delaysFrames != 10000 || o.loadFrames != 1000 || o.loadArrayBytes != 256*1024*1024 || o.frameMargin != 1.25 {
+		t.Fatalf("unexpected full sizes: %+v", o)
+	}
+	cfg, err := parseArgs([]string{"-measure", "long"})
+	if err != nil || cfg.minutes != 30 || cfg.birds != 100000 || cfg.flockPart != 1024 {
+		t.Fatalf("parseArgs(-measure long) = %+v, %v", cfg, err)
+	}
+}
+
+func TestSampleMemPS(t *testing.T) {
+	t.Parallel()
+	vsz, rss, err := sampleMemPS(os.Getpid())
+	if errors.Is(err, os.ErrPermission) {
+		t.Skip("the sandbox refuses ps")
+	}
+	if err != nil || rss <= 0 || vsz < rss {
+		t.Fatalf("sampleMemPS = %d, %d, %v; want 0 < rss <= vsz", vsz, rss, err)
+	}
+	if _, _, err := sampleMemPS(1 << 30); err == nil {
+		t.Error("sampleMemPS of no process succeeded")
+	}
+}
+
+func TestLongFailures(t *testing.T) {
+	t.Parallel()
+	ok := longMemGrowth{Checked: true, Detail: "no growth"}
+	if got := longFailures("x", 2, 2, ok); len(got) != 0 {
+		t.Errorf("good run: %v", got)
+	}
+	for _, tc := range []struct {
+		complete int
+		growth   longMemGrowth
+		want     string
+	}{
+		{1, ok, "x: got 1 complete minutes, want 2"},
+		{2, longMemGrowth{Checked: true, Grew: true, Detail: "grew"}, "x: grew"},
+		{2, longMemGrowth{Detail: "not checked"}, "x: not checked"},
+	} {
+		if got := longFailures("x", tc.complete, 2, tc.growth); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("longFailures(%d, %+v) = %v, want %q", tc.complete, tc.growth, got, tc.want)
+		}
+	}
+}
+
+func TestExtraStatusAndPartialResults(t *testing.T) {
+	t.Parallel()
+	rep := extraReport{Measure: "delays", Delays: []delaysRun{{Variant: "c_checked", Threads: 3}}}
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{nil, 0}, {errMismatch, 1}, {errCheckFailed, 1}, {errors.New("the flock crashed"), 2},
+	} {
+		cfg := config{jsonOut: filepath.Join(t.TempDir(), "out.json")}
+		var out bytes.Buffer
+		if got := writeExtraResults(cfg, &out, rep, tc.err); got != tc.want {
+			t.Errorf("error %v: status %d, want %d", tc.err, got, tc.want)
+		}
+		raw, err := os.ReadFile(cfg.jsonOut)
+		if err != nil {
+			t.Errorf("error %v: no JSON: %v", tc.err, err)
+			continue
+		}
+		var got extraReport
+		if err := json.Unmarshal(raw, &got); err != nil || len(got.Delays) != 1 || got.Delays[0].Threads != 3 {
+			t.Errorf("error %v: JSON has %+v, %v", tc.err, got.Delays, err)
+		}
+		if !strings.Contains(out.String(), "| c_checked | 3 |") {
+			t.Errorf("error %v: the report lacks the run:\n%s", tc.err, out.String())
+		}
+	}
+}
+
+func TestLongGrowthFailsAndStopKeepsRuns(t *testing.T) {
+	cfg, err := parseArgs([]string{"-measure", "long", "-small", "-threads", "1", "-sides", "chidoli,c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := defaultExtraOpts(true)
+	vsz := int64(1000)
+	opts.sampleMem = func(int) (int64, int64, error) { vsz++; return vsz, 10, nil }
+	rep, err := executeExtra(cfg, opts)
+	if !errors.Is(err, errCheckFailed) || len(rep.Failures) != 2 || !strings.Contains(rep.Failures[0], "grew by") {
+		t.Fatalf("growing memory: %v, failures %q; want errCheckFailed for both sides", err, rep.Failures)
+	}
+
+	// Told to stop during the second run: that run ends, the first is kept.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runContext = ctx
+	defer func() { runContext = context.Background() }()
+	first := 0
+	opts.sampleMem = func(pid int) (int64, int64, error) {
+		if first == 0 {
+			first = pid
+		}
+		if pid != first {
+			cancel()
+		}
+		return 1000, 10, nil
+	}
+	rep, err = executeExtra(cfg, opts)
+	if err == nil || errors.Is(err, errCheckFailed) || rep.Aborted == "" {
+		t.Fatalf("stopped run: error %v, aborted %q", err, rep.Aborted)
+	}
+	if len(rep.Long) != 1 || rep.Long[0].Variant != "chidoli_parallel" || len(rep.Long[0].FrameTimesUs) != rep.Long[0].Frames {
+		t.Fatalf("stopped run kept %d runs, want the first, by chidoli_parallel", len(rep.Long))
 	}
 }
 
@@ -453,11 +606,7 @@ func TestExtraEndToEndSmall(t *testing.T) {
 		opts := defaultExtraOpts(true)
 		opts.minuteDur = 250 * time.Millisecond
 		opts.sampleInterval = 40 * time.Millisecond
-		// Use real ps unless the test environment blocks setuid /bin/ps with EPERM.
-		_, _, psErr := sampleMemPS(os.Getpid())
-		if errors.Is(psErr, os.ErrPermission) {
-			opts.sampleMem = func(int) (int64, int64, error) { return 20480, 8192, nil }
-		}
+		opts.sampleMem = func(int) (int64, int64, error) { return 20480, 8192, nil }
 		rep, err := executeExtra(cfg, opts)
 		if err != nil {
 			t.Fatalf("executeExtra(long): %v", err)

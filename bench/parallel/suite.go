@@ -774,8 +774,12 @@ func parseEmptyOutput(out string, emptyIters, idleIters, wantParts int) (emptyMe
 	return emptyMeanUs, idleTimesUs, nil
 }
 
+// runContext ends what runs when the command is told to stop; only -measure
+// replaces it.
+var runContext = context.Background()
+
 func runCmdWithEnv(timeout time.Duration, env []string, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(runContext, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	if len(env) > 0 {

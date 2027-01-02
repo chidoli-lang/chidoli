@@ -11,12 +11,14 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
@@ -28,15 +30,16 @@ type extraOpts struct {
 	minuteDur, sampleInterval             time.Duration
 	calibFrames, delaysFrames, loadFrames int
 	loadArrayBytes                        int64
+	frameMargin                           float64 // long run: frames beyond what the calibration asks for
 	sampleMem                             func(pid int) (vszKB, rssKB int64, err error)
 	sampleClock                           func() (minKHz, maxKHz int64, ok bool)
 }
 
 func defaultExtraOpts(small bool) extraOpts {
 	if small {
-		return extraOpts{200 * time.Millisecond, 40 * time.Millisecond, 50, 50, 50, 1 << 20, nil, nil}
+		return extraOpts{200 * time.Millisecond, 40 * time.Millisecond, 50, 50, 50, 1 << 20, 4, nil, nil}
 	}
-	return extraOpts{60 * time.Second, 10 * time.Second, 200, 10000, 1000, 256 << 20, nil, nil}
+	return extraOpts{60 * time.Second, 10 * time.Second, 200, 10000, 1000, 256 << 20, 1.25, nil, nil}
 }
 
 type frameStats struct {
@@ -54,12 +57,14 @@ type frameStats struct {
 type delaysRun struct {
 	Variant string `json:"variant"`
 	Threads int    `json:"threads"`
+	Started string `json:"started"`
 	frameStats
 }
 
 type loadPair struct {
 	Variant        string     `json:"variant"`
 	Threads        int        `json:"threads"`
+	Started        string     `json:"started"`
 	Alone          frameStats `json:"alone"`
 	Loaded         frameStats `json:"loaded"`
 	MedianRatio    float64    `json:"median_ratio"`
@@ -76,10 +81,13 @@ type longMinute struct {
 	MaxUs    float64 `json:"max_us"`
 	MaxFrame int     `json:"max_frame"`
 	RSSMaxKB int64   `json:"rss_max_kb,omitempty"`
+	// The fastest core seen in this minute, where the system tells it.
+	ClockMaxKHz int64 `json:"clock_max_khz,omitempty"`
 }
 
 type longSample struct {
-	ElapsedNs   int64  `json:"elapsed_ns"`
+	ElapsedNs   int64  `json:"elapsed_ns"` // before the memory was read
+	EndNs       int64  `json:"end_ns"`     // after it
 	VSZKB       int64  `json:"vsz_kb,omitempty"`
 	RSSKB       int64  `json:"rss_kb,omitempty"`
 	ClockMinKHz int64  `json:"clock_min_khz,omitempty"`
@@ -100,6 +108,7 @@ type longMemGrowth struct {
 type longRun struct {
 	Variant          string        `json:"variant"`
 	Threads          int           `json:"threads"`
+	Started          string        `json:"started"`
 	CalibFrames      int           `json:"calib_frames"`
 	CalibMedianUs    float64       `json:"calib_median_us"`
 	CalibHash        string        `json:"calib_hash"`
@@ -144,6 +153,8 @@ type extraReport struct {
 	TimesJudged           bool        `json:"times_judged"`
 	Mismatch              string      `json:"mismatch,omitempty"`
 	Failures              []string    `json:"failures,omitempty"`
+	Aborted               string      `json:"aborted,omitempty"` // the error that ended it early
+	Sides                 []string    `json:"sides,omitempty"`   // as chosen by -sides
 	Delays                []delaysRun `json:"delays,omitempty"`
 	Load                  []loadPair  `json:"load,omitempty"`
 	Long                  []longRun   `json:"long,omitempty"`
@@ -154,31 +165,53 @@ type extraResultEntry struct {
 	Frames               int
 }
 
+// parseSidesFlag reads the sides to run, in the order given.
+func parseSidesFlag(s string) ([]string, error) {
+	names := map[string]string{"c": "c_checked", "chidoli": "chidoli_parallel"}
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		v, ok := names[p]
+		if !ok || slices.Contains(out, v) {
+			return nil, fmt.Errorf("sides %q must name c, chidoli or both, each once", s)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 func runExtraMain(cfg config) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	runContext = ctx
 	rep, err := executeExtra(cfg, defaultExtraOpts(cfg.small))
-	status1 := errors.Is(err, errMismatch) || errors.Is(err, errCheckFailed)
+	return writeExtraResults(cfg, os.Stdout, rep, err)
+}
+
+// writeExtraResults writes what was measured, also after an error, and gives
+// the exit status: 1 for a mismatch or a failed check, 2 for any other error.
+func writeExtraResults(cfg config, stdout io.Writer, rep extraReport, err error) int {
+	status := 0
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
-		if !status1 {
-			return 2
+		status = 2
+		if errors.Is(err, errMismatch) || errors.Is(err, errCheckFailed) {
+			status = 1
+		}
+		if rep.Measure == "" {
+			return status // nothing was started
 		}
 	}
 	if cfg.jsonOut != "" {
 		if jerr := writeExtraJSON(cfg.jsonOut, rep); jerr != nil {
 			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", jerr)
-			if err == nil {
-				return 2
-			}
+			status = 2
 		}
 	}
-	if perr := printExtraReport(os.Stdout, rep); perr != nil {
+	if perr := printExtraReport(stdout, rep); perr != nil {
 		fmt.Fprintf(os.Stderr, "parallel: write report: %v\n", perr)
 		return 2
 	}
-	if err != nil {
-		return 1
-	}
-	return 0
+	return status
 }
 
 func parseThreadsFlag(s string) ([]int, error) {
@@ -276,8 +309,11 @@ func bucketLongMinutes(times []float64, minuteDur time.Duration, samples []longS
 		lm := summarizeMinute(m+1, buckets[m], idxBuckets[m])
 		lo, hi := int64(m)*int64(minuteDur), int64(m+1)*int64(minuteDur)
 		for _, s := range samples {
-			if !s.Failed && s.ElapsedNs >= lo && s.ElapsedNs < hi && s.ElapsedNs < totalNs && s.RSSKB > lm.RSSMaxKB {
-				lm.RSSMaxKB = s.RSSKB
+			if !s.Failed && s.ElapsedNs >= lo && s.ElapsedNs < hi && s.EndNs < totalNs {
+				lm.RSSMaxKB = max(lm.RSSMaxKB, s.RSSKB)
+			}
+			if s.ElapsedNs >= lo && s.ElapsedNs < hi {
+				lm.ClockMaxKHz = max(lm.ClockMaxKHz, s.ClockMaxKHz)
 			}
 		}
 		mins[m] = lm
@@ -293,7 +329,7 @@ func checkMemGrowth(samples []longSample, minuteDur, totalFrameDur time.Duration
 	minNs, totNs := int64(minuteDur), int64(totalFrameDur)
 	var elig []longSample
 	for _, s := range samples {
-		if !s.Failed && s.ElapsedNs >= minNs && s.ElapsedNs < totNs {
+		if !s.Failed && s.ElapsedNs >= minNs && s.EndNs < totNs {
 			elig = append(elig, s)
 		}
 	}
@@ -309,6 +345,19 @@ func checkMemGrowth(samples []longSample, minuteDur, totalFrameDur time.Duration
 		return longMemGrowth{true, true, first, maxLater, diff, fmt.Sprintf("reserved memory grew by %d KiB (from %d KiB to %d KiB)", diff, first, maxLater)}
 	}
 	return longMemGrowth{true, false, first, maxLater, 0, fmt.Sprintf("no growth (first after 1 min: %d KiB, highest later: %d KiB)", first, maxLater)}
+}
+
+// longFailures names what makes a long run fail: too few complete minutes, and
+// reserved memory that grew or was not checked.
+func longFailures(label string, complete, want int, growth longMemGrowth) []string {
+	var out []string
+	if complete < want {
+		out = append(out, fmt.Sprintf("%s: got %d complete minutes, want %d", label, complete, want))
+	}
+	if !growth.Checked || growth.Grew {
+		out = append(out, fmt.Sprintf("%s: %s", label, growth.Detail))
+	}
+	return out
 }
 
 func sampleMemPS(pid int) (int64, int64, error) {
@@ -432,6 +481,9 @@ func runMemoryLoad(loadBin string, arrayBytes int64, runFlockFn func() (string, 
 	if d.err != nil {
 		return "", 0, 0, fmt.Errorf("memory_load failed: %w (%s)", d.err, strings.TrimSpace(stderr.String()))
 	}
+	if d.line == "" {
+		return "", 0, 0, errors.New("memory_load ended early: it printed no result")
+	}
 	f := strings.Fields(d.line)
 	if len(f) != 2 {
 		return "", 0, 0, fmt.Errorf("memory_load output %q, want 2 fields", d.line)
@@ -444,8 +496,8 @@ func runMemoryLoad(loadBin string, arrayBytes int64, runFlockFn func() (string, 
 	return flockOut, moved, ns, nil
 }
 
-func runLongProcess(timeout time.Duration, env []string, bin string, args []string, opts extraOpts) (string, []longSample, int, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func runLongProcess(parent context.Context, timeout time.Duration, env []string, bin string, args []string, opts extraOpts) (string, []longSample, int, bool, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	if len(env) > 0 {
@@ -483,6 +535,7 @@ func runLongProcess(timeout time.Duration, env []string, bin string, args []stri
 				} else {
 					s.VSZKB, s.RSSKB = vsz, rss
 				}
+				s.EndNs = time.Since(start).Nanoseconds()
 				if cmin, cmax, ok := clkFn(); ok {
 					s.ClockMinKHz, s.ClockMaxKHz, clockAvail = cmin, cmax, true
 				}
@@ -557,6 +610,9 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 		return []string{strconv.Itoa(w), strconv.Itoa(cfg.flockPart), strconv.Itoa(cfg.birds), strconv.Itoa(frames), strconv.Itoa(cfg.spin), strconv.FormatUint(cfg.seed, 10)}
 	}
 	sideOrder := func(i int) []string {
+		if len(cfg.sides) > 0 {
+			return cfg.sides
+		}
 		if i%2 == 1 {
 			return []string{"chidoli_parallel", "c_checked"}
 		}
@@ -591,26 +647,32 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 		ChidoliFlags: []string{"build", "--no-cache"}, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		System: benchutil.CmdFirstLine("uname", "-sr"), CPU: benchutil.CPUModel(), Cores: cores,
 		HardwareThreads: runtime.NumCPU(), Measure: cfg.measure, Small: cfg.small, Seed: cfg.seed,
-		Birds: cfg.birds, FlockPart: cfg.flockPart, Spin: cfg.spin, Threads: threads,
+		Birds: cfg.birds, FlockPart: cfg.flockPart, Spin: cfg.spin, Threads: threads, Sides: cfg.sides,
 	}
 
+	// From here on an error keeps what was measured before it.
+	abort := func(err error) (extraReport, error) {
+		rep.Aborted = err.Error()
+		return rep, err
+	}
 	var entries []extraResultEntry
 	switch cfg.measure {
 	case "delays":
 		frames := opts.delaysFrames
 		chiBin, cflags, err := buildFlockChi(frames, "delays", true)
 		if err != nil {
-			return extraReport{}, err
+			return abort(err)
 		}
 		rep.ChidoliParallelCFlags = cflags
 		timeout := max(cfg.timeout, 60*time.Minute)
 		for i, w := range threads {
 			for _, side := range sideOrder(i) {
+				started := time.Now().Format(time.RFC3339)
 				st, err := runParsed(side, w, frames, chiBin, timeout, fmt.Sprintf("delays %s (W=%d)", side, w))
 				if err != nil {
-					return extraReport{}, err
+					return abort(err)
 				}
-				rep.Delays = append(rep.Delays, delaysRun{side, w, st})
+				rep.Delays = append(rep.Delays, delaysRun{side, w, started, st})
 				entries = append(entries, extraResultEntry{fmt.Sprintf("%s@%dT", side, w), st.Hash, st.SumBits, frames})
 			}
 		}
@@ -619,25 +681,26 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 		frames := opts.loadFrames
 		chiBin, cflags, err := buildFlockChi(frames, "load", true)
 		if err != nil {
-			return extraReport{}, err
+			return abort(err)
 		}
 		rep.ChidoliParallelCFlags = cflags
 		timeout := max(cfg.timeout, 20*time.Minute)
 		for i, w := range threads {
 			for _, side := range sideOrder(i) {
+				started := time.Now().Format(time.RFC3339)
 				alone, err := runParsed(side, w, frames, chiBin, timeout, fmt.Sprintf("load alone %s (W=%d)", side, w))
 				if err != nil {
-					return extraReport{}, err
+					return abort(err)
 				}
 				outL, moved, ns, err := runMemoryLoad(loadBin, opts.loadArrayBytes, func() (string, error) {
 					return runSide(side, w, frames, chiBin, timeout)
 				})
 				if err != nil {
-					return extraReport{}, fmt.Errorf("load loaded %s (W=%d): %w", side, w, err)
+					return abort(fmt.Errorf("load loaded %s (W=%d): %w", side, w, err))
 				}
 				loaded, err := parseStats(outL, frames, fmt.Sprintf("load loaded %s (W=%d)", side, w))
 				if err != nil {
-					return extraReport{}, err
+					return abort(err)
 				}
 				ratio, gbs := 0.0, 0.0
 				if alone.MedianUs > 0 {
@@ -646,7 +709,7 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 				if ns > 0 {
 					gbs = float64(moved) / float64(ns)
 				}
-				rep.Load = append(rep.Load, loadPair{side, w, alone, loaded, ratio, moved, ns, gbs})
+				rep.Load = append(rep.Load, loadPair{side, w, started, alone, loaded, ratio, moved, ns, gbs})
 				entries = append(entries,
 					extraResultEntry{fmt.Sprintf("%s@%dT(alone)", side, w), alone.Hash, alone.SumBits, frames},
 					extraResultEntry{fmt.Sprintf("%s@%dT(loaded)", side, w), loaded.Hash, loaded.SumBits, frames},
@@ -656,9 +719,14 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 
 	case "long":
 		rep.Minutes = cfg.minutes
+		if opts.sampleMem == nil { // find out now, not after the run
+			if _, _, err := sampleMemPS(os.Getpid()); err != nil {
+				return abort(fmt.Errorf("the memory of a process cannot be read: %w", err))
+			}
+		}
 		calibBin, cflags, err := buildFlockChi(opts.calibFrames, "calib", true)
 		if err != nil {
-			return extraReport{}, err
+			return abort(err)
 		}
 		rep.ChidoliParallelCFlags = cflags
 		longBins := make(map[int]string)
@@ -666,45 +734,46 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 		for i, w := range threads {
 			sides := sideOrder(i)
 			calibs := make(map[string]frameStats, 2)
-			for _, side := range sides {
+			for _, side := range []string{"c_checked", "chidoli_parallel"} {
 				st, err := runParsed(side, w, opts.calibFrames, calibBin, cfg.timeout, fmt.Sprintf("long calib %s (W=%d)", side, w))
 				if err != nil {
-					return extraReport{}, err
+					return abort(err)
 				}
 				calibs[side] = st
 				entries = append(entries, extraResultEntry{fmt.Sprintf("%s@%dT(calib)", side, w), st.Hash, st.SumBits, opts.calibFrames})
 			}
 			minMed := min(calibs["c_checked"].MedianUs, calibs["chidoli_parallel"].MedianUs)
 			if minMed <= 0 {
-				return extraReport{}, fmt.Errorf("long calib (W=%d): non-positive median %.3f us", w, minMed)
+				return abort(fmt.Errorf("long calib (W=%d): non-positive median %.3f us", w, minMed))
 			}
-			longFrames := int(math.Ceil(float64(cfg.minutes) * (float64(opts.minuteDur) / float64(time.Microsecond)) / minMed * 1.05))
+			longFrames := int(math.Ceil(float64(cfg.minutes) * (float64(opts.minuteDur) / float64(time.Microsecond)) / minMed * opts.frameMargin))
 			if longFrames < 1 || longFrames > math.MaxInt32 {
-				return extraReport{}, fmt.Errorf("long frames %d out of range for W=%d", longFrames, w)
+				return abort(fmt.Errorf("long frames %d out of range for W=%d", longFrames, w))
 			}
 			chiLongBin, ok := longBins[longFrames]
 			if !ok {
 				if chiLongBin, _, err = buildFlockChi(longFrames, fmt.Sprintf("long_%d", longFrames), false); err != nil {
-					return extraReport{}, err
+					return abort(err)
 				}
 				longBins[longFrames] = chiLongBin
 			}
 			for _, side := range sides {
+				started := time.Now().Format(time.RFC3339)
 				var out string
 				var samples []longSample
 				var failed int
 				var clkAvail bool
 				if side == "chidoli_parallel" {
-					out, samples, failed, clkAvail, err = runLongProcess(longTimeout, []string{"CHIDOLI_THREADS=" + strconv.Itoa(w)}, chiLongBin, nil, opts)
+					out, samples, failed, clkAvail, err = runLongProcess(runContext, longTimeout, []string{"CHIDOLI_THREADS=" + strconv.Itoa(w)}, chiLongBin, nil, opts)
 				} else {
-					out, samples, failed, clkAvail, err = runLongProcess(longTimeout, nil, flockCheckedBin, cArgs(w, longFrames), opts)
+					out, samples, failed, clkAvail, err = runLongProcess(runContext, longTimeout, nil, flockCheckedBin, cArgs(w, longFrames), opts)
 				}
 				if err != nil {
-					return extraReport{}, fmt.Errorf("long %s (W=%d): %w", side, w, err)
+					return abort(fmt.Errorf("long %s (W=%d): %w", side, w, err))
 				}
 				ft, h, s, err := parseUniformWorkloadOutput(out, longFrames, true)
 				if err != nil {
-					return extraReport{}, fmt.Errorf("long %s parse (W=%d): %w", side, w, err)
+					return abort(fmt.Errorf("long %s parse (W=%d): %w", side, w, err))
 				}
 				var totalUs float64
 				for _, t := range ft {
@@ -712,15 +781,10 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 				}
 				mins, inc := bucketLongMinutes(ft, opts.minuteDur, samples)
 				growth := checkMemGrowth(samples, opts.minuteDur, time.Duration(totalUs*float64(time.Microsecond)))
-				if len(mins) < cfg.minutes {
-					rep.Failures = append(rep.Failures, fmt.Sprintf("%s@%dT: got %d complete minutes, want %d", side, w, len(mins), cfg.minutes))
-				}
-				if !growth.Checked || growth.Grew {
-					rep.Failures = append(rep.Failures, fmt.Sprintf("%s@%dT: %s", side, w, growth.Detail))
-				}
+				rep.Failures = append(rep.Failures, longFailures(fmt.Sprintf("%s@%dT", side, w), len(mins), cfg.minutes, growth)...)
 				cal := calibs[side]
 				rep.Long = append(rep.Long, longRun{
-					side, w, opts.calibFrames, cal.MedianUs, cal.Hash, cal.SumBits, cfg.minutes, longFrames,
+					side, w, started, opts.calibFrames, cal.MedianUs, cal.Hash, cal.SumBits, cfg.minutes, longFrames,
 					mins, inc, samples, failed, clkAvail, growth, h, s, ft,
 				})
 				entries = append(entries, extraResultEntry{fmt.Sprintf("%s@%dT(long)", side, w), h, s, longFrames})
@@ -790,14 +854,18 @@ func printExtraReport(w io.Writer, rep extraReport) error {
 			} else {
 				fmt.Fprintf(&buf, "- Processor clock: the system does not tell it\n")
 			}
-			fmt.Fprintf(&buf, "\n| Minute | Frames | Median | 99.9%% | Max | Max frame | RSS max |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+			fmt.Fprintf(&buf, "\n| Minute | Frames | Median | 99.9%% | Max | Max frame | RSS max | Clock max |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 			for _, m := range r.Minutes {
 				rss := "-"
 				if m.RSSMaxKB > 0 {
 					rss = fmt.Sprintf("%d KiB", m.RSSMaxKB)
 				}
-				fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %d | %s |\n",
-					m.Minute, m.Frames, fmtFrameUs(m.MedianUs), fmtFrameUs(m.P999Us), fmtFrameUs(m.MaxUs), m.MaxFrame, rss)
+				clock := "-"
+				if m.ClockMaxKHz > 0 {
+					clock = fmt.Sprintf("%.2f GHz", float64(m.ClockMaxKHz)/1e6)
+				}
+				fmt.Fprintf(&buf, "| %d | %d | %s | %s | %s | %d | %s | %s |\n",
+					m.Minute, m.Frames, fmtFrameUs(m.MedianUs), fmtFrameUs(m.P999Us), fmtFrameUs(m.MaxUs), m.MaxFrame, rss, clock)
 			}
 			if r.Incomplete != nil {
 				fmt.Fprintf(&buf, "\nIncomplete rest: %d frames, median %s, 99.9%% %s, max %s (frame %d)\n",
@@ -807,6 +875,9 @@ func printExtraReport(w io.Writer, rep extraReport) error {
 	}
 	if rep.Mismatch != "" {
 		fmt.Fprintf(&buf, "\nResult mismatch: %s\n", rep.Mismatch)
+	}
+	if rep.Aborted != "" {
+		fmt.Fprintf(&buf, "\nIncomplete: ended early by an error: %s\n", rep.Aborted)
 	}
 	for _, f := range rep.Failures {
 		fmt.Fprintf(&buf, "\nFailure: %s\n", f)
