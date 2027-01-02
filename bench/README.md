@@ -67,7 +67,8 @@ go run ./bench/runtime -only saves,bytes
 # Per-path times of calls_rare (record only)
 go run ./bench/runtime -paths
 
-# D19 acceptance check (5 processes, 3 repetitions per place; about 40 minutes)
+# Medians against D19 (5 processes, 3 repetitions per place; about 40 minutes);
+# for the acceptance of a version, see runtime/acceptance.md
 go run ./bench/runtime -accept
 
 # Generator, compile-time smoke, and run-time tests
