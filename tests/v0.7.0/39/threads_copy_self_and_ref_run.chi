@@ -1,7 +1,7 @@
 // rule: 39.3, 39.6, 6.20, 9.4
 // expect: run
 // stdout:
-// 4544
+// 5824
 // end
 struct Boxed {
     tag: u8
@@ -23,7 +23,10 @@ fn main() {
     }
     var sum: i64 = 0
     for i in 0..64 {
-        sum += i64(xs[i].tag) + i64(xs[i].buf[0]) + i64(xs[i].buf[6])
+        sum += i64(xs[i].tag)
+        for j in 0..7 {
+            sum += i64(xs[i].buf[j])
+        }
     }
     print(sum)
 }

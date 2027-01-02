@@ -1,9 +1,10 @@
 // rule: 39.6, 39.7, 39.9
 // expect: run
-// caught: stop R0102 line 10 column 19
+// caught: stop R0102 line 11 column 19
+// caught: stop R0102 line 11 column 19
 // stdout:
 // 102
-// 1
+// 102
 // end
 fn down_or_stop(n: i64, stop_at: i64) {
     if n == stop_at {
@@ -29,6 +30,15 @@ fn run_par() {
     }
 }
 
+// 2601 calls of 403 bytes are the most that fit beside the frame of the part
+// (296 bytes), also on a thread whose last part stopped far down. The last of
+// them stops, which shows that it was reached.
+fn run_deepest() {
+    parallel p in parts(64, 1) {
+        down_or_stop(2600, 0)
+    }
+}
+
 fn main() {
     arena room(256) {
         match attempt(mut room, run_par()) {
@@ -39,11 +49,13 @@ fn main() {
                 print(s.code)
             }
         }
+        match attempt(mut room, run_deepest()) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
     }
-    // 2601 calls of 403 bytes are the most that fit beside the frame of the part
-    // (296 bytes), also on a thread whose last part stopped far down.
-    parallel p in parts(64, 1) {
-        down_or_stop(2600, -1)
-    }
-    print(1)
 }

@@ -1,4 +1,4 @@
-// rule: 22.1, 39.6, 39.9, 39.12
+// rule: 39.6, 39.9, 39.12, 22.1
 // expect: run
 // stdout:
 // 32
@@ -101,8 +101,10 @@ fn f32_bits(room: mut Arena, x: f32) -> u32 {
 }
 
 fn main() {
-    // The clock is never negative: the C compiler cannot compute the results.
-    let one = select(clock_ns() < 0, 2.0, 1.0)
+    // The clock never goes back, which no C compiler knows: it cannot compute
+    // the results.
+    let before = clock_ns()
+    let one = select(clock_ns() < before, 2.0, 1.0)
     let ab: [2]f64 = [one, -0.0 * one]
     let ref_res = compute_one(1.0, -0.0)
     var out: [32]FloatRes = zeroed()
