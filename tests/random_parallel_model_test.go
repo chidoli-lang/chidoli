@@ -9,8 +9,8 @@ import (
 
 // Random program generator and independent specification model for section 39
 // (parallel execution). Each generated program picks 3 to 8 independent units
-// in a seed-chosen subset and order, covering all legal combinations of
-// (place, piece or element, ref or mut) across all allowed place kinds,
+// in a seed-chosen subset and order, covering the combinations of (place, piece
+// or element, ref or mut) that the counters rpCov... list,
 // varied parts(n, size) expressions and range shapes (including size 1 with
 // up to 12 parts), helper and generic calls with loops, chained statements,
 // statements in loops and functions, and stops (R0511 including two wrong
@@ -531,7 +531,7 @@ func rpHashLanes(xs [][4]int32) int64 {
 
 // rpStopSpec describes a stop scenario to inject into a parallel statement.
 type rpStopSpec struct {
-	kind       int // 0=none, 1=R0511 piece len, 2=R0511 elem len, 3=R0511 bad size, 4=R0511 neg n, 5=part stop
+	kind       int // 0=none, 1=R0511 piece len, 2=R0511 elem len, 3=R0511 bad size, 4=R0511 neg n, 5=part stop, 6=R0201 in an argument, 7=two wrong lengths
 	partCode1  int // 101, 102, 103, 104, 201, 301
 	partCode2  int // 0 for single-part stop, else second part's code (must differ from partCode1)
 	stopPart1  int
@@ -913,7 +913,8 @@ fn hash_lanes(xs: ref []i32x4) -> i64 {
 `
 
 // rpStopLocFor computes the exact (code, line, col) in src for a stop emitted
-// by try_stop_piece, try_stop_elem, or par_stop_worker.
+// by try_stop_piece, try_stop_elem, try_stop_arg, try_stop_two_lens, or
+// par_stop_worker.
 func rpStopLocFor(src string, kind int, partCode int) rpStopLoc {
 	switch kind {
 	case 1: // R0511 piece len mismatch -> `[` of out[part] in try_stop_piece
