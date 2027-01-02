@@ -71,7 +71,7 @@ func stmtChildBlocks(s interp.Stmt) []*interp.Block {
 		return out
 	case *interp.LetDecl, *interp.AssignStmt, *interp.CallStmt, *interp.DropStmt,
 		*interp.QuestionStmt, *interp.BreakStmt, *interp.ContinueStmt, *interp.ReturnStmt,
-		*interp.DeferStmt:
+		*interp.DeferStmt, *interp.ParallelStmt:
 		return nil
 	default:
 		panic(fmt.Sprintf("stmtChildBlocks: unknown Stmt type %T", s))
@@ -132,6 +132,12 @@ func forEachStmtExpr(s interp.Stmt, visit func(interp.Expr)) {
 		call(st.Subject)
 	case *interp.IfStmt:
 		call(st.Cond)
+	case *interp.ParallelStmt:
+		call(st.N)
+		call(st.Size)
+		if st.Call != nil {
+			visit(st.Call)
+		}
 	case *interp.ForRangeStmt:
 		call(st.Start)
 		call(st.End)
@@ -215,6 +221,7 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 		&interp.DropStmt{}, &interp.QuestionStmt{}, &interp.IfIsStmt{}, &interp.IfStmt{},
 		&interp.ForRangeStmt{}, &interp.ForCondStmt{}, &interp.ArenaStmt{}, &interp.BreakStmt{},
 		&interp.ContinueStmt{}, &interp.ReturnStmt{}, &interp.MatchStmt{}, &interp.DeferStmt{},
+		&interp.ParallelStmt{},
 	}
 	allExprs := []interp.Expr{
 		&interp.IntLitExpr{}, &interp.FloatLitExpr{}, &interp.BoolLitExpr{}, &interp.StringLitExpr{},
@@ -282,12 +289,14 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 	matchArmPtrType := reflect.TypeFor[*interp.MatchArm]()
 	blockStructType := reflect.TypeFor[interp.Block]()
 	letDeclStructType := reflect.TypeFor[interp.LetDecl]()
+	parallelStructType := reflect.TypeFor[interp.ParallelStmt]()
 
 	// Field types that hold no child Stmt or Expr visited by the walks.
 	nonChildFieldTypes := map[reflect.Type]bool{
 		reflect.TypeFor[string]():             true,
 		reflect.TypeFor[bool]():               true,
 		reflect.TypeFor[int]():                true,
+		reflect.TypeFor[int64]():              true,
 		reflect.TypeFor[byte]():               true,
 		reflect.TypeFor[[]byte]():             true,
 		reflect.TypeFor[[]bool]():             true,
@@ -308,6 +317,11 @@ func TestWalkCoversAllASTNodes(t *testing.T) {
 		for i := range vt.NumField() {
 			ft := vt.Field(i)
 			if !ft.IsExported() {
+				continue
+			}
+			if vt == parallelStructType && (ft.Name == "ArgKinds" || ft.Name == "ArgBases") {
+				// The checker takes these from the arguments of Call, which
+				// the walks visit.
 				continue
 			}
 			f := v.Field(i)
