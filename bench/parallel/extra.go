@@ -364,23 +364,30 @@ func longFailures(label string, complete, want int, growth longMemGrowth) []stri
 	return out
 }
 
-func sampleMemPS(pid int) (int64, int64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-o", "vsz=,rss=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return 0, 0, err
+// memSampler returns a function that reads the memory of a process. It runs the
+// program at the path bin, which is built from memory_sample.c.
+func memSampler(bin string) func(pid int) (int64, int64, error) {
+	return func(pid int) (int64, int64, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var stderr bytes.Buffer
+		cmd := exec.CommandContext(ctx, bin, strconv.Itoa(pid))
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return 0, 0, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		f := strings.Fields(string(out))
+		if len(f) != 2 {
+			return 0, 0, fmt.Errorf("unexpected output of memory_sample %q", strings.TrimSpace(string(out)))
+		}
+		vsz, err1 := strconv.ParseInt(f[0], 10, 64)
+		rss, err2 := strconv.ParseInt(f[1], 10, 64)
+		if err1 != nil || err2 != nil || vsz <= 0 || rss < 0 {
+			return 0, 0, fmt.Errorf("invalid figures of memory_sample %q", strings.TrimSpace(string(out)))
+		}
+		return vsz, rss, nil
 	}
-	f := strings.Fields(string(out))
-	if len(f) != 2 {
-		return 0, 0, fmt.Errorf("unexpected ps output %q", strings.TrimSpace(string(out)))
-	}
-	vsz, err1 := strconv.ParseInt(f[0], 10, 64)
-	rss, err2 := strconv.ParseInt(f[1], 10, 64)
-	if err1 != nil || err2 != nil || vsz < 0 || rss < 0 {
-		return 0, 0, fmt.Errorf("invalid ps values %q", strings.TrimSpace(string(out)))
-	}
-	return vsz, rss, nil
 }
 
 func sampleClockSysfs() (minKHz, maxKHz int64, ok bool) {
@@ -514,9 +521,6 @@ func runLongProcess(parent context.Context, timeout time.Duration, env []string,
 		return "", nil, 0, false, err
 	}
 	memFn, clkFn := opts.sampleMem, opts.sampleClock
-	if memFn == nil {
-		memFn = sampleMemPS
-	}
 	if clkFn == nil {
 		clkFn = sampleClockSysfs
 	}
@@ -728,8 +732,14 @@ func executeExtra(cfg config, opts extraOpts) (extraReport, error) {
 
 	case "long":
 		rep.Minutes = cfg.minutes
-		if opts.sampleMem == nil { // find out now, not after the run
-			if _, _, err := sampleMemPS(os.Getpid()); err != nil {
+		if opts.sampleMem == nil {
+			bin, err := buildCProgram(cc, tmpDir, "memory_sample")
+			if err != nil {
+				return abort(fmt.Errorf("build memory_sample.c: %w", err))
+			}
+			opts.sampleMem = memSampler(bin)
+			// Find out now, not after the run.
+			if _, _, err := opts.sampleMem(os.Getpid()); err != nil {
 				return abort(fmt.Errorf("the memory of a process cannot be read: %w", err))
 			}
 		}
