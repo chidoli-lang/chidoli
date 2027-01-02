@@ -619,6 +619,9 @@ var helpDueEntries = map[string]bool{
 	"39/syntax_block_one_line_e2006.chi":  true,
 	"39/syntax_brace_next_line_e2006.chi": true,
 	"39/syntax_parallel_for_e2006.chi":    true,
+	// E4020: a view or managed type as the result (13.5)
+	"39/last_return_managed_slice_e4020.chi": true,
+	"39/last_return_slice_e4020.chi":         true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -960,6 +963,10 @@ var helpNotDueEntries = map[string]bool{
 	"27/extern_result_union_e4020.chi":                true,
 	"39/hole_generic_copies_piece_e4020.chi":          true,
 	"39/hole_option_keeps_piece_e4020.chi":            true,
+	"39/last_generic_mut_t_slice_e4020.chi":           true,
+	"39/last_generic_option_keeps_piece_e4020.chi":    true,
+	"39/last_ok_or_generic_keeps_piece_e4020.chi":     true,
+	"39/last_ok_or_keeps_piece_e4020.chi":             true,
 	// E3005: a pair in the wrong role: no row (23.13)
 	"23/pair_pattern_no_case_const_e3005/main.chi":  true,
 	"23/pair_pattern_no_case_fn_e3005/main.chi":     true,

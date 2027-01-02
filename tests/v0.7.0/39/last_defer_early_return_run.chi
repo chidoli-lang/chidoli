@@ -1,0 +1,50 @@
+// rule: 39.5, 39.6, 7.12
+// expect: run
+// stdout:
+// 30
+// 40
+// 1120
+// 1130
+// 90
+// 100
+// 1160
+// 1170
+// end
+fn mul_all(xs: mut []i64, factor: i64) {
+    for i in 0..xs.len {
+        xs[i] *= factor
+    }
+}
+
+fn add_all(xs: mut []i64, delta: i64) {
+    for i in 0..xs.len {
+        xs[i] += delta
+    }
+}
+
+fn work(xs: mut []i64, idx: i64, start: i64) {
+    var delta: i64 = 1
+    defer mul_all(mut xs, 10)
+    defer add_all(mut xs, delta)
+    for i in 0..xs.len {
+        xs[i] = start + i + 1
+    }
+    if idx % 2 == 0 {
+        delta = idx + 2
+        return
+    }
+    for i in 0..xs.len {
+        xs[i] += 100
+    }
+    delta = 9
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part], part.index, part.start)
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}

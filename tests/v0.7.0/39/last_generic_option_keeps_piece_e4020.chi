@@ -1,0 +1,12 @@
+// rule: 39.3, 5.10, 5.14, 24.3
+// expect: compile-error E4020 line 4 column 17
+fn keep[T](xs: mut []T) {
+    let saved = Some(xs)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        keep(mut xs[part])
+    }
+}

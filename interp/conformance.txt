@@ -4351,6 +4351,15 @@ v0.7.0/39/hole_pool_handle_without_pool_run.chi
 v0.7.0/39/hole_save_in_discarded_attempt_run.chi
 v0.7.0/39/hole_save_parallel_restore_run.chi
 v0.7.0/39/hole_world_disjoint_pools_run.chi
+v0.7.0/39/last_defer_early_return_run.chi
+v0.7.0/39/last_defer_question_two_order_run.chi
+v0.7.0/39/last_defer_stop_in_first_r0102.chi
+v0.7.0/39/last_defer_stop_r0102.chi
+v0.7.0/39/last_defer_two_order_run.chi
+v0.7.0/39/last_grid_row_from_place_run.chi
+v0.7.0/39/last_managed_other_field_in_index_run.chi
+v0.7.0/39/last_map_keys_in_index_run.chi
+v0.7.0/39/last_map_pool_other_in_index_run.chi
 v0.7.0/39/more_attempt_twice_diff_stops_run.chi
 v0.7.0/39/more_attempt_twice_same_fn_run.chi
 v0.7.0/39/more_defer_store4_late_r0201.chi
