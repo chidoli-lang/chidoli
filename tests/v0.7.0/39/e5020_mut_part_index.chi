@@ -1,0 +1,9 @@
+// rule: 39.2, 39.3
+// expect: compile-error E5020 line 7 column 17
+fn put_one(n: mut i64) {}
+
+fn main() {
+    parallel part in parts(4, 1) {
+        put_one(mut part.index)
+    }
+}

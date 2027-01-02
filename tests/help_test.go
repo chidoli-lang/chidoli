@@ -613,6 +613,8 @@ var helpDueEntries = map[string]bool{
 	"39/callee_result_fn_e4017.chi":       true,
 	"39/callee_result_generic_e4017.chi":  true,
 	"39/elem_lanes_mut_e5008.chi":         true,
+	"39/elem_of_column_e4005.chi":         true,
+	"39/syntax_block_one_line_e2006.chi":  true,
 	"39/syntax_brace_next_line_e2006.chi": true,
 	"39/syntax_parallel_for_e2006.chi":    true,
 }
@@ -1347,6 +1349,8 @@ var helpNotDueEntries = map[string]bool{
 	"39/piece_column_param_array_e4001.chi":      true,
 	"39/piece_column_wrong_elem_e4001.chi":       true,
 	"39/piece_generic_ref_t_e4001.chi":           true,
+	"39/syntax_other_word_for_parts_e2001.chi":   true,
+	"39/syntax_parts_one_arg_e2001.chi":          true,
 	"39/syntax_range_instead_of_parts_e2001.chi": true,
 }
 
@@ -2678,6 +2682,7 @@ var helpContentCases = []helpContentCase{
 	{"39.11", "piece_other_use_e4042", "E4042", "39/piece_dot_len_e4042.chi", "", []string{"part.start", "part.len", "part.index"}, []string{"columns"}, nil, nil},
 	{"39.11", "arg_copy_e6001", "E6001", "39/arg_copy_e6001.chi", "", []string{"ref"}, nil, nil, nil},
 	{"39.11", "overlap_piece_e5009", "E5009", "39/e5009_piece_and_elem.chi", "", []string{"part", "before"}, nil, nil, nil},
+	{"13.5", "overlapping_mut_parts", "E5009", "39/e5009_parts_n_and_size.chi", "", []string{"mut", "let"}, nil, nil, nil},
 	{"39.11", "mut_shared_e5020", "E5020", "39/e5020_mut_scalar.chi", "", []string{"piece", "element", "part.index"}, nil, nil, nil},
 	{"39.11", "source_direct_e5021", "E5021", "39/source_print_e5021.chi", "", []string{"before", "after"}, nil, []string{"work", "print"}, nil},
 	{"39.11", "source_chain_e5021", "E5021", "39/example_39_5_e5021.chi", "", []string{"before", "after"}, nil, []string{"work", "show", "print"}, nil},

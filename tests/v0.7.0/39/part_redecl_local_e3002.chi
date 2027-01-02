@@ -5,6 +5,6 @@ fn tick(n: i64) {}
 fn main() {
     let part = 1
     parallel part in parts(4, 2) {
-        tick(part.start)
+        tick(1)
     }
 }

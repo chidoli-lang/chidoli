@@ -4306,6 +4306,7 @@ v0.7.0/38/use_var_let_ref_mut_run.chi
 v0.7.0/39/allowed_circle_run.chi
 v0.7.0/39/allowed_in_part_run.chi
 v0.7.0/39/allowed_parallel_in_noalloc_run.chi
+v0.7.0/39/arg_compound_values_run.chi
 v0.7.0/39/callee_other_module_run/
 v0.7.0/39/elem_all_kinds_run.chi
 v0.7.0/39/example_39_1_run.chi
@@ -4319,6 +4320,7 @@ v0.7.0/39/names_statement_start_run.chi
 v0.7.0/39/names_vars_and_params_run.chi
 v0.7.0/39/parens_pieces_and_elems_run.chi
 v0.7.0/39/part_fields_run.chi
+v0.7.0/39/parts_question_and_conversion_run.chi
 v0.7.0/39/parts_trailing_comma_run.chi
 v0.7.0/39/piece_array_slice_list_run.chi
 v0.7.0/39/piece_fields_and_indices_run.chi
