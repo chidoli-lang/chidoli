@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,41 +15,6 @@ import (
 
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
-
-var reE2006 = regexp.MustCompile(`error\[E2006\]\s+([^\s:]+):(\d+):(\d+):`)
-
-// skipIfParallelUnsupported skips t only if err is the single diagnostic
-// E2006 pointing at a `parallel` statement in an embedded benchmark source.
-func skipIfParallelUnsupported(t *testing.T, err error) {
-	t.Helper()
-	if err == nil {
-		return
-	}
-	msg := err.Error()
-	matches := reE2006.FindAllStringSubmatch(msg, -1)
-	if len(matches) == 1 {
-		filePath := matches[0][1]
-		lineNum, lerr := strconv.Atoi(matches[0][2])
-		if lerr == nil && lineNum >= 1 {
-			base := filepath.Base(filePath)
-			srcName := base
-			if strings.HasPrefix(base, "empty_") && strings.HasSuffix(base, ".chi") {
-				srcName = "empty.chi"
-			} else if base == "flock_4t.chi" {
-				srcName = "flock.chi"
-			} else if base == "picture_4t.chi" {
-				srcName = "picture.chi"
-			}
-			if raw, rerr := suiteFS.ReadFile("src/" + srcName); rerr == nil {
-				lines := strings.Split(string(raw), "\n")
-				if lineNum <= len(lines) && strings.HasPrefix(strings.TrimSpace(lines[lineNum-1]), "parallel ") {
-					t.Skipf("skipping until compiler translates parallel (E2006 at parallel, %s:%d): %v", srcName, lineNum, err)
-				}
-			}
-		}
-	}
-	t.Fatalf("unexpected error: %v", err)
-}
 
 func TestFlockSmallReproducible(t *testing.T) {
 	t.Parallel()
@@ -688,7 +652,7 @@ func TestWorkloadsInterpLoopAndC(t *testing.T) {
 		emptyBin := filepath.Join(tmpDir, "empty_chi_bin")
 		sleepPath := filepath.Join(tmpDir, "bench_sleep.c")
 		if out, err := buildChiProgram(chidoliBin, emptyChi, emptyBin, "--link", sleepPath); err != nil {
-			skipIfParallelUnsupported(t, errors.New(out))
+			t.Fatal(out)
 		}
 		out, err := runCmdWithEnv(time.Minute, []string{"CHIDOLI_THREADS=4"}, emptyBin)
 		if err != nil {
@@ -708,7 +672,7 @@ func TestExecuteSuiteSmall(t *testing.T) {
 	}
 	rep, err := executeSuite(cfg)
 	if err != nil {
-		skipIfParallelUnsupported(t, err)
+		t.Fatal(err)
 	}
 	if len(rep.ChidoliCFlags) == 0 {
 		t.Errorf("expected ChidoliCFlags to be captured")

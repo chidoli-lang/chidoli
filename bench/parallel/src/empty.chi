@@ -1,4 +1,4 @@
-extern "chd_bench_sleep_ns" fn bench_sleep_ns(ns: i64)
+extern "bench_sleep_ns_c" fn bench_sleep_ns(ns: i64)
 
 let parts_count: i64 = 4
 let empty_iters: i64 = 20000

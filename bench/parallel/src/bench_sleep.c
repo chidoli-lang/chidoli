@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <time.h>
 
-void chd_bench_sleep_ns(int64_t ns) {
+void bench_sleep_ns_c(int64_t ns) {
     if (ns <= 0) {
         return;
     }
