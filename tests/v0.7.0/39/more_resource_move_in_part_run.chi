@@ -1,0 +1,38 @@
+// rule: 39.5, 26.2, 26.5
+// expect: run
+// stdout:
+// 7
+// 8
+// 9
+// 10
+// end
+resource Token
+
+// A resource comes only from C, so each part moves a None. The other arm never
+// runs, and it does not end, since `tok` cannot be dropped.
+fn take_opt(opt: move Option[Token]) -> i64 {
+    match move opt {
+        Some(tok) {
+            for {}
+        }
+        None {
+            return 7
+        }
+    }
+}
+
+fn work(out: mut i64, start: i64) {
+    let a: Option[Token] = None
+    let b = move a
+    out = start + take_opt(move b)
+}
+
+fn main() {
+    var out: [4]i64 = zeroed()
+    parallel part in parts(4, 1) {
+        work(mut out[part.index], part.start)
+    }
+    for i in 0..out.len {
+        print(out[i])
+    }
+}

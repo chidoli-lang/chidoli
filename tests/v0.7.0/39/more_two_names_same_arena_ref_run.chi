@@ -1,0 +1,35 @@
+// rule: 39.4, 8.7
+// expect: run
+// stdout:
+// 2
+// 4
+// 6
+// 8
+// 10
+// 12
+// end
+fn add_same(out: mut []i64, a: ref []i64, b: ref []i64) {
+    for i in 0..out.len {
+        out[i] = a[i] + b[i]
+    }
+}
+
+fn run_alias(out: mut []i64, a: ref []i64, b: ref []i64) {
+    parallel part in parts(out.len, 2) {
+        add_same(mut out[part], a[part], b[part])
+    }
+}
+
+fn main() {
+    arena room(256) {
+        var xs: []i64 = alloc_zeroed(mut room, 6)
+        var out: []i64 = alloc_zeroed(mut room, 6)
+        for i in 0..xs.len {
+            xs[i] = i + 1
+        }
+        run_alias(mut out, xs, xs)
+        for i in 0..out.len {
+            print(out[i])
+        }
+    }
+}

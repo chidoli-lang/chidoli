@@ -1,0 +1,23 @@
+// rule: 39.4, 8.7, 21.10
+// expect: compile-error E5009 line 16 column 14
+struct Dot {
+    x: f32
+    y: f32
+}
+
+fn bump(xs: mut []f32, v: f32) {
+    for i in 0..xs.len {
+        xs[i] += v
+    }
+}
+
+fn step(ps: mut soa []Dot) {
+    parallel part in parts(ps.len, 1) {
+        bump(mut ps.x[part], ps[part.index].x)
+    }
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    step(mut ps)
+}
