@@ -1,0 +1,76 @@
+// rule: 39.5, 39.6, 7.12, 7.11
+// expect: run
+// stdout:
+// 30
+// 40
+// 160
+// 170
+// 90
+// 100
+// 220
+// 230
+// -1
+// 9
+// -1
+// 15
+// end
+fn mul_all(xs: mut []i64, factor: i64) {
+    for i in 0..xs.len {
+        xs[i] *= factor
+    }
+}
+
+fn add_all(xs: mut []i64, delta: i64) {
+    for i in 0..xs.len {
+        xs[i] += delta
+    }
+}
+
+fn check_odd(idx: i64) -> Option[i64] {
+    if idx % 2 == 0 {
+        return None
+    }
+    return Some(idx + 5)
+}
+
+fn step(xs: mut []i64, idx: i64, start: i64) -> Option[i64] {
+    var delta: i64 = 1
+    // Registered first, so this runs second (after add_all).
+    defer mul_all(mut xs, 10)
+    defer add_all(mut xs, delta)
+    for i in 0..xs.len {
+        xs[i] = start + i + 1
+    }
+    delta = idx + 2
+    let bonus = check_odd(idx)?
+    for i in 0..xs.len {
+        xs[i] += bonus
+    }
+    delta = 7
+    return Some(xs[0])
+}
+
+fn work(xs: mut []i64, out: mut i64, idx: i64, start: i64) {
+    match step(mut xs, idx, start) {
+        Some(v) {
+            out = v
+        }
+        None {
+            out = -1
+        }
+    }
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    var outs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        work(mut xs[part], mut outs[part.index], part.index, part.start)
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+    for i in 0..outs.len {
+        print(outs[i])
+    }
+}

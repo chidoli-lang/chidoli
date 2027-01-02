@@ -1,0 +1,13 @@
+// rule: 39.3, 5.14
+// expect: compile-error E4020 line 5 column 17
+fn keep(xs: mut []i64) {
+    let o: Option[i64] = None
+    let saved = ok_or(o, xs)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        keep(mut xs[part])
+    }
+}
