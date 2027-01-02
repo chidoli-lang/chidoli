@@ -168,7 +168,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkAllFuncsReached(t, fmt.Sprintf("LaneKinds(%d)", n), src)
 	}
 
-	for _, n := range []int{0, 1, 100, 200} {
+	for _, n := range []int{0, 1, 100, 200, 3000} {
 		src := TryChain(n)
 		if err := checkSourceLimits(Measure(src)); err != nil {
 			t.Errorf("TryChain(%d): %v", n, err)
@@ -1378,6 +1378,7 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 	}{
 		{"try_chain_100.chi", TryChain(100), "101\n"},
 		{"try_chain_200.chi", TryChain(200), "201\n"},
+		{"try_chain_3k.chi", TryChain(3000), "3001\n"},
 		{"array_lit_500.chi", ArrayLiteral(500), "232750\n"},
 		{"array_lit_2k.chi", ArrayLiteral(2000), "999000\n"},
 		{"managed_15.chi", ManagedStructs(15), "135\n"},
