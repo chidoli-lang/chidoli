@@ -650,11 +650,12 @@ func (p *parser) parseParallelStmt() *ParallelStmt {
 	if !ok {
 		failf("E2013: parallel block must hold one plain call at %d:%d", starts[0].Line, starts[0].Col)
 	}
-	if len(body.Stmts) != 1 {
-		failf("E2013: parallel block must hold only one call at %d:%d", starts[1].Line, starts[1].Col)
-	}
+	// The first error in the source is the one reported (13.3).
 	for _, arg := range cs.Call.Args {
 		checkParallelArgSyntax(arg)
+	}
+	if len(body.Stmts) != 1 {
+		failf("E2013: parallel block must hold only one call at %d:%d", starts[1].Line, starts[1].Col)
 	}
 	return &ParallelStmt{
 		Pos:      kw.Pos,
