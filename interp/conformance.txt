@@ -4365,6 +4365,7 @@ v0.7.0/39/r0511_elem_map_values_len_not_cap.chi
 v0.7.0/39/r0511_elem_pool_rows_len_not_cap.chi
 v0.7.0/39/r0511_elem_short.chi
 v0.7.0/39/r0511_elem_slice_short.chi
+v0.7.0/39/r0511_elem_soa_value_short.chi
 v0.7.0/39/r0511_elem_str_short.chi
 v0.7.0/39/r0511_parts_n_neg.chi
 v0.7.0/39/r0511_parts_size_neg.chi
