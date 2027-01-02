@@ -39,10 +39,14 @@ const (
 )
 
 type config struct {
-	birds, frames, spin, emptyIters, idleIters int
-	seed                                       uint64
-	jsonOut                                    string
-	timeout                                    time.Duration // of each run
+	birds, flockPart, frames, spin, emptyIters, idleIters int
+	width, height, partRows, pictureFrames                int
+	triadCount, triadPart, triadFrames                    int
+	idleWaitNs                                            int64
+	small                                                 bool
+	seed                                                  uint64
+	jsonOut                                               string
+	timeout                                               time.Duration // of each run
 }
 
 type runResult struct {
@@ -94,7 +98,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 		os.Exit(2)
 	}
-	rep, err := execute(cfg, threadCounts(runtime.NumCPU()), defaultPartSizes)
+	rep, err := executeSuite(cfg)
 	if err != nil && !errors.Is(err, errMismatch) {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 		os.Exit(2)
@@ -103,27 +107,44 @@ func main() {
 		fmt.Fprintf(os.Stderr, "parallel: %v\n", err)
 	}
 	if cfg.jsonOut != "" {
-		if jerr := writeJSON(cfg.jsonOut, rep); jerr != nil {
+		if jerr := writeSuiteJSON(cfg.jsonOut, rep); jerr != nil {
 			fmt.Fprintf(os.Stderr, "parallel: write json: %v\n", jerr)
 			if err == nil {
 				os.Exit(2)
 			}
 		}
 	}
+	if perr := printSuiteReport(os.Stdout, rep); perr != nil {
+		fmt.Fprintf(os.Stderr, "parallel: write report: %v\n", perr)
+		os.Exit(2)
+	}
 	if err != nil {
 		os.Exit(1)
 	}
-	if err := printReport(os.Stdout, rep); err != nil {
-		fmt.Fprintf(os.Stderr, "parallel: write report: %v\n", err)
-		os.Exit(2)
+	for _, c := range rep.Criteria {
+		if c.Status == statusFail {
+			os.Exit(1)
+		}
 	}
 }
 
 func parseArgs(args []string) (config, error) {
 	fs := flag.NewFlagSet("parallel", flag.ContinueOnError)
-	cfg := config{timeout: 10 * time.Minute}
+	cfg := config{
+		idleWaitNs: 2000000,
+		timeout:    10 * time.Minute,
+	}
+	fs.BoolVar(&cfg.small, "small", false, "use small sizes for CI without judging times")
 	fs.IntVar(&cfg.birds, "birds", 100000, "number of birds")
-	fs.IntVar(&cfg.frames, "frames", 200, "number of frames")
+	fs.IntVar(&cfg.flockPart, "flock-part", defaultPartSize, "flock part size")
+	fs.IntVar(&cfg.frames, "frames", 200, "number of flock frames")
+	fs.IntVar(&cfg.width, "width", 1024, "picture width")
+	fs.IntVar(&cfg.height, "height", 1024, "picture height")
+	fs.IntVar(&cfg.partRows, "part-rows", 16, "picture rows per part")
+	fs.IntVar(&cfg.pictureFrames, "picture-frames", 50, "number of picture frames")
+	fs.IntVar(&cfg.triadCount, "triad-count", 16777216, "triad array length")
+	fs.IntVar(&cfg.triadPart, "triad-part", 65536, "triad part size")
+	fs.IntVar(&cfg.triadFrames, "triad-frames", 40, "number of triad frames")
 	fs.IntVar(&cfg.spin, "spin", 1, "spin before sleeping (1 or 0)")
 	fs.IntVar(&cfg.emptyIters, "empty", 20000, "empty statement iterations")
 	fs.IntVar(&cfg.idleIters, "idle", 200, "after-2ms-idle iterations")
@@ -135,13 +156,61 @@ func parseArgs(args []string) (config, error) {
 	if fs.NArg() != 0 {
 		return cfg, fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
-	if cfg.birds < 1 || cfg.frames < 1 || cfg.emptyIters < 1 || cfg.idleIters < 1 {
-		return cfg, errors.New("birds, frames, empty, and idle must be positive")
+	if cfg.small {
+		setFlags := make(map[string]bool)
+		fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+		if !setFlags["birds"] {
+			cfg.birds = 256
+		}
+		if !setFlags["flock-part"] {
+			cfg.flockPart = 64
+		}
+		if !setFlags["frames"] {
+			cfg.frames = 2
+		}
+		if !setFlags["width"] {
+			cfg.width = 32
+		}
+		if !setFlags["height"] {
+			cfg.height = 32
+		}
+		if !setFlags["part-rows"] {
+			cfg.partRows = 8
+		}
+		if !setFlags["picture-frames"] {
+			cfg.pictureFrames = 2
+		}
+		if !setFlags["triad-count"] {
+			cfg.triadCount = 512
+		}
+		if !setFlags["triad-part"] {
+			cfg.triadPart = 128
+		}
+		if !setFlags["triad-frames"] {
+			cfg.triadFrames = 2
+		}
+		if !setFlags["empty"] {
+			cfg.emptyIters = 10
+		}
+		if !setFlags["idle"] {
+			cfg.idleIters = 2
+		}
+		cfg.idleWaitNs = 1000
+	}
+	if cfg.birds < 1 || cfg.flockPart < 1 || cfg.frames < 1 || cfg.emptyIters < 1 || cfg.idleIters < 1 {
+		return cfg, errors.New("birds, flock-part, frames, empty, and idle must be positive")
+	}
+	if cfg.width < 1 || cfg.height < 1 || cfg.partRows < 1 || cfg.pictureFrames < 1 {
+		return cfg, errors.New("width, height, part-rows, and picture-frames must be positive")
+	}
+	if cfg.triadCount < 1 || cfg.triadPart < 1 || cfg.triadFrames < 1 {
+		return cfg, errors.New("triad-count, triad-part, and triad-frames must be positive")
 	}
 	if cfg.birds > maxBirds {
 		return cfg, fmt.Errorf("birds must be at most %d", maxBirds)
 	}
-	if cfg.frames > math.MaxInt32 || cfg.emptyIters > math.MaxInt32 || cfg.idleIters > math.MaxInt32 {
+	if cfg.frames > math.MaxInt32 || cfg.emptyIters > math.MaxInt32 || cfg.idleIters > math.MaxInt32 ||
+		cfg.pictureFrames > math.MaxInt32 || cfg.triadFrames > math.MaxInt32 {
 		return cfg, fmt.Errorf("frames, empty, and idle must be at most %d", math.MaxInt32)
 	}
 	if cfg.spin != 0 && cfg.spin != 1 {
@@ -409,6 +478,62 @@ func writeJSON(path string, rep reportData) error {
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+func writeSuiteJSON(path string, rep suiteReport) error {
+	data, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+func printSuiteReport(w io.Writer, rep suiteReport) error {
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "# Parallel Benchmark Report\n\n")
+	fmt.Fprintf(&buf, "- Date: %s\n", rep.Date)
+	fmt.Fprintf(&buf, "- Commit: `%s`\n", rep.Commit)
+	fmt.Fprintf(&buf, "- C compiler: `%s` (%s)\n", rep.CCompiler, rep.CCompilerVersion)
+	fmt.Fprintf(&buf, "- C flags: `%s`\n", strings.Join(rep.CFlags, " "))
+	fmt.Fprintf(&buf, "- Chidoli compiler: `%s` (`%s`)\n", rep.ChidoliCompiler, strings.Join(rep.ChidoliFlags, " "))
+	fmt.Fprintf(&buf, "- Chidoli parallel: %s\n", rep.ChidoliParallelStatus)
+	fmt.Fprintf(&buf, "- System: %s/%s (%s), %s\n", rep.OS, rep.Arch, rep.System, rep.CPU)
+	coresStr := "unknown"
+	if rep.Cores > 0 {
+		coresStr = strconv.Itoa(rep.Cores)
+	}
+	fmt.Fprintf(&buf, "- Cores / hardware threads: %s / %d\n", coresStr, rep.HardwareThreads)
+	fmt.Fprintf(&buf, "- Mode: small=%t, seed=%d, spin=%d\n", rep.Small, rep.Seed, rep.Spin)
+	fmt.Fprintf(&buf, "- Sizes: flock=%d birds (part %d, %d frames), picture=%dx%d (%d rows/part, %d frames), triad=%d f64 (part %d, %d frames), empty=%d/%d iters\n",
+		rep.Birds, rep.FlockPart, rep.Frames, rep.Width, rep.Height, rep.PartRows, rep.PictureFrames,
+		rep.TriadCount, rep.TriadPart, rep.TriadFrames, rep.EmptyIters, rep.IdleIters)
+
+	fmt.Fprintf(&buf, "\n## Workloads\n\n| Workload | Variant | Threads | Median frame | 99%% within | Max | Bandwidth | Hash |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |\n")
+	for _, r := range rep.Workloads {
+		bw := "-"
+		if r.Workload == "triad" {
+			bw = fmtBandwidth(r.BandwidthGBs)
+		}
+		fmt.Fprintf(&buf, "| %s | %s | %d | %s | %s | %s | %s | `%s` |\n",
+			r.Workload, r.Variant, r.Threads, fmtFrameUs(r.MedianUs), fmtFrameUs(r.P99Us),
+			fmtFrameUs(r.MaxUs), bw, r.Hash)
+	}
+
+	fmt.Fprintf(&buf, "\n## Empty statement (criterion 5)\n\n| Variant | Threads | Empty mean | After 2 ms idle median | Idle 99%% |\n| --- | ---: | ---: | ---: | ---: |\n")
+	for _, er := range rep.Empty {
+		fmt.Fprintf(&buf, "| %s | %d | %s | %s | %s |\n",
+			er.Variant, er.Threads, fmtShortUs(er.EmptyMeanUs), fmtShortUs(er.IdleMedianUs), fmtShortUs(er.IdleP99Us))
+	}
+
+	fmt.Fprintf(&buf, "\n## Point 13 Criteria\n\n| # | Criterion | Status | Detail |\n| ---: | --- | --- | --- |\n")
+	for _, c := range rep.Criteria {
+		fmt.Fprintf(&buf, "| %d | %s | %s | %s |\n", c.Number, c.Name, c.Status, c.Detail)
+	}
+	if rep.Mismatch != "" {
+		fmt.Fprintf(&buf, "\nResult mismatch: %s\n", rep.Mismatch)
+	}
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 func printReport(w io.Writer, rep reportData) error {

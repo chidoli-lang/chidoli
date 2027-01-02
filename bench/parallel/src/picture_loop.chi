@@ -1,0 +1,112 @@
+let width: i64 = 1024
+let height: i64 = 1024
+let part_rows: i64 = 16
+let frames: i64 = 50
+let seed: u64 = 1
+
+fn render_rows_range(
+    pixels: mut []u32,
+    out_hash: mut u64,
+    w: i64,
+    h_img: i64,
+    first_pixel: i64,
+    end_pixel: i64,
+    cr: f32,
+    ci: f32,
+) {
+    let inv_w: f32 = 1.0 / f32(w)
+    let inv_h: f32 = 1.0 / f32(h_img)
+    let rows = (end_pixel - first_pixel) / w
+    let start_row = first_pixel / w
+    var h: u64 = 14695981039346656037
+    for lr in 0..rows {
+        let y = start_row + lr
+        let y0: f32 = (f32(y) + 0.5) * inv_h * 2.4 - 1.2
+        let row_off = first_pixel + lr * w
+        for x in 0..w {
+            let x0: f32 = (f32(x) + 0.5) * inv_w * 3.0 - 1.5
+            var zr = x0
+            var zi = y0
+            var iter: i64 = 0
+            var mag2: f32 = 0.0
+            for k in 0..64 {
+                let zr2 = zr * zr
+                let zi2 = zi * zi
+                mag2 = zr2 + zi2
+                if mag2 > 4.0 {
+                    break
+                }
+                zi = 2.0 * zr * zi + ci
+                zr = zr2 - zi2 + cr
+                iter += 1
+            }
+            let shade = sqrt(mag2 + 0.0625)
+            var r_ch = iter * 4
+            if r_ch > 255 {
+                r_ch = 255
+            }
+            var g_ch = i64(shade * 64.0)
+            if g_ch > 255 {
+                g_ch = 255
+            }
+            let b_ch = 255 - r_ch
+            let px = (u32(r_ch) << 16) | (u32(g_ch) << 8) | u32(b_ch)
+            pixels[row_off + x] = px
+            h = wrapping_mul(h ^ u64(px), 1099511628211)
+        }
+    }
+    out_hash = h
+}
+
+fn main() {
+    let total_pixels = width * height
+    let part_pixels = part_rows * width
+    let parts = 1 + (total_pixels - 1) / part_pixels
+    let arena_bytes = total_pixels * 4 + (parts + frames) * 8 + 4096
+    arena mem(arena_bytes) {
+        var pixels: []u32 = alloc_zeroed(mut mem, total_pixels)
+        var part_hash: []u64 = alloc_zeroed(mut mem, parts)
+        var frame_ns: []i64 = alloc_zeroed(mut mem, frames)
+
+        var r = wrapping_add(wrapping_mul(seed, 6364136223846793005), 1442695040888963407)
+        let base_cr: f32 = -0.75 + f32(r >> 40) / 16777216.0 * 0.08
+        r = wrapping_add(wrapping_mul(r, 6364136223846793005), 1)
+        let base_ci: f32 = 0.12 + f32(r >> 40) / 16777216.0 * 0.08
+
+        var total_hash: u64 = 14695981039346656037
+        for f in 0..frames {
+            let cr: f32 = base_cr + f32(f) * 0.001
+            let ci: f32 = base_ci - f32(f) * 0.0005
+            let t0 = clock_ns()
+            for p in 0..parts {
+                let start = p * part_pixels
+                let end = select(total_pixels - start < part_pixels, total_pixels, start + part_pixels)
+                render_rows_range(
+                    mut pixels,
+                    mut part_hash[p],
+                    width,
+                    height,
+                    start,
+                    end,
+                    cr,
+                    ci,
+                )
+            }
+            for k in 0..parts {
+                total_hash = wrapping_mul(total_hash ^ part_hash[k], 1099511628211)
+            }
+            let t1 = clock_ns()
+            frame_ns[f] = t1 - t0
+        }
+
+        var pixel_hash = total_hash
+        for i in 0..total_pixels {
+            pixel_hash = wrapping_mul(pixel_hash ^ u64(pixels[i]), 1099511628211)
+        }
+
+        for f in 0..frames {
+            print(frame_ns[f])
+        }
+        print(pixel_hash)
+    }
+}

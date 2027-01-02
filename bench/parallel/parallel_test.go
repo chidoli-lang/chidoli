@@ -396,3 +396,506 @@ func TestParseFlockOutputValidation(t *testing.T) {
 		})
 	}
 }
+
+func buildInterpForTest(t *testing.T, tmpDir string) string {
+	t.Helper()
+	repoRoot, err := benchutil.FindRepoRoot()
+	if err != nil {
+		t.Fatalf("FindRepoRoot: %v", err)
+	}
+	bin := filepath.Join(tmpDir, "interp")
+	cmd := exec.Command("go", "build", "-o", bin, "./interp/cmd/interp")
+	cmd.Dir = repoRoot
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build interp: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func TestWorkloadsInterpLoopAndC(t *testing.T) {
+	tmpDir := t.TempDir()
+	interpBin := buildInterpForTest(t, tmpDir)
+	cc := benchutil.CCompiler()
+
+	flockUncheckedBin, err := buildFlock(cc, tmpDir, "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildFlock: %v", err)
+	}
+	flockCheckedBin, err := buildCProgram(cc, tmpDir, "flock_checked", "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildCProgram(flock_checked): %v", err)
+	}
+	pictureCheckedBin, err := buildCProgram(cc, tmpDir, "picture_checked", "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildCProgram(picture_checked): %v", err)
+	}
+	triadCheckedBin, err := buildCProgram(cc, tmpDir, "triad_checked", "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildCProgram(triad_checked): %v", err)
+	}
+	emptyCheckedBin, err := buildCProgram(cc, tmpDir, "empty_checked", "-Werror", "-Wpedantic")
+	if err != nil {
+		t.Fatalf("buildCProgram(empty_checked): %v", err)
+	}
+
+	// Small sizes matching -small.
+	const (
+		birds      = 256
+		flockPart  = 64
+		frames     = 2
+		width      = 32
+		height     = 32
+		partRows   = 8
+		picFrames  = 2
+		triadCount = 512
+		triadPart  = 128
+		triadFrms  = 2
+		emptyIters = 5
+		idleIters  = 2
+		idleWaitNs = 1000
+		seed       = uint64(1)
+	)
+
+	flockOverrides := map[string]string{
+		"num_birds": strconv.Itoa(birds),
+		"part_size": strconv.Itoa(flockPart),
+		"frames":    strconv.Itoa(frames),
+		"seed":      strconv.FormatUint(seed, 10),
+	}
+	pictureOverrides := map[string]string{
+		"width":     strconv.Itoa(width),
+		"height":    strconv.Itoa(height),
+		"part_rows": strconv.Itoa(partRows),
+		"frames":    strconv.Itoa(picFrames),
+		"seed":      strconv.FormatUint(seed, 10),
+	}
+	triadOverrides := map[string]string{
+		"count":     strconv.Itoa(triadCount),
+		"part_size": strconv.Itoa(triadPart),
+		"frames":    strconv.Itoa(triadFrms),
+		"seed":      strconv.FormatUint(seed, 10),
+	}
+	emptyOverrides := map[string]string{
+		"parts_count":  "4",
+		"empty_iters":  strconv.Itoa(emptyIters),
+		"idle_iters":   strconv.Itoa(idleIters),
+		"idle_wait_ns": strconv.Itoa(idleWaitNs),
+	}
+
+	runInterp := func(srcName, outName string, overrides map[string]string, env []string) string {
+		chiPath, err := writeChiFile(tmpDir, srcName, outName, overrides)
+		if err != nil {
+			t.Fatalf("writeChiFile(%s): %v", srcName, err)
+		}
+		out, err := runCmdWithEnv(time.Minute, env, interpBin, chiPath)
+		if err != nil {
+			t.Fatalf("interp %s (%v): %v", srcName, env, err)
+		}
+		return out
+	}
+
+	// 1. Flock: interp (in order + reverse), loop, checked C (1..4T), unchecked C (1..4T).
+	t.Run("flock", func(t *testing.T) {
+		_, wantHash, wantSum, err := parseUniformWorkloadOutput(
+			runInterp("flock.chi", "flock.chi", flockOverrides, nil), frames, true)
+		if err != nil {
+			t.Fatalf("parse flock.chi: %v", err)
+		}
+		sumBits, err := strconv.ParseUint(wantSum, 16, 64)
+		if err != nil || math.Float64frombits(sumBits) == 0 {
+			t.Fatalf("expected non-zero flock sum, got %s (err=%v)", wantSum, err)
+		}
+
+		_, revHash, revSum, err := parseUniformWorkloadOutput(
+			runInterp("flock.chi", "flock_rev.chi", flockOverrides, []string{"CHIDOLI_PARTS=reverse"}), frames, true)
+		if err != nil {
+			t.Fatalf("parse flock.chi reverse: %v", err)
+		}
+		if revHash != wantHash || revSum != wantSum {
+			t.Fatalf("flock reverse = (%s, %s), want (%s, %s)", revHash, revSum, wantHash, wantSum)
+		}
+
+		_, loopHash, loopSum, err := parseUniformWorkloadOutput(
+			runInterp("flock_loop.chi", "flock_loop.chi", flockOverrides, nil), frames, true)
+		if err != nil {
+			t.Fatalf("parse flock_loop.chi: %v", err)
+		}
+		if loopHash != wantHash || loopSum != wantSum {
+			t.Fatalf("flock_loop = (%s, %s), want (%s, %s)", loopHash, loopSum, wantHash, wantSum)
+		}
+
+		for _, w := range []int{1, 2, 3, 4} {
+			out, err := runCmdWithEnv(time.Minute, nil, flockCheckedBin,
+				strconv.Itoa(w), strconv.Itoa(flockPart), strconv.Itoa(birds),
+				strconv.Itoa(frames), "1", strconv.FormatUint(seed, 10))
+			if err != nil {
+				t.Fatalf("flock_checked W=%d: %v", w, err)
+			}
+			_, chHash, chSum, err := parseUniformWorkloadOutput(out, frames, true)
+			if err != nil {
+				t.Fatalf("parse flock_checked W=%d: %v", w, err)
+			}
+			if chHash != wantHash || chSum != wantSum {
+				t.Fatalf("flock_checked W=%d = (%s, %s), want (%s, %s)", w, chHash, chSum, wantHash, wantSum)
+			}
+
+			uRes, err := runFlock(flockUncheckedBin, w, flockPart, config{
+				birds: birds, frames: frames, spin: 1, emptyIters: 1, idleIters: 1, seed: seed, timeout: time.Minute,
+			})
+			if err != nil {
+				t.Fatalf("flock.c W=%d: %v", w, err)
+			}
+			if uRes.BirdHash != wantHash || uRes.SumBits != wantSum {
+				t.Fatalf("flock.c W=%d = (%s, %s), want (%s, %s)", w, uRes.BirdHash, uRes.SumBits, wantHash, wantSum)
+			}
+		}
+	})
+
+	// 2. Picture: interp (in order + reverse), loop, checked C (1..4T).
+	t.Run("picture", func(t *testing.T) {
+		_, wantHash, _, err := parseUniformWorkloadOutput(
+			runInterp("picture.chi", "picture.chi", pictureOverrides, nil), picFrames, false)
+		if err != nil {
+			t.Fatalf("parse picture.chi: %v", err)
+		}
+		_, revHash, _, err := parseUniformWorkloadOutput(
+			runInterp("picture.chi", "picture_rev.chi", pictureOverrides, []string{"CHIDOLI_PARTS=reverse"}), picFrames, false)
+		if err != nil {
+			t.Fatalf("parse picture.chi reverse: %v", err)
+		}
+		if revHash != wantHash {
+			t.Fatalf("picture reverse = %s, want %s", revHash, wantHash)
+		}
+		_, loopHash, _, err := parseUniformWorkloadOutput(
+			runInterp("picture_loop.chi", "picture_loop.chi", pictureOverrides, nil), picFrames, false)
+		if err != nil {
+			t.Fatalf("parse picture_loop.chi: %v", err)
+		}
+		if loopHash != wantHash {
+			t.Fatalf("picture_loop = %s, want %s", loopHash, wantHash)
+		}
+		for _, w := range []int{1, 2, 3, 4} {
+			out, err := runCmdWithEnv(time.Minute, nil, pictureCheckedBin,
+				strconv.Itoa(w), strconv.Itoa(partRows), strconv.Itoa(width),
+				strconv.Itoa(height), strconv.Itoa(picFrames), "1", strconv.FormatUint(seed, 10))
+			if err != nil {
+				t.Fatalf("picture_checked W=%d: %v", w, err)
+			}
+			_, chHash, _, err := parseUniformWorkloadOutput(out, picFrames, false)
+			if err != nil {
+				t.Fatalf("parse picture_checked W=%d: %v", w, err)
+			}
+			if chHash != wantHash {
+				t.Fatalf("picture_checked W=%d = %s, want %s", w, chHash, wantHash)
+			}
+		}
+	})
+
+	// 3. Triad: interp (in order + reverse), loop, checked C (1..4T).
+	t.Run("triad", func(t *testing.T) {
+		_, wantHash, _, err := parseUniformWorkloadOutput(
+			runInterp("triad.chi", "triad.chi", triadOverrides, nil), triadFrms, false)
+		if err != nil {
+			t.Fatalf("parse triad.chi: %v", err)
+		}
+		_, revHash, _, err := parseUniformWorkloadOutput(
+			runInterp("triad.chi", "triad_rev.chi", triadOverrides, []string{"CHIDOLI_PARTS=reverse"}), triadFrms, false)
+		if err != nil {
+			t.Fatalf("parse triad.chi reverse: %v", err)
+		}
+		if revHash != wantHash {
+			t.Fatalf("triad reverse = %s, want %s", revHash, wantHash)
+		}
+		_, loopHash, _, err := parseUniformWorkloadOutput(
+			runInterp("triad_loop.chi", "triad_loop.chi", triadOverrides, nil), triadFrms, false)
+		if err != nil {
+			t.Fatalf("parse triad_loop.chi: %v", err)
+		}
+		if loopHash != wantHash {
+			t.Fatalf("triad_loop = %s, want %s", loopHash, wantHash)
+		}
+		for _, w := range []int{1, 2, 3, 4} {
+			out, err := runCmdWithEnv(time.Minute, nil, triadCheckedBin,
+				strconv.Itoa(w), strconv.Itoa(triadPart), strconv.Itoa(triadCount),
+				strconv.Itoa(triadFrms), "1", strconv.FormatUint(seed, 10))
+			if err != nil {
+				t.Fatalf("triad_checked W=%d: %v", w, err)
+			}
+			_, chHash, _, err := parseUniformWorkloadOutput(out, triadFrms, false)
+			if err != nil {
+				t.Fatalf("parse triad_checked W=%d: %v", w, err)
+			}
+			if chHash != wantHash {
+				t.Fatalf("triad_checked W=%d = %s, want %s", w, chHash, wantHash)
+			}
+		}
+	})
+
+	// 4. Empty: interp (in order + reverse) and checked C (1..4T).
+	t.Run("empty", func(t *testing.T) {
+		if _, _, err := parseEmptyOutput(
+			runInterp("empty.chi", "empty.chi", emptyOverrides, nil), emptyIters, idleIters, 4); err != nil {
+			t.Fatalf("parse empty.chi: %v", err)
+		}
+		if _, _, err := parseEmptyOutput(
+			runInterp("empty.chi", "empty_rev.chi", emptyOverrides, []string{"CHIDOLI_PARTS=reverse"}), emptyIters, idleIters, 4); err != nil {
+			t.Fatalf("parse empty.chi reverse: %v", err)
+		}
+		for _, w := range []int{1, 2, 3, 4} {
+			out, err := runCmdWithEnv(time.Minute, nil, emptyCheckedBin,
+				strconv.Itoa(w), strconv.Itoa(w), strconv.Itoa(emptyIters),
+				strconv.Itoa(idleIters), strconv.Itoa(idleWaitNs), "1")
+			if err != nil {
+				t.Fatalf("empty_checked W=%d: %v", w, err)
+			}
+			if _, _, err := parseEmptyOutput(out, emptyIters, idleIters, w); err != nil {
+				t.Fatalf("parse empty_checked W=%d: %v", w, err)
+			}
+		}
+	})
+}
+
+func makeFrames(n int, base, tail float64, tailCount int) []float64 {
+	out := make([]float64, n)
+	for i := 0; i < n; i++ {
+		if i >= n-tailCount {
+			out[i] = tail
+		} else {
+			out[i] = base
+		}
+	}
+	return out
+}
+
+func TestCriteriaEvaluation(t *testing.T) {
+	good := func() criteriaInput {
+		return criteriaInput{
+			Small:                    false,
+			ChidoliParallelAvailable: true,
+			Cores:                    8,
+			EqualResults:             true,
+			Flock: workloadTimings{
+				LoopMedianUs: 1000,
+				ChidoliFramesUs: map[int][]float64{
+					1: makeFrames(1000, 1040, 1040, 0),
+					4: makeFrames(1000, 300, 375, 11), // 990th = 375, 500th = 300 -> 1.25x; speedup = 1040/300 = 3.47x
+					8: makeFrames(1000, 180, 180, 0),  // speedup = 1040/180 = 5.78x
+				},
+				CCheckedFramesUs: map[int][]float64{
+					4: makeFrames(1000, 290, 290, 0), // 300/290 = 1.034x
+					8: makeFrames(1000, 175, 175, 0), // 180/175 = 1.029x
+				},
+			},
+			Picture: workloadTimings{
+				LoopMedianUs: 500,
+				ChidoliFramesUs: map[int][]float64{
+					1: makeFrames(1000, 525, 525, 0), // 525/500 = 1.05x
+					4: makeFrames(1000, 150, 187.5, 11),
+					8: makeFrames(1000, 80, 80, 0),
+				},
+				CCheckedFramesUs: map[int][]float64{
+					4: makeFrames(1000, 145, 145, 0),
+					8: makeFrames(1000, 78, 78, 0),
+				},
+			},
+			Triad: workloadTimings{
+				LoopMedianUs: 2000,
+				ChidoliFramesUs: map[int][]float64{
+					4: makeFrames(1000, 600, 600, 0),
+					8: makeFrames(1000, 420, 420, 0),
+				},
+				CCheckedFramesUs: map[int][]float64{
+					4: makeFrames(1000, 580, 580, 0),
+					8: makeFrames(1000, 400, 400, 0), // 420/400 = 1.05x
+				},
+			},
+			EmptyMeanUs:       map[int]float64{1: 0.1, 2: 0.5, 4: 1.5, 8: 5.0, 16: 99.0},
+			EmptyIdleMedianUs: map[int]float64{1: 0.5, 2: 15.0, 4: 25.0, 8: 50.0, 16: 999.0},
+		}
+	}
+
+	assertStatus := func(t *testing.T, got []criterionResult, want [6]criterionStatus) {
+		t.Helper()
+		if len(got) != 6 {
+			t.Fatalf("got %d criteria, want 6", len(got))
+		}
+		for i, w := range want {
+			if got[i].Number != i+1 {
+				t.Errorf("criterion[%d].Number = %d, want %d", i, got[i].Number, i+1)
+			}
+			if got[i].Status != w {
+				t.Errorf("criterion %d (%s): got %s (%s), want %s", i+1, got[i].Name, got[i].Status, got[i].Detail, w)
+			}
+		}
+	}
+
+	t.Run("all_pass", func(t *testing.T) {
+		assertStatus(t, evaluateCriteria(good()), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+	})
+
+	t.Run("criterion1_fail", func(t *testing.T) {
+		in := good()
+		in.EqualResults = false
+		in.MismatchDetail = "flock hash mismatch"
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusFail, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+	})
+
+	t.Run("criterion2_fail", func(t *testing.T) {
+		in := good()
+		in.Picture.ChidoliFramesUs[1] = makeFrames(1000, 526, 526, 0) // 1.052x
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusFail, statusPass, statusPass, statusPass, statusPass,
+		})
+	})
+
+	t.Run("criterion3_fail", func(t *testing.T) {
+		in := good()
+		in.Triad.ChidoliFramesUs[8] = makeFrames(1000, 421, 421, 0) // 1.0525x
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusFail, statusPass, statusPass, statusPass,
+		})
+	})
+
+	t.Run("criterion4_fail_8t", func(t *testing.T) {
+		in := good()
+		in.Flock.ChidoliFramesUs[8] = makeFrames(1000, 210, 210, 0) // 1040/210 = 4.95x < 5.0
+		in.Flock.CCheckedFramesUs[8] = makeFrames(1000, 205, 205, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusFail, statusPass, statusPass,
+		})
+	})
+
+	t.Run("criterion5_fail_idle", func(t *testing.T) {
+		in := good()
+		in.EmptyIdleMedianUs[4] = 50.1
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusFail, statusPass,
+		})
+	})
+
+	t.Run("criterion6_fail_tail", func(t *testing.T) {
+		in := good()
+		// 990th of 1000 frames is 376 vs 500th 300 -> 1.253x > 1.25
+		in.Flock.ChidoliFramesUs[4] = makeFrames(1000, 300, 376, 11)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusFail,
+		})
+	})
+
+	t.Run("small_skips_times", func(t *testing.T) {
+		in := good()
+		in.Small = true
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusSkipped, statusSkipped, statusSkipped, statusSkipped, statusSkipped,
+		})
+	})
+
+	t.Run("no_compiler_parallel_skips_times", func(t *testing.T) {
+		in := good()
+		in.ChidoliParallelAvailable = false
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusSkipped, statusSkipped, statusSkipped, statusSkipped, statusSkipped,
+		})
+	})
+}
+
+func TestThreadSanitizer(t *testing.T) {
+	tmpDir := t.TempDir()
+	cc := benchutil.CCompiler()
+
+	probeSrc := filepath.Join(tmpDir, "tsan_probe.c")
+	probeBin := filepath.Join(tmpDir, "tsan_probe")
+	if err := os.WriteFile(probeSrc, []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(cc, "-std=c11", "-fsanitize=thread", "-pthread", "-o", probeBin, probeSrc).CombinedOutput(); err != nil {
+		t.Skipf("%s does not support -fsanitize=thread: %v (%s)", cc, err, strings.TrimSpace(string(out)))
+	}
+	if out, err := exec.Command(probeBin).CombinedOutput(); err != nil {
+		t.Skipf("ThreadSanitizer binary cannot run in this environment: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	tsanFlags := []string{"-fsanitize=thread", "-g", "-Werror", "-Wpedantic"}
+	flockBin, err := buildCProgram(cc, tmpDir, "flock_checked", tsanFlags...)
+	if err != nil {
+		t.Fatalf("build flock_checked with tsan: %v", err)
+	}
+	picBin, err := buildCProgram(cc, tmpDir, "picture_checked", tsanFlags...)
+	if err != nil {
+		t.Fatalf("build picture_checked with tsan: %v", err)
+	}
+	triadBin, err := buildCProgram(cc, tmpDir, "triad_checked", tsanFlags...)
+	if err != nil {
+		t.Fatalf("build triad_checked with tsan: %v", err)
+	}
+	emptyBin, err := buildCProgram(cc, tmpDir, "empty_checked", tsanFlags...)
+	if err != nil {
+		t.Fatalf("build empty_checked with tsan: %v", err)
+	}
+
+	for _, env := range [][]string{nil, {"CHIDOLI_PARTS=reverse"}} {
+		if _, err := runCmdWithEnv(time.Minute, env, flockBin, "4", "64", "256", "2", "1", "1"); err != nil {
+			t.Fatalf("tsan flock_checked (%v): %v", env, err)
+		}
+		if _, err := runCmdWithEnv(time.Minute, env, picBin, "4", "8", "32", "32", "2", "1", "1"); err != nil {
+			t.Fatalf("tsan picture_checked (%v): %v", env, err)
+		}
+		if _, err := runCmdWithEnv(time.Minute, env, triadBin, "4", "128", "512", "2", "1", "1"); err != nil {
+			t.Fatalf("tsan triad_checked (%v): %v", env, err)
+		}
+		if _, err := runCmdWithEnv(time.Minute, env, emptyBin, "4", "4", "10", "2", "1000", "1"); err != nil {
+			t.Fatalf("tsan empty_checked (%v): %v", env, err)
+		}
+	}
+}
+
+func TestSmallFlagAndSuiteReport(t *testing.T) {
+	cfg, err := parseArgs([]string{"-small"})
+	if err != nil {
+		t.Fatalf("parseArgs(-small): %v", err)
+	}
+	if !cfg.small || cfg.birds != 256 || cfg.width != 32 || cfg.triadCount != 512 {
+		t.Fatalf("unexpected -small config: %+v", cfg)
+	}
+	rep := suiteReport{
+		Date:                  "2027-01-01T00:00:00Z",
+		Commit:                "deadbeef",
+		CCompiler:             "clang",
+		CCompilerVersion:      "clang 21",
+		CFlags:                []string{"-std=c11"},
+		ChidoliCompiler:       "chidoli",
+		ChidoliFlags:          []string{"build", "--no-cache"},
+		ChidoliParallelStatus: "Chidoli parallel side skipped: compiler does not translate parallel yet.",
+		OS:                    "darwin",
+		Arch:                  "arm64",
+		System:                "Darwin",
+		CPU:                   "TestCPU",
+		Cores:                 8,
+		HardwareThreads:       8,
+		Small:                 true,
+		Seed:                  1,
+		Criteria:              evaluateCriteria(criteriaInput{Small: true, EqualResults: true}),
+	}
+	var buf bytes.Buffer
+	if err := printSuiteReport(&buf, rep); err != nil {
+		t.Fatalf("printSuiteReport: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"- Commit:",
+		"- C compiler:",
+		"- Chidoli compiler:",
+		"- Chidoli parallel:",
+		"- Cores / hardware threads:",
+		"## Point 13 Criteria",
+		"| 1 | Equal results across threads and implementations | pass |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("suite report missing %q\n%s", want, out)
+		}
+	}
+}

@@ -24,9 +24,15 @@ Chidoli v0.6.1. Targets:
   `checks_test.go`, `paths_test.go`, `picture_test.go`, `lane_kinds_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   linked C (`sprites_draw.c`), library hosts (`calls_host.c`, `calls_rare_host.c`), and `common.h`.
-- `bench/parallel`: C11/pthreads parallel flock trial (`src/flock.c`) and Go runner
-  repeating the table in point 13 of `docs/design/parallel-performance.md`, with
-  bit-for-bit verification and JSON frame-time export.
+- `bench/parallel`: Parallel execution workloads (point 8 of
+  `docs/design/parallel-performance.md`): flock (`flock.chi`, `flock_loop.chi`,
+  `flock_checked.c`, and the unchecked `flock.c`), picture (`picture.chi`,
+  `picture_loop.chi`, `picture_checked.c`), triad (`triad.chi`, `triad_loop.chi`,
+  `triad_checked.c`), and the criterion 5 empty-statement program (`empty.chi`,
+  `empty_checked.c`), plus the Go runner (`main.go`, `suite.go`) that builds
+  both sides, runs them in turn, compares results bit for bit, evaluates the six
+  criteria of point 13, supports `-small` for CI, and exports every frame time
+  as JSON.
 
 Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
@@ -71,7 +77,13 @@ go run ./bench/runtime -paths
 # for the acceptance of a version, see runtime/acceptance.md
 go run ./bench/runtime -accept
 
-# Generator, compile-time smoke, and run-time tests
+# Parallel workloads (full sizes and point 13 criteria)
+go run ./bench/parallel
+
+# Parallel workloads at small size (for CI; bit-for-bit check without judging times)
+go run ./bench/parallel -small
+
+# Generator, compile-time smoke, run-time, and parallel tests
 go test ./bench/...
 ```
 

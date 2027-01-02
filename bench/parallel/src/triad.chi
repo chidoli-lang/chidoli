@@ -1,0 +1,60 @@
+let count: i64 = 16777216
+let part_size: i64 = 65536
+let frames: i64 = 40
+let seed: u64 = 1
+
+fn triad_part(a: mut []f64, b: ref []f64, c: ref []f64, k: f64) {
+    for i in 0..a.len {
+        a[i] = b[i] + k * c[i]
+    }
+}
+
+fn fnv_f64(h: u64, v: f64, buf: mut List[u8]) -> u64 {
+    clear(mut buf)
+    append_bytes(mut buf, v)
+    let lo = u64(buf[0]) | (u64(buf[1]) << 8) | (u64(buf[2]) << 16) | (u64(buf[3]) << 24)
+    let hi = u64(buf[4]) | (u64(buf[5]) << 8) | (u64(buf[6]) << 16) | (u64(buf[7]) << 24)
+    let bits = lo | (hi << 32)
+    return wrapping_mul(h ^ bits, 1099511628211)
+}
+
+fn main() {
+    let arena_bytes = count * 24 + frames * 8 + 4096
+    arena mem(arena_bytes) {
+        var a: []f64 = alloc_zeroed(mut mem, count)
+        var b: []f64 = alloc_zeroed(mut mem, count)
+        var c: []f64 = alloc_zeroed(mut mem, count)
+        var frame_ns: []i64 = alloc_zeroed(mut mem, frames)
+        var buf: List[u8] = alloc_list(mut mem, 8)
+
+        var r = seed
+        for i in 0..count {
+            r = wrapping_add(wrapping_mul(r, 6364136223846793005), 1442695040888963407)
+            b[i] = f64(r >> 40) / 16777216.0
+            r = wrapping_add(wrapping_mul(r, 6364136223846793005), 1)
+            c[i] = f64(r >> 40) / 16777216.0
+        }
+
+        var tap_hash: u64 = 14695981039346656037
+        for f in 0..frames {
+            let k: f64 = 0.5 + f64(f) * 1.0e-4
+            let t0 = clock_ns()
+            parallel part in parts(count, part_size) {
+                triad_part(mut a[part], b[part], c[part], k)
+            }
+            let t1 = clock_ns()
+            frame_ns[f] = t1 - t0
+            tap_hash = fnv_f64(tap_hash, a[f % count], mut buf)
+        }
+
+        var h = tap_hash
+        for i in 0..count {
+            h = fnv_f64(h, a[i], mut buf)
+        }
+
+        for f in 0..frames {
+            print(frame_ns[f])
+        }
+        print(h)
+    }
+}
