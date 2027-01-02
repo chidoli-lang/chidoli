@@ -42,8 +42,8 @@ typedef struct {
 static int64_t chd_part_count(int64_t, int64_t, int, int);
 static void chd_parallel(const chd_parallel_site *, const void *, int64_t, int64_t, int64_t);
 /* CHD_PARALLEL_CAPTURE */
-    if (chd_run.jump && strcmp(chd_code, "R0601") && strcmp(chd_code, "R0602")) {
-        // Parts cannot reach the runtime's dynamically formatted allocation stops.
+    if (chd_run.jump) {
+        // The text is constant: no part reaches an arena or a recorded call (39.5).
         chd_run.stop = (chd_part_stop){chd_code, chd_message, chd_line, chd_column};
         _longjmp(*chd_run.jump, 1);
     }
