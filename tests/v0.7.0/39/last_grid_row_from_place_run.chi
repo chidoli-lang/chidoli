@@ -1,0 +1,45 @@
+// rule: 39.3, 39.4, 39.6
+// expect: run
+// stdout:
+// 1000
+// 1001
+// 1002
+// 1003
+// 1004
+// 1005
+// 2100
+// 2102
+// 2204
+// 2206
+// 2008
+// 2010
+// 3000
+// 3001
+// 3002
+// 3003
+// 3004
+// 3005
+// end
+fn fill(xs: mut []i64, tag: i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] += tag + start + i
+    }
+}
+
+fn main() {
+    var grid: [3][6]i64 = zeroed()
+    for r in 0..3 {
+        for c in 0..6 {
+            grid[r][c] = (r + 1) * 1000 + c
+        }
+    }
+    let rows: [3]i64 = [1, 2, 0]
+    parallel part in parts(6, 2) {
+        fill(mut grid[rows[0]][part], rows[part.index] * 100, part.start)
+    }
+    for r in 0..3 {
+        for c in 0..6 {
+            print(grid[r][c])
+        }
+    }
+}
