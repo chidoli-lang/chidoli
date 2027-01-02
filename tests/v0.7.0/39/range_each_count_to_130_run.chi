@@ -1,0 +1,33 @@
+// rule: 39.6, 39.8
+// expect: run
+// stdout:
+// 0
+// end
+fn bump(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] += start + i + 1
+    }
+}
+
+fn run(xs: mut []i64, size: i64) {
+    parallel part in parts(xs.len, size) {
+        bump(mut xs[part], part.start)
+    }
+}
+
+fn main() {
+    var wrong: i64 = 0
+    for n in 1..131 {
+        arena a(1100) {
+            var xs: []i64 = alloc_zeroed(mut a, n)
+            run(mut xs, 1)
+            run(mut xs, 3)
+            for i in 0..n {
+                if xs[i] != 2 * (i + 1) {
+                    wrong += 1
+                }
+            }
+        }
+    }
+    print(wrong)
+}

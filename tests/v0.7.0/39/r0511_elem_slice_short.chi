@@ -1,0 +1,14 @@
+// rule: 39.6
+// expect: stop R0511 line 7 column 20
+fn work(x: mut i64) {}
+
+fn run(xs: mut []i64) {
+    parallel part in parts(3, 1) {
+        work(mut xs[part.index])
+    }
+}
+
+fn main() {
+    var xs: [2]i64 = zeroed()
+    run(mut xs)
+}

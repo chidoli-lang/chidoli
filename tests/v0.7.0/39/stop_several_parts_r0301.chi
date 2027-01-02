@@ -1,7 +1,7 @@
 // rule: 39.6
 // expect: stop R0301 line 4 column 5
 fn work(out: mut i64, idx: i64) {
-    assert(idx != 1)
+    assert(idx == 0)
     out = idx + 1
 }
 

@@ -4310,6 +4310,7 @@ v0.7.0/39/arg_compound_values_run.chi
 v0.7.0/39/attempt_catch_rollback_run.chi
 v0.7.0/39/attempt_later_parallel_run.chi
 v0.7.0/39/attempt_nested_inner_catch_run.chi
+v0.7.0/39/attempt_r0511_caught_run.chi
 v0.7.0/39/attempt_used_after_parallel_r0401_run.chi
 v0.7.0/39/attempt_used_after_part_r0401_run.chi
 v0.7.0/39/callee_other_module_run/
@@ -4339,6 +4340,7 @@ v0.7.0/39/names_part_is_parallel_run.chi
 v0.7.0/39/names_part_is_parts_run.chi
 v0.7.0/39/names_statement_start_run.chi
 v0.7.0/39/names_vars_and_params_run.chi
+v0.7.0/39/order_float_specials_run.chi
 v0.7.0/39/order_length_before_stack_r0511.chi
 v0.7.0/39/order_n_before_size_r0102.chi
 v0.7.0/39/order_parts_before_length_r0511.chi
@@ -4355,8 +4357,14 @@ v0.7.0/39/piece_generic_fn_run.chi
 v0.7.0/39/piece_map_keys_values_run.chi
 v0.7.0/39/piece_pool_rows_run.chi
 v0.7.0/39/piece_soa_column_run.chi
+v0.7.0/39/r0201_index_before_field.chi
 v0.7.0/39/r0511_elem_lanes_short.chi
+v0.7.0/39/r0511_elem_list_len_not_cap.chi
+v0.7.0/39/r0511_elem_map_keys_len_not_cap.chi
+v0.7.0/39/r0511_elem_map_values_len_not_cap.chi
+v0.7.0/39/r0511_elem_pool_rows_len_not_cap.chi
 v0.7.0/39/r0511_elem_short.chi
+v0.7.0/39/r0511_elem_slice_short.chi
 v0.7.0/39/r0511_elem_str_short.chi
 v0.7.0/39/r0511_parts_n_neg.chi
 v0.7.0/39/r0511_parts_size_neg.chi
@@ -4378,12 +4386,14 @@ v0.7.0/39/r0511_piece_slice_short.chi
 v0.7.0/39/r0511_piece_soa_col_long.chi
 v0.7.0/39/r0511_piece_soa_col_short.chi
 v0.7.0/39/range_divides_run.chi
+v0.7.0/39/range_each_count_to_130_run.chi
 v0.7.0/39/range_max_i64_both_run.chi
 v0.7.0/39/range_max_i64_few_parts_run.chi
 v0.7.0/39/range_one_part_run.chi
 v0.7.0/39/range_remainder_run.chi
 v0.7.0/39/range_zero_parts_run.chi
 v0.7.0/39/repeat_small_parts_run.chi
+v0.7.0/39/stack_39_6_exact_fit_deep_parts_run.chi
 v0.7.0/39/stack_39_6_exact_fit_run.chi
 v0.7.0/39/stack_39_6_example_over_r0401.chi
 v0.7.0/39/stack_39_6_one_byte_over_r0401.chi
@@ -4394,6 +4404,10 @@ v0.7.0/39/stack_39_7_down_over_r0401.chi
 v0.7.0/39/stack_39_7_each_part_own_budget_run.chi
 v0.7.0/39/stack_39_7_eight_parts_exact_byte_run.chi
 v0.7.0/39/stack_39_7_eight_parts_one_byte_over_r0401.chi
+v0.7.0/39/stack_39_7_frame_exact_byte_r0102.chi
+v0.7.0/39/stack_39_7_frame_one_byte_over_r0401.chi
+v0.7.0/39/stack_39_7_index_args_exact_byte_run.chi
+v0.7.0/39/stack_39_7_index_args_one_byte_over_r0401.chi
 v0.7.0/39/stack_39_7_part_exact_byte_run.chi
 v0.7.0/39/stack_39_7_part_frame_too_large_no_parts_run.chi
 v0.7.0/39/stack_39_7_part_frame_too_large_r0401.chi
@@ -4412,7 +4426,6 @@ v0.7.0/39/stop_last_part_r0104.chi
 v0.7.0/39/stop_last_part_r0201.chi
 v0.7.0/39/stop_last_part_r0301.chi
 v0.7.0/39/stop_last_part_r0401.chi
-v0.7.0/39/stop_middle_part_r0301.chi
 v0.7.0/39/stop_part_r0101.chi
 v0.7.0/39/stop_part_r0102.chi
 v0.7.0/39/stop_part_r0103.chi
@@ -4420,6 +4433,7 @@ v0.7.0/39/stop_part_r0104.chi
 v0.7.0/39/stop_part_r0201.chi
 v0.7.0/39/stop_part_r0301.chi
 v0.7.0/39/stop_part_r0401.chi
+v0.7.0/39/stop_races_in_many_statements_run.chi
 v0.7.0/39/stop_same_code_lowest_place_r0102.chi
 v0.7.0/39/stop_several_parts_lowest_wins_r0102.chi
 v0.7.0/39/stop_several_parts_r0101.chi
@@ -4427,4 +4441,5 @@ v0.7.0/39/stop_several_parts_r0102.chi
 v0.7.0/39/stop_several_parts_r0103.chi
 v0.7.0/39/stop_several_parts_r0104.chi
 v0.7.0/39/stop_several_parts_r0201.chi
+v0.7.0/39/stop_several_parts_r0301.chi
 v0.7.0/39/stop_several_parts_r0401.chi
