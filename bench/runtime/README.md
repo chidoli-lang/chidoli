@@ -93,13 +93,8 @@ inlining there. Figures of `calls_rare` cannot be compared with those from
 before v0.5.0, when its checked-C UTF-8 scan switched to 8-byte steps and timed
 runs sent standard error to `/dev/null` instead of a pipe.
 
-Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
-`1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
-missing a goal does not fail `-accept`, and the cause of each missed goal
-belongs in the acceptance pull request. A workload meets a figure when the
-unrounded median of five ratios from five separate `bench/runtime` runs is at
-most the figure on the idle reference machine (D19, D26).
+[`acceptance.md`](acceptance.md) says which figures bind and how a version is
+measured for its acceptance (D19).
 
 Hot-loop timing depends on where the loop starts within a 64-byte code block
 (on `collision`, placement alone shifts either version by about 4 to 5%). Each
