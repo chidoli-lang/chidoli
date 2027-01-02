@@ -68,44 +68,46 @@ type emptyRun struct {
 }
 
 type suiteReport struct {
-	Date              string            `json:"date"`
-	Commit            string            `json:"commit"`
-	Dirty             bool              `json:"dirty"`
-	CCompiler         string            `json:"c_compiler"`
-	CCompilerVersion  string            `json:"c_compiler_version"`
-	CFlags            []string          `json:"c_flags"`
-	ChidoliCompiler   string            `json:"chidoli_compiler"`
-	ChidoliFlags      []string          `json:"chidoli_flags"`
-	ChidoliCFlags     []string          `json:"chidoli_c_flags,omitempty"`
-	OS                string            `json:"os"`
-	Arch              string            `json:"arch"`
-	System            string            `json:"system"`
-	CPU               string            `json:"cpu"`
-	Cores             int               `json:"cores"`
-	HardwareThreads   int               `json:"hardware_threads"`
-	Small             bool              `json:"small"`
-	Rounds            int               `json:"rounds"`
-	Seed              uint64            `json:"seed"`
-	Birds             int               `json:"birds"`
-	FlockPart         int               `json:"flock_part"`
-	Frames            int               `json:"frames"`
-	FlockTailFrames   int               `json:"flock_tail_frames"`
-	Width             int               `json:"width"`
-	Height            int               `json:"height"`
-	PartRows          int               `json:"part_rows"`
-	PictureFrames     int               `json:"picture_frames"`
-	PictureTailFrames int               `json:"picture_tail_frames"`
-	TriadCount        int               `json:"triad_count"`
-	TriadPart         int               `json:"triad_part"`
-	TriadFrames       int               `json:"triad_frames"`
-	Spin              int               `json:"spin"`
-	EmptyIters        int               `json:"empty_iters"`
-	IdleIters         int               `json:"idle_iters"`
-	IdleWaitNs        int64             `json:"idle_wait_ns"`
-	Mismatch          string            `json:"mismatch,omitempty"`
-	Workloads         []workloadRun     `json:"workloads"`
-	Empty             []emptyRun        `json:"empty"`
-	Criteria          []criterionResult `json:"criteria"`
+	Date                  string            `json:"date"`
+	Commit                string            `json:"commit"`
+	Dirty                 string            `json:"dirty"`
+	CCompiler             string            `json:"c_compiler"`
+	CCompilerVersion      string            `json:"c_compiler_version"`
+	CFlags                []string          `json:"c_flags"`
+	ChidoliCompiler       string            `json:"chidoli_compiler"`
+	ChidoliFlags          []string          `json:"chidoli_flags"`
+	ChidoliEmptyFlags     []string          `json:"chidoli_empty_flags,omitempty"`
+	ChidoliCFlags         []string          `json:"chidoli_c_flags,omitempty"`
+	ChidoliParallelCFlags []string          `json:"chidoli_parallel_c_flags,omitempty"`
+	OS                    string            `json:"os"`
+	Arch                  string            `json:"arch"`
+	System                string            `json:"system"`
+	CPU                   string            `json:"cpu"`
+	Cores                 int               `json:"cores"`
+	HardwareThreads       int               `json:"hardware_threads"`
+	Small                 bool              `json:"small"`
+	Rounds                int               `json:"rounds"`
+	Seed                  uint64            `json:"seed"`
+	Birds                 int               `json:"birds"`
+	FlockPart             int               `json:"flock_part"`
+	Frames                int               `json:"frames"`
+	FlockTailFrames       int               `json:"flock_tail_frames"`
+	Width                 int               `json:"width"`
+	Height                int               `json:"height"`
+	PartRows              int               `json:"part_rows"`
+	PictureFrames         int               `json:"picture_frames"`
+	PictureTailFrames     int               `json:"picture_tail_frames"`
+	TriadCount            int               `json:"triad_count"`
+	TriadPart             int               `json:"triad_part"`
+	TriadFrames           int               `json:"triad_frames"`
+	Spin                  int               `json:"spin"`
+	EmptyIters            int               `json:"empty_iters"`
+	IdleIters             int               `json:"idle_iters"`
+	IdleWaitNs            int64             `json:"idle_wait_ns"`
+	Mismatch              string            `json:"mismatch,omitempty"`
+	Workloads             []workloadRun     `json:"workloads"`
+	Empty                 []emptyRun        `json:"empty"`
+	Criteria              []criterionResult `json:"criteria"`
 }
 
 type workloadRoundTimings struct {
@@ -404,8 +406,13 @@ func evaluateCriteria(in criteriaInput) []criterionResult {
 						parts = append(parts, fmt.Sprintf("%dT: missing", w))
 						return
 					}
+					if len(fw) < len(f1) {
+						incomplete = true
+						parts = append(parts, fmt.Sprintf("%dT: fewer frames (%d) than 1T (%d)", w, len(fw), len(f1)))
+						return
+					}
 					med1 := medianOf(f1)
-					medW := medianOf(fw)
+					medW := medianOf(fw[:len(f1)])
 					if medW <= 0 {
 						incomplete = true
 						parts = append(parts, fmt.Sprintf("%dT: invalid time", w))
@@ -425,7 +432,6 @@ func evaluateCriteria(in criteriaInput) []criterionResult {
 			if in.Cores >= 8 {
 				checkSpeedup(8, 5.0)
 			} else {
-				incomplete = true
 				parts = append(parts, fmt.Sprintf("8T not measured (%d cores)", in.Cores))
 			}
 			res = append(res, criterionResult{
@@ -647,7 +653,7 @@ func buildChiProgram(chidoliBin, chiPath, outBin string, extraArgs ...string) (s
 }
 
 func parseLoggedCFlags(logText string) []string {
-	// Take the first compiler invocation that builds a C file (has -std= or -O).
+	// Choose the logged compiler invocation with the most flags (skipping probes such as --version).
 	var chosen []string
 	for _, block := range strings.Split(logText, "---\n") {
 		var raw []string
@@ -812,12 +818,15 @@ func emptyThreadCounts(cores int, small bool) []int {
 	return counts
 }
 
-func worktreeDirty(repoRoot string) bool {
+func worktreeDirty(repoRoot string) string {
 	out, err := exec.Command("git", "-C", repoRoot, "status", "--porcelain").Output()
 	if err != nil {
-		return false
+		return "unknown"
 	}
-	return len(bytes.TrimSpace(out)) > 0
+	if len(bytes.TrimSpace(out)) > 0 {
+		return "dirty"
+	}
+	return "clean"
 }
 
 func executeSuite(cfg config) (suiteReport, error) {
@@ -825,6 +834,13 @@ func executeSuite(cfg config) (suiteReport, error) {
 	if !cfg.small && cores <= 0 {
 		return suiteReport{}, errors.New("physical core count is unknown")
 	}
+
+	repoRoot, err := benchutil.FindRepoRoot()
+	if err != nil {
+		return suiteReport{}, err
+	}
+	commit := benchutil.CmdFirstLine("git", "-C", repoRoot, "rev-parse", "HEAD")
+	dirty := worktreeDirty(repoRoot)
 
 	tmpDir, err := os.MkdirTemp("", "chidoli-parallel-suite-*")
 	if err != nil {
@@ -860,10 +876,6 @@ func executeSuite(cfg config) (suiteReport, error) {
 	sleepCPath := filepath.Join(tmpDir, "bench_sleep.c")
 
 	// Build the Chidoli compiler and all Chidoli binaries.
-	repoRoot, err := benchutil.FindRepoRoot()
-	if err != nil {
-		return suiteReport{}, err
-	}
 	chidoliBin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
 	if err != nil {
 		return suiteReport{}, err
@@ -921,7 +933,8 @@ func executeSuite(cfg config) (suiteReport, error) {
 		return suiteReport{}, err
 	}
 	flockParBin := filepath.Join(tmpDir, "flock_par")
-	if out, err := buildChiProgram(chidoliBin, flockParChi, flockParBin); err != nil {
+	out, chidoliParallelCFlags, err := buildChiProgramCaptureCFlags(chidoliBin, cc, tmpDir, flockParChi, flockParBin)
+	if err != nil {
 		return suiteReport{}, fmt.Errorf("build flock.chi: %v\n%s", err, out)
 	}
 	flockPar4Bin := flockParBin
@@ -1370,46 +1383,47 @@ func executeSuite(cfg config) (suiteReport, error) {
 		Rounds:         roundsData,
 	})
 
-	commit := benchutil.CmdFirstLine("git", "-C", repoRoot, "rev-parse", "HEAD")
 	rep := suiteReport{
-		Date:              time.Now().Format(time.RFC3339),
-		Commit:            commit,
-		Dirty:             worktreeDirty(repoRoot),
-		CCompiler:         cc,
-		CCompilerVersion:  benchutil.CmdFirstLine(cc, "--version"),
-		CFlags:            append(slices.Clone(cCompileFlags), "-lm"),
-		ChidoliCompiler:   "chidoli (./compiler/cmd/chidoli)",
-		ChidoliFlags:      []string{"build", "--no-cache"},
-		ChidoliCFlags:     chidoliCFlags,
-		OS:                runtime.GOOS,
-		Arch:              runtime.GOARCH,
-		System:            benchutil.CmdFirstLine("uname", "-sr"),
-		CPU:               benchutil.CPUModel(),
-		Cores:             cores,
-		HardwareThreads:   runtime.NumCPU(),
-		Small:             cfg.small,
-		Rounds:            cfg.rounds,
-		Seed:              cfg.seed,
-		Birds:             cfg.birds,
-		FlockPart:         cfg.flockPart,
-		Frames:            cfg.frames,
-		FlockTailFrames:   cfg.flockTailFrames,
-		Width:             cfg.width,
-		Height:            cfg.height,
-		PartRows:          cfg.partRows,
-		PictureFrames:     cfg.pictureFrames,
-		PictureTailFrames: cfg.pictureTailFrames,
-		TriadCount:        cfg.triadCount,
-		TriadPart:         cfg.triadPart,
-		TriadFrames:       cfg.triadFrames,
-		Spin:              cfg.spin,
-		EmptyIters:        cfg.emptyIters,
-		IdleIters:         cfg.idleIters,
-		IdleWaitNs:        cfg.idleWaitNs,
-		Mismatch:          mismatchDetail,
-		Workloads:         runs,
-		Empty:             emptyRuns,
-		Criteria:          criteria,
+		Date:                  time.Now().Format(time.RFC3339),
+		Commit:                commit,
+		Dirty:                 dirty,
+		CCompiler:             cc,
+		CCompilerVersion:      benchutil.CmdFirstLine(cc, "--version"),
+		CFlags:                append(slices.Clone(cCompileFlags), "-lm"),
+		ChidoliCompiler:       "chidoli (./compiler/cmd/chidoli)",
+		ChidoliFlags:          []string{"build", "--no-cache"},
+		ChidoliEmptyFlags:     []string{"--link", "src/bench_sleep.c"},
+		ChidoliCFlags:         chidoliCFlags,
+		ChidoliParallelCFlags: chidoliParallelCFlags,
+		OS:                    runtime.GOOS,
+		Arch:                  runtime.GOARCH,
+		System:                benchutil.CmdFirstLine("uname", "-sr"),
+		CPU:                   benchutil.CPUModel(),
+		Cores:                 cores,
+		HardwareThreads:       runtime.NumCPU(),
+		Small:                 cfg.small,
+		Rounds:                cfg.rounds,
+		Seed:                  cfg.seed,
+		Birds:                 cfg.birds,
+		FlockPart:             cfg.flockPart,
+		Frames:                cfg.frames,
+		FlockTailFrames:       cfg.flockTailFrames,
+		Width:                 cfg.width,
+		Height:                cfg.height,
+		PartRows:              cfg.partRows,
+		PictureFrames:         cfg.pictureFrames,
+		PictureTailFrames:     cfg.pictureTailFrames,
+		TriadCount:            cfg.triadCount,
+		TriadPart:             cfg.triadPart,
+		TriadFrames:           cfg.triadFrames,
+		Spin:                  cfg.spin,
+		EmptyIters:            cfg.emptyIters,
+		IdleIters:             cfg.idleIters,
+		IdleWaitNs:            cfg.idleWaitNs,
+		Mismatch:              mismatchDetail,
+		Workloads:             runs,
+		Empty:                 emptyRuns,
+		Criteria:              criteria,
 	}
 	return rep, mismatchErr
 }

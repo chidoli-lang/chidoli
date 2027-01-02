@@ -42,6 +42,12 @@ the flock and picture (criterion 6). Criteria 2 to 6 are judged only when all
 sizes, frame counts, seed, `-spin`, and `-rounds` are at their defaults, and
 count only on the reference machine (D26).
 
+One run of this command gives one of the five ratios of D19
+([`docs/decisions.md`](../../docs/decisions.md)). Accepting a version takes five
+separate runs, and each limit holds for their median, not rounded. The criteria
+are those of D40, so the further conditions of D19 (1.035, the spread of the
+runs) do not apply to them.
+
 Flags: `-small` small CI sizes without judging times, `-rounds` (default `5`),
 `-birds`, `-flock-part`, `-frames`, `-width`, `-height`, `-part-rows`,
 `-picture-frames`, `-triad-count`, `-triad-part`, `-triad-frames`, `-spin`

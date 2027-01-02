@@ -677,6 +677,12 @@ func TestExecuteSuiteSmall(t *testing.T) {
 	if len(rep.ChidoliCFlags) == 0 {
 		t.Errorf("expected ChidoliCFlags to be captured")
 	}
+	if len(rep.ChidoliParallelCFlags) == 0 {
+		t.Errorf("expected ChidoliParallelCFlags to be captured")
+	}
+	if len(rep.ChidoliEmptyFlags) == 0 {
+		t.Errorf("expected ChidoliEmptyFlags to be set")
+	}
 	if len(rep.Criteria) != 6 {
 		t.Fatalf("got %d criteria, want 6", len(rep.Criteria))
 	}
@@ -707,6 +713,19 @@ func TestExecuteSuiteSmall(t *testing.T) {
 	}
 }
 
+func normalizeCFlagSet(flags []string) map[string]bool {
+	out := make(map[string]bool, len(flags))
+	for i := 0; i < len(flags); i++ {
+		if flags[i] == "-mllvm" && i+1 < len(flags) {
+			out[flags[i]+" "+flags[i+1]] = true
+			i++
+			continue
+		}
+		out[flags[i]] = true
+	}
+	return out
+}
+
 func TestCaptureChidoliCFlags(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
@@ -718,23 +737,232 @@ func TestCaptureChidoliCFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildCompiler: %v", err)
 	}
-	chiPath, err := writeChiFile(tmpDir, "triad_loop.chi", "triad_loop.chi", map[string]string{
-		"count": "64", "part_size": "32", "frames": "1", "seed": "1",
-	})
-	if err != nil {
-		t.Fatalf("writeChiFile: %v", err)
+	cc := benchutil.CCompiler()
+	flockOverrides := map[string]string{
+		"num_birds": "64", "part_size": "32", "frames": "1", "seed": "1",
 	}
-	outBin := filepath.Join(tmpDir, "triad_loop")
-	out, flags, err := buildChiProgramCaptureCFlags(chidoliBin, benchutil.CCompiler(), tmpDir, chiPath, outBin)
-	if err != nil {
-		t.Fatalf("buildChiProgramCaptureCFlags: %v\n%s", err, out)
+
+	// Intended differences between cCompileFlags (+ -lm) and the flags Chidoli passes to C.
+	// Any flag outside these tables must match on both sides.
+	intendedCOnly := map[string]string{
+		"-Wall":   "warning flag for C baselines; does not affect generated machine code",
+		"-Wextra": "warning flag for C baselines; does not affect generated machine code",
 	}
-	joined := strings.Join(flags, " ")
-	for _, want := range []string{"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-fno-finite-loops"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("captured Chidoli C flags %q missing %q", joined, want)
+	intendedChidoliOnly := map[string]string{
+		"-fstack-usage":                          "spec 14.9: emits per-function frame sizes for compile-time stack-budget check",
+		"-fno-optimize-sibling-calls":            "spec 14.9, 11.8: keeps call-frame accounting sound in generated C",
+		"-mno-red-zone":                          "spec 14.9, 14.7: x86-64 stack-frame accounting",
+		"-fstack-clash-protection":               "spec 14.9, 14.7: Linux guard-page probing for 256 MiB stack",
+		"-mno-outline":                           "spec 14.9, 11.8: Clang AArch64 frame-size accounting",
+		"-fno-partial-inlining":                  "spec 14.9, 11.8: GCC frame-size accounting",
+		"-fno-ipa-icf":                           "spec 14.9, 11.8: GCC frame-size accounting",
+		"-fno-devirtualize":                      "spec 14.9, 11.8: GCC frame-size accounting",
+		"-mllvm -inline-threshold=25":            "spec 14.9, 11.8: Clang inlining limit for stack-usage accounting",
+		"-mllvm -hotcoldsplit-threshold=1000000": "spec 14.9, 11.8: Clang cold-splitting limit for stack-usage accounting",
+		"-Wl,-stack_size,0x14800000":             "spec 14.9, 14.7: macOS linker flag for 328 MiB main-thread stack",
+	}
+	cSet := normalizeCFlagSet(append(append([]string(nil), cCompileFlags...), "-lm"))
+
+	for _, prog := range []struct {
+		srcName string
+		outBin  string
+	}{
+		{"flock_loop.chi", "flock_loop"},
+		{"flock.chi", "flock_par"},
+	} {
+		chiPath, err := writeChiFile(tmpDir, prog.srcName, prog.srcName, flockOverrides)
+		if err != nil {
+			t.Fatalf("writeChiFile(%s): %v", prog.srcName, err)
+		}
+		outBin := filepath.Join(tmpDir, prog.outBin)
+		out, flags, err := buildChiProgramCaptureCFlags(chidoliBin, cc, tmpDir, chiPath, outBin)
+		if err != nil {
+			t.Fatalf("buildChiProgramCaptureCFlags(%s): %v\n%s", prog.srcName, err, out)
+		}
+		chiSet := normalizeCFlagSet(flags)
+		for f := range cSet {
+			if chiSet[f] {
+				continue
+			}
+			if _, ok := intendedCOnly[f]; !ok {
+				t.Errorf("%s: C baseline flag %q missing from Chidoli C flags %v", prog.srcName, f, flags)
+			}
+		}
+		for f := range chiSet {
+			if cSet[f] {
+				continue
+			}
+			if _, ok := intendedChidoliOnly[f]; !ok {
+				t.Errorf("%s: unexpected Chidoli C flag %q not in cCompileFlags %v", prog.srcName, f, cCompileFlags)
+			}
 		}
 	}
+}
+
+func TestExecuteSuiteTwoRoundsAndTailFrames(t *testing.T) {
+	t.Parallel()
+	cfg, err := parseArgs([]string{"-small", "-rounds", "2"})
+	if err != nil {
+		t.Fatalf("parseArgs: %v", err)
+	}
+	cfg.birds = 64
+	cfg.flockPart = 32
+	cfg.frames = 2
+	cfg.flockTailFrames = 4
+	cfg.width = 16
+	cfg.height = 16
+	cfg.partRows = 8
+	cfg.pictureFrames = 2
+	cfg.pictureTailFrames = 4
+	cfg.triadCount = 128
+	cfg.triadPart = 64
+	cfg.triadFrames = 2
+	cfg.emptyIters = 5
+	cfg.idleIters = 2
+
+	rep, err := executeSuite(cfg)
+	if err != nil {
+		t.Fatalf("executeSuite: %v", err)
+	}
+	jsonPath := filepath.Join(t.TempDir(), "suite_2rounds.json")
+	if err := writeSuiteJSON(jsonPath, rep); err != nil {
+		t.Fatalf("writeSuiteJSON: %v", err)
+	}
+	raw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		t.Fatalf("read JSON: %v", err)
+	}
+	var decoded suiteReport
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal JSON: %v", err)
+	}
+
+	type wlKey struct {
+		round    int
+		workload string
+		variant  string
+		threads  int
+		frames   int
+	}
+	type empKey struct {
+		round   int
+		variant string
+		threads int
+	}
+
+	wantWL := make(map[wlKey]int)
+	wantEmp := make(map[empKey]int)
+	threads := requiredEqualityThreads // 1, 2, 3, 4, 8
+	for round := 1; round <= 2; round++ {
+		for _, w := range threads {
+			flockFrames := 2
+			picFrames := 2
+			if w == 4 {
+				flockFrames = 4
+				picFrames = 4
+			}
+			wantWL[wlKey{round, "flock", "c_unchecked", w, flockFrames}] = 1
+			wantWL[wlKey{round, "flock", "c_checked", w, flockFrames}] = 1
+			wantWL[wlKey{round, "flock", "chidoli_parallel", w, flockFrames}] = 1
+			wantWL[wlKey{round, "picture", "c_checked", w, picFrames}] = 1
+			wantWL[wlKey{round, "picture", "chidoli_parallel", w, picFrames}] = 1
+			wantWL[wlKey{round, "triad", "c_checked", w, 2}] = 1
+			wantWL[wlKey{round, "triad", "chidoli_parallel", w, 2}] = 1
+			if w == 1 {
+				wantWL[wlKey{round, "flock", "chidoli_loop", 1, 2}] = 1
+				wantWL[wlKey{round, "picture", "chidoli_loop", 1, 2}] = 1
+				wantWL[wlKey{round, "triad", "chidoli_loop", 1, 2}] = 1
+			}
+			if round == 1 && w == 4 {
+				// Round 1 also checks bit-for-bit equality at normal frames when tail frames differ.
+				wantWL[wlKey{1, "flock", "chidoli_parallel", 4, 2}] = 1
+				wantWL[wlKey{1, "picture", "chidoli_parallel", 4, 2}] = 1
+			}
+			wantEmp[empKey{round, "c_checked", w}] = 1
+			wantEmp[empKey{round, "chidoli_parallel", w}] = 1
+		}
+	}
+
+	checkReport := func(label string, r suiteReport) {
+		if r.Rounds != 2 || r.Frames != 2 || r.FlockTailFrames != 4 || r.PictureFrames != 2 || r.PictureTailFrames != 4 {
+			t.Errorf("%s: unexpected metadata rounds=%d frames=%d/%d pic=%d/%d",
+				label, r.Rounds, r.Frames, r.FlockTailFrames, r.PictureFrames, r.PictureTailFrames)
+		}
+		gotWL := make(map[wlKey]int)
+		firstPos := make(map[wlKey]int)
+		for idx, run := range r.Workloads {
+			k := wlKey{run.Round, run.Workload, run.Variant, run.Threads, len(run.FrameTimesUs)}
+			gotWL[k]++
+			if _, seen := firstPos[k]; !seen {
+				firstPos[k] = idx
+			}
+		}
+		if len(gotWL) != len(wantWL) {
+			t.Errorf("%s: got %d distinct workload keys, want %d", label, len(gotWL), len(wantWL))
+		}
+		for k, want := range wantWL {
+			if gotWL[k] != want {
+				t.Errorf("%s: workload %+v count = %d, want %d", label, k, gotWL[k], want)
+			}
+		}
+		for k, got := range gotWL {
+			if wantWL[k] != got {
+				t.Errorf("%s: unexpected workload %+v count = %d", label, k, got)
+			}
+		}
+		// Check alternating order of C and Chidoli across rounds 1 and 2.
+		for round := 1; round <= 2; round++ {
+			for _, w := range threads {
+				for _, wl := range []string{"flock", "picture", "triad"} {
+					frames := 2
+					if w == 4 && wl != "triad" {
+						frames = 4
+					}
+					cPos := firstPos[wlKey{round, wl, "c_checked", w, frames}]
+					chiPos := firstPos[wlKey{round, wl, "chidoli_parallel", w, frames}]
+					if round == 1 && !(cPos < chiPos) {
+						t.Errorf("%s: round 1 %s W=%d: want c_checked (%d) before chidoli_parallel (%d)", label, wl, w, cPos, chiPos)
+					}
+					if round == 2 && !(chiPos < cPos) {
+						t.Errorf("%s: round 2 %s W=%d: want chidoli_parallel (%d) before c_checked (%d)", label, wl, w, chiPos, cPos)
+					}
+				}
+			}
+		}
+
+		gotEmp := make(map[empKey]int)
+		empPos := make(map[empKey]int)
+		for idx, er := range r.Empty {
+			k := empKey{er.Round, er.Variant, er.Threads}
+			gotEmp[k]++
+			if _, seen := empPos[k]; !seen {
+				empPos[k] = idx
+			}
+		}
+		if len(gotEmp) != len(wantEmp) {
+			t.Errorf("%s: got %d distinct empty keys, want %d", label, len(gotEmp), len(wantEmp))
+		}
+		for k, want := range wantEmp {
+			if gotEmp[k] != want {
+				t.Errorf("%s: empty %+v count = %d, want %d", label, k, gotEmp[k], want)
+			}
+		}
+		for round := 1; round <= 2; round++ {
+			for _, w := range threads {
+				cPos := empPos[empKey{round, "c_checked", w}]
+				chiPos := empPos[empKey{round, "chidoli_parallel", w}]
+				if round == 1 && !(cPos < chiPos) {
+					t.Errorf("%s: round 1 empty W=%d: want c_checked (%d) before chidoli_parallel (%d)", label, w, cPos, chiPos)
+				}
+				if round == 2 && !(chiPos < cPos) {
+					t.Errorf("%s: round 2 empty W=%d: want chidoli_parallel (%d) before c_checked (%d)", label, w, chiPos, cPos)
+				}
+			}
+		}
+	}
+
+	checkReport("direct", rep)
+	checkReport("json", decoded)
 }
 
 func makeFrames(n int, base, tail float64, tailCount int) []float64 {
@@ -971,6 +1199,63 @@ func TestCriteriaEvaluation(t *testing.T) {
 		})
 	}
 
+	// Criterion 4: 4T speedup compares the same frames (first len(f1) frames of 4T).
+	t.Run("c4_4T_first_200_pass", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		for i := range in.Rounds {
+			in.Rounds[i].Flock.LoopMedianUs = 900
+			in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 900, 900, 0)
+			// First 200 frames give 900/300 = 3.0x; remaining 800 frames are much slower (600 us).
+			f4 := make([]float64, 1000)
+			for j := range f4 {
+				if j < 200 {
+					f4[j] = 300.0
+				} else {
+					f4[j] = 600.0
+				}
+			}
+			in.Rounds[i].Flock.ChidoliFramesUs[4] = f4
+			in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(1000, 600, 600, 0)
+		}
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+	})
+	t.Run("c4_4T_first_200_fail", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		for i := range in.Rounds {
+			in.Rounds[i].Flock.LoopMedianUs = 900
+			in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 900, 900, 0)
+			// First 200 frames give 900/310.345 = 2.90x (fail); remaining 800 frames are much faster (100 us).
+			f4 := make([]float64, 1000)
+			for j := range f4 {
+				if j < 200 {
+					f4[j] = 900.0 / 2.9
+				} else {
+					f4[j] = 100.0
+				}
+			}
+			in.Rounds[i].Flock.ChidoliFramesUs[4] = f4
+			in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(1000, 100, 100, 0)
+		}
+		got := evaluateCriteria(in)
+		if got[3].Status != statusFail {
+			t.Errorf("c4_4T_first_200_fail: criterion 4 = %s (%s), want fail", got[3].Status, got[3].Detail)
+		}
+	})
+	t.Run("c4_4T_fewer_frames_incomplete", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		for i := range in.Rounds {
+			in.Rounds[i].Flock.ChidoliFramesUs[1] = makeFrames(200, 900, 900, 0)
+			in.Rounds[i].Flock.ChidoliFramesUs[4] = makeFrames(199, 250, 250, 0)
+			in.Rounds[i].Flock.CCheckedFramesUs[4] = makeFrames(199, 250, 250, 0)
+		}
+		got := evaluateCriteria(in)
+		if got[3].Status != statusIncomplete {
+			t.Errorf("c4_4T_fewer_frames_incomplete: criterion 4 = %s (%s), want incomplete", got[3].Status, got[3].Detail)
+		}
+	})
+
 	// Criterion 5: just inside and just outside for empty (5.0 us) and idle (50.0 us) at multiple thread counts.
 	for _, w := range []int{1, 3, 8} {
 		for _, tc := range []struct {
@@ -1026,7 +1311,46 @@ func TestCriteriaEvaluation(t *testing.T) {
 	}
 
 	// Median of 5 rounds: 2 outside + 3 inside -> pass; 3 outside + 2 inside -> fail.
-	t.Run("median_of_5", func(t *testing.T) {
+	t.Run("median_of_5_c2", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds[0].Flock.ChidoliFramesUs[1] = makeFrames(200, 1100, 1100, 0)
+		in.Rounds[1].Flock.ChidoliFramesUs[1] = makeFrames(200, 1100, 1100, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+		in.Rounds[2].Flock.ChidoliFramesUs[1] = makeFrames(200, 1100, 1100, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusFail, statusPass, statusPass, statusPass, statusPass,
+		})
+	})
+	t.Run("median_of_5_c3", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds[0].Triad.ChidoliFramesUs[4] = makeFrames(40, 640, 640, 0)
+		in.Rounds[1].Triad.ChidoliFramesUs[4] = makeFrames(40, 640, 640, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+		in.Rounds[2].Triad.ChidoliFramesUs[4] = makeFrames(40, 640, 640, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusFail, statusPass, statusPass, statusPass,
+		})
+	})
+	t.Run("median_of_5_c4", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		for _, idx := range []int{0, 1} {
+			in.Rounds[idx].Flock.ChidoliFramesUs[4] = makeFrames(1000, 360, 360, 0)
+			in.Rounds[idx].Flock.CCheckedFramesUs[4] = makeFrames(1000, 360, 360, 0)
+		}
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+		in.Rounds[2].Flock.ChidoliFramesUs[4] = makeFrames(1000, 360, 360, 0)
+		in.Rounds[2].Flock.CCheckedFramesUs[4] = makeFrames(1000, 360, 360, 0)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusFail, statusPass, statusPass,
+		})
+	})
+	t.Run("median_of_5_c5", func(t *testing.T) {
 		in := goodCriteriaInput(8)
 		in.Rounds[0].EmptyMeanUs[4] = 9.0
 		in.Rounds[1].EmptyMeanUs[4] = 8.0
@@ -1036,6 +1360,18 @@ func TestCriteriaEvaluation(t *testing.T) {
 		in.Rounds[2].EmptyMeanUs[4] = 6.0
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
 			statusPass, statusPass, statusPass, statusPass, statusFail, statusPass,
+		})
+	})
+	t.Run("median_of_5_c6", func(t *testing.T) {
+		in := goodCriteriaInput(8)
+		in.Rounds[0].Picture.ChidoliFramesUs[4] = makeFrames(1000, 150, 200, 11)
+		in.Rounds[1].Picture.ChidoliFramesUs[4] = makeFrames(1000, 150, 200, 11)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+		})
+		in.Rounds[2].Picture.ChidoliFramesUs[4] = makeFrames(1000, 150, 200, 11)
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusFail,
 		})
 	})
 
@@ -1062,7 +1398,7 @@ func TestCriteriaEvaluation(t *testing.T) {
 		})
 	})
 
-	// 0, 2, and 6 cores.
+	// 0, 2, 4, 6, 7, and 8 cores.
 	t.Run("0_cores", func(t *testing.T) {
 		in := goodCriteriaInput(0)
 		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
@@ -1075,21 +1411,43 @@ func TestCriteriaEvaluation(t *testing.T) {
 			statusPass, statusPass, statusIncomplete, statusIncomplete, statusPass, statusIncomplete,
 		})
 	})
-	t.Run("6_cores", func(t *testing.T) {
-		in := goodCriteriaInput(6)
+	for _, cores := range []int{4, 6, 7} {
+		t.Run(strconv.Itoa(cores)+"_cores", func(t *testing.T) {
+			in := goodCriteriaInput(cores)
+			got := evaluateCriteria(in)
+			assertStatus(t, got, [6]criterionStatus{
+				statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
+			})
+			wantDetail := "8T not measured (" + strconv.Itoa(cores) + " cores)"
+			if !strings.Contains(got[3].Detail, wantDetail) {
+				t.Errorf("%d cores criterion 4 detail = %q, want %q", cores, got[3].Detail, wantDetail)
+			}
+			if cores >= 5 {
+				// Missing 5T in criterion 5 on >= 5 cores -> incomplete.
+				delete(in.Rounds[0].EmptyMeanUs, 5)
+				got2 := evaluateCriteria(in)
+				if got2[4].Status != statusIncomplete {
+					t.Errorf("%d cores missing 5T criterion 5 = %s, want incomplete", cores, got2[4].Status)
+				}
+			}
+		})
+	}
+	t.Run("8_cores_8T_measured", func(t *testing.T) {
+		in := goodCriteriaInput(8)
 		got := evaluateCriteria(in)
 		assertStatus(t, got, [6]criterionStatus{
-			statusPass, statusPass, statusPass, statusIncomplete, statusPass, statusPass,
+			statusPass, statusPass, statusPass, statusPass, statusPass, statusPass,
 		})
-		if !strings.Contains(got[3].Detail, "8T not measured") {
-			t.Errorf("6 cores criterion 4 detail = %q, want mention of 8T not measured", got[3].Detail)
+		if strings.Contains(got[3].Detail, "8T not measured") {
+			t.Errorf("8 cores criterion 4 detail = %q, should measure 8T", got[3].Detail)
 		}
-		// Missing 5T in criterion 5 on 6 cores -> incomplete.
-		delete(in.Rounds[0].EmptyMeanUs, 5)
-		got2 := evaluateCriteria(in)
-		if got2[4].Status != statusIncomplete {
-			t.Errorf("6 cores missing 5T criterion 5 = %s, want incomplete", got2[4].Status)
+		for i := range in.Rounds {
+			in.Rounds[i].Flock.ChidoliFramesUs[8] = makeFrames(200, 220, 220, 0) // 1040/220 = 4.73x < 5.0x
+			in.Rounds[i].Flock.CCheckedFramesUs[8] = makeFrames(200, 220, 220, 0)
 		}
+		assertStatus(t, evaluateCriteria(in), [6]criterionStatus{
+			statusPass, statusPass, statusPass, statusFail, statusPass, statusPass,
+		})
 	})
 
 	t.Run("sizes_changed_skips_times", func(t *testing.T) {
@@ -1277,6 +1635,12 @@ func TestThreadSanitizer(t *testing.T) {
 	}
 }
 
+func TestWorktreeDirtyUnknownOnError(t *testing.T) {
+	if got := worktreeDirty(t.TempDir()); got != "unknown" {
+		t.Fatalf("worktreeDirty(non-git dir) = %q, want %q", got, "unknown")
+	}
+}
+
 func TestSmallFlagAndSuiteReport(t *testing.T) {
 	cfg, err := parseArgs([]string{"-small"})
 	if err != nil {
@@ -1286,27 +1650,31 @@ func TestSmallFlagAndSuiteReport(t *testing.T) {
 		t.Fatalf("unexpected -small config: %+v", cfg)
 	}
 	rep := suiteReport{
-		Date:             "2027-01-01T00:00:00Z",
-		Commit:           "deadbeef",
-		Dirty:            true,
-		CCompiler:        "clang",
-		CCompilerVersion: "clang 21",
-		CFlags:           append([]string(nil), cCompileFlags...),
-		ChidoliCompiler:  "chidoli",
-		ChidoliFlags:     []string{"build", "--no-cache"},
-		ChidoliCFlags:    []string{"-std=c11", "-O2", "-fwrapv"},
-		OS:               "darwin",
-		Arch:             "arm64",
-		System:           "Darwin",
-		CPU:              "TestCPU",
-		Cores:            8,
-		HardwareThreads:  8,
-		Small:            true,
-		Rounds:           1,
-		Seed:             1,
+		Date:                  "2027-01-01T00:00:00Z",
+		Commit:                "deadbeef",
+		Dirty:                 "dirty",
+		CCompiler:             "clang",
+		CCompilerVersion:      "clang 21",
+		CFlags:                append([]string(nil), cCompileFlags...),
+		ChidoliCompiler:       "chidoli",
+		ChidoliFlags:          []string{"build", "--no-cache"},
+		ChidoliEmptyFlags:     []string{"--link", "src/bench_sleep.c"},
+		ChidoliCFlags:         []string{"-std=c11", "-O2", "-fwrapv"},
+		ChidoliParallelCFlags: []string{"-std=c11", "-O2", "-fwrapv", "-pthread"},
+		OS:                    "darwin",
+		Arch:                  "arm64",
+		System:                "Darwin",
+		CPU:                   "TestCPU",
+		Cores:                 8,
+		HardwareThreads:       8,
+		Small:                 true,
+		Rounds:                1,
+		Seed:                  1,
 		Workloads: []workloadRun{
 			{Round: 1, Workload: "triad", Variant: "c_checked", Threads: 1, MedianUs: 2000, P99Us: 2100, MaxUs: 2200, BandwidthGBs: 20, Hash: "aaaa", FrameTimesUs: []float64{2000}},
 			{Round: 1, Workload: "triad", Variant: "c_checked", Threads: 4, MedianUs: 1000, P99Us: 1100, MaxUs: 1200, BandwidthGBs: 40, Hash: "aaaa", FrameTimesUs: []float64{1000}},
+			{Round: 1, Workload: "flock", Variant: "chidoli_parallel", Threads: 1, MedianUs: 900, P99Us: 900, MaxUs: 900, Hash: "bbbb", FrameTimesUs: []float64{900, 900}},
+			{Round: 1, Workload: "flock", Variant: "chidoli_parallel", Threads: 4, MedianUs: 300, P99Us: 300, MaxUs: 300, Hash: "cccc", FrameTimesUs: []float64{300, 300, 300, 300}},
 		},
 		Criteria: evaluateCriteria(criteriaInput{
 			JudgeTimes:     false,
@@ -1322,17 +1690,29 @@ func TestSmallFlagAndSuiteReport(t *testing.T) {
 	for _, want := range []string{
 		"- Commit: `deadbeef` (dirty (uncommitted changes))",
 		"- C compiler:",
-		"- Chidoli compiler:",
-		"- Chidoli C flags:",
+		"- Chidoli compiler: `chidoli` (`build --no-cache`; empty statement: `--link src/bench_sleep.c`)",
+		"- Chidoli C flags (loop): `-std=c11 -O2 -fwrapv`",
+		"- Chidoli C flags (parallel): `-std=c11 -O2 -fwrapv -pthread`",
 		"- Cores / hardware threads:",
 		"Criteria 2 to 6 count only on the reference machine (D26).",
 		"## Point 13 Criteria",
 		"| 1 | Equal results across threads and implementations | pass |",
 		"| 2 | 1 thread within 1.05x of ordinary loops (flock, picture) | skipped | skipped: sizes changed |",
 		"| triad | c_checked | 4 | 1 | 1.0 ms | 2.00x |",
+		"| flock | chidoli_parallel | 4 | 4 | 300.0 µs | - |",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("suite report missing %q\n%s", want, out)
 		}
+	}
+
+	// Verify unknown worktree state is rendered as "unknown" (not "clean").
+	rep.Dirty = "unknown"
+	buf.Reset()
+	if err := printSuiteReport(&buf, rep); err != nil {
+		t.Fatalf("printSuiteReport(unknown): %v", err)
+	}
+	if !strings.Contains(buf.String(), "- Commit: `deadbeef` (unknown)") {
+		t.Errorf("expected unknown worktree state in report:\n%s", buf.String())
 	}
 }

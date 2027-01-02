@@ -476,16 +476,29 @@ func printSuiteReport(w io.Writer, rep suiteReport) error {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "# Parallel Benchmark Report\n\n")
 	fmt.Fprintf(&buf, "- Date: %s\n", rep.Date)
-	dirtyStr := "clean"
-	if rep.Dirty {
+	dirtyStr := "unknown"
+	switch rep.Dirty {
+	case "clean":
+		dirtyStr = "clean"
+	case "dirty":
 		dirtyStr = "dirty (uncommitted changes)"
 	}
 	fmt.Fprintf(&buf, "- Commit: `%s` (%s)\n", rep.Commit, dirtyStr)
 	fmt.Fprintf(&buf, "- C compiler: `%s` (%s)\n", rep.CCompiler, rep.CCompilerVersion)
 	fmt.Fprintf(&buf, "- C flags: `%s`\n", strings.Join(rep.CFlags, " "))
-	fmt.Fprintf(&buf, "- Chidoli compiler: `%s` (`%s`)\n", rep.ChidoliCompiler, strings.Join(rep.ChidoliFlags, " "))
-	if len(rep.ChidoliCFlags) > 0 {
+	if len(rep.ChidoliEmptyFlags) > 0 {
+		fmt.Fprintf(&buf, "- Chidoli compiler: `%s` (`%s`; empty statement: `%s`)\n",
+			rep.ChidoliCompiler, strings.Join(rep.ChidoliFlags, " "), strings.Join(rep.ChidoliEmptyFlags, " "))
+	} else {
+		fmt.Fprintf(&buf, "- Chidoli compiler: `%s` (`%s`)\n", rep.ChidoliCompiler, strings.Join(rep.ChidoliFlags, " "))
+	}
+	if len(rep.ChidoliCFlags) > 0 && len(rep.ChidoliParallelCFlags) > 0 && !slices.Equal(rep.ChidoliCFlags, rep.ChidoliParallelCFlags) {
+		fmt.Fprintf(&buf, "- Chidoli C flags (loop): `%s`\n", strings.Join(rep.ChidoliCFlags, " "))
+		fmt.Fprintf(&buf, "- Chidoli C flags (parallel): `%s`\n", strings.Join(rep.ChidoliParallelCFlags, " "))
+	} else if len(rep.ChidoliCFlags) > 0 {
 		fmt.Fprintf(&buf, "- Chidoli C flags: `%s`\n", strings.Join(rep.ChidoliCFlags, " "))
+	} else if len(rep.ChidoliParallelCFlags) > 0 {
+		fmt.Fprintf(&buf, "- Chidoli C flags: `%s`\n", strings.Join(rep.ChidoliParallelCFlags, " "))
 	}
 	fmt.Fprintf(&buf, "- System: %s/%s (%s), %s\n", rep.OS, rep.Arch, rep.System, rep.CPU)
 	coresStr := "unknown"
@@ -531,11 +544,16 @@ func printSuiteReport(w io.Writer, rep suiteReport) error {
 		}
 	}
 
-	// Base 1-thread median per (workload, variant) for speed-up.
-	base1T := make(map[[2]string]float64)
+	// Base 1-thread median per (workload, variant, frames) for speed-up so both sides use the same frames.
+	type baseKey struct {
+		workload string
+		variant  string
+		frames   int
+	}
+	base1T := make(map[baseKey]float64)
 	for _, k := range order {
 		if k.threads == 1 {
-			base1T[[2]string{k.workload, k.variant}] = medianOf(rows[k].medians)
+			base1T[baseKey{k.workload, k.variant, k.frames}] = medianOf(rows[k].medians)
 		}
 	}
 
@@ -546,7 +564,7 @@ func printSuiteReport(w io.Writer, rep suiteReport) error {
 		p99 := medianOf(row.p99s)
 		mx := slices.Max(row.maxs)
 		sp := "-"
-		if base, ok := base1T[[2]string{k.workload, k.variant}]; ok {
+		if base, ok := base1T[baseKey{k.workload, k.variant, k.frames}]; ok {
 			sp = fmtSpeedup(base, med)
 		}
 		bw := "-"
