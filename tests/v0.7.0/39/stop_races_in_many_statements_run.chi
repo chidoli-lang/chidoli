@@ -1,0 +1,102 @@
+// rule: 39.6, 34.5
+// expect: run
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// caught: stop R0102 line 74 column 15
+// stdout:
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 0
+// 2
+// end
+fn work(x: mut i64, index: i64, first: i64) {
+    x += 1
+    if index == first {
+        x = x / (index - first)
+    }
+    if index > first {
+        assert(false)
+    }
+}
+
+fn run(xs: mut []i64, first: i64) {
+    parallel part in parts(xs.len, 1) {
+        work(mut xs[part.index], part.index, first)
+    }
+}
+
+fn main() {
+    var xs: [32]i64 = zeroed()
+    arena room(256) {
+        for first in 0..33 {
+            match attempt(mut room, run(mut xs, first)) {
+                Ok {
+                    print(0)
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+    print(xs[0] + xs[31])
+}

@@ -1,0 +1,33 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 0
+// 0
+// 3074457345618258602
+// 1
+// 3074457345618258602
+// 3074457345618258602
+// 2
+// 6148914691236517204
+// 3074457345618258602
+// 3
+// 9223372036854775806
+// 1
+// end
+fn record(out: mut [3]i64, idx: i64, start: i64, count: i64) {
+    out[0] = idx
+    out[1] = start
+    out[2] = count
+}
+
+fn main() {
+    var out: [4][3]i64 = zeroed()
+    parallel part in parts(9223372036854775807, 3074457345618258602) {
+        record(mut out[part.index], part.index, part.start, part.len)
+    }
+    for i in 0..4 {
+        for j in 0..3 {
+            print(out[i][j])
+        }
+    }
+}

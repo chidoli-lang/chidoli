@@ -1,0 +1,26 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 61
+// 65
+// end
+fn add_val(xs: mut []i64, delta: i64) {
+    for i in 0..xs.len {
+        xs[i] += delta
+    }
+}
+
+fn bump(xs: mut []i64, delta: i64, chunk: i64) {
+    parallel part in parts(xs.len, chunk) {
+        add_val(mut xs[part], delta)
+    }
+}
+
+fn main() {
+    var xs: [5]i64 = [1, 2, 3, 4, 5]
+    for step in 1..4 {
+        bump(mut xs, step * 10, step)
+    }
+    print(xs[0])
+    print(xs[4])
+}

@@ -1,0 +1,37 @@
+// rule: 39.6, 34.4
+// expect: run
+// caught: stop R0511 line 18 column 22
+// caught: stop R0511 line 19 column 20
+// stdout:
+// 511
+// 0
+// 0
+// 0
+// 1
+// 511
+// end
+fn work(x: mut i64) {
+    x = 1
+}
+
+fn run(xs: mut []i64, n: i64) {
+    parallel part in parts(n, 1) {
+        work(mut xs[part.index])
+    }
+}
+
+fn main() {
+    var xs: [3]i64 = zeroed()
+    arena room(24) {
+        for n in -1..5 {
+            match attempt(mut room, run(mut xs, n)) {
+                Ok {
+                    print(xs[2])
+                }
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+        }
+    }
+}

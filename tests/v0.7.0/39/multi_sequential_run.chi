@@ -1,0 +1,40 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 20
+// 52
+// end
+fn fill(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = start + i + 1
+    }
+}
+
+fn dbl(dst: mut []i64, src: ref []i64) {
+    for i in 0..dst.len {
+        dst[i] = src[i] * 2
+    }
+}
+
+fn sum_part(out: mut i64, xs: ref []i64) {
+    for i in 0..xs.len {
+        out += xs[i]
+    }
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    parallel part in parts(xs.len, 3) {
+        fill(mut xs[part], part.start)
+    }
+    var ys: [8]i64 = zeroed()
+    parallel part in parts(ys.len, 2) {
+        dbl(mut ys[part], xs[part])
+    }
+    var sums: [2]i64 = zeroed()
+    parallel part in parts(ys.len, 4) {
+        sum_part(mut sums[part.index], ys[part])
+    }
+    print(sums[0])
+    print(sums[1])
+}

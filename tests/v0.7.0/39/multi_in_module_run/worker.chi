@@ -1,0 +1,11 @@
+fn scale_part(xs: mut []i64, factor: i64) {
+    for i in 0..xs.len {
+        xs[i] *= factor
+    }
+}
+
+pub fn scale_all(xs: mut []i64, factor: i64, chunk: i64) {
+    parallel part in parts(xs.len, chunk) {
+        scale_part(mut xs[part], factor)
+    }
+}

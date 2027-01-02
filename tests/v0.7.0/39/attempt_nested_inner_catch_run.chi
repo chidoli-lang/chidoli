@@ -1,0 +1,96 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0301 line 16 column 9
+// caught: stop R0102 line 30 column 21
+// stdout:
+// 301
+// 10
+// 20
+// 21
+// 102
+// 20
+// 21
+// end
+fn fail_assert(xs: mut []i64, idx: i64) {
+    if idx == 1 {
+        assert(false)
+    }
+    xs[0] = 77
+}
+
+fn fill_const(xs: mut []i64, base: i64) {
+    for i in 0..xs.len {
+        xs[i] = base + i
+    }
+}
+
+fn fail_div(xs: mut []i64, idx: i64) {
+    if idx == 0 {
+        var z: i64 = 0
+        xs[0] = 100 / z
+    }
+}
+
+fn inner_fail(a: mut []i64) {
+    parallel part in parts(a.len, 1) {
+        fail_assert(mut a[part], part.index)
+    }
+}
+
+fn inner_ok(b: mut []i64, base: i64) {
+    parallel part in parts(b.len, 1) {
+        fill_const(mut b[part], base + part.start)
+    }
+}
+
+fn outer_keep(inner: mut Arena, a: mut []i64, b: mut []i64) {
+    match attempt(mut inner, inner_fail(mut a)) {
+        Ok {
+            print(0)
+        }
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    print(a[0])
+    parallel part in parts(b.len, 1) {
+        fill_const(mut b[part], 20 + part.start)
+    }
+}
+
+fn outer_discard(inner: mut Arena, b: mut []i64) {
+    match attempt(mut inner, inner_ok(mut b, 99)) {
+        Ok {}
+        Err(stop) {
+            print(stop.code)
+        }
+    }
+    parallel part in parts(b.len, 1) {
+        fail_div(mut b[part], part.index)
+    }
+}
+
+fn main() {
+    var a: [2]i64 = [10, 11]
+    var b: [2]i64 = [0, 0]
+    arena outer(128) {
+        arena inner(128) {
+            match attempt(mut outer, outer_keep(mut inner, mut a, mut b)) {
+                Ok {}
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(b[0])
+            print(b[1])
+            match attempt(mut outer, outer_discard(mut inner, mut b)) {
+                Ok {}
+                Err(stop) {
+                    print(stop.code)
+                }
+            }
+            print(b[0])
+            print(b[1])
+        }
+    }
+}

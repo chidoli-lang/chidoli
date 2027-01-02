@@ -1,0 +1,37 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 16
+// 22
+// 10
+// 22
+// 5
+// end
+fn get_n(v: i64) -> i64 {
+    print(10 + v)
+    return v
+}
+
+fn get_size(v: i64) -> i64 {
+    print(20 + v)
+    return v
+}
+
+fn fill(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = start + i
+    }
+}
+
+fn tick() {}
+
+fn main() {
+    var xs: [6]i64 = zeroed()
+    parallel part in parts(get_n(6), get_size(2)) {
+        fill(mut xs[part], part.start)
+    }
+    parallel part in parts(get_n(0), get_size(2)) {
+        tick()
+    }
+    print(xs[5])
+}

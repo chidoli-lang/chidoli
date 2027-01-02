@@ -1,0 +1,37 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0401 line 19 column 5
+// stdout:
+// 401
+// 1
+// end
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn tick() {}
+
+fn heavy() {
+    let a: [4194304]i32 = zeroed()
+    let b: [4063232]i32 = zeroed()
+    parallel part in parts(0, 1) {
+        tick()
+    }
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, heavy()) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    down(220000)
+    print(1)
+}

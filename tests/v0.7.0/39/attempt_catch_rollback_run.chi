@@ -1,0 +1,51 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0102 line 20 column 21
+// stdout:
+// 102
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+// end
+fn work(xs: mut []i64, flag: mut i64, idx: i64) {
+    xs[0] = (idx + 1) * 100
+    if idx == 1 {
+        var z: i64 = 0
+        xs[1] = 100 / z
+    }
+    xs[1] = (idx + 1) * 100 + 1
+    flag = 99
+}
+
+fn step(out: mut []i64, flags: mut []i64) {
+    parallel part in parts(out.len, 2) {
+        work(mut out[part], mut flags[part.index], part.index)
+    }
+}
+
+fn main() {
+    var out: [6]i64 = [1, 2, 3, 4, 5, 6]
+    var flags: [3]i64 = [7, 8, 9]
+    arena room(128) {
+        match attempt(mut room, step(mut out, mut flags)) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    for i in 0..out.len {
+        print(out[i])
+    }
+    for i in 0..flags.len {
+        print(flags[i])
+    }
+}

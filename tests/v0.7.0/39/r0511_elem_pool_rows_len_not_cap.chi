@@ -1,0 +1,14 @@
+// rule: 39.6
+// expect: stop R0511 line 11 column 28
+fn work(x: mut i64) {}
+
+fn main() {
+    arena a(4096) {
+        var p: Pool[i64] = alloc_pool(mut a, 8)
+        let first = insert(mut p, 1)
+        let second = insert(mut p, 2)
+        parallel part in parts(3, 1) {
+            work(mut p.rows[part.index])
+        }
+    }
+}

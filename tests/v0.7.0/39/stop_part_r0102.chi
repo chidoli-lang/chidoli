@@ -1,0 +1,14 @@
+// rule: 39.6
+// expect: stop R0102 line 5 column 19
+fn work(out: mut i64, d: i64) {
+    if d == 1 {
+        out = 100 / (d - 1)
+    }
+}
+
+fn main() {
+    var out: [3]i64 = zeroed()
+    parallel part in parts(3, 1) {
+        work(mut out[part.index], part.index)
+    }
+}

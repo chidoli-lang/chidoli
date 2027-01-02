@@ -1,0 +1,14 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 3
+// 18
+// end
+import worker
+
+fn main() {
+    var xs: [6]i64 = [1, 2, 3, 4, 5, 6]
+    worker.scale_all(mut xs, 3, 2)
+    print(xs[0])
+    print(xs[5])
+}

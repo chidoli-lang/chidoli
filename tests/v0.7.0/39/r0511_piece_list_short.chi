@@ -1,0 +1,15 @@
+// rule: 39.6
+// expect: stop R0511 line 12 column 24
+fn work(xs: mut []i64) {}
+
+fn main() {
+    arena a(128) {
+        var xs: List[i64] = alloc_list(mut a, 8)
+        for i in 0..3 {
+            append(mut xs, i)
+        }
+        parallel part in parts(4, 2) {
+            work(mut xs[part])
+        }
+    }
+}
