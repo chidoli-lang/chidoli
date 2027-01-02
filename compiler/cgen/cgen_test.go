@@ -596,7 +596,7 @@ fn main() {
 	}
 
 	// Count whitespace-separated C fields in each consecutive source-line
-	// group, including guards and stop calls. How the
+	// group, including guards and calls to check macros. How the
 	// fragments are packed on physical lines does not change the counts.
 	groups := []struct{ line, count int }{
 		{1, 13},  // bump signature, parameter copy and void cast
@@ -611,7 +611,7 @@ fn main() {
 		{10, 34}, // operand, two conversion guards, cast and binding
 		{11, 2},  // parameter struct declaration
 		{12, 8},  // argument load and widening cast
-		{11, 29}, // member store, budget guard, charge, call, release and binding
+		{11, 17}, // member store, frame charge, call, release and binding
 		{14, 14}, // variable load, checked addition and assignment
 		{15, 18}, // left comparison, short-circuit temporary and jump
 		{16, 38}, // right comparison, including checked division

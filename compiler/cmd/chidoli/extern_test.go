@@ -186,7 +186,9 @@ fn main() {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if strings.Contains(text, "R0401") || strings.Contains(text, "chd_params_end") || strings.Contains(text, "int32_t keyword(") {
+	// The macros that charge a call are always defined, and not used here.
+	macros := strings.Count(text, "#define CHD_ENTER")
+	if strings.Count(text, "CHD_ENTER") != macros || strings.Count(text, "R0401") != macros || strings.Contains(text, "chd_params_end") || strings.Contains(text, "int32_t keyword(") {
 		t.Fatal("unexpected stack check, empty argument struct or linked C in emitted file")
 	}
 	for _, size := range []int{16384, 16385} {

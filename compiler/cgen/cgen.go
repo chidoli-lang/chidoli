@@ -380,7 +380,15 @@ func (g *generator) emitBodyStorage(at lexer.Position, pass bodyState) {
 
 const userPrefix = "chdu_"
 const mainSymbol = userPrefix + "main"
-const stackCounterElement = "chd_used[0]"
+
+// Where the used part of the stack budget is counted: in the program's
+// array, through a pointer to it, and in the run of one thread. A call is
+// charged by CHD_ENTER and its two other forms, and released by this text.
+const (
+	stackCounterElement = "chd_used[0]"
+	stackCounterPointer = "*chd_used_ptr"
+	stackCounterLocal   = "chd_local_run->used[0]"
+)
 
 func user(name string) string { return userPrefix + name }
 
