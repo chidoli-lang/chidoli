@@ -364,8 +364,8 @@ func longFailures(label string, complete, want int, growth longMemGrowth) []stri
 	return out
 }
 
-// memSampler returns a function that reads the memory of a process with bin,
-// the program memory_sample.c.
+// memSampler returns a function that reads the memory of a process. It runs the
+// program at the path bin, which is built from memory_sample.c.
 func memSampler(bin string) func(pid int) (int64, int64, error) {
 	return func(pid int) (int64, int64, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
