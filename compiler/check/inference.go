@@ -405,8 +405,10 @@ func (c *checker) inferType(g *genericDecl, name ast.Reference, values []inferen
 	}
 	for _, arg := range settled {
 		if arg == unknown {
-			if c.function.locals != nil {
-				c.countBodyTokens(g, name.Position)
+			if c.function.locals == nil || c.countBodyTokens(g, name.Position) {
+				if msg := c.layoutGivenTypes(settled); msg != "" {
+					c.error(name.Position, "E4012", msg, "")
+				}
 			}
 			return unknown, typed
 		}

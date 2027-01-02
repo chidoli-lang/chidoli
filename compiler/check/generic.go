@@ -21,6 +21,7 @@ type genericDecl struct {
 	bytes     *byteShape
 	column    *bool
 	named     []*checkedType
+	callTypes []*checkedType // Signature types that can be checked at a call.
 }
 
 type argumentKey struct {
