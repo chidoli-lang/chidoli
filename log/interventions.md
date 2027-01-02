@@ -66,3 +66,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2027-01-02 | v0.7.0 | judgment | Asked for smaller generated C in v0.7.0 for programs that use `?` often (#1486) |
 | 2027-01-02 | — | judgment | Agreed to a proposal to change D19, so that a measurement need not wait for a fully idle machine; the change itself is not decided |
 | 2027-01-02 | — | judgment | Gave `chidoli-lang/selfhost` a third goal, a compiler for the whole language. The official compiler stays in Go (D11) |
+| 2027-01-02 | — | judgment | Decided #1490 (B): a measurement for an acceptance need not wait for an idle machine; only workloads close to the limit are measured again on a quiet one |
