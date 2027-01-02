@@ -4385,6 +4385,8 @@ v0.7.0/39/repeat_small_parts_run.chi
 v0.7.0/39/stack_39_6_exact_fit_run.chi
 v0.7.0/39/stack_39_6_example_over_r0401.chi
 v0.7.0/39/stack_39_6_one_byte_over_r0401.chi
+v0.7.0/39/stack_39_7_around_exact_byte_run.chi
+v0.7.0/39/stack_39_7_around_one_byte_over_r0401.chi
 v0.7.0/39/stack_39_7_down_exact_run.chi
 v0.7.0/39/stack_39_7_down_over_r0401.chi
 v0.7.0/39/stack_39_7_each_part_own_budget_run.chi
