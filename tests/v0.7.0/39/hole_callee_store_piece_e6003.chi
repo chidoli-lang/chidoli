@@ -1,0 +1,13 @@
+// rule: 39.3, 5.10, 9.6
+// expect: compile-error E6003 line 4 column 17
+fn keep(xs: mut []i64) {
+    let saved = xs
+    assert(saved.len >= 0)
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        keep(mut xs[part])
+    }
+}

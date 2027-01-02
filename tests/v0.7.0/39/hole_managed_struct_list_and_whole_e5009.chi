@@ -1,0 +1,25 @@
+// rule: 39.4, 38.3, 8.7
+// expect: compile-error E5009 line 22 column 18
+struct Names {
+    list: List[i64]
+    heads: []i64
+}
+
+fn work(xs: mut []i64, names: ref Names) {
+    xs[0] = names.list[0]
+}
+
+fn main() {
+    arena a(256) {
+        var names = Names{
+            list: alloc_list(mut a, 4),
+            heads: alloc_zeroed(mut a, 4),
+        }
+        for i in 0..4 {
+            append(mut names.list, i)
+        }
+        parallel part in parts(names.list.len, 2) {
+            work(mut names.list[part], names)
+        }
+    }
+}

@@ -1,0 +1,12 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 10 column 14
+fn step(cell: mut i64, next: i64) {
+    cell += next
+}
+
+fn main() {
+    var xs: [4]i64 = [1, 2, 3, 4]
+    parallel part in parts(3, 1) {
+        step(mut xs[part.index], xs[part.index + 1])
+    }
+}

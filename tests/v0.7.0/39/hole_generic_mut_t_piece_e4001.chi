@@ -1,0 +1,10 @@
+// rule: 39.3, 24.4
+// expect: compile-error E4001 line 8 column 18
+fn take[T](v: mut T) {}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    parallel part in parts(xs.len, 2) {
+        take(mut xs[part])
+    }
+}

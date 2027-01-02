@@ -1,0 +1,53 @@
+// rule: 39.6, 34.4, 32.4
+// expect: run
+// stdout:
+// 1
+// 20
+// 30
+// 10
+// 10
+// end
+struct World {
+    pool: Pool[i64]
+    marks: []i64
+}
+
+fn change(xs: mut []i64) {
+    xs[0] += 100
+}
+
+fn step(w: mut World, s: mut Saves[World]) -> Option[i64] {
+    parallel part in parts(w.marks.len, 1) {
+        change(mut w.marks[part])
+    }
+    save(mut s, 0, w)
+    return None
+}
+
+fn main() {
+    arena a(4096) {
+        var w = World{
+            pool: alloc_pool(mut a, 2),
+            marks: alloc_filled(mut a, 2, 10),
+        }
+        var s: Saves[World] = alloc_saves(mut a, w, 1)
+        save(mut s, 0, w)
+        w.marks[0] = 20
+        w.marks[1] = 30
+        match attempt(mut a, step(mut w, mut s)) {
+            Ok(result) {
+                if result is None {
+                    print(1)
+                }
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+        print(w.marks[0])
+        print(w.marks[1])
+        restore(mut w, s, 0)
+        print(w.marks[0])
+        print(w.marks[1])
+    }
+}
