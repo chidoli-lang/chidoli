@@ -1,0 +1,40 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 0
+// 0
+// 4
+// 1
+// 4
+// 4
+// 2
+// 8
+// 2
+// 0
+// 7
+// 9
+// end
+fn work(xs: mut []i64, meta: mut [3]i64, idx: i64, start: i64, count: i64) {
+    meta[0] = idx
+    meta[1] = start
+    meta[2] = count
+    for i in 0..xs.len {
+        xs[i] = start + i
+    }
+}
+
+fn main() {
+    var xs: [10]i64 = zeroed()
+    var meta: [3][3]i64 = zeroed()
+    parallel part in parts(xs.len, 4) {
+        work(mut xs[part], mut meta[part.index], part.index, part.start, part.len)
+    }
+    for i in 0..3 {
+        for j in 0..3 {
+            print(meta[i][j])
+        }
+    }
+    print(xs[0])
+    print(xs[7])
+    print(xs[9])
+}

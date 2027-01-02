@@ -1,0 +1,73 @@
+// rule: 39.7
+// expect: stop R0401 line 70 column 5
+struct S1 {
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+    f: i64
+    g: i64
+    h: i64
+}
+
+struct S2 {
+    a: S1
+    b: S1
+    c: S1
+    d: S1
+    e: S1
+    f: S1
+    g: S1
+    h: S1
+}
+
+struct S3 {
+    a: S2
+    b: S2
+    c: S2
+    d: S2
+    e: S2
+    f: S2
+    g: S2
+    h: S2
+}
+
+struct S4 {
+    a: S3
+    b: S3
+    c: S3
+    d: S3
+    e: S3
+    f: S3
+    g: S3
+    h: S3
+}
+
+struct S5 {
+    a: S4
+    b: S4
+    c: S4
+    d: S4
+    e: S4
+    f: S4
+    g: S4
+    h: S4
+}
+
+struct S6 {
+    a: S5
+    b: S5
+    c: S5
+    d: S5
+}
+
+fn take(n: i64, x: S6) {}
+
+fn main() {
+    let big: S6 = zeroed()
+    var z: i64 = 0
+    parallel part in parts(1, 1) {
+        take(1 / z, big)
+    }
+}

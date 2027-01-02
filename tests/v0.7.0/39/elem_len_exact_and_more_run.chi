@@ -1,0 +1,32 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 10
+// 11
+// 12
+// 10
+// 11
+// 12
+// 9
+// 9
+// end
+fn set_val(out: mut i64, v: i64) {
+    out = v
+}
+
+fn main() {
+    var exact: [3]i64 = [9, 9, 9]
+    parallel part in parts(10, 4) {
+        set_val(mut exact[part.index], 10 + part.index)
+    }
+    var more: [5]i64 = [9, 9, 9, 9, 9]
+    parallel part in parts(10, 4) {
+        set_val(mut more[part.index], 10 + part.index)
+    }
+    for i in 0..exact.len {
+        print(exact[i])
+    }
+    for i in 0..more.len {
+        print(more[i])
+    }
+}

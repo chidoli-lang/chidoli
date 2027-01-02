@@ -1,0 +1,32 @@
+// rule: 39.6
+// expect: run
+// stdout:
+// 10
+// 50
+// 1.5
+// 4.5
+// end
+fn copy_part[T](dst: mut []T, src: ref []T) {
+    for i in 0..dst.len {
+        dst[i] = copy(src[i])
+    }
+}
+
+fn copy_all[T](dst: mut []T, src: ref []T, chunk: i64) {
+    parallel part in parts(dst.len, chunk) {
+        copy_part(mut dst[part], src[part])
+    }
+}
+
+fn main() {
+    let a: [5]i64 = [10, 20, 30, 40, 50]
+    var b: [5]i64 = zeroed()
+    copy_all(mut b, a, 2)
+    let c: [4]f64 = [1.5, 2.5, 3.5, 4.5]
+    var d: [4]f64 = zeroed()
+    copy_all(mut d, c, 3)
+    print(b[0])
+    print(b[4])
+    print(d[0])
+    print(d[3])
+}

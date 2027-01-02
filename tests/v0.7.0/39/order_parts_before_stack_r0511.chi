@@ -1,0 +1,11 @@
+// rule: 39.6
+// expect: stop R0511 line 8 column 22
+fn tick() {}
+
+fn main() {
+    let a: [4194304]i32 = zeroed()
+    let b: [4063232]i32 = zeroed()
+    parallel part in parts(-1, 1) {
+        tick()
+    }
+}

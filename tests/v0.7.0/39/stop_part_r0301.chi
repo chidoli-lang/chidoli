@@ -1,0 +1,11 @@
+// rule: 39.6
+// expect: stop R0301 line 4 column 5
+fn work(idx: i64) {
+    assert(idx != 1)
+}
+
+fn main() {
+    parallel part in parts(3, 1) {
+        work(part.index)
+    }
+}

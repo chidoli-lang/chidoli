@@ -1,0 +1,10 @@
+// rule: 39.6
+// expect: stop R0511 line 8 column 15
+fn work(x: i32) {}
+
+fn main() {
+    let v: i32x4 = filled(1)
+    parallel part in parts(5, 1) {
+        work(v[part.index])
+    }
+}

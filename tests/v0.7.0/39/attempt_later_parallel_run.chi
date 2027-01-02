@@ -1,0 +1,49 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0102 line 14 column 21
+// stdout:
+// 102
+// 10
+// 11
+// 12
+// 13
+// end
+fn bad(xs: mut []i64, idx: i64) {
+    if idx == 1 {
+        var z: i64 = 0
+        xs[0] = 100 / z
+    }
+    xs[0] = 99
+}
+
+fn good(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = 10 + start + i
+    }
+}
+
+fn run_bad(xs: mut []i64) {
+    parallel part in parts(xs.len, 2) {
+        bad(mut xs[part], part.index)
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    arena room(64) {
+        match attempt(mut room, run_bad(mut xs)) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    parallel part in parts(xs.len, 2) {
+        good(mut xs[part], part.start)
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}

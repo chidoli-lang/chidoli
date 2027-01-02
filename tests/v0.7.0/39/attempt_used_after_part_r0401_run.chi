@@ -1,0 +1,33 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0401 line 10 column 9
+// stdout:
+// 401
+// 1
+// end
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn boom() {
+    parallel part in parts(2, 1) {
+        down(3437)
+    }
+}
+
+fn main() {
+    arena room(0) {
+        match attempt(mut room, boom()) {
+            Ok {
+                print(0)
+            }
+            Err(stop) {
+                print(stop.code)
+            }
+        }
+    }
+    down(220000)
+    print(1)
+}
