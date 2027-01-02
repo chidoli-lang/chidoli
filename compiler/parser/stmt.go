@@ -131,15 +131,19 @@ func (p *parser) closeBody(allowElse bool) lexer.Token {
 }
 
 func (p *parser) block(allowElse bool) *ast.Block {
-	return p.blockAfterOpen(p.openBody(blockBody), allowElse)
+	return p.blockAfterOpen(p.openBody(blockBody), allowElse, nil)
 }
 
-func (p *parser) blockAfterOpen(open lexer.Token, allowElse bool) *ast.Block {
+func (p *parser) blockAfterOpen(open lexer.Token, allowElse bool, checkItem func(ast.Stmt, int)) *ast.Block {
 	b := &ast.Block{At: ast.At(open.Position)}
 	p.firstInBody(open, blockBody)
 	for p.peek().Kind != "}" {
-		b.Stmts = append(b.Stmts, p.statement())
+		stmt := p.statement()
 		p.endItem(blockBody)
+		if checkItem != nil {
+			checkItem(stmt, len(b.Stmts))
+		}
+		b.Stmts = append(b.Stmts, stmt)
 	}
 	b.Close = p.closeBody(allowElse).Position
 	return b
@@ -152,10 +156,88 @@ func (p *parser) statement() ast.Stmt {
 	if t.Kind == "else" {
 		fail(t, "E2003", "unexpected else", helpElse)
 	}
+	if t.Kind == lexer.Identifier && t.Text == "parallel" {
+		next := p.tokens[p.next+1]
+		if next.Line == t.Line {
+			switch next.Kind {
+			case "for":
+				fail(next, "E2006", "unexpected for after parallel", "Write `parallel part in parts(n, size) {` and one call in the block.")
+			case lexer.Identifier:
+				return p.parallelStmt()
+			}
+		}
+	}
 	if parse := statementParser(t.Kind); parse != nil {
 		return parse(p)
 	}
 	return p.exprStmt()
+}
+
+func (p *parser) parallelStmt() ast.Stmt {
+	p.hasParallel = true
+	n := &ast.Parallel{At: ast.At(p.take().Position), Part: p.expect(lexer.Identifier)}
+	p.expect("in")
+	if t := p.peek(); t.Kind != lexer.Identifier || t.Text != "parts" {
+		p.expected("expected parts")
+	}
+	p.take()
+	p.mark(p.next, TightBefore)
+	open := p.expect("(")
+	count := 0
+	args := list(p, open, ")", 0, func() ast.Expr {
+		if count == 2 {
+			p.expected("expected ) after the second parts expression")
+		}
+		count++
+		return p.expression(false)
+	})
+	if len(args) != 2 {
+		fail(p.prev(), "E2001", "parts requires two expressions", "")
+	}
+	n.Count, n.Size = args[0], args[1]
+	bodyOpen := p.openBody(blockBody)
+	n.Body = p.blockAfterOpen(bodyOpen, false, checkParallelItem)
+	if len(n.Body.Stmts) == 0 {
+		fail(bodyOpen, "E2013", "parallel block must contain one plain call", helpParallelBlock)
+	}
+	return n
+}
+
+const helpParallelBlock = "Write a function that does the work of one part, and call only that."
+
+func checkParallelItem(stmt ast.Stmt, index int) {
+	call, ok := stmt.(*ast.CallStmt)
+	if index != 0 || !ok || call.Drop || call.Try != nil {
+		fail(lexer.Token{Position: stmt.Position()}, "E2013", "parallel block must contain one plain call", helpParallelBlock)
+	}
+	for _, arg := range call.Call.Args {
+		var first lexer.Position
+		ast.WalkExpr(arg.Value, func(e ast.Expr) bool {
+			var at lexer.Position
+			// exhaustiveness: omit *ArrayLiteral *Binary *Field *Group *Index *Literal *StructLiteral *Unary
+			switch n := e.(type) {
+			case *ast.Call:
+				at = n.Position()
+			case *ast.CaseValue:
+				if n.Open.Line != 0 {
+					at = n.Position()
+				}
+			case *ast.Name:
+				at = n.Move
+			case *ast.Propagate:
+				at = n.Question
+			default:
+				return true
+			}
+			if at.Line != 0 && (first.Line == 0 || at.Before(first)) {
+				first = at
+			}
+			return true
+		})
+		if first.Line != 0 {
+			fail(lexer.Token{Position: first}, "E2013", "call, move or ? in parallel argument", "Do it before the statement, with `let`, or in the function.")
+		}
+	}
 }
 
 func (p *parser) jumpStmt() ast.Stmt {
@@ -195,7 +277,7 @@ func (p *parser) ifStmt() *ast.If {
 		}
 		open := p.openBody(blockBody)
 		p.conditionStart = 0
-		branch.Then = p.blockAfterOpen(open, true)
+		branch.Then = p.blockAfterOpen(open, true, nil)
 		if branch.Is != nil && p.peek().Kind == "else" {
 			fail(p.peek(), "E2012", "unexpected else after is", "Write `match`, with one arm for each case.")
 		}

@@ -23,6 +23,10 @@ func (c *checker) checkBodies(program *ast.Program) {
 		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc && c.noAllocCalls == nil {
 			c.noAllocCalls = make(callGraph)
 		}
+		if fn, ok := decl.(*ast.Function); ok && fn.HasParallel && c.parallelCalls == nil {
+			c.hasParallel = true
+			c.parallelCalls = make(callGraph)
+		}
 	}
 	for _, decl := range program.Decls {
 		fn, ok := decl.(*ast.Function)
@@ -146,6 +150,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 		c.assignment(n)
 	case *ast.CallStmt:
 		c.callStatement(n)
+	case *ast.Parallel:
+		c.parallelStatement(n)
 	case *ast.If:
 		for branch := n; branch != nil; branch = branch.ElseIf {
 			if branch.Is != nil {
@@ -212,6 +218,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			panic("unexpected jump keyword")
 		}
 	case *ast.Arena:
+		c.parallelSource(n.Position(), "arena")
 		if c.noAllocCalls != nil {
 			c.noAllocCalls.function(c.function.body.fn).direct(callSite{at: n.Position(), name: lexer.Token{Text: "arena"}})
 		}
@@ -246,6 +253,13 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, sliceArg sli
 		// exhaustiveness: omit *Group
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
+			if name := c.partName(n.Base); name != nil {
+				base := c.partField(n, name)
+				if len(stack) == 0 {
+					return base
+				}
+				return c.finishAccess(stack, c.recordBodyExpr(n, base), target, sliceArg)
+			}
 			stack = append(stack, n)
 			node = n.Base
 		case *ast.Index:
@@ -253,71 +267,78 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, sliceArg sli
 			node = n.Base
 		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 			base := c.expr(node, nil)
-			for i := len(stack) - 1; i >= 0; i-- {
-				// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
-				// exhaustiveness: omit *StructLiteral *Unary
-				// exhaustiveness: omit *CaseValue *Propagate
-				switch access := stack[i].(type) {
-				case *ast.Field:
-					if target != nil && !c.constantContext() && base.known() && base.typ.indexable() && access.Name.Text == "len" {
-						c.error(*target, "E5008", "length cannot be used as a target", "")
-						base = invalid()
-						continue
-					}
-					if elem := base.typ.rowElement(access.Name.Text); elem != nil && !c.constantContext() {
-						// Pool and map rows are slice-shaped only for these accesses.
-						allowed := sliceArg == plainSliceArgument || sliceArg == unknownSliceArgument ||
-							sliceArg == mutableKeysArgument && access.Name.Text == "keys"
-						length := false
-						if i > 0 {
-							next, field := stack[i-1].(*ast.Field)
-							length = field && next.Name.Text == "len"
-							allowed = !field || length
-						}
-						if target != nil && access.Name.Text == "keys" && !length && (i > 0 || allowed) {
-							c.error(*target, "E5003", "map keys cannot be changed", "")
-							base = invalid()
-						} else if !allowed {
-							c.error(access.Name.Position, "E4029", access.Name.Text+" requires indexing, length or a slice borrow", "")
-							base = invalid()
-						} else {
-							base.typ = c.sliceType(elem)
-							base.placeForm = RowsPlace
-						}
-					} else if base.known() && base.typ.columns && access.Name.Text != "len" && !c.constantContext() {
-						var next ast.Expr
-						if i > 0 {
-							next = stack[i-1]
-						}
-						base = c.columnField(access, base, next, sliceArg)
-					} else {
-						base = c.field(access, base)
-						if target != nil && base.swizzle != "" {
-							c.error(*target, "E5008", "swizzle cannot be used as a target",
-								"A swizzle is a value. Assign the fields one by one.")
-							base = invalid()
-						}
-					}
-				case *ast.Index:
-					if target != nil && base.known() && base.typ.lanes() && !c.constantContext() {
-						c.error(*target, "E5008", "lane cannot be used as a target", laneTargetHelp)
-						c.expr(access.Index, unknown)
-						base = invalid()
-					} else {
-						base = c.index(access, base)
-					}
-				default:
-					panic("unexpected access syntax")
-				}
-				if i != 0 || target != nil {
-					base = c.recordBodyExpr(stack[i], base)
-				}
-			}
-			return base
+			return c.finishAccess(stack, base, target, sliceArg)
 		default:
 			panic("unexpected expression syntax")
 		}
 	}
+}
+
+func (c *checker) finishAccess(stack []ast.Expr, base expression, target *lexer.Position, sliceArg sliceArgument) expression {
+	for i := len(stack) - 1; i >= 0; i-- {
+		// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
+		// exhaustiveness: omit *StructLiteral *Unary
+		// exhaustiveness: omit *CaseValue *Propagate
+		switch access := stack[i].(type) {
+		case *ast.Field:
+			if target != nil && !c.constantContext() && base.known() && base.typ.indexable() && access.Name.Text == "len" {
+				c.error(*target, "E5008", "length cannot be used as a target", "")
+				base = invalid()
+				continue
+			}
+			if elem := base.typ.rowElement(access.Name.Text); elem != nil && !c.constantContext() {
+				// Pool and map rows are slice-shaped only for these accesses.
+				allowed := sliceArg == plainSliceArgument || sliceArg == unknownSliceArgument ||
+					sliceArg == mutableKeysArgument && access.Name.Text == "keys"
+				length := false
+				if i > 0 {
+					next, field := stack[i-1].(*ast.Field)
+					length = field && next.Name.Text == "len"
+					allowed = !field || length
+				}
+				if target != nil && access.Name.Text == "keys" && !length && (i > 0 || allowed) {
+					c.error(*target, "E5003", "map keys cannot be changed", "")
+					base = invalid()
+				} else if !allowed {
+					c.error(access.Name.Position, "E4029", access.Name.Text+" requires indexing, length or a slice borrow", "")
+					base = invalid()
+				} else {
+					base.typ = c.sliceType(elem)
+					base.placeForm = RowsPlace
+				}
+			} else if base.known() && base.typ.columns && access.Name.Text != "len" && !c.constantContext() {
+				var next ast.Expr
+				if i > 0 {
+					next = stack[i-1]
+					if idx, ok := next.(*ast.Index); ok && c.partName(idx.Index) != nil {
+						next, sliceArg = nil, plainSliceArgument
+					}
+				}
+				base = c.columnField(access, base, next, sliceArg)
+			} else {
+				base = c.field(access, base)
+				if target != nil && base.swizzle != "" {
+					c.error(*target, "E5008", "swizzle cannot be used as a target",
+						"A swizzle is a value. Assign the fields one by one.")
+					base = invalid()
+				}
+			}
+		case *ast.Index:
+			if target != nil && base.known() && base.typ.lanes() && !c.constantContext() {
+				c.error(*target, "E5008", "lane cannot be used as a target", laneTargetHelp)
+				c.expr(access.Index, unknown)
+				base = invalid()
+			} else {
+				base = c.index(access, base)
+			}
+		default:
+			panic("unexpected access syntax")
+		}
+		if i != 0 || target != nil {
+			base = c.recordBodyExpr(stack[i], base)
+		}
+	}
+	return base
 }
 
 // Keep only the fact needed for 8.3. The access is still invalid for
@@ -374,6 +395,14 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 }
 
 func (c *checker) index(n *ast.Index, base expression) expression {
+	if name := c.partName(n.Index); name != nil {
+		if base.known() && !base.typ.indexable() && !base.typ.lanes() {
+			c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
+		} else {
+			c.badPart(name.Position(), base.known() && base.typ.columns)
+		}
+		return invalid()
+	}
 	before := c.expressionTypeErrors()
 	i := c.defaultExpr(n.Index, primitives["i64"])
 	if c.constantContext() {
@@ -389,7 +418,11 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return e
 	}
 	if i.known() {
-		c.planIndex(n, base, i)
+		if c.stmt.splitIndex == n && base.place() {
+			c.function.body.splitIndex(n)
+		} else {
+			c.planIndex(n, base, i)
+		}
 	}
 	if base.typ.lanes() {
 		return expression{typ: base.typ.elem}

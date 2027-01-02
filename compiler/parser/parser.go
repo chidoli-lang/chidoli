@@ -49,6 +49,7 @@ type parser struct {
 	indexDepth     int
 	conditionStart int // First token of a condition, for the is diagnostic.
 	callCount      uint32
+	hasParallel    bool
 	layout         []Layout
 
 	imports map[string]bool
@@ -301,6 +302,8 @@ func (p *parser) function(export *ast.Export) *ast.Function {
 	calls := p.callCount
 	fn.Body = p.block(false)
 	fn.BodyCalls = p.callCount - calls
+	fn.HasParallel = p.hasParallel
+	p.hasParallel = false
 	fn.ExprEnd = p.exprCount
 	fn.DeclTokens = p.tokenCount(start)
 	if len(fn.TypeParams) != 0 {
