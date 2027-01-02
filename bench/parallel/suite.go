@@ -20,7 +20,7 @@ import (
 	"github.com/chidoli-lang/chidoli/bench/benchutil"
 )
 
-//go:embed src/parallel_common.h src/bench_sleep.c src/flock_checked.c src/picture_checked.c src/triad_checked.c src/empty_checked.c src/flock.chi src/flock_loop.chi src/picture.chi src/picture_loop.chi src/triad.chi src/triad_loop.chi src/empty.chi
+//go:embed src/parallel_common.h src/bench_sleep.c src/memory_load.c src/flock_checked.c src/picture_checked.c src/triad_checked.c src/empty_checked.c src/flock.chi src/flock_loop.chi src/picture.chi src/picture_loop.chi src/triad.chi src/triad_loop.chi src/empty.chi
 var suiteFS embed.FS
 
 type criterionStatus string
