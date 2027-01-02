@@ -377,14 +377,15 @@ type rmwProgram struct {
 	p1Pos        int
 }
 
-// rmwSanitizeIndex chooses 12 indices per defaultRandomCount to run under both
+// rmwSanitizeIndex chooses 14 indices per defaultRandomCount to run under both
 // UBSan and ASan when CHIDOLI_SANITIZE is unset or 0. For the default seed
 // (CHIDOLI_RANDOM_SEED=1), this sample covers all 14 element kinds (with Item,
 // Vec3, Handle[i64] and i32x4 each reached as both a list and a slice field)
-// and every sanitizer coverage target.
+// and every sanitizer coverage target. Index 6 takes a list of capacity 0
+// through attempts, and 7 keeps an attempt inside a discarded one.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 4, 5, 8, 10, 11, 12, 16, 17, 18, 19:
+	case 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 16, 17, 18, 19:
 		return true
 	}
 	return false
