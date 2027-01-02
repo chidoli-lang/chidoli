@@ -217,6 +217,14 @@ func (c *checker) checkParallelStmt(s *ParallelStmt) {
 				failf("E5003: map keys cannot be mutated at %d:%d", pos.Line, pos.Col)
 			}
 		}
+		if s.ArgKinds[i] == pArgElement {
+			bt := s.ArgBases[i].GetType()
+			// 21.4: an element of a soa array or slice is no single piece of memory.
+			if mode != ModeNone && (bt.Kind == TySoaArray || bt.Kind == TySoaSlice) {
+				pos := exprPos(s.Call.Args[i])
+				failf("E5012: element of a soa array cannot be borrowed at %d:%d", pos.Line, pos.Col)
+			}
+		}
 		if s.ArgKinds[i] == pArgElement && mode == ModeMut {
 			bt := s.ArgBases[i].GetType()
 			pos := exprPos(s.Call.Args[i])
