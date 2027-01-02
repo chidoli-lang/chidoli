@@ -63,6 +63,6 @@ agent run with no judgment; `judgment` means a decision.
 | 2027-01-02 | — | judgment | Approved #1439 (#1434): when a change that is too large for Copilot may go on without its review |
 | 2027-01-02 | — | judgment | Decided #1393 (B) and approved #1469: the review of a changed workflow file answers six questions, and no program checks it |
 | 2027-01-02 | v0.7.0 | judgment | Asked to begin the specification of v0.7.0 as drafts that are not merged before v0.6.1 is accepted |
-| 2027-01-02 | v0.7.0 | judgment | Asked that the C of code with many `?` becomes smaller in v0.7.0 (#1486) |
+| 2027-01-02 | v0.7.0 | judgment | Asked for smaller generated C in v0.7.0 for programs that use `?` often (#1486) |
 | 2027-01-02 | — | judgment | Agreed to a proposal to change D19, so that a measurement need not wait for a fully idle machine; the change itself is not decided |
-| 2027-01-02 | — | judgment | Gave `chidoli-lang/selfhost` a third goal, the whole language. Go stays the official compiler |
+| 2027-01-02 | — | judgment | Gave `chidoli-lang/selfhost` a third goal, a compiler for the whole language. The official compiler stays in Go (D11) |

@@ -34,9 +34,9 @@ input. Games and simulations are the first targets.
 > memory, and a stop reaches it as a number. Lists and slices can be
 > [fields of a struct](spec/v0.6.1/38-lists-and-slices-in-structs.md), so
 > several tables stand together in one; column slices, maps, strings and saved
-> states cannot. None of these, nor a pool, can be returned from a function, and
-> a struct that holds pools, lists or slices only from one that opens a world for
-> C. Resources cannot be
+> states cannot. A function cannot return a list, a slice, a column slice, a map,
+> a string, a saved state or a pool, and only a function that opens a world for C
+> can return a struct that holds pools, lists or slices. Resources cannot be
 > stored in other types than `Option` and `Result`. One column of a structure of arrays can be passed as a slice, but a
 > whole element of it cannot be passed by reference. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
