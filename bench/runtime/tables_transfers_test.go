@@ -227,8 +227,9 @@ func TestTablesAndTransfersStackBudget(t *testing.T) {
 }
 
 // TestTablesAndTransfersCheckedChecks verifies bounds checks (chk_idx),
-// signed-overflow checks (chk_add_i64, chk_sub_i64, chk_mul_i64), narrowing
-// conversions (chk_u64_to_i64, chk_i64_to_u64, chk_i64_to_u8), allocator
+// signed-overflow and remainder checks (chk_add_i64, chk_sub_i64, chk_mul_i64,
+// chk_rem_i64), narrowing conversions (chk_u64_to_i64, chk_i64_to_u64,
+// chk_i64_to_u8), allocator
 // capacity and negative-length checks, full list (R0504), full pool (R0506),
 // and arena budget checks (R0502) in table_pool_checked.c,
 // table_list_checked.c, and transfers_checked.c by calling the workloads' own
@@ -457,6 +458,12 @@ int main(int argc, char **argv) {
         if (chk_sub_i64(INT64_MAX - 1, -1) != INT64_MAX) return 14;
         if (chk_mul_i64(INT64_MAX / 2, 2) != INT64_MAX - 1) return 15;
         if (chk_mul_i64(INT64_MIN / 2, 2) != INT64_MIN) return 16;
+        {
+            volatile int64_t min = INT64_MIN, one = 1, seven = 7, neg1 = -1, neg7 = -7, four = 4;
+            if (chk_rem_i64(min, one) != 0) return 30;
+            if (chk_rem_i64(seven, neg1) != 0) return 31;
+            if (chk_rem_i64(neg7, four) != -3) return 32;
+        }
         if (chk_u64_to_i64(0) != 0 || chk_u64_to_i64((uint64_t)INT64_MAX) != INT64_MAX) return 22;
         if (chk_i64_to_u64(0) != 0 || chk_i64_to_u64(INT64_MAX) != (uint64_t)INT64_MAX) return 23;
         if (chk_i64_to_u8(0) != 0 || chk_i64_to_u8(255) != 255) return 24;
@@ -508,6 +515,18 @@ int main(int argc, char **argv) {
     if (strcmp(m, "chk_sub_hi") == 0) { (void)chk_sub_i64(INT64_MAX, -1); return 0; }
     if (strcmp(m, "chk_mul_hi") == 0) { (void)chk_mul_i64(INT64_MAX / 2 + 1, 2); return 0; }
     if (strcmp(m, "chk_mul_min") == 0) { (void)chk_mul_i64(INT64_MIN, -1); return 0; }
+    if (strcmp(m, "chk_rem_zero") == 0) {
+        volatile int64_t a = 1, b = 0;
+        volatile int64_t r = chk_rem_i64(a, b);
+        (void)r;
+        return 0;
+    }
+    if (strcmp(m, "chk_rem_min") == 0) {
+        volatile int64_t a = INT64_MIN, b = -1;
+        volatile int64_t r = chk_rem_i64(a, b);
+        (void)r;
+        return 0;
+    }
     if (strcmp(m, "chk_u64_to_i64_hi") == 0) { (void)chk_u64_to_i64((uint64_t)INT64_MAX + 1ULL); return 0; }
     if (strcmp(m, "chk_i64_to_u64_neg") == 0) { (void)chk_i64_to_u64(-1); return 0; }
     if (strcmp(m, "chk_i64_to_u8_neg") == 0) { (void)chk_i64_to_u8(-1); return 0; }
@@ -711,6 +730,8 @@ int main(int argc, char **argv) {
 				{"chk_sub_hi", 101},
 				{"chk_mul_hi", 101},
 				{"chk_mul_min", 101},
+				{"chk_rem_zero", 101},
+				{"chk_rem_min", 101},
 				{"chk_u64_to_i64_hi", 101},
 				{"chk_i64_to_u64_neg", 101},
 				{"chk_i64_to_u8_neg", 101},
@@ -802,6 +823,12 @@ int main(int argc, char **argv) {
         if (chk_sub_i64(INT64_MAX - 1, -1) != INT64_MAX) return 14;
         if (chk_mul_i64(INT64_MAX / 2, 2) != INT64_MAX - 1) return 15;
         if (chk_mul_i64(INT64_MIN / 2, 2) != INT64_MIN) return 16;
+        {
+            volatile int64_t min = INT64_MIN, one = 1, seven = 7, neg1 = -1, neg7 = -7, four = 4;
+            if (chk_rem_i64(min, one) != 0) return 25;
+            if (chk_rem_i64(seven, neg1) != 0) return 26;
+            if (chk_rem_i64(neg7, four) != -3) return 27;
+        }
 
         {
             Arena si64 = {smem, 2 * (int64_t)sizeof(int64_t), 0};
@@ -852,6 +879,18 @@ int main(int argc, char **argv) {
     if (strcmp(m, "chk_sub_hi") == 0) { (void)chk_sub_i64(INT64_MAX, -1); return 0; }
     if (strcmp(m, "chk_mul_hi") == 0) { (void)chk_mul_i64(INT64_MAX / 2 + 1, 2); return 0; }
     if (strcmp(m, "chk_mul_min") == 0) { (void)chk_mul_i64(INT64_MIN, -1); return 0; }
+    if (strcmp(m, "chk_rem_zero") == 0) {
+        volatile int64_t a = 1, b = 0;
+        volatile int64_t r = chk_rem_i64(a, b);
+        (void)r;
+        return 0;
+    }
+    if (strcmp(m, "chk_rem_min") == 0) {
+        volatile int64_t a = INT64_MIN, b = -1;
+        volatile int64_t r = chk_rem_i64(a, b);
+        (void)r;
+        return 0;
+    }
 
     if (strcmp(m, "alloc_zeroed_i64_over") == 0) {
         Arena sa = {smem, 2 * (int64_t)sizeof(int64_t), 0};
@@ -964,6 +1003,8 @@ int main(int argc, char **argv) {
 			{"chk_sub_hi", 101},
 			{"chk_mul_hi", 101},
 			{"chk_mul_min", 101},
+			{"chk_rem_zero", 101},
+			{"chk_rem_min", 101},
 			{"alloc_zeroed_i64_over", 101},
 			{"alloc_zeroed_i64_align_over", 101},
 			{"alloc_zeroed_i64_neg", 101},
