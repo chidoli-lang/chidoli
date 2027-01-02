@@ -119,6 +119,13 @@ func buildWorkloads() []*workload {
 		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
 		timed(mk("LaneKinds 1,000", "lane_kinds1k.chi", "", true, gen.LaneKinds(1000)), "3: Build LaneKinds 1,000", 0),
 		timed(mk("AllocFilled 200", "alloc_filled200.chi", "", true, gen.AllocFilled(200)), "3: Build AllocFilled 200", 0),
+		timed(mk("TryChain 100", "try_chain100.chi", "trychain", true, gen.TryChain(100)), "3: Build TryChain 100", 0),
+		timed(mk("TryChain 200", "try_chain200.chi", "trychain", true, gen.TryChain(200)), "3: Build TryChain 200", 0),
+		timed(mk("TryChain 3,000", "try_chain3k.chi", "trychain", true, gen.TryChain(3000)), "3: Build TryChain 3,000", 0),
+		timed(mk("ArrayLiteral 500", "array_lit500.chi", "arraylit", true, gen.ArrayLiteral(500)), "3: Build ArrayLiteral 500", 0),
+		timed(mk("ArrayLiteral 2,000", "array_lit2k.chi", "arraylit", true, gen.ArrayLiteral(2000)), "3: Build ArrayLiteral 2,000", 0),
+		timed(mk("ManagedStructs 15", "managed15.chi", "managed", true, gen.ManagedStructs(15)), "3: Build ManagedStructs 15", 0),
+		timed(mk("ManagedStructs 45", "managed45.chi", "managed", true, gen.ManagedStructs(45)), "3: Build ManagedStructs 45", 0),
 	}
 }
 
@@ -181,7 +188,31 @@ func maxCLinearity(workloads []*workload) (maxLin float64, missed, undef bool) {
 	return maxLin, missed, undef
 }
 
-const cLinearityItem = "4: C linearity (max growth/r)"
+const (
+	cLinearityItem    = "4: C linearity (max growth/r)"
+	tryChainBytesItem = "4: C bytes per line (TryChain)"
+)
+
+// tryChainBytesPerLine returns (C_large - C_small) / (lines_large - lines_small)
+// between the smallest and largest measured workloads in the "trychain" group.
+func tryChainBytesPerLine(workloads []*workload) (float64, bool) {
+	var small, large *workload
+	for _, w := range workloads {
+		if w.group != "trychain" || !w.measureC {
+			continue
+		}
+		if small == nil || w.stats.Lines < small.stats.Lines {
+			small = w
+		}
+		if large == nil || w.stats.Lines > large.stats.Lines {
+			large = w
+		}
+	}
+	if small == nil || large == nil || large.stats.Lines <= small.stats.Lines {
+		return 0, false
+	}
+	return float64(large.netC-small.netC) / float64(large.stats.Lines-small.stats.Lines), true
+}
 
 func cLinearityDisplay(maxLin float64, undef bool) string {
 	if undef {
@@ -488,6 +519,15 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			Name: name, Unit: "ratio", Median: ratio, IQR: 0, Target: target4Ratio, Status: status,
 		})
 	}
+
+	bpl, ok := tryChainBytesPerLine(workloads)
+	if !ok {
+		return 2, fmt.Errorf("item 4: no pair of TryChain workloads")
+	}
+	rows = append(rows, row{tryChainBytesItem, fmt.Sprintf("%.1f B/line", bpl), "0.0 B/line", "none", "recorded"})
+	jsonItems = append(jsonItems, jsonItem{
+		Name: tryChainBytesItem, Unit: "B/line", Median: bpl, IQR: 0, Status: "recorded",
+	})
 
 	maxLin, linOver, linUndef := maxCLinearity(workloads)
 	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")
