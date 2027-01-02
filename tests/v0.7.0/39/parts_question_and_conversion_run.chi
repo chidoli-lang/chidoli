@@ -1,6 +1,7 @@
 // rule: 39.1, 37.2
 // expect: run
 // stdout:
+// 0
 // 3
 // 2
 // end
@@ -25,7 +26,9 @@ fn work(out: mut []i64, n: i64, size: i32) -> Option[i64] {
 fn main() {
     var out: [2]i64 = zeroed()
     drop work(mut out, 5, 3)
-    drop work(mut out, 0, 1)
+    if work(mut out, 0, 1) is None {
+        print(0)
+    }
     print(out[0])
     print(out[1])
 }
