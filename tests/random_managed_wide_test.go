@@ -212,7 +212,7 @@ var rmwElems = []rmwElemSpec{
 		initLit:    func(k int) string { return fmt.Sprintf("Item.Num(%d)", k) },
 		boxSeedLit: "Item.Empty", boxTryLit1: "Item.Num(113)", boxTryLit2: "Item.Byte(50)",
 		exprFromV:  func(v string) string { return fmt.Sprintf("Item.Num(%s * 10 + 3)", v) },
-		mutateExpr: func(_, v string) string { return fmt.Sprintf("Item.Byte(u8(%s * 4 + 2))", v) },
+		mutateExpr: func(p, v string) string { return fmt.Sprintf("next_item(%s, %s)", p, v) },
 		printElem: func(ind, e string) string {
 			return fmt.Sprintf("%smatch %s {\n%s    Item.Empty {\n%s        print(0)\n%s    }\n%s    Item.Num(un) {\n%s        print(un)\n%s    }\n%s    Item.Byte(ub) {\n%s        print(ub)\n%s    }\n%s}\n",
 				ind, e, ind, ind, ind, ind, ind, ind, ind, ind, ind, ind)
@@ -292,6 +292,8 @@ const (
 	rmwFieldSB
 	rmwFieldSC
 	rmwFieldTag
+	rmwFieldFlag
+	rmwFieldNum
 )
 
 func rmwWorldFieldLayout(f rmwWorldField) (size, align int) {
@@ -304,53 +306,73 @@ func rmwWorldFieldLayout(f rmwWorldField) (size, align int) {
 		return 16, 8 // 38.1
 	case rmwFieldTag:
 		return 8, 8 // 5.5
+	case rmwFieldFlag:
+		return 1, 1 // 5.5
+	case rmwFieldNum:
+		return 4, 4 // 5.5
 	default:
 		panic(fmt.Sprintf("unknown rmwWorldField %d", f))
 	}
 }
 
-func rmwWorldBaseOrderKey(order []rmwWorldField) string {
-	var parts []string
-	for _, f := range order {
+func rmwWorldOrderKey(order []rmwWorldField) string {
+	parts := make([]string, len(order))
+	for i, f := range order {
 		switch f {
+		case rmwFieldP0:
+			parts[i] = "p0"
+		case rmwFieldP1:
+			parts[i] = "p1"
 		case rmwFieldLA:
-			parts = append(parts, "la")
+			parts[i] = "la"
 		case rmwFieldLB:
-			parts = append(parts, "lb")
+			parts[i] = "lb"
 		case rmwFieldSB:
-			parts = append(parts, "sb")
+			parts[i] = "sb"
 		case rmwFieldSC:
-			parts = append(parts, "sc")
+			parts[i] = "sc"
 		case rmwFieldTag:
-			parts = append(parts, "tag")
+			parts[i] = "tag"
+		case rmwFieldFlag:
+			parts[i] = "flag"
+		case rmwFieldNum:
+			parts[i] = "num"
+		default:
+			panic(fmt.Sprintf("unknown rmwWorldField %d", f))
 		}
 	}
 	return strings.Join(parts, ",")
 }
 
 type rmwProgram struct {
-	src            string
-	wantStopCode   string // "" means exit 0; otherwise expected uncaught stop code
-	wantStopLine   int    // 1-based line of expected uncaught stop when wantStopCode != ""
-	wantCaught     []rmwStopExpect
-	wantAttempts   []rmwAttemptExpect
-	cov            [rmwCovCount]int
-	elemOps        []rmwElemOpCov // indexed by rmwElems position
-	elemAIdx       int
-	elemBIdx       int
-	capB           int
-	lenB           int
-	reachedSave    bool
-	reachedAtt     bool
-	baseFieldOrder string
+	src          string
+	wantStopCode string // "" means exit 0; otherwise expected uncaught stop code
+	wantStopLine int    // 1-based line of expected uncaught stop when wantStopCode != ""
+	wantCaught   []rmwStopExpect
+	wantAttempts []rmwAttemptExpect
+	cov          [rmwCovCount]int
+	elemOps      []rmwElemOpCov // indexed by rmwElems position
+	numPools     int
+	worldSize    int
+	elemAIdx     int
+	elemBIdx     int
+	capB         int
+	lenB         int
+	reachedSave  bool
+	reachedAtt   bool
+	fieldOrder   string
+	p0Pos        int
+	p1Pos        int
 }
 
-// rmwSanitizeIndex chooses 10 indices per defaultRandomCount to run under both
-// UBSan and ASan when CHIDOLI_SANITIZE is unset or 0, covering all 13 element
-// kinds and every sanitizer coverage target.
+// rmwSanitizeIndex chooses 11 indices per defaultRandomCount to run under both
+// UBSan and ASan when CHIDOLI_SANITIZE is unset or 0. For the default seed
+// (CHIDOLI_RANDOM_SEED=1), this sample covers all 13 element kinds (with Item,
+// Vec3 and Handle[i64] each reached as both a list and a slice field) and every
+// sanitizer coverage target.
 func rmwSanitizeIndex(idx int) bool {
 	switch idx % defaultRandomCount {
-	case 1, 2, 4, 5, 6, 10, 11, 12, 13, 16:
+	case 1, 2, 4, 5, 6, 7, 10, 11, 12, 13, 16:
 		return true
 	}
 	return false
@@ -377,6 +399,7 @@ type rmwConfig struct {
 	uncaughtR0509    bool
 	fieldOrder       []rmwWorldField
 	fieldOrderVaried bool
+	worldSize        int
 	placeBytes       int
 	savesPlaces      int
 	stopLines        [4]int
@@ -400,9 +423,9 @@ func (c *rmwConfig) hpArg() string {
 	return ""
 }
 
-// computePlaceBytes computes one Saves[World] place (38.5, 32.3) and attempt
-// room for mut World (38.6, 34.3) from field order, sizes, capacities and 8-byte rounding.
-func (c *rmwConfig) computePlaceBytes() int {
+// computeWorldSize computes the byte size of struct World from its field order
+// and each field's size and alignment (5.5, 5.6, 5.11, 38.1).
+func (c *rmwConfig) computeWorldSize() int {
 	offset := 0
 	maxAlign := 1
 	for _, f := range c.fieldOrder {
@@ -413,8 +436,13 @@ func (c *rmwConfig) computePlaceBytes() int {
 		offset = (offset + al - 1) &^ (al - 1)
 		offset += sz
 	}
-	worldSize := (offset + maxAlign - 1) &^ (maxAlign - 1)
-	place := rmwRoundUp8(worldSize)
+	return (offset + maxAlign - 1) &^ (maxAlign - 1)
+}
+
+// computePlaceBytes computes one Saves[World] place (38.5, 32.3) and attempt
+// room for mut World (38.6, 34.3) from field order, sizes, capacities and 8-byte rounding.
+func (c *rmwConfig) computePlaceBytes() int {
+	place := rmwRoundUp8(c.worldSize)
 	if c.numPools >= 1 {
 		place += rmwRoundUp8(c.capP0*12) + rmwRoundUp8(c.capP0*8) // Pool[i64] (20.4, 32.3)
 	}
@@ -441,8 +469,12 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	u := uint64(idx)
 	rng := rmRNG(seed*0x9e3779b97f4a7c15 ^ (u+1)*0xbf58476d1ce4e5b9 | 1)
 	nElems := uint64(len(rmwElems))
-	elemAIdx := int(u % nElems)
-	elemBIdx := int((u/nElems + u*3 + 2) % nElems)
+	// Offset elemAIdx by 9 and pair it with (u/nElems + u*2 + 3) % nElems so
+	// that all 13 kinds cycle uniformly while Item, Vec3 and Handle[i64] each
+	// reach both save/restore and discarded attempts as list and slice fields
+	// within the default 20 programs (and in the default sanitizer sample).
+	elemAIdx := int((u + 9) % nElems)
+	elemBIdx := int((u/nElems + u*2 + 3) % nElems)
 	c := rmwConfig{
 		rng:           rng,
 		numPools:      int(u % 3),
@@ -487,7 +519,7 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 	if c.numPools >= 2 {
 		c.fieldOrder = append(c.fieldOrder, rmwFieldP1)
 	}
-	c.fieldOrder = append(c.fieldOrder, rmwFieldLA, rmwFieldLB, rmwFieldSB, rmwFieldSC, rmwFieldTag)
+	c.fieldOrder = append(c.fieldOrder, rmwFieldLA, rmwFieldLB, rmwFieldSB, rmwFieldSC, rmwFieldTag, rmwFieldFlag, rmwFieldNum)
 	defaultOrder := append([]rmwWorldField(nil), c.fieldOrder...)
 	fieldRNG := rmRNG(seed*0x517cc1b727220a95 ^ (u+1)*0x94d049bb133111eb | 1)
 	for i := len(c.fieldOrder) - 1; i > 0; i-- {
@@ -500,6 +532,7 @@ func makeRMWConfig(seed uint64, idx int) rmwConfig {
 			break
 		}
 	}
+	c.worldSize = c.computeWorldSize()
 	c.placeBytes = c.computePlaceBytes()
 	return c
 }
@@ -510,6 +543,12 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	}
 	if c.elemA.name == "Item" || c.elemB.name == "Item" {
 		emitLine(b, line, "union Item {\n    Empty\n    Num(i64)\n    Byte(u8)\n}\n\n")
+		emitLine(b, line, "fn next_item(cur: Item, v: i64) -> Item {\n")
+		emitLine(b, line, "    match cur {\n")
+		emitLine(b, line, "        Item.Empty {\n            return Item.Num(v * 10 + 3)\n        }\n")
+		emitLine(b, line, "        Item.Num(un) {\n            return Item.Byte(u8(v * 4 + 2))\n        }\n")
+		emitLine(b, line, "        Item.Byte(ub) {\n            if v % 2 == 1 {\n                return Item.Empty\n            }\n            return Item.Num(v * 10 + 3)\n        }\n")
+		emitLine(b, line, "    }\n}\n\n")
 	}
 	if c.useGeneric {
 		// Generic managed struct (38.1, 38.2, 24).
@@ -535,6 +574,10 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 			emitLine(b, line, "    sc: []i64\n")
 		case rmwFieldTag:
 			emitLine(b, line, "    tag: i64\n")
+		case rmwFieldFlag:
+			emitLine(b, line, "    flag: u8\n")
+		case rmwFieldNum:
+			emitLine(b, line, "    num: i32\n")
 		}
 	}
 	emitLine(b, line, "}\n\n")
@@ -578,7 +621,7 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 	emitLine(b, line, c.elemA.printElem("        ", "w.lb[i]"))
 	emitLine(b, line, "    }\n    print(w.sb.len)\n    for i in 0..w.sb.len {\n")
 	emitLine(b, line, c.elemB.printElem("        ", "w.sb[i]"))
-	emitLine(b, line, "    }\n    print(w.sc.len)\n    for i in 0..w.sc.len {\n        print(w.sc[i])\n    }\n    print(w.tag)\n}\n\n")
+	emitLine(b, line, "    }\n    print(w.sc.len)\n    for i in 0..w.sc.len {\n        print(w.sc[i])\n    }\n    print(w.tag)\n    print(w.flag)\n    print(w.num)\n}\n\n")
 
 	// mutate_all changes every non-empty field (list/pool lengths, and the first
 	// and last elements of slice fields) using parameter v in 15..32 so every
@@ -596,7 +639,7 @@ func (c *rmwConfig) emitTypesAndHelpers(b *strings.Builder, line *int) {
 		lastB := fmt.Sprintf("w.sb[%d]", c.lenB-1)
 		emitLine(b, line, fmt.Sprintf("    %s = %s\n", lastB, c.elemB.mutateExpr(lastB, "v")))
 	}
-	emitLine(b, line, fmt.Sprintf("    w.sc[0] = v + 200\n    w.sc[1] = v + 300\n    w.sc[%d] = v + 350\n    w.tag += v + 3\n", c.lenC-1))
+	emitLine(b, line, fmt.Sprintf("    w.sc[0] = v + 200\n    w.sc[1] = v + 300\n    w.sc[%d] = v + 350\n    w.tag += v + 3\n    w.flag = wrapping_add(w.flag, u8(v))\n    w.num += i32(v * 7 + 1)\n", c.lenC-1))
 	if c.numPools >= 1 {
 		emitLine(b, line, fmt.Sprintf("    if w.p0.rows.len < %d {\n        if w.p0.rows.len > 0 {\n            let h0 = handle_at(w.p0, 0)\n            drop set(mut w.p0, h0, v + 401)\n        }\n        let h0i = insert(mut w.p0, v + 400)\n    } else {\n        let h0 = handle_at(w.p0, 0)\n        drop remove(mut w.p0, h0)\n        let h0b = handle_at(w.p0, 0)\n        drop set(mut w.p0, h0b, v + 402)\n    }\n", c.capP0))
 	}
@@ -656,13 +699,25 @@ func emitLine(b *strings.Builder, line *int, s string) {
 
 func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 	c := makeRMWConfig(seed, idx)
+	p0Pos, p1Pos := -1, -1
+	for i, f := range c.fieldOrder {
+		if f == rmwFieldP0 {
+			p0Pos = i
+		} else if f == rmwFieldP1 {
+			p1Pos = i
+		}
+	}
 	p := rmwProgram{
-		elemOps:        make([]rmwElemOpCov, len(rmwElems)),
-		elemAIdx:       c.elemAIdx,
-		elemBIdx:       c.elemBIdx,
-		capB:           c.capB,
-		lenB:           c.lenB,
-		baseFieldOrder: rmwWorldBaseOrderKey(c.fieldOrder),
+		elemOps:    make([]rmwElemOpCov, len(rmwElems)),
+		numPools:   c.numPools,
+		worldSize:  c.worldSize,
+		elemAIdx:   c.elemAIdx,
+		elemBIdx:   c.elemBIdx,
+		capB:       c.capB,
+		lenB:       c.lenB,
+		fieldOrder: rmwWorldOrderKey(c.fieldOrder),
+		p0Pos:      p0Pos,
+		p1Pos:      p1Pos,
 	}
 	p.cov[c.elemA.cov]++
 	p.cov[c.elemB.cov]++
@@ -739,6 +794,10 @@ func genManagedWideProgram(seed uint64, idx int) rmwProgram {
 			}
 		case rmwFieldTag:
 			emitLine(&b, &line, fmt.Sprintf("                tag: %d,\n", tagInit))
+		case rmwFieldFlag:
+			emitLine(&b, &line, fmt.Sprintf("                flag: %d,\n", tagInit))
+		case rmwFieldNum:
+			emitLine(&b, &line, fmt.Sprintf("                num: %d,\n", tagInit*10+1))
 		}
 	}
 	emitLine(&b, &line, "            }\n")
@@ -1084,28 +1143,60 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	var defCov [rmwCovCount]int
 	var sanCov [rmwCovCount]int
 	elemOpsTot := make([]rmwElemOpCov, len(rmwElems))
+	defElemOps := make([]rmwElemOpCov, len(rmwElems))
 	sanElemReached := make([]int, len(rmwElems))
-	defBaseOrders := make(map[string]int)
-	sanBaseOrders := make(map[string]int)
+	sanElemListReached := make([]int, len(rmwElems))
+	sanElemSliceReached := make([]int, len(rmwElems))
+	var defOrders [3]map[string]int
+	var sanOrders [3]map[string]int
+	var defWorldSizes [3]map[int]int
+	var totWorldSizes [3]map[int]int
+	var defP0Pos [3]map[int]int
+	defP1Pos := make(map[int]int)
+	for np := range 3 {
+		defOrders[np] = make(map[string]int)
+		sanOrders[np] = make(map[string]int)
+		defWorldSizes[np] = make(map[int]int)
+		totWorldSizes[np] = make(map[int]int)
+		defP0Pos[np] = make(map[int]int)
+	}
 	for i := range sampleN {
 		p := genManagedWideProgram(1, i)
+		totWorldSizes[p.numPools][p.worldSize]++
 		if i < defaultRandomCount {
-			defBaseOrders[p.baseFieldOrder]++
+			defOrders[p.numPools][p.fieldOrder]++
+			defWorldSizes[p.numPools][p.worldSize]++
+			if p.numPools >= 1 {
+				defP0Pos[p.numPools][p.p0Pos]++
+			}
+			if p.numPools >= 2 {
+				defP1Pos[p.p1Pos]++
+			}
 			for k := rmwCovKind(0); k < rmwCovCount; k++ {
 				defCov[k] += p.cov[k]
 			}
+			for e := range rmwElems {
+				defElemOps[e].listSaveRestore += p.elemOps[e].listSaveRestore
+				defElemOps[e].listDiscardAttempt += p.elemOps[e].listDiscardAttempt
+				defElemOps[e].listShortArena += p.elemOps[e].listShortArena
+				defElemOps[e].sliceSaveRestore += p.elemOps[e].sliceSaveRestore
+				defElemOps[e].sliceDiscardAttempt += p.elemOps[e].sliceDiscardAttempt
+				defElemOps[e].sliceShortArena += p.elemOps[e].sliceShortArena
+			}
 		}
 		if i < defaultRandomCount && rmwSanitizeIndex(i) {
-			sanBaseOrders[p.baseFieldOrder]++
+			sanOrders[p.numPools][p.fieldOrder]++
 			for k := rmwCovKind(0); k < rmwCovCount; k++ {
 				sanCov[k] += p.cov[k]
 			}
 			if p.reachedSave || p.reachedAtt {
 				if p.capB > 0 {
 					sanElemReached[p.elemAIdx]++
+					sanElemListReached[p.elemAIdx]++
 				}
 				if p.lenB > 0 {
 					sanElemReached[p.elemBIdx]++
+					sanElemSliceReached[p.elemBIdx]++
 				}
 			}
 		}
@@ -1147,7 +1238,7 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	}
 	for _, k := range []rmwCovKind{
 		rmwCovPools0, rmwCovPools1, rmwCovPools2,
-		rmwCovGenericBox, rmwCovSavesExact, rmwCovSavesShort,
+		rmwCovGenericBox, rmwCovSliceLen0, rmwCovSavesExact, rmwCovSavesShort,
 		rmwCovAttemptExact, rmwCovAttemptShort,
 	} {
 		if sanCov[k] == 0 {
@@ -1157,18 +1248,56 @@ func TestRandomManagedWideGenerator(t *testing.T) {
 	if sanCov[rmwCovUncaughtR0509]+sanCov[rmwCovUncaughtR0201] == 0 {
 		t.Errorf("default sanitizer sample never covered an uncaught end stop")
 	}
-	if len(defBaseOrders) < 2 {
-		t.Errorf("default seed=1 count=%d covered only %d World field order(s), want >= 2", defaultRandomCount, len(defBaseOrders))
+	for np := range 3 {
+		if len(defOrders[np]) < 2 {
+			t.Errorf("default seed=1 count=%d with %d pool(s) covered only %d World field order(s), want >= 2", defaultRandomCount, np, len(defOrders[np]))
+		}
+		if len(sanOrders[np]) < 2 {
+			t.Errorf("default sanitizer sample with %d pool(s) covered only %d World field order(s), want >= 2", np, len(sanOrders[np]))
+		}
+		if len(totWorldSizes[np]) < 2 {
+			t.Errorf("sample of %d programs with %d pool(s) covered only %d World size(s), want >= 2", sampleN, np, len(totWorldSizes[np]))
+		}
+		if len(defWorldSizes[np]) < 2 {
+			t.Errorf("default seed=1 count=%d with %d pool(s) covered only %d World size(s), want >= 2", defaultRandomCount, np, len(defWorldSizes[np]))
+		}
 	}
-	if len(sanBaseOrders) < 2 {
-		t.Errorf("default sanitizer sample covered only %d World field order(s), want >= 2", len(sanBaseOrders))
+	for np := 1; np < 3; np++ {
+		if len(defP0Pos[np]) < 2 {
+			t.Errorf("default seed=1 count=%d with %d pool(s) placed p0 at only %d position(s), want >= 2", defaultRandomCount, np, len(defP0Pos[np]))
+		}
 	}
-	seedBaseOrders := make(map[string]int)
+	if len(defP1Pos) < 2 {
+		t.Errorf("default seed=1 count=%d with 2 pools placed p1 at only %d position(s), want >= 2", defaultRandomCount, len(defP1Pos))
+	}
+	var seedOrders [3]map[string]int
+	for np := range 3 {
+		seedOrders[np] = make(map[string]int)
+	}
 	for s := uint64(1); s <= 8; s++ {
-		seedBaseOrders[genManagedWideProgram(s, 0).baseFieldOrder]++
+		ps := genManagedWideProgram(s, 0)
+		seedOrders[ps.numPools][ps.fieldOrder]++
 	}
-	if len(seedBaseOrders) < 2 {
-		t.Errorf("seeds 1..8 at idx=0 covered only %d World field order(s), want >= 2", len(seedBaseOrders))
+	if len(seedOrders[p0.numPools]) < 2 {
+		t.Errorf("seeds 1..8 at idx=0 (pools=%d) covered only %d World field order(s), want >= 2", p0.numPools, len(seedOrders[p0.numPools]))
+	}
+	newKindIndices := []int{10, 11, 12} // Item, Vec3, Handle[i64]
+	for _, e := range newKindIndices {
+		spec := rmwElems[e]
+		op := defElemOps[e]
+		if op.listSaveRestore < 1 || op.listDiscardAttempt < 1 ||
+			op.sliceSaveRestore < 1 || op.sliceDiscardAttempt < 1 {
+			t.Errorf("default seed=1 count=%d missing op coverage for %s: list(save=%d,discard=%d) slice(save=%d,discard=%d)",
+				defaultRandomCount, spec.name,
+				op.listSaveRestore, op.listDiscardAttempt,
+				op.sliceSaveRestore, op.sliceDiscardAttempt)
+		}
+		if sanElemListReached[e] == 0 {
+			t.Errorf("default sanitizer sample never reached %s as a list field", spec.name)
+		}
+		if sanElemSliceReached[e] == 0 {
+			t.Errorf("default sanitizer sample never reached %s as a slice field", spec.name)
+		}
 	}
 	for e, spec := range rmwElems {
 		if sanElemReached[e] == 0 {
