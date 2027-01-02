@@ -1351,6 +1351,7 @@ var helpNotDueEntries = map[string]bool{
 	"39/piece_generic_ref_t_e4001.chi":           true,
 	"39/syntax_other_word_for_parts_e2001.chi":   true,
 	"39/syntax_parts_one_arg_e2001.chi":          true,
+	"39/syntax_parts_three_args_e2001.chi":       true,
 	"39/syntax_range_instead_of_parts_e2001.chi": true,
 }
 
