@@ -249,6 +249,9 @@ func TestWorkloadsMeasureCSet(t *testing.T) {
 		"LongFunction 300", "LongFunction 3,000",
 		"SliceLoops 125", "SliceLoops 250",
 		"Modules 10,000", "Lanes 1,000", "LaneKinds 1,000", "AllocFilled 200",
+		"TryChain 100", "TryChain 200",
+		"ArrayLiteral 500", "ArrayLiteral 2,000",
+		"ManagedStructs 15", "ManagedStructs 45",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("measureC workloads =\n got %q\nwant %q", got, want)
@@ -681,6 +684,12 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, "", false, 1},
 		"LaneKinds 1,000":    {"3: Build LaneKinds 1,000", 0, 0, "", false, "", false, 1},
 		"AllocFilled 200":    {"3: Build AllocFilled 200", 0, 0, "", false, "", false, 1},
+		"TryChain 100":       {"3: Build TryChain 100", 0, 0, "", false, "", false, 1},
+		"TryChain 200":       {"3: Build TryChain 200", 0, 0, "", false, "", false, 1},
+		"ArrayLiteral 500":   {"3: Build ArrayLiteral 500", 0, 0, "", false, "", false, 1},
+		"ArrayLiteral 2,000": {"3: Build ArrayLiteral 2,000", 0, 0, "", false, "", false, 1},
+		"ManagedStructs 15":  {"3: Build ManagedStructs 15", 0, 0, "", false, "", false, 1},
+		"ManagedStructs 45":  {"3: Build ManagedStructs 45", 0, 0, "", false, "", false, 1},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -708,6 +717,7 @@ func TestBuiltWorkloads(t *testing.T) {
 	want := []string{
 		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I", "Appendices H to J", "Appendix K", "Appendix L", "Appendix N",
 		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "SliceLoops 125", "SliceLoops 250", "Modules 10,000", "Lanes 1,000", "LaneKinds 1,000", "AllocFilled 200",
+		"TryChain 100", "TryChain 200", "ArrayLiteral 500", "ArrayLiteral 2,000", "ManagedStructs 15", "ManagedStructs 45",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
@@ -719,8 +729,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range ws {
 		byName[w.name] = w
 	}
-	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "AllocFilled 200", "LaneKinds 1,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	order := []string{"Program 50,000", "Program 10,000", "SliceLoops 250", "ManagedStructs 45", "ArrayLiteral 2,000", "TryChain 200", "AllocFilled 200", "LaneKinds 1,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "TryChain 100", "ArrayLiteral 500", "ManagedStructs 15", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -734,8 +744,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "SliceLoops 250", "AllocFilled 200", "LaneKinds 1,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "SliceLoops 250", "ManagedStructs 45", "ArrayLiteral 2,000", "TryChain 200", "AllocFilled 200", "LaneKinds 1,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "SliceLoops 125", "TryChain 100", "ArrayLiteral 500", "ManagedStructs 15", "Appendix N", "Appendix L", "Appendix K", "Appendices H to J", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -808,6 +818,9 @@ func TestCLinearityComparesEveryFamily(t *testing.T) {
 		{"Program", "prog", []string{"Program 1,000", "Program 5,000", "Program 10,000", "Program 50,000"}},
 		{"LongFunction", "long", []string{"LongFunction 300", "LongFunction 3,000"}},
 		{"SliceLoops", "sliceloops", []string{"SliceLoops 125", "SliceLoops 250"}},
+		{"TryChain", "trychain", []string{"TryChain 100", "TryChain 200"}},
+		{"ArrayLiteral", "arraylit", []string{"ArrayLiteral 500", "ArrayLiteral 2,000"}},
+		{"ManagedStructs", "managed", []string{"ManagedStructs 15", "ManagedStructs 45"}},
 	}
 	gotGroups := map[string][]string{}
 	for _, w := range ws {

@@ -42,6 +42,15 @@ func TestDeterminism(t *testing.T) {
 	if !bytes.Equal(AllocFilled(200), AllocFilled(200)) {
 		t.Fatal("AllocFilled(200) is not deterministic")
 	}
+	if !bytes.Equal(TryChain(200), TryChain(200)) {
+		t.Fatal("TryChain(200) is not deterministic")
+	}
+	if !bytes.Equal(ArrayLiteral(500), ArrayLiteral(500)) {
+		t.Fatal("ArrayLiteral(500) is not deterministic")
+	}
+	if !bytes.Equal(ManagedStructs(25), ManagedStructs(25)) {
+		t.Fatal("ManagedStructs(25) is not deterministic")
+	}
 }
 
 func TestLineCountsAndLimits(t *testing.T) {
@@ -159,6 +168,35 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkAllFuncsReached(t, fmt.Sprintf("LaneKinds(%d)", n), src)
 	}
 
+	for _, n := range []int{0, 1, 100, 200} {
+		src := TryChain(n)
+		if err := checkSourceLimits(Measure(src)); err != nil {
+			t.Errorf("TryChain(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("TryChain(%d)", n), src)
+		if n > 0 {
+			checkAllFuncsReached(t, fmt.Sprintf("TryChain(%d)", n), src)
+		}
+	}
+
+	for _, n := range []int{0, 1, 500, 2000} {
+		src := ArrayLiteral(n)
+		if err := checkSourceLimits(Measure(src)); err != nil {
+			t.Errorf("ArrayLiteral(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("ArrayLiteral(%d)", n), src)
+		checkAllFuncsReached(t, fmt.Sprintf("ArrayLiteral(%d)", n), src)
+	}
+
+	for _, n := range []int{0, 1, 15, 45} {
+		src := ManagedStructs(n)
+		if err := checkSourceLimits(Measure(src)); err != nil {
+			t.Errorf("ManagedStructs(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("ManagedStructs(%d)", n), src)
+		checkAllFuncsReached(t, fmt.Sprintf("ManagedStructs(%d)", n), src)
+	}
+
 	for _, n := range []int{200, 10000} {
 		files := Modules(n)
 		st := MeasureFiles(files)
@@ -227,6 +265,122 @@ func TestLaneKindsCoverage(t *testing.T) {
 			check(elem+"x"+n, parts[elem+"x"+n], []string{`load` + n + `\(`, `store` + n + `\(`, `select\(m\d+, `})
 		}
 		check(elem, parts[elem+"x4"]+parts[elem+"x8"], patterns)
+	}
+}
+
+// TestFormsV06Coverage checks that the v0.6.0 / v0.6.1 form generators emit
+// each required form: n `s = f(s)?` lines, an array literal with n written
+// elements, and n structs with list and slice fields whose functions use
+// `drop f(x)`, `if ... is Some(x) {`, `if ... is None {`, and `Result[E]` with
+// `Ok`.
+func TestFormsV06Coverage(t *testing.T) {
+	// Shape (a): one function with n lines `s = f(s)?`.
+	for _, n := range []int{0, 1, 12, 200} {
+		src := string(TryChain(n))
+		inWorker := false
+		workerFound := false
+		count := 0
+		for _, line := range strings.Split(src, "\n") {
+			if strings.HasPrefix(line, "fn run_steps(") {
+				inWorker = true
+				workerFound = true
+				continue
+			}
+			if inWorker {
+				if line == "}" {
+					inWorker = false
+					continue
+				}
+				if line == "    s = step(s)?" {
+					count++
+				}
+			}
+		}
+		if !workerFound {
+			t.Fatalf("TryChain(%d): missing run_steps function", n)
+		}
+		if count != n {
+			t.Errorf("TryChain(%d): got %d `s = step(s)?` lines, want %d", n, count, n)
+		}
+	}
+
+	// Shape (b): an array literal with n written elements.
+	reElem := regexp.MustCompile(`^        \d+,$`)
+	for _, n := range []int{1, 12, 500} {
+		src := string(ArrayLiteral(n))
+		header := fmt.Sprintf("    let values: [%d]i64 = [", n)
+		inLit := false
+		litFound := false
+		elems := 0
+		for _, line := range strings.Split(src, "\n") {
+			if line == header {
+				inLit = true
+				litFound = true
+				continue
+			}
+			if inLit {
+				if line == "    ]" {
+					inLit = false
+					continue
+				}
+				if !reElem.MatchString(line) {
+					t.Errorf("ArrayLiteral(%d): unexpected line in array literal: %q", n, line)
+				}
+				elems++
+			}
+		}
+		if !litFound {
+			t.Fatalf("ArrayLiteral(%d): missing array literal header %q", n, header)
+		}
+		if elems != n {
+			t.Errorf("ArrayLiteral(%d): got %d written elements, want %d", n, elems, n)
+		}
+	}
+
+	// Shape (c): n structs with list and slice fields, and a function per struct
+	// using drop f(x), if e is Some(x) {, if e is None {, and Result[E] with Ok.
+	reStruct := regexp.MustCompile(`(?ms)^struct (Store\d+) \{\n(.*?)^\}`)
+	reListField := regexp.MustCompile(`(?m)^    [A-Za-z_]\w*: List\[[^\]]+\]$`)
+	reSliceField := regexp.MustCompile(`(?m)^    [A-Za-z_]\w*: \[\][A-Za-z_]\w*$`)
+	reUpdateFn := regexp.MustCompile(`(?ms)^fn update_(\d+)\(st: mut (Store\d+), [^)]+\) -> (Result\[[^,\]]+\]) \{\n(.*?)^\}`)
+	reDrop := regexp.MustCompile(`(?m)^ +drop [A-Za-z_]\w*\(`)
+	reIsSome := regexp.MustCompile(`(?m)^ +if .+ is Some\([A-Za-z_]\w*\) \{$`)
+	reIsNone := regexp.MustCompile(`(?m)^ +if .+ is None \{$`)
+	reReturnOk := regexp.MustCompile(`(?m)^ +return Ok$`)
+	for _, n := range []int{1, 4, 25} {
+		src := string(ManagedStructs(n))
+		structs := reStruct.FindAllStringSubmatch(src, -1)
+		if len(structs) != n {
+			t.Fatalf("ManagedStructs(%d): got %d structs, want %d", n, len(structs), n)
+		}
+		for _, m := range structs {
+			name, body := m[1], m[2]
+			if !reListField.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): %s missing List field", n, name)
+			}
+			if !reSliceField.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): %s missing slice field", n, name)
+			}
+		}
+		fns := reUpdateFn.FindAllStringSubmatch(src, -1)
+		if len(fns) != n {
+			t.Fatalf("ManagedStructs(%d): got %d update functions returning Result[E], want %d", n, len(fns), n)
+		}
+		for _, m := range fns {
+			id, body := m[1], m[4]
+			if !reDrop.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): update_%s missing drop f(x)", n, id)
+			}
+			if !reIsSome.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): update_%s missing `if ... is Some(x) {`", n, id)
+			}
+			if !reIsNone.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): update_%s missing `if ... is None {`", n, id)
+			}
+			if !reReturnOk.MatchString(body) {
+				t.Errorf("ManagedStructs(%d): update_%s missing `return Ok`", n, id)
+			}
+		}
 	}
 }
 
@@ -1216,6 +1370,53 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			t.Fatalf("running alloc_filled_200 failed: err=%v, out=%q", err, out)
 		}
 	})
+
+	for _, tc := range []struct {
+		name string
+		src  []byte
+		want string
+	}{
+		{"try_chain_100.chi", TryChain(100), "101\n"},
+		{"try_chain_200.chi", TryChain(200), "201\n"},
+		{"array_lit_500.chi", ArrayLiteral(500), "232750\n"},
+		{"array_lit_2k.chi", ArrayLiteral(2000), "999000\n"},
+		{"managed_15.chi", ManagedStructs(15), "135\n"},
+		{"managed_45.chi", ManagedStructs(45), "1080\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(tmp, tc.name)
+			if err := os.WriteFile(p, tc.src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			fmtCmd := exec.Command(bin, "fmt", "--check", tc.name)
+			fmtCmd.Dir = tmp
+			if out, err := fmtCmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", tc.name, err, out)
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, tc.src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", tc.name, err)
+			}
+			chkCmd := exec.Command(bin, "check", tc.name)
+			chkCmd.Dir = tmp
+			if out, err := chkCmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli check %s failed: %v\n%s", tc.name, err, out)
+			}
+			exePath := filepath.Join(tmp, strings.TrimSuffix(tc.name, ".chi"))
+			cmd := exec.Command(bin, "build", tc.name, "-o", exePath)
+			cmd.Dir = tmp
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli build %s failed: %v\n%s", tc.name, err, out)
+			}
+			out, err := exec.Command(exePath).CombinedOutput()
+			if err != nil {
+				t.Fatalf("running %s failed: %v\n%s", tc.name, err, out)
+			}
+			if string(out) != tc.want {
+				t.Fatalf("%s printed %q, want %q", tc.name, out, tc.want)
+			}
+		})
+	}
 
 	t.Run("lanes_1k.chi", func(t *testing.T) {
 		src := Lanes(1000)

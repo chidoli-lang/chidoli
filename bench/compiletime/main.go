@@ -119,6 +119,12 @@ func buildWorkloads() []*workload {
 		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
 		timed(mk("LaneKinds 1,000", "lane_kinds1k.chi", "", true, gen.LaneKinds(1000)), "3: Build LaneKinds 1,000", 0),
 		timed(mk("AllocFilled 200", "alloc_filled200.chi", "", true, gen.AllocFilled(200)), "3: Build AllocFilled 200", 0),
+		timed(mk("TryChain 100", "try_chain100.chi", "trychain", true, gen.TryChain(100)), "3: Build TryChain 100", 0),
+		timed(mk("TryChain 200", "try_chain200.chi", "trychain", true, gen.TryChain(200)), "3: Build TryChain 200", 0),
+		timed(mk("ArrayLiteral 500", "array_lit500.chi", "arraylit", true, gen.ArrayLiteral(500)), "3: Build ArrayLiteral 500", 0),
+		timed(mk("ArrayLiteral 2,000", "array_lit2k.chi", "arraylit", true, gen.ArrayLiteral(2000)), "3: Build ArrayLiteral 2,000", 0),
+		timed(mk("ManagedStructs 15", "managed15.chi", "managed", true, gen.ManagedStructs(15)), "3: Build ManagedStructs 15", 0),
+		timed(mk("ManagedStructs 45", "managed45.chi", "managed", true, gen.ManagedStructs(45)), "3: Build ManagedStructs 45", 0),
 	}
 }
 
