@@ -711,7 +711,7 @@ func buildChiProgramCaptureCFlags(chidoliBin, realCC, tmpDir, chiPath, outBin st
 	}
 	raw, rerr := os.ReadFile(logPath)
 	if rerr != nil {
-		return string(out), nil, nil
+		return string(out), nil, fmt.Errorf("the C compiler was not called through the wrapper: %w", rerr)
 	}
 	return string(out), parseLoggedCFlags(string(raw)), nil
 }
@@ -794,10 +794,14 @@ func runCmdWithEnv(timeout time.Duration, env []string, name string, args ...str
 	return string(out), nil
 }
 
+// maxThreads is the largest number of threads of a program (39.8): with more
+// cores than that, "all cores" means this many threads.
+const maxThreads = 64
+
 func suiteThreadCounts(cores int, small bool) []int {
 	counts := slices.Clone(requiredEqualityThreads) // 1, 2, 3, 4, 8
-	if !small && cores > 0 && cores <= 64 && !slices.Contains(counts, cores) {
-		counts = append(counts, cores)
+	if all := min(cores, maxThreads); !small && all > 0 && !slices.Contains(counts, all) {
+		counts = append(counts, all)
 	}
 	sort.Ints(counts)
 	return counts
@@ -807,10 +811,7 @@ func emptyThreadCounts(cores int, small bool) []int {
 	if small {
 		return slices.Clone(requiredEqualityThreads)
 	}
-	limit := cores
-	if limit > 64 {
-		limit = 64
-	}
+	limit := min(cores, maxThreads)
 	counts := make([]int, 0, limit)
 	for w := 1; w <= limit; w++ {
 		counts = append(counts, w)
@@ -1367,6 +1368,9 @@ func executeSuite(cfg config) (suiteReport, error) {
 	}
 
 	// Verify bit-for-bit equality per (workload, frame count) across all variants, threads, and rounds.
+	if missing := missingRuns(runs); len(missing) > 0 {
+		return suiteReport{}, fmt.Errorf("runs to compare are missing: %s", strings.Join(missing, ", "))
+	}
 	mismatchErr := checkSuiteResults(runs)
 	equalResults := mismatchErr == nil
 	mismatchDetail := ""
@@ -1376,7 +1380,7 @@ func executeSuite(cfg config) (suiteReport, error) {
 
 	criteria := evaluateCriteria(criteriaInput{
 		JudgeTimes:     cfg.hasDefaultSettings(),
-		Cores:          cores,
+		Cores:          min(cores, maxThreads),
 		EqualResults:   equalResults,
 		MismatchDetail: mismatchDetail,
 		ChidoliThreads: chidoliThreads,
@@ -1426,6 +1430,45 @@ func executeSuite(cfg config) (suiteReport, error) {
 		Criteria:              criteria,
 	}
 	return rep, mismatchErr
+}
+
+// missingRuns names each run without which equal results would not show
+// criterion 1: for every workload the ordinary loops, and for every number of
+// threads the program over the same frames as the loops, and the checked C.
+func missingRuns(runs []workloadRun) []string {
+	type key struct {
+		workload, variant string
+		threads           int
+	}
+	frames := make(map[key]map[int]bool)
+	for _, r := range runs {
+		k := key{r.Workload, r.Variant, r.Threads}
+		if frames[k] == nil {
+			frames[k] = make(map[int]bool)
+		}
+		frames[k][len(r.FrameTimesUs)] = true
+	}
+	var missing []string
+	for _, wl := range []string{"flock", "picture", "triad"} {
+		loop := frames[key{wl, "chidoli_loop", 1}]
+		if len(loop) == 0 {
+			missing = append(missing, wl+" chidoli_loop")
+		}
+		for _, w := range requiredEqualityThreads {
+			par := frames[key{wl, "chidoli_parallel", w}]
+			same := len(par) > 0
+			for n := range loop {
+				same = same && par[n]
+			}
+			if !same {
+				missing = append(missing, fmt.Sprintf("%s chidoli_parallel (W=%d)", wl, w))
+			}
+			if len(frames[key{wl, "c_checked", w}]) == 0 {
+				missing = append(missing, fmt.Sprintf("%s c_checked (W=%d)", wl, w))
+			}
+		}
+	}
+	return missing
 }
 
 func checkSuiteResults(runs []workloadRun) error {

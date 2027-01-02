@@ -250,7 +250,7 @@ func parseArgs(args []string) (config, error) {
 	}
 	if cfg.frames > math.MaxInt32 || cfg.emptyIters > math.MaxInt32 || cfg.idleIters > math.MaxInt32 ||
 		cfg.pictureFrames > math.MaxInt32 || cfg.triadFrames > math.MaxInt32 {
-		return cfg, fmt.Errorf("frames, empty, and idle must be at most %d", math.MaxInt32)
+		return cfg, fmt.Errorf("frames, picture-frames, triad-frames, empty, and idle must be at most %d", math.MaxInt32)
 	}
 	if cfg.spin != 0 && cfg.spin != 1 {
 		return cfg, errors.New("spin must be 0 or 1")

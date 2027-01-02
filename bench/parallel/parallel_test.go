@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1714,5 +1715,60 @@ func TestSmallFlagAndSuiteReport(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "- Commit: `deadbeef` (unknown)") {
 		t.Errorf("expected unknown worktree state in report:\n%s", buf.String())
+	}
+}
+
+func TestMissingRuns(t *testing.T) {
+	t.Parallel()
+	var full []workloadRun
+	add := func(wl, variant string, threads, frames int) {
+		full = append(full, workloadRun{Workload: wl, Variant: variant, Threads: threads, FrameTimesUs: make([]float64, frames)})
+	}
+	for _, wl := range []string{"flock", "picture", "triad"} {
+		add(wl, "chidoli_loop", 1, 2)
+		for _, w := range requiredEqualityThreads {
+			add(wl, "chidoli_parallel", w, 2)
+			add(wl, "c_checked", w, 2)
+		}
+	}
+	if missing := missingRuns(full); len(missing) != 0 {
+		t.Fatalf("complete runs: missing %v", missing)
+	}
+	for i, r := range full {
+		rest := append(slices.Clone(full[:i]), full[i+1:]...)
+		missing := missingRuns(rest)
+		if len(missing) != 1 || !strings.HasPrefix(missing[0], r.Workload+" "+r.Variant) {
+			t.Errorf("without %s %s (W=%d): missing %v", r.Workload, r.Variant, r.Threads, missing)
+		}
+		// Other frames than those of the loops do not show equal results.
+		if r.Variant == "chidoli_parallel" {
+			other := append(slices.Clone(rest), workloadRun{Workload: r.Workload, Variant: r.Variant, Threads: r.Threads, FrameTimesUs: make([]float64, 3)})
+			if missing := missingRuns(other); len(missing) != 1 {
+				t.Errorf("%s (W=%d) with other frames: missing %v", r.Workload, r.Threads, missing)
+			}
+		}
+	}
+}
+
+// 39.8: a program has at most 64 threads, also with more cores.
+func TestThreadCountsWithManyCores(t *testing.T) {
+	t.Parallel()
+	if got, want := suiteThreadCounts(96, false), []int{1, 2, 3, 4, 8, 64}; !slices.Equal(got, want) {
+		t.Errorf("suiteThreadCounts(96) = %v, want %v", got, want)
+	}
+	if got := emptyThreadCounts(96, false); len(got) != 64 || got[63] != 64 {
+		t.Errorf("emptyThreadCounts(96) = %v, want 1 to 64", got)
+	}
+}
+
+func TestCaptureCFlagsWithoutCompilerCall(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "chidoli")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := buildChiProgramCaptureCFlags(fake, "cc", dir, "a.chi", "a"); err == nil {
+		t.Error("a build that never calls the C compiler gives no error")
 	}
 }
