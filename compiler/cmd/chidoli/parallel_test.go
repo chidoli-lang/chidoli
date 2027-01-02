@@ -140,6 +140,23 @@ export "demo_read" fn read_all(xs: ref []i64) {
         check_values(xs[part])
     }
 }
+
+fn try_all(room: mut Arena, xs: mut []i64) -> i64 {
+    match attempt(mut room, fill_all(mut xs)) {
+        Ok {
+            return 0
+        }
+        Err(stop) {
+            return stop.code
+        }
+    }
+}
+
+export "demo_try" fn try_fill(xs: mut []i64) -> i64 {
+    arena room(128) {
+        return try_all(mut room, mut xs)
+    }
+}
 `, 0600)
 	run := func(tool string, args ...string) string {
 		t.Helper()
@@ -150,7 +167,8 @@ export "demo_read" fn read_all(xs: ref []i64) {
 		return string(out)
 	}
 	header := run(bin, "check", "--c-header", "parts.chi")
-	if !strings.HasSuffix(header, "#define CHIDOLI_PARALLEL_demo_start 568\n#endif\n") {
+	// fill_all 568, try_all 888 with the attempt, and try_fill 344.
+	if !strings.HasSuffix(header, "#define CHIDOLI_PARALLEL_demo_start 1800\n#endif\n") {
 		t.Fatalf("header: %s", header)
 	}
 	testFile(t, "parts.h", header, 0600)
@@ -171,6 +189,7 @@ export "demo_read" fn read_all(xs: ref []i64) {
 #include <stddef.h>
 #include <unistd.h>
 
+static const int64_t fill_stack = 65536 + 4 * (568 + 1048576);
 static const int64_t stack = 65536 + 4 * (CHIDOLI_PARALLEL_demo_start + 1048576);
 
 static void *calls(void *unused) {
@@ -178,14 +197,21 @@ static void *calls(void *unused) {
     static int64_t xs[2049];
     static const int64_t immutable[] = {17};
     assert(demo_start(NULL, 0, 67807) == -8);
-    assert(demo_start(NULL, 0, stack - 1) == 0);
+    assert(demo_start(NULL, 0, fill_stack - 1) == 0);
     assert(demo_fill(NULL, 0) == 401);
-    assert(demo_start(NULL, 0, stack) == 0);
+    assert(demo_start(NULL, 0, fill_stack) == 0);
     assert(demo_fill(NULL, 0) == 0);
     assert(demo_read(immutable, 1) == 0);
     assert(demo_fill(xs, 2049) == 301);
     assert(xs[0] == 1 && xs[1024] == 1025 && xs[2048] == 2049);
     assert(demo_fill(NULL, 0) == 0);
+    int64_t code = -1;
+    static _Alignas(16) unsigned char memory[1024];
+    assert(demo_start(memory, sizeof memory, stack) == 0);
+    xs[0] = 5;
+    assert(demo_try(xs, 1, &code) == 0 && code == 301 && xs[0] == 5);
+    assert(demo_fill(xs, 1) == 301 && xs[0] == 1);
+    assert(demo_try(NULL, 0, &code) == 0 && code == 0);
     return NULL;
 }
 
@@ -205,8 +231,9 @@ int main(void) {
 	run(compilerName(), "-std=c11", "-Wall", "-Wextra", "-Werror", "host.c", "parts.o", "-pthread", "-lm", "-o", "host")
 	t.Setenv("CHIDOLI_PARTS", "reverse")
 	out := run("./host")
-	if strings.Count(out, "\n") != 2 || !strings.HasPrefix(out, "stop[R0401] parts.chi:9:5: ") ||
-		!strings.Contains(out, "\nstop[R0301] parts.chi:5:5: ") {
+	// An attempt writes the stop that it catches too (34.6).
+	const failed = "stop[R0301] parts.chi:5:5: assertion failed\n"
+	if out != "stop[R0401] parts.chi:9:5: stack budget exceeded\n"+failed+failed+failed {
 		t.Fatalf("host stops: %q", out)
 	}
 }
