@@ -1,0 +1,71 @@
+// rule: 39.3, 39.4, 39.6
+// expect: run
+// stdout:
+// 2114
+// end
+struct PairArr {
+    a: [17]u8
+    b: [17]u8
+    c: [17]bool
+}
+
+struct ManagedPair {
+    xs: List[u8]
+    ys: []u8
+}
+
+fn fill_pair(a: mut []u8, b: mut []u8, c: mut []bool, start: i64) {
+    for i in 0..a.len {
+        a[i] = u8((start + i) % 200)
+        b[i] = u8((start + i + 3) % 200)
+        c[i] = ((start + i) % 2) == 0
+    }
+}
+
+fn fill_pair_elem(a: mut u8, b: mut u8, c: mut bool, idx: i64) {
+    a = u8((idx * 5) % 200)
+    b = u8((idx * 7) % 200)
+    c = (idx % 3) == 0
+}
+
+fn fill_managed(xs: mut []u8, ys: mut []u8, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = u8((start + i + 1) % 200)
+        ys[i] = u8((start + i + 11) % 200)
+    }
+}
+
+fn main() {
+    var pa: PairArr = zeroed()
+    parallel p in parts(17, 1) {
+        fill_pair(mut pa.a[p], mut pa.b[p], mut pa.c[p], p.start)
+    }
+    for i in 0..17 {
+        assert(i64(pa.a[i]) == i)
+        assert(i64(pa.b[i]) == i + 3)
+        assert(pa.c[i] == (i % 2 == 0))
+    }
+    parallel p in parts(17, 1) {
+        fill_pair_elem(mut pa.a[p.index], mut pa.b[p.index], mut pa.c[p.index], p.index)
+    }
+    arena room(1024) {
+        var mp = ManagedPair{
+            xs: alloc_list(mut room, 17),
+            ys: alloc_zeroed(mut room, 17),
+        }
+        for i in 0..17 {
+            append(mut mp.xs, u8(0))
+        }
+        parallel p in parts(17, 1) {
+            fill_managed(mut mp.xs[p], mut mp.ys[p], p.start)
+        }
+        var sum: i64 = 0
+        for i in 0..17 {
+            sum += i64(pa.a[i]) + i64(pa.b[i]) + i64(mp.xs[i]) + i64(mp.ys[i])
+            if pa.c[i] {
+                sum += 1
+            }
+        }
+        print(sum)
+    }
+}

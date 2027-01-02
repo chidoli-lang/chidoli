@@ -1,0 +1,20 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 18 column 14
+struct Pair {
+    a: i64
+    b: [2]i64
+}
+
+fn fill(out: mut []i64, with: ref Pair) {
+    for i in 0..out.len {
+        out[i] = with.a + with.b[1]
+    }
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    let ys: [8]i64 = zeroed()
+    parallel part in parts(8, 2) {
+        fill(mut xs[part], Pair{a: 1, b: [2, ys[xs[3]]]})
+    }
+}

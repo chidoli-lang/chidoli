@@ -1,0 +1,70 @@
+// rule: 39.6
+// expect: run
+// caught: stop R0511 line 20 column 36
+// caught: stop R0201 line 34 column 31
+// stdout:
+// 511
+// 1
+// 201
+// end
+fn work_piece(a: i64, xs: mut []i64) {
+    for i in 0..xs.len {
+        xs[i] = a + i
+    }
+}
+
+fn case_ordinary_before_bad_piece(vals: ref []i64, xs: mut []i64) {
+    // vals[99] is an ordinary arg (evaluated per part), xs[p] is a piece (checked in step 2).
+    // Step 2 must stop with R0511 at xs[p], NOT R0201 at vals[99]!
+    parallel p in parts(10, 2) {
+        work_piece(vals[99], mut xs[p])
+    }
+}
+
+fn case_zero_parts_ordinary_bad(vals: ref []i64, xs: mut []i64) {
+    // 0 parts: vals[99] is never evaluated, xs.len == 0 matches n == 0. Must succeed!
+    parallel p in parts(0, 2) {
+        work_piece(vals[99], mut xs[p])
+    }
+}
+
+fn case_zero_parts_bad_place_in_piece(grid: mut [][4]i64, bad: i64) {
+    // 0 parts, but step 2 evaluates grid[bad] as a borrowed place -> R0201!
+    parallel p in parts(0, 1) {
+        work_piece(0, mut grid[bad][p])
+    }
+}
+
+fn main() {
+    var vals: [4]i64 = [1, 2, 3, 4]
+    var xs: [4]i64 = zeroed()
+    var empty: [0]i64 = zeroed()
+    var grid: [2][4]i64 = zeroed()
+
+    arena room(1024) {
+        match attempt(mut room, case_ordinary_before_bad_piece(vals, mut xs)) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        match attempt(mut room, case_zero_parts_ordinary_bad(vals, mut empty)) {
+            Ok {
+                print(1)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+        match attempt(mut room, case_zero_parts_bad_place_in_piece(mut grid, 5)) {
+            Ok {
+                print(2)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+}

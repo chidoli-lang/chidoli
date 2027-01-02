@@ -1,0 +1,106 @@
+// rule: 39.6, 34.5
+// expect: run
+// caught: stop R0102 line 40 column 27
+// stdout:
+// 102
+// 840
+// 1
+// 3848
+// end
+struct Dot {
+    x: f32
+    y: u8
+}
+
+struct World {
+    items: Pool[i64]
+    tags: List[u8]
+    grid: []u16
+}
+
+fn work_all(
+    rows: mut []i64,
+    tags: mut []u8,
+    grid: mut []u16,
+    mvals: mut []i64,
+    dx: mut []f32,
+    dy: mut []u8,
+    idx: i64,
+    fail_idx: i64,
+) {
+    for i in 0..rows.len {
+        rows[i] += 100 + idx
+        tags[i] = u8((i64(tags[i]) + 10 + idx) % 250)
+        grid[i] += u16(5 + idx)
+        mvals[i] += 50 + idx
+        dx[i] += f32(idx + 1)
+        dy[i] = u8((i64(dy[i]) + idx + 1) % 250)
+    }
+    if idx == fail_idx {
+        rows[0] = rows[0] / (idx - fail_idx)
+    }
+}
+
+fn step(w: mut World, m: mut Map[i64, i64], ds: mut soa []Dot, fail_idx: i64) {
+    parallel p in parts(16, 2) {
+        work_all(
+            mut w.items.rows[p],
+            mut w.tags[p],
+            mut w.grid[p],
+            mut m.values[p],
+            mut ds.x[p],
+            mut ds.y[p],
+            p.index,
+            fail_idx,
+        )
+    }
+}
+
+fn main() {
+    arena room(65536) {
+        arena att(65536) {
+            var w = World{
+                items: alloc_pool(mut room, 32),
+                tags: alloc_list(mut room, 32),
+                grid: alloc_zeroed(mut room, 16),
+            }
+            var m: Map[i64, i64] = alloc_map(mut room, 32)
+            var ds: soa []Dot = alloc_zeroed(mut room, 16)
+            for i in 0..16 {
+                drop insert(mut w.items, i)
+                append(mut w.tags, u8(i))
+                w.grid[i] = u16(i)
+                drop put(mut m, i, i * 2)
+                ds[i].x = f32(i)
+                ds[i].y = u8(i)
+            }
+            match attempt(mut att, step(mut w, mut m, mut ds, 4)) {
+                Ok {
+                    print(0)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+            // Verify full rollback
+            var s1: i64 = 0
+            for i in 0..16 {
+                s1 += w.items.rows[i] + i64(w.tags[i]) + i64(w.grid[i]) + m.values[i] + i64(ds[i].x) + i64(ds[i].y)
+            }
+            print(s1)
+            match attempt(mut att, step(mut w, mut m, mut ds, -1)) {
+                Ok {
+                    print(1)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+            var s2: i64 = 0
+            for i in 0..16 {
+                s2 += w.items.rows[i] + i64(w.tags[i]) + i64(w.grid[i]) + m.values[i] + i64(ds[i].x) + i64(ds[i].y)
+            }
+            print(s2)
+        }
+    }
+}

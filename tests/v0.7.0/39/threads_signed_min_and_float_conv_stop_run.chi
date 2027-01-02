@@ -1,0 +1,63 @@
+// rule: 39.6, 39.8
+// expect: run
+// caught: stop R0101 line 23 column 21
+// caught: stop R0101 line 25 column 21
+// caught: stop R0101 line 27 column 15
+// caught: stop R0103 line 31 column 19
+// caught: stop R0104 line 34 column 15
+// caught: stop R0104 line 36 column 15
+// stdout:
+// 101
+// 101
+// 101
+// 103
+// 104
+// 104
+// 0
+// end
+fn work_stop(out: mut i64, idx: i64, mode: i64) {
+    let min64: i64 = -9223372036854775807 - 1
+    let neg1: i64 = -1
+    let z = 0.0
+    if mode == 0 and idx >= 4 {
+        out = min64 / neg1
+    } else if mode == 1 and idx >= 6 {
+        out = min64 % neg1
+    } else if mode == 2 and idx >= 8 {
+        out = -min64
+    } else if mode == 3 and idx >= 10 {
+        let v: i32x8 = filled(i32(1))
+        let sh: u32 = u32(32)
+        let r = v >> sh
+        out = i64(r[0])
+    } else if mode == 4 and idx >= 2 {
+        out = i64(z / z)
+    } else if mode == 5 and idx >= 3 {
+        out = i64(1.0 / z)
+    } else {
+        out = idx + 1
+    }
+}
+
+fn run_mode(out: mut []i64, mode: i64) {
+    parallel p in parts(out.len, 1) {
+        work_stop(mut out[p.index], p.index, mode)
+    }
+}
+
+fn main() {
+    var out: [16]i64 = zeroed()
+    arena room(512) {
+        for m in 0..6 {
+            match attempt(mut room, run_mode(mut out, m)) {
+                Ok {
+                    print(0)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+        }
+    }
+    print(out[0])
+}

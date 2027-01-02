@@ -1,0 +1,77 @@
+// rule: 39.5, 39.6, 7.12
+// expect: run
+// caught: stop R0102 line 28 column 20
+// stdout:
+// 102
+// 0
+// 424
+// end
+union Fail {
+    Bad
+}
+
+fn add_tag(x: mut i64, v: i64) {
+    x += v
+}
+
+fn maybe_val(idx: i64) -> Option[i64] {
+    if idx % 3 == 0 {
+        return None
+    }
+    return Some(idx * 2)
+}
+
+fn compute(out: mut i64, idx: i64) -> Result[i64, Fail] {
+    defer add_tag(mut out, 100)
+    let v = ok_or(maybe_val(idx), Fail.Bad)?
+    if idx % 5 == 0 {
+        let z = 10 / (idx - idx)
+        return Ok(z)
+    }
+    return Ok(v + 1)
+}
+
+fn work(out: mut i64, idx: i64) {
+    match compute(mut out, idx) {
+        Ok(v) {
+            out += v
+        }
+        Err(e) {
+            match e {
+                Fail.Bad {
+                    out += 7
+                }
+            }
+        }
+    }
+}
+
+fn run_par(xs: mut []i64) {
+    parallel p in parts(xs.len, 1) {
+        work(mut xs[p.index], p.index)
+    }
+}
+
+fn main() {
+    var xs: [16]i64 = zeroed()
+    arena room(512) {
+        match attempt(mut room, run_par(mut xs)) {
+            Ok {
+                print(0)
+            }
+            Err(s) {
+                print(s.code)
+            }
+        }
+    }
+    for i in 1..16 {
+        xs[0] += xs[i]
+    }
+    print(xs[0])
+    // Now run without stopping (indices 1..4)
+    var ys: [4]i64 = zeroed()
+    parallel p in parts(4, 1) {
+        work(mut ys[p.index], p.index + 1)
+    }
+    print(ys[0] + ys[1] + ys[2] + ys[3])
+}

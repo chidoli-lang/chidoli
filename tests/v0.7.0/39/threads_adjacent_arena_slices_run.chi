@@ -1,0 +1,26 @@
+// rule: 39.3, 39.6, 39.9
+// expect: run
+// stdout:
+// 391
+// end
+fn fill_two(a: mut []u8, b: mut []u8, start: i64) {
+    for i in 0..a.len {
+        a[i] = u8((start + i) % 200)
+        b[i] = u8((start + i + 7) % 200)
+    }
+}
+
+fn main() {
+    arena room(1024) {
+        var a: []u8 = alloc_zeroed(mut room, 17)
+        var b: []u8 = alloc_zeroed(mut room, 17)
+        parallel p in parts(17, 1) {
+            fill_two(mut a[p], mut b[p], p.start)
+        }
+        var sum: i64 = 0
+        for i in 0..17 {
+            sum += i64(a[i]) + i64(b[i])
+        }
+        print(sum)
+    }
+}

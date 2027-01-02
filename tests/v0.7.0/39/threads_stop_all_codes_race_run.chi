@@ -1,0 +1,87 @@
+// rule: 39.6, 39.8, 39.9
+// expect: run
+// caught: stop R0101 line 28 column 28
+// caught: stop R0102 line 31 column 28
+// caught: stop R0104 line 34 column 24
+// caught: stop R0103 line 38 column 26
+// caught: stop R0201 line 41 column 26
+// caught: stop R0301 line 44 column 13
+// caught: stop R0101 line 48 column 23
+// caught: stop R0101 line 28 column 28
+// caught: stop R0102 line 31 column 28
+// caught: stop R0104 line 34 column 24
+// caught: stop R0103 line 38 column 26
+// caught: stop R0201 line 41 column 26
+// caught: stop R0301 line 44 column 13
+// caught: stop R0101 line 48 column 23
+// stdout:
+// 2026
+// end
+fn spin_and_stop(idx: i64, lowest: i64, kind: i64, xs: ref []i64) {
+    if idx == lowest {
+        var acc: i64 = 0
+        for i in 0..200 {
+            acc = wrapping_add(acc, i * 3 + idx)
+        }
+        if kind == 0 {
+            let big: i64 = 9223372036854775807
+            let boom = big + (acc - acc + 1)
+            assert(boom != 0)
+        } else if kind == 1 {
+            let boom = 100 / (acc - acc)
+            assert(boom != 0)
+        } else if kind == 2 {
+            let boom = u8((acc - acc) - 1)
+            assert(boom == u8(0))
+        } else if kind == 3 {
+            let sh: u64 = u64((acc - acc) + 64)
+            let boom = 1 << sh
+            assert(boom == 0)
+        } else if kind == 4 {
+            let boom = xs[(acc - acc) + 100]
+            assert(boom == 0)
+        } else if kind == 5 {
+            assert(acc == -123456789)
+        } else {
+            let a: i32x4 = filled(i32(2147483647))
+            let b: i32x4 = filled(i32(1))
+            let c = a + b
+            assert(any_of(c == a))
+        }
+    } else if idx > lowest {
+        if idx % 2 == 0 {
+            let boom = xs[99]
+            assert(boom == 0)
+        } else {
+            let big: i64 = 9223372036854775807
+            let boom = big + 1
+            assert(boom != 0)
+        }
+    }
+}
+
+fn run_race(lowest: i64, kind: i64, xs: ref []i64) {
+    parallel p in parts(16, 1) {
+        spin_and_stop(p.index, lowest, kind, xs)
+    }
+}
+
+fn main() {
+    var xs: [8]i64 = zeroed()
+    var sum: i64 = 0
+    arena room(512) {
+        for iter in 0..14 {
+            let lowest = iter % 16
+            let kind = iter % 7
+            match attempt(mut room, run_race(lowest, kind, xs)) {
+                Ok {
+                    sum += 1
+                }
+                Err(s) {
+                    sum += s.code
+                }
+            }
+        }
+    }
+    print(sum)
+}

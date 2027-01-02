@@ -1,0 +1,80 @@
+// rule: 39.6, 39.8
+// expect: run
+// stdout:
+// -4611686018427263379
+// end
+fn record_part(out: mut i64, idx: i64, start: i64, plen: i64) {
+    out = wrapping_add(wrapping_add(idx, start), plen)
+}
+
+fn fill_u8(xs: mut []u8, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = u8((start + i) % 251)
+    }
+}
+
+fn main() {
+    let max_i64: i64 = 9223372036854775807
+    var empty: [0]u8 = zeroed()
+    parallel p in parts(0, 1) {
+        fill_u8(mut empty[p], p.start)
+    }
+    parallel p in parts(0, max_i64) {
+        fill_u8(mut empty[p], p.start)
+    }
+
+    var one: [1]u8 = zeroed()
+    parallel p in parts(1, 1) {
+        fill_u8(mut one[p], p.start)
+    }
+    var one_big: [1]i64 = zeroed()
+    parallel p in parts(1, max_i64) {
+        record_part(mut one_big[p.index], p.index, p.start, p.len)
+    }
+
+    var few: [3]u8 = zeroed()
+    parallel p in parts(3, 1) {
+        fill_u8(mut few[p], p.start)
+    }
+
+    var odd: [7]u8 = zeroed()
+    parallel p in parts(7, 3) {
+        fill_u8(mut odd[p], p.start)
+    }
+
+    var over: [10]u8 = zeroed()
+    parallel p in parts(10, 100) {
+        fill_u8(mut over[p], p.start)
+    }
+
+    var max1: [1]i64 = zeroed()
+    parallel p in parts(max_i64, max_i64) {
+        record_part(mut max1[p.index], p.index, p.start, p.len)
+    }
+
+    var max2: [2]i64 = zeroed()
+    parallel p in parts(max_i64, 4611686018427387904) {
+        record_part(mut max2[p.index], p.index, p.start, p.len)
+    }
+
+    var max4: [4]i64 = zeroed()
+    parallel p in parts(max_i64, 3074457345618258602) {
+        record_part(mut max4[p.index], p.index, p.start, p.len)
+    }
+
+    arena room(4096) {
+        var big: []u8 = alloc_zeroed(mut room, 1000)
+        parallel p in parts(1000, 1) {
+            fill_u8(mut big[p], p.start)
+        }
+        var sum: i64 = i64(one[0]) + one_big[0] + i64(few[2]) + i64(odd[6]) + i64(over[9])
+        sum = wrapping_add(sum, max1[0])
+        sum = wrapping_add(sum, max2[0])
+        sum = wrapping_add(sum, max2[1])
+        sum = wrapping_add(sum, max4[3])
+        for i in 0..1000 {
+            sum = wrapping_add(sum, i64(big[i]))
+        }
+        print(sum)
+    }
+}

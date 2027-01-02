@@ -1,0 +1,96 @@
+// rule: 39.5, 39.6, 7.12, 34.4
+// expect: run
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// caught: stop R0102 line 47 column 15
+// stdout:
+// 17760
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 102
+// 17760
+// end
+fn add_bonus(x: mut i64, bonus: i64) {
+    x += bonus
+}
+
+fn inner(x: mut i64, idx: i64, fail_at: i64) {
+    defer add_bonus(mut x, 100)
+    x += 10
+    if idx == fail_at {
+        x = x / (idx - fail_at)
+    }
+}
+
+fn work(x: mut i64, idx: i64, fail_at: i64) {
+    defer add_bonus(mut x, 1000)
+    defer not_after_stop(idx, fail_at)
+    inner(mut x, idx, fail_at)
+}
+
+// A stop runs no deferred call, so this never sees the part that stops.
+fn not_after_stop(idx: i64, fail_at: i64) {
+    assert(idx != fail_at)
+}
+
+fn run_par(xs: mut []i64, fail_at: i64) {
+    parallel p in parts(xs.len, 1) {
+        work(mut xs[p.index], p.index, fail_at)
+    }
+}
+
+fn main() {
+    var xs: [16]i64 = zeroed()
+    parallel p in parts(xs.len, 1) {
+        work(mut xs[p.index], p.index, -1)
+    }
+    var sum: i64 = 0
+    for i in 0..16 {
+        sum += xs[i]
+    }
+    print(sum)
+
+    arena room(512) {
+        for f in 0..16 {
+            match attempt(mut room, run_par(mut xs, f)) {
+                Ok {
+                    print(0)
+                }
+                Err(s) {
+                    print(s.code)
+                }
+            }
+        }
+    }
+    var sum2: i64 = 0
+    for i in 0..16 {
+        sum2 += xs[i]
+    }
+    print(sum2)
+}

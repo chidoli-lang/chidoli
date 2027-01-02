@@ -1,0 +1,64 @@
+// rule: 39.3, 39.6, 39.9
+// expect: run
+// stdout:
+// 4256
+// end
+fn fill_u8(xs: mut []u8, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = u8((start + i) % 251)
+    }
+}
+
+fn fill_u16(xs: mut []u16, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = u16((start + i) % 65000)
+    }
+}
+
+fn fill_bool(xs: mut []bool, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = ((start + i) % 2) == 0
+    }
+}
+
+fn set_u8(x: mut u8, idx: i64) {
+    x = u8(idx % 251)
+}
+
+fn set_bool(x: mut bool, idx: i64) {
+    x = (idx % 2) == 1
+}
+
+fn main() {
+    var a: [64]u8 = zeroed()
+    var b: [64]u16 = zeroed()
+    var c: [64]bool = zeroed()
+    parallel p in parts(64, 1) {
+        fill_u8(mut a[p], p.start)
+    }
+    parallel p in parts(64, 1) {
+        fill_u16(mut b[p], p.start)
+    }
+    parallel p in parts(64, 1) {
+        fill_bool(mut c[p], p.start)
+    }
+    for i in 0..64 {
+        assert(i64(a[i]) == i)
+        assert(c[i] == (i % 2 == 0))
+    }
+    parallel p in parts(64, 1) {
+        set_u8(mut a[p.index], p.index + 3)
+    }
+    parallel p in parts(64, 1) {
+        set_bool(mut c[p.index], p.index)
+    }
+    var sum: i64 = 0
+    for i in 0..64 {
+        assert(c[i] == (i % 2 == 1))
+        sum += i64(a[i]) + i64(b[i])
+        if c[i] {
+            sum += 1
+        }
+    }
+    print(sum)
+}

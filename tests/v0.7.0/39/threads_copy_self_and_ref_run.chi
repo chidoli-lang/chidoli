@@ -1,0 +1,32 @@
+// rule: 39.3, 39.6, 6.20, 9.4
+// expect: run
+// stdout:
+// 5824
+// end
+struct Boxed {
+    tag: u8
+    buf: [7]u8
+}
+
+fn self_copy(x: mut Boxed, shared: ref [7]u8, idx: i64) {
+    x.buf = copy(shared)
+    x.tag = u8(idx % 200)
+    x.buf[0] = u8((idx + 1) % 200)
+    x = copy(x)
+}
+
+fn main() {
+    var shared: [7]u8 = [1, 2, 3, 4, 5, 6, 7]
+    var xs: [64]Boxed = zeroed()
+    parallel p in parts(64, 1) {
+        self_copy(mut xs[p.index], shared, p.index)
+    }
+    var sum: i64 = 0
+    for i in 0..64 {
+        sum += i64(xs[i].tag)
+        for j in 0..7 {
+            sum += i64(xs[i].buf[j])
+        }
+    }
+    print(sum)
+}
