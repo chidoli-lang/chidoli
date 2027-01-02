@@ -1,0 +1,15 @@
+// rule: 39.4, 8.7
+// expect: compile-error E5009 line 13 column 14
+struct Box {
+    xs: [4]i64
+    ys: [4]i64
+}
+
+fn work(a: mut []i64, b: ref []i64) {}
+
+fn main() {
+    var boxes: [2]Box = zeroed()
+    parallel part in parts(4, 2) {
+        work(mut boxes[0].xs[part], boxes[1].xs[part])
+    }
+}

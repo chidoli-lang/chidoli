@@ -1,0 +1,20 @@
+// rule: 39.3
+// expect: compile-error E5020 line 17 column 23
+struct World {
+    enemies: Pool[i64]
+}
+
+fn load_back(w: mut World, s: ref Saves[World]) {
+    restore(mut w, s, 0)
+}
+
+fn main() {
+    arena a(1024) {
+        var w = World{enemies: alloc_pool(mut a, 2)}
+        var s: Saves[World] = alloc_saves(mut a, w, 1)
+        save(mut s, 0, w)
+        parallel part in parts(2, 1) {
+            load_back(mut w, s)
+        }
+    }
+}
