@@ -1,17 +1,28 @@
 // rule: 39.6, 34.4, 34.5
 // expect: run
-// caught: stop R0201 line 16 column 19
-// caught: stop R0101 line 20 column 35
+// caught: stop R0201 line 27 column 19
+// caught: stop R0101 line 31 column 35
 // stdout:
 // 201
 // 3
+// 3
+// 3
+// 3
 // 101
 // 3
+// 3
+// 3
+// 3
 // 42
+// 43
+// 44
+// 45
 // end
+// The mode says how a part stops, and 0 that it does not. The first part that
+// stops is reported: mode 1, then mode 3.
 fn mixed_work(out: mut i64, mode: ref []i64, idx: i64) {
     let m = mode[idx]
-    out = 42
+    out = 42 + idx
     if m == 1 {
         out = mode[mode.len]
     } else if m == 2 {
@@ -29,6 +40,12 @@ fn run_mixed(out: mut []i64, mode: ref []i64) {
     }
 }
 
+fn show(xs: ref []i64) {
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
 fn main() {
     var out: [4]i64 = filled(3)
     let first: [4]i64 = [0, 1, 2, 3]
@@ -43,7 +60,7 @@ fn main() {
                 print(stop.code)
             }
         }
-        print(out[0])
+        show(out)
         match attempt(mut room, run_mixed(mut out, second)) {
             Ok {
                 print(0)
@@ -53,7 +70,7 @@ fn main() {
             }
         }
     }
-    print(out[0])
+    show(out)
     run_mixed(mut out, ok_modes)
-    print(out[0])
+    show(out)
 }

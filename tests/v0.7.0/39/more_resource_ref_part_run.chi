@@ -17,6 +17,7 @@ fn work(r: ref HandleRes, xs: mut []i64, start: i64) {
     }
 }
 
+// A resource comes only from C, so this never runs here: it must be accepted.
 fn run_with_ref(r: ref HandleRes, xs: mut []i64) {
     parallel part in parts(xs.len, 2) {
         work(r, mut xs[part], part.start)
@@ -35,6 +36,7 @@ fn main() {
     match move maybe {
         Some(r) {
             run_with_ref(r, mut xs)
+            // `r` cannot be dropped, and this arm does not end.
             for {}
         }
         None {

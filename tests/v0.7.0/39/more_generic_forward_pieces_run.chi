@@ -2,11 +2,19 @@
 // expect: run
 // stdout:
 // 100
-// 200
 // 1
+// 200
 // 2
+// 300
+// 3
+// 400
+// 4
 // 9
+// 1
 // 8
+// 2
+// 7
+// 3
 // end
 fn swap_pieces[T](a: mut []T, b: mut []T) {
     for i in 0..a.len {
@@ -26,14 +34,16 @@ fn main() {
     var xs: [4]i64 = [1, 2, 3, 4]
     var ys: [4]i64 = [100, 200, 300, 400]
     forward_swap(mut xs, mut ys, 2)
-    print(xs[0])
-    print(xs[1])
-    print(ys[0])
-    print(ys[1])
+    for i in 0..xs.len {
+        print(xs[i])
+        print(ys[i])
+    }
 
     var bs: [3]u8 = [1, 2, 3]
     var cs: [3]u8 = [9, 8, 7]
     forward_swap(mut bs, mut cs, 2)
-    print(bs[0])
-    print(bs[1])
+    for i in 0..bs.len {
+        print(bs[i])
+        print(cs[i])
+    }
 }

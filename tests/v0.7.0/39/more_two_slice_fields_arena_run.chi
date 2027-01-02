@@ -2,8 +2,16 @@
 // expect: run
 // stdout:
 // 10
-// 15
 // 100
+// 11
+// 101
+// 12
+// 102
+// 13
+// 103
+// 14
+// 104
+// 15
 // 105
 // end
 struct Pair {
@@ -27,9 +35,9 @@ fn main() {
         parallel part in parts(6, 2) {
             fill_both(mut pair.a[part], mut pair.b[part], part.start)
         }
-        print(pair.a[0])
-        print(pair.a[5])
-        print(pair.b[0])
-        print(pair.b[5])
+        for i in 0..6 {
+            print(pair.a[i])
+            print(pair.b[i])
+        }
     }
 }

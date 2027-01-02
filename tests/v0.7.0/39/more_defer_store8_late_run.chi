@@ -1,37 +1,59 @@
-// rule: 39.6, 28.4
+// rule: 39.6, 7.12, 28.4, 34.4, 34.5
 // expect: run
-// caught: stop R0201 line 14 column 11
+// caught: stop R0201 line 24 column 11
 // stdout:
 // 201
 // 5
+// 5
+// 5
+// 5
+// 5
+// 5
+// 2
+// 2
+// 2
+// 2
+// 2
+// 2
 // end
-fn write_part(dst: mut []f64, idx: i64) {
+// The store runs at the end of the function, after the 9. The first time the
+// middle part begins it one element too late, and every part is restored.
+fn write_part(dst: mut []f64, idx: i64, late: i64) {
     let v: f64x8 = filled(2.0)
     var pos: i64 = 0
-    if idx == 1 {
-        pos = dst.len - 7
-    }
     defer store8(mut dst, pos, v)
     dst[0] = 9.0
+    if idx == late {
+        pos = dst.len - 7
+    }
 }
 
-fn step(dst: mut []f64) {
+fn step(dst: mut []f64, late: i64) {
     parallel part in parts(dst.len, 8) {
-        write_part(mut dst[part], part.index)
+        write_part(mut dst[part], part.index, late)
+    }
+}
+
+fn show(dst: ref []f64) {
+    for i in 0..3 {
+        print(dst[i * 8])
+        print(dst[i * 8 + 7])
     }
 }
 
 fn main() {
-    var dst: [16]f64 = filled(5.0)
-    arena room(256) {
-        match attempt(mut room, step(mut dst)) {
+    var dst: [24]f64 = filled(5.0)
+    arena room(512) {
+        match attempt(mut room, step(mut dst, 1)) {
             Ok {
-                print(dst[0])
+                print(0)
             }
             Err(stop) {
                 print(stop.code)
             }
         }
     }
-    print(dst[0])
+    show(dst)
+    step(mut dst, 3)
+    show(dst)
 }

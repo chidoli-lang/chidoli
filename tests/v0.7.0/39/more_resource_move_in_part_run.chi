@@ -8,6 +8,8 @@
 // end
 resource Token
 
+// A resource comes only from C, so each part moves a None. The other arm never
+// runs, and it does not end, since `tok` cannot be dropped.
 fn take_opt(opt: move Option[Token]) -> i64 {
     match move opt {
         Some(tok) {

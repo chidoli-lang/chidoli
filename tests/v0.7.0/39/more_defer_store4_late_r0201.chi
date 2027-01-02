@@ -1,13 +1,13 @@
-// rule: 39.6, 28.4
-// expect: stop R0201 line 9 column 11
+// rule: 39.6, 7.12, 28.4
+// expect: stop R0201 line 7 column 11
+// The place of the store is read at the end: only the middle part is late.
 fn write_part(dst: mut []i32, idx: i64) {
     let v: i32x4 = filled(i32(idx + 1))
     var pos: i64 = 0
-    if idx >= 1 {
+    defer store4(mut dst, pos, v)
+    if idx == 1 {
         pos = 1
     }
-    defer store4(mut dst, pos, v)
-    dst[0] = 99
 }
 
 fn main() {

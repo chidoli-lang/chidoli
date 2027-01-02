@@ -1,13 +1,22 @@
 // rule: 39.6, 34.4, 34.5
 // expect: run
-// caught: stop R0102 line 14 column 19
-// caught: stop R0301 line 25 column 9
+// caught: stop R0102 line 23 column 19
+// caught: stop R0301 line 34 column 9
 // stdout:
 // 102
 // 7
+// 7
+// 7
+// 7
+// 7
 // 301
 // 7
+// 7
+// 7
+// 7
+// 7
 // end
+// Parts 1, 2 and 3 stop, each in its own way: part 1 is reported.
 fn first_work(out: mut i64, xs: ref []i64, idx: i64) {
     out = idx + 10
     if idx == 1 {
@@ -43,6 +52,12 @@ fn run_second(out: mut []i64) {
     }
 }
 
+fn show(xs: ref []i64) {
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
 fn main() {
     let xs: [2]i64 = [1, 2]
     var out: [5]i64 = filled(7)
@@ -56,7 +71,7 @@ fn main() {
             }
         }
     }
-    print(out[0])
+    show(out)
     arena room2(128) {
         match attempt(mut room2, run_second(mut out)) {
             Ok {
@@ -67,5 +82,5 @@ fn main() {
             }
         }
     }
-    print(out[0])
+    show(out)
 }
