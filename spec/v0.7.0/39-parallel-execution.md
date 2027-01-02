@@ -213,7 +213,7 @@ export "demo_fill" fn fill_all(xs: mut []i64) {
 
 the cost of `fill_all` is 256 + 16 + 8 + 8 + 256 + 16 + 8 = 568, and the header has the first line above. After a start with a `stack` of 4,262,112, `demo_fill` gives 0, also for 0 elements. With 4,262,111 the start gives 0 and `demo_fill` 401. With 67,807 the start gives -8.
 
-**39.11** Codes and help texts, beside 11.2, 13.4 and 13.5. In 13.3, E2013 belongs to phase 3, E4041, E4042 and E5020 to phase 5, and E5021 to phase 6. The anchors are in the rules. A row of the second table goes before those of 13.5.
+**39.11** Codes and help texts, beside 11.2, 13.4 and 13.5. In 13.3, E2013 belongs to phase 3, E4041, E4042 and E5020 to phase 5, and E5021 to phase 6. The anchors are in the rules. A row of the second table goes before those of 13.5 and 37.8.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -230,6 +230,7 @@ the cost of `fill_all` is 256 + 16 + 8 + 8 + 256 + 16 + 8 = 568, and the header 
 | A block that is not one call | E2013 | Write a function that does the work of one part, and call only that. |
 | A call, `move` or `?` in an argument | E2013 | Do it before the statement, with `let`, or in the function. |
 | E4041 | E4041 | Write a function of your own, and call it here. |
+| The call in the block, if its function has a result | E4017 | Write a function without a result that calls it and uses the result, and call that here. |
 | A piece of a whole `soa` array or slice | E4042 | Pass its columns one by one: `mut ps.x[part]`. |
 | Any other E4042 | E4042 | Use `part.start`, `part.len` or `part.index`, or pass a piece as a whole argument: `xs[part]`. |
 | A place with E6001 in an argument of the call in the block | E6001 | Pass it to a `ref` parameter. |
