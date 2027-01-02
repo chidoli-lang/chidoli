@@ -1,0 +1,51 @@
+// rule: 39.3, 39.5, 26.1
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// end
+resource HandleRes
+
+fn inspect(r: ref HandleRes) {}
+
+fn work(r: ref HandleRes, xs: mut []i64, start: i64) {
+    inspect(r)
+    for i in 0..xs.len {
+        xs[i] = start + i + 1
+    }
+}
+
+// A resource comes only from C, so this never runs here: it must be accepted.
+fn run_with_ref(r: ref HandleRes, xs: mut []i64) {
+    parallel part in parts(xs.len, 2) {
+        work(r, mut xs[part], part.start)
+    }
+}
+
+fn fill_plain(xs: mut []i64, start: i64) {
+    for i in 0..xs.len {
+        xs[i] = start + i + 1
+    }
+}
+
+fn main() {
+    var xs: [4]i64 = zeroed()
+    let maybe: Option[HandleRes] = None
+    match move maybe {
+        Some(r) {
+            run_with_ref(r, mut xs)
+            // `r` cannot be dropped, and this arm does not end.
+            for {}
+        }
+        None {
+            parallel part in parts(xs.len, 2) {
+                fill_plain(mut xs[part], part.start)
+            }
+        }
+    }
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}

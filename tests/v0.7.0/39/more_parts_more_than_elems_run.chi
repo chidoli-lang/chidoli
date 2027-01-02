@@ -1,0 +1,54 @@
+// rule: 39.3, 39.6
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 40
+// 10
+// 20
+// 30
+// 40
+// 10
+// 20
+// 30
+// 40
+// 0
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// end
+fn read_wrap(out: mut i64, table: ref []i64, idx: i64) {
+    out = table[idx % table.len]
+}
+
+fn read_empty(out: mut i64, empty: ref []i64, idx: i64) {
+    out = empty.len + idx
+}
+
+fn show(xs: ref []i64) {
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+// More parts than the table that all of them read has elements.
+fn main() {
+    let table: [4]i64 = [10, 20, 30, 40]
+    var out: [12]i64 = zeroed()
+    parallel part in parts(12, 1) {
+        read_wrap(mut out[part.index], table, part.index)
+    }
+    show(out)
+
+    let empty: [0]i64 = zeroed()
+    var out2: [8]i64 = zeroed()
+    parallel part in parts(8, 1) {
+        read_empty(mut out2[part.index], empty, part.index)
+    }
+    show(out2)
+}

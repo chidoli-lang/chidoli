@@ -1,0 +1,20 @@
+// rule: 39.3, 39.6
+// expect: stop R0201 line 6 column 18
+fn read_row(out: mut i64, row: ref []i64, idx: i64) {
+    out = row[0]
+    if idx == 2 {
+        out = row[4]
+    }
+}
+
+fn main() {
+    let grid: [3][4]i64 = [
+        [1, 2, 3, 4],
+        [5, 6, 7, 8],
+        [9, 10, 11, 12],
+    ]
+    var out: [3]i64 = zeroed()
+    parallel part in parts(3, 1) {
+        read_row(mut out[part.index], grid[part.index], part.index)
+    }
+}
