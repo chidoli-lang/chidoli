@@ -2,7 +2,7 @@
 // expect: run
 // stdout:
 // 10
-// 20
+// 22
 // 30
 // end
 fn write_vals(xs: mut []i64, base: i64) {

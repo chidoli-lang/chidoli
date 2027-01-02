@@ -21,7 +21,8 @@ fn lookup_sum(
     let pv = get(p, h)?
     let mv = get(m, key)?
     var at: i64 = 0
-    let bv: u8 = read_bytes(bytes, mut at)?
+    let found: Option[u8] = read_bytes(bytes, mut at)
+    let bv = found?
     return Some(pv + mv + i64(bv))
 }
 
