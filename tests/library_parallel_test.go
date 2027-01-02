@@ -21,6 +21,7 @@ const parallelSkipReason = "compiler does not translate the parallel statement (
 // 39.7, 39.11).
 var parallelStopAnchorPrefixes = map[string][]string{
 	"R0102": {"/"},
+	"R0201": {"store4"},
 	"R0301": {"assert"},
 	"R0401": {"parallel", "mid"},
 	"R0511": {"parts", "["},
@@ -269,16 +270,18 @@ int32_t self_both(int64_t *xs, int64_t xs_len_, int64_t *sums, int64_t sums_len_
 		},
 	},
 	{
-		// Rules 39.10, 11.3, 24.6, 39.7: a generic function used with two
-		// types; each use is one function with its own cost.
+		// Rules 39.10, 11.3, 24.3, 24.6, 24.10, 39.7: a generic function used
+		// with two types; each use is one function with its own cost.
 		//
 		// cost(work[u8]):
 		//   256 (base) + 16 (param x: ref u8) + 8 (param n)
-		// + 1 (let buf: u8) + 1 (zeroed()) + 8 (expr n) + 8 (expr 1) + 256 (parallel)
+		// + 1 (let buf: u8) + 1 (copy(x): u8; operand x excluded, 11.3)
+		// + 8 (expr n) + 8 (expr 1) + 256 (parallel)
 		// = 554.
 		// cost(work[[8]i64]):
 		//   256 (base) + 16 (param x: ref [8]i64) + 8 (param n)
-		// + 64 (let buf: [8]i64) + 64 (zeroed()) + 8 (expr n) + 8 (expr 1) + 256 (parallel)
+		// + 64 (let buf: [8]i64) + 64 (copy(x): [8]i64; operand x excluded, 11.3)
+		// + 8 (expr n) + 8 (expr 1) + 256 (parallel)
 		// = 680.
 		// cost(call_small):
 		//   256 (base) + 8 (param n) + 1 (let v: u8) + 1 (expr 0: u8)
@@ -297,7 +300,7 @@ int32_t self_both(int64_t *xs, int64_t xs_len_, int64_t *sums, int64_t sums_len_
 		src: `fn leaf(n: i64) {}
 
 fn work[T](x: ref T, n: i64) {
-    let buf: T = zeroed()
+    let buf: T = copy(x)
     parallel part in parts(n, 1) {
         leaf(part.start)
     }
@@ -568,13 +571,16 @@ int32_t mcyc_fn(int64_t n);
 // told stack with a guard page below it, called from another thread than start.
 //
 // Depth calculation (5.6, 33.1, 35.6):
-//   Option[i32] has depth 1; S1 { v: Option[i32] } has depth 2; ...;
-//   S998 has depth 999 (Option[S998] has depth 1000); S999 has depth 1000.
-//   append_bytes writes S999 (depth 1000), read_bytes reads S998 (depth 999).
-//   R = 65536 + 4096 * (1000 + 2) = 4169728.
+//
+//	Option[i32] has depth 1; S1 { v: Option[i32] } has depth 2; ...;
+//	S998 has depth 999 (Option[S998] has depth 1000); S999 has depth 1000.
+//	append_bytes writes S999 (depth 1000), read_bytes reads S998 (depth 999).
+//	R = 65536 + 4096 * (1000 + 2) = 4169728.
 //
 // cost(dp_run) (11.3, 33.2, 39.7):
-//   256 (base) + 16 (param out: mut []i32)
+//
+//	256 (base) + 16 (param out: mut []i32)
+//
 // +  24 (arena a) + 8 (32)
 // +  24 (var buf: List[u8]) + 24 (alloc_list) + 16 (mut a) + 8 (16)
 // +   8 (var s: S999) + 8 (zeroed())
@@ -1146,11 +1152,14 @@ fn map_elem_work(k: i64, v: mut i64) {
     v += k
 }
 
-fn soa_work(xs: mut []i64, ys: ref []i64, sl_xs: mut []i64, el_out: mut i64, d: Dot, lane: f32, first: i64) {
+fn soa_col_work(xs: mut []i64, ys: ref []i64, sl_xs: mut []i64, lane: f32, first: i64) {
     for i in 0..xs.len {
         xs[i] = ys[i] + first + i + i64(lane)
         sl_xs[i] = xs[i] * 2
     }
+}
+
+fn soa_elem_work(el_out: mut i64, d: Dot, lane: f32) {
     el_out = d.x + d.y + i64(lane)
 }
 
@@ -1175,23 +1184,24 @@ export "rp_arrays" fn rp_arrays(arr: mut [7]i64, elems: mut [3]i64, tags: ref st
 }
 
 export "rp_open" fn rp_open(mem: mut Arena) -> Bag {
-    var items: Pool[i64] = alloc_pool(mut mem, 7)
-    var part_pool: Pool[i64] = alloc_pool(mut mem, 3)
-    var list: List[i64] = alloc_list(mut mem, 7)
-    var part_list: List[i64] = alloc_list(mut mem, 3)
-    let sl: []i64 = alloc_zeroed(mut mem, 7)
-    for i in 0..7 {
-        let h = insert(mut items, 0)
-        append(mut list, 0)
+    return Bag{
+        items: alloc_pool(mut mem, 7),
+        part_pool: alloc_pool(mut mem, 3),
+        list: alloc_list(mut mem, 7),
+        part_list: alloc_list(mut mem, 3),
+        sl: alloc_zeroed(mut mem, 7),
     }
-    for i in 0..3 {
-        let h = insert(mut part_pool, 0)
-        append(mut part_list, 0)
-    }
-    return Bag{items: items, part_pool: part_pool, list: list, part_list: part_list, sl: sl}
 }
 
 export "rp_world_run" fn rp_world_run(b: mut Bag) {
+    for i in 0..7 {
+        let h = insert(mut b.items, 0)
+        append(mut b.list, 0)
+    }
+    for i in 0..3 {
+        let h = insert(mut b.part_pool, 0)
+        append(mut b.part_list, 0)
+    }
     parallel part in parts(7, 3) {
         fill_world_pieces(
             mut b.items.rows[part],
@@ -1239,7 +1249,10 @@ export "rp_map_soa" fn rp_map_soa(map_out: mut [7]i64, soa_x_out: mut [7]i64, so
         }
         let lanes: f32x4 = filled(5.0)
         parallel part in parts(7, 3) {
-            soa_work(mut ps.x[part], ps.y[part], mut ps_sl.x[part], mut soa_el_out[part.index], ps[part.index], lanes[part.index], part.start)
+            soa_col_work(mut ps.x[part], ps.y[part], mut ps_sl.x[part], lanes[part.index], part.start)
+        }
+        parallel part in parts(7, 3) {
+            soa_elem_work(mut soa_el_out[part.index], ps[part.index], lanes[part.index])
         }
         for i in 0..7 {
             soa_x_out[i] = ps[i].x + ps_sl[i].x
@@ -1247,20 +1260,48 @@ export "rp_map_soa" fn rp_map_soa(map_out: mut [7]i64, soa_x_out: mut [7]i64, so
     }
 }
 `,
-					// CHIDOLI_PARALLEL_rp_start:
-					//   rp_slices: 256 + 16*4 + 8 + 8 (dst.len) + 8 (size) + 256 (par)
-					//              + 16*4 (2 pieces + 2 elems) + 8*4 (dst,src,sums,weights)
-					//              = 256 + 64 + 8 + 16 + 256 + 64 + 32 = 696.
-					//   rp_arrays: 256 + 16*3 + 8 + 8 + 256 + 16*3 (1 piece + 2 elems)
-					//              + 8*3 (arr,elems,tags) = 256 + 48 + 16 + 256 + 48 + 24 = 648.
-					//   rp_world_run: 256 + 16 + 8 + 8 + 256 + 16*5 (3 pieces + 2 elems)
-					//              + 8*5 (b five times) = 256 + 16 + 16 + 256 + 80 + 40 = 664.
-					//   rp_map_soa:
-					//     256 (base) + 16*3 (3 mut params)
-					//     + 24 (arena a) + 8 (2048)
-					//     + 56 (var m: Map[i64,i64], size 56) + 56 (alloc_map) + 16 (mut a) + 8 (7)
-					//     + 8 (for i) + 8 (0) + 8 (7) + 8 (let old: Option[i64] = 16! Wait: Option[i64] is 16)
-					//     -> Let's verify exact rp_map_soa cost via TestLibraryParallelCallCasesValid!
+					// CHIDOLI_PARALLEL_rp_start (11.3, 39.7):
+					//   cost(rp_slices):
+					//     256 (base) + 16*4 (mut/ref params) + 8 (param size)
+					//   + 8 (dst.len) + 8 (size) + 256 (parallel)
+					//   + 16*4 (2 pieces + 2 elements) + 8*4 (locals dst, src, sums, weights)
+					//   = 696.
+					//   cost(rp_arrays):
+					//     256 (base) + 16*3 (mut/ref params)
+					//   + 8 (7) + 8 (3) + 256 (parallel)
+					//   + 16*3 (1 piece + 2 elements) + 8*3 (locals arr, elems, tags)
+					//   = 648.
+					//   cost(rp_world_run):
+					//     256 (base) + 16 (mut b)
+					//   + 2 * (8 (for i) + 8 (0) + 8 (7 or 3)
+					//          + 12 (let h: Handle[i64]) + 12 (insert) + 16 (mut pool) + 8 (0)
+					//          + 16 (mut list) + 8 (0))
+					//   + 8 (7) + 8 (3) + 256 (parallel)
+					//   + 16*5 (3 pieces + 2 elements) + 8*5 (local b five times)
+					//   = 272 + 192 + 392 = 856.
+					//   cost(rp_map_soa):
+					//     256 (base) + 16*3 (3 mut params)                             = 304
+					//   + 24 (arena a) + 8 (2048)                                      =  32
+					//   + 40 (var m: Map[i64,i64], 5.11) + 40 (alloc_map) + 16 (mut a) + 8 (7) = 104
+					//   + 8 (i) + 8 (0) + 8 (7) + 16 (let old: Option[i64]) + 16 (put)
+					//     + 16 (mut m) + 8 (i) + 8 (10) + 8 (i+10) + 8 (0)             = 104
+					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*2 (2 pieces) + 8*2 (m,m) = 320
+					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*2 (2 elems) + 8*2 (m,m)  = 320
+					//   + 8 (i) + 8 (0) + 8 (7) + 8 (idx i) + 8 (idx i) + 8 (m.values[i]) = 48
+					//   + 112 (var ps: soa [7]Dot) + 112 (zeroed())                    = 224
+					//   + 16 (var ps_sl: soa []Dot) + 16 (alloc_zeroed) + 16 (mut a) + 8 (7) = 56
+					//   + 8 (i) + 8 (0) + 8 (7) + 8 (idx i) + 16 (Dot{...})
+					//     + 8 (i) + 8 (1) + 8 (i+1)
+					//     + 8 (i) + 8 (1) + 8 (i+1) + 8 (10) + 8 ((i+1)*10)            = 112
+					//   + 16 (let lanes: f32x4) + 16 (filled) + 4 (5.0: f32)           =  36
+					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*4 (3 pieces + 1 elem)
+					//     + 8*4 (ps, ps, ps_sl, lanes)                                 = 368
+					//   + 8 (7) + 8 (3) + 256 (parallel) + 16*3 (3 elems)
+					//     + 8*3 (soa_el_out, ps, lanes)                                = 344
+					//   + 8 (i) + 8 (0) + 8 (7) + 8 (idx i) + 8 (idx i) + 8 (ps[i].x)
+					//     + 8 (idx i) + 8 (ps_sl[i].x) + 8 (+)                         =  72
+					//   = 2444.
+					//   Largest = 2444.
 					handHeader: `#ifndef CHIDOLI_HEADER_rp_start
 #define CHIDOLI_HEADER_rp_start
 #include <stdbool.h>
@@ -1273,7 +1314,7 @@ int32_t rp_open(void *mem, int64_t mem_len_, struct Bag **result_);
 int32_t rp_world_run(struct Bag *b);
 int32_t rp_world_read(const struct Bag *b, int64_t (*out)[27]);
 int32_t rp_map_soa(int64_t (*map_out)[7], int64_t (*soa_x_out)[7], int64_t (*soa_el_out)[3]);
-#define CHIDOLI_PARALLEL_rp_start 2288
+#define CHIDOLI_PARALLEL_rp_start 2444
 #endif
 `,
 				},
@@ -1358,7 +1399,7 @@ int main(void) {
 				"podd:0 19 16 48 36\n" +
 				"arr:0 65 69 73 198 210 73\n" +
 				"world:0 0 0 1 7 70 700 6 7 14\n" +
-				"mapsoa:0 40 48 54 45 243 16 38\n",
+				"mapsoa:0 40 50 54 45 243 30 72\n",
 			wantExit: 0,
 		},
 
@@ -1455,12 +1496,37 @@ export "sp_r0511" fn sp_r0511(xs: mut []i64, elems: mut []i64, n: i64, size: i64
     }
 }
 `,
-					// CHIDOLI_PARALLEL_sp_start:
+					// CHIDOLI_PARALLEL_sp_start (11.3, 39.7):
+					//   cost(run_step):
+					//     256 (base) + 16 (mut out) + 16 (ref kinds)
+					//   + 8 (out.len) + 8 (2) + 256 (parallel)
+					//   + 16 (piece out[part]) + 16 (elem kinds[part.index])
+					//   + 8 (local out) + 8 (local kinds)
+					//   = 608.
+					//   cost(sp_run):
+					//     256 (base) + 16*4 (mut/ref params) + 8 (result i64)
+					//   + 24 (arena a) + 8 (128) + 8 (1 in mw.val += 1)
+					//   + 16 (mut out) + 16 (ref kinds)
+					//   + 8 (mw.val) + 8 (rw.val) + 8 (+)
+					//   = 424.
+					//   cost(sp_attempt):
+					//     256 (base) + 16*3 (mut/ref params) + 8 (result i64)
+					//   + 24 (arena room) + 8 (256)
+					//   + 512 (attempt, 34.9) + 16 (attempt expr: Result[Stop])
+					//   + 16 (mut room) + 16 (mut out) + 16 (ref kinds)
+					//   + 8 (0) + 8 (payload stop: Stop) + 8 (10) + 8 (stop.code)
+					//   = 952.
+					//   cost(sp_r0511):
+					//     256 (base) + 16 (mut xs) + 16 (mut elems) + 8 (n) + 8 (size)
+					//   + 8 (n) + 8 (size) + 256 (parallel)
+					//   + 16 (piece xs[part]) + 16 (elem elems[part.index])
+					//   + 8 (local xs) + 8 (local elems)
+					//   = 624.
 					//   Chains:
-					//     sp_run -> run_step: cost(sp_run) + cost(run_step)
-					//     sp_attempt -> run_step: cost(sp_attempt) + cost(run_step)
-					//     sp_r0511: cost(sp_r0511)
-					//   Exact sum verified against interp.Check below.
+					//     sp_run -> run_step:     424 + 608 = 1032
+					//     sp_attempt -> run_step: 952 + 608 = 1560
+					//     sp_r0511:                           624
+					//   Largest = 1560.
 					handHeader: `#ifndef CHIDOLI_HEADER_sp_start
 #define CHIDOLI_HEADER_sp_start
 #include <stdbool.h>
@@ -1473,7 +1539,7 @@ int32_t sp_run(int64_t *out, int64_t out_len_, const int64_t *kinds, int64_t kin
 int32_t sp_attempt(int64_t *out, int64_t out_len_, const int64_t *kinds, int64_t kinds_len_, struct Box *mw, int64_t *result_);
 int32_t sp_work_arena(int64_t *result_);
 int32_t sp_r0511(int64_t *xs, int64_t xs_len_, int64_t *elems, int64_t elems_len_, int64_t n, int64_t size);
-#define CHIDOLI_PARALLEL_sp_start 1448
+#define CHIDOLI_PARALLEL_sp_start 1560
 #endif
 `,
 				},
@@ -1568,11 +1634,92 @@ int main(void) {
 			wantExit: 0,
 		},
 
+		// Case 5b (Stops with store4 and defer): Rules 28.4, 7.12, 39.6, 39.10.
+		// A middle part writes an element, then its store4 at a place that does
+		// not fit stops with R0201 (writing no lane of the store4), its defer
+		// does not run, and the last part still runs (with its own defer). C
+		// inspects all elements of out and flags.
+		{
+			name: "store4_stop_in_part_39_10",
+			libs: []librarySource{
+				{
+					fileName:    "st4_par.chi",
+					headerName:  "st4_par.h",
+					wantDefined: []string{"st4_start", "st4_run"},
+					chiSrc: `fn mark_defer(flag: mut i32) {
+    flag = 77
+}
+
+fn part_store(xs: mut []i32, flag: mut i32, idx: i64) {
+    defer mark_defer(mut flag)
+    if idx == 1 {
+        xs[0] = 55
+        store4(mut xs, 1, filled(11))
+        return
+    }
+    store4(mut xs, 0, filled(i32(idx + 1) * 10))
+}
+
+export "st4_start"
+
+export "st4_run" fn st4_run(out: mut []i32, flags: mut []i32) {
+    parallel part in parts(out.len, 4) {
+        part_store(mut out[part], mut flags[part.index], part.index)
+    }
+}
+`,
+					// cost(st4_run) (11.3, 39.7):
+					//   256 (base) + 16 (mut out) + 16 (mut flags)
+					// + 8 (out.len) + 8 (4) + 256 (parallel)
+					// + 16 (piece out[part]) + 16 (elem flags[part.index])
+					// + 8 (local out) + 8 (local flags)
+					// = 608.
+					handHeader: `#ifndef CHIDOLI_HEADER_st4_start
+#define CHIDOLI_HEADER_st4_start
+#include <stdbool.h>
+#include <stdint.h>
+int32_t st4_start(void *memory, int64_t memory_len_, int64_t stack);
+int32_t st4_run(int32_t *out, int64_t out_len_, int32_t *flags, int64_t flags_len_);
+#define CHIDOLI_PARALLEL_st4_start 608
+#endif
+`,
+				},
+			},
+			cSrc: `#include "st4_par.h"
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    void *work = calloc(1, 64);
+    if (!work) {
+        return 2;
+    }
+    int32_t rc_s = st4_start(work, 64, 8388608);
+    int32_t out[12] = {90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101};
+    int32_t flags[3] = {0, 0, 0};
+    int32_t rc = st4_run(out, 12, flags, 3);
+    printf("%d %d", (int)rc_s, (int)rc);
+    for (int i = 0; i < 12; i++) {
+        printf(" %" PRId32, out[i]);
+    }
+    printf(" | %" PRId32 " %" PRId32 " %" PRId32 "\n", flags[0], flags[1], flags[2]);
+    free(work);
+    return 0;
+}
+`,
+			wantStdout: "0 201 10 10 10 10 55 95 96 97 30 30 30 30 | 77 0 77\n",
+			wantStops: []expectedError{
+				{code: "R0201", line: 9, column: 9},
+			},
+			wantExit: 0,
+		},
+
 		// Case 6 (Thread of C 5a): Rules 35.9, 39.10, 39.12.
 		// Start on main thread; exported function with parallel called on
-		// another thread with the smallest aligned stack covering 4,262,112 and
+		// another thread with the smallest aligned stack covering 4,262,208 and
 		// a PROT_NONE guard page below it, then called again on a third thread
-		// verifying sequential cross-thread visibility.
+		// confirming sequential cross-thread visibility.
 		{
 			name:         "thread_guarded_stack_39_10_39_12",
 			needsPthread: true,
@@ -1581,7 +1728,7 @@ int main(void) {
 				{
 					fileName:    "th_par.chi",
 					headerName:  "th_par.h",
-					wantDefined: []string{"tp_start", "tp_open", "tp_step", "tp_sum"},
+					wantDefined: []string{"tp_start", "tp_open", "tp_init", "tp_step", "tp_sum"},
 					chiSrc: `struct State {
     rows: Pool[i64]
     calls: i64
@@ -1596,11 +1743,13 @@ fn bump(xs: mut []i64, add: i64, first: i64) {
 export "tp_start"
 
 export "tp_open" fn tp_open(mem: mut Arena) -> State {
-    var rows: Pool[i64] = alloc_pool(mut mem, 10)
+    return State{rows: alloc_pool(mut mem, 10), calls: 0}
+}
+
+export "tp_init" fn tp_init(st: mut State) {
     for i in 0..10 {
-        let h = insert(mut rows, 0)
+        let h = insert(mut st.rows, 0)
     }
-    return State{rows: rows, calls: 0}
 }
 
 export "tp_step" fn tp_step(st: mut State, add: i64) {
@@ -1633,6 +1782,7 @@ export "tp_sum" fn tp_sum(st: ref State) -> i64 {
 struct State;
 int32_t tp_start(void *memory, int64_t memory_len_, int64_t stack);
 int32_t tp_open(void *mem, int64_t mem_len_, struct State **result_);
+int32_t tp_init(struct State *st);
 int32_t tp_step(struct State *st, int64_t add);
 int32_t tp_sum(const struct State *st, int64_t *result_);
 #define CHIDOLI_PARALLEL_tp_start 592
@@ -1673,6 +1823,7 @@ int main(void) {
     int32_t rc_s = tp_start(work, 64, 4262208);
     struct State *st = NULL;
     int32_t rc_o = tp_open(blk, 1024, &st);
+    int32_t rc_i = tp_init(st);
 
     // Call tp_step on worker thread 1 with smallest aligned stack + guard page.
     struct tp_ctx w1 = {st, 1, -99};
@@ -1694,14 +1845,14 @@ int main(void) {
     // calls = 2 -> 2000; sum_{i=0..9} ((1+i) + (2+i)) = 10*3 + 2*45 = 120 -> 2120.
     int64_t total = -1;
     int32_t rc_sum = tp_sum(st, &total);
-    printf("%d %d %d %d %d %" PRId64 "\n",
-           (int)rc_s, (int)rc_o, (int)w1.rc, (int)w2.rc, (int)rc_sum, total);
+    printf("%d %d %d %d %d %d %" PRId64 "\n",
+           (int)rc_s, (int)rc_o, (int)rc_i, (int)w1.rc, (int)w2.rc, (int)rc_sum, total);
     free(blk);
     free(work);
     return 0;
 }
 `,
-			wantStdout: "0 0 0 0 0 2120\n",
+			wantStdout: "0 0 0 0 0 0 2120\n",
 			wantExit:   0,
 		},
 
@@ -1840,16 +1991,17 @@ func TestLibraryParallelCallCasesValid(t *testing.T) {
 		"res_par.chi": {
 			"rp_slices":    696,
 			"rp_arrays":    648,
-			"rp_world_run": 664,
-			"rp_map_soa":   2288,
+			"rp_world_run": 856,
+			"rp_map_soa":   2444,
 		},
 		"stop_par.chi": {
-			"run_step":   584,
-			"sp_run":     416,
-			"sp_attempt": 936,
-			"sp_r0511":   608,
+			"run_step":   608,
+			"sp_run":     424,
+			"sp_attempt": 952,
+			"sp_r0511":   624,
 		},
-		"th_par.chi":   {"tp_step": 592},
+		"st4_par.chi":  {"st4_run": 608},
+		"th_par.chi":   {"tp_init": 344, "tp_step": 592},
 		"deep_par.chi": {"dp_run": 728},
 	}
 
