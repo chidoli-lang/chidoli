@@ -77,7 +77,7 @@ func (ev *evaluator) startAttempt(ins instr) {
 	})
 
 	// 34.3: First step of the attempt is checking the stack budget for f.
-	if ev.stackUsed+fn.FrameCost > StackBudget {
+	if ev.stackUsed+fn.FrameCost > ev.effectiveStackBudget() {
 		stopf("R0401", ins.extra.pos2, "stack budget exceeded")
 	}
 	ev.stackUsed += fn.FrameCost

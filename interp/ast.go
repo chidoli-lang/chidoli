@@ -316,6 +316,33 @@ type DeferStmt struct {
 	Call *CallExpr
 }
 
+type parallelArgKind uint8
+
+const (
+	pArgNormal parallelArgKind = iota
+	pArgPiece
+	pArgElement
+)
+
+// ParallelStmt is `parallel part in parts(n, size) { call }` (39.1).
+type ParallelStmt struct {
+	Pos      Pos
+	PartName string
+	PartPos  Pos
+	PartsPos Pos
+	N        Expr
+	Size     Expr
+	Call     *CallExpr
+	// Set by the checker (39.2, 39.3, 39.7).
+	PartIndexSlot int
+	PartStartSlot int
+	PartLenSlot   int
+	ArgKinds      []parallelArgKind
+	ArgBases      []Expr
+	ArgLBrackets  []Pos
+	PartFrameCost int64
+}
+
 func (*Block) stmtNode()        {}
 func (*LetDecl) stmtNode()      {}
 func (*AssignStmt) stmtNode()   {}
@@ -332,6 +359,7 @@ func (*ContinueStmt) stmtNode() {}
 func (*ReturnStmt) stmtNode()   {}
 func (*MatchStmt) stmtNode()    {}
 func (*DeferStmt) stmtNode()    {}
+func (*ParallelStmt) stmtNode() {}
 
 type Expr interface {
 	exprNode()
@@ -410,6 +438,8 @@ type FieldExpr struct {
 	IsMapValues bool
 	IsSoaCol    bool
 	IsSwizzle   bool
+	IsPartField bool
+	PartSlot    int
 	Swizzle     [4]uint8
 	SwizzleLen  int
 	FieldIdx    int
@@ -419,6 +449,7 @@ type IndexExpr struct {
 	Base, Index Expr
 	LBracket    Pos
 	Typ         *Type
+	IsPartPiece bool
 	placeState  uint8
 }
 

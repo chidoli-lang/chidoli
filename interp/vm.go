@@ -285,7 +285,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 			if !ok {
 				panic(r)
 			}
-			if len(ev.attempts) == 0 {
+			if len(ev.attempts) <= ev.minAttempts {
 				panic(se)
 			}
 			if se.File == "" && len(ev.frames) > 0 && ev.frames[len(ev.frames)-1].fn != nil {
@@ -858,7 +858,7 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 				ev.popBorrows(ins.arg)
 			}
 			if ins.op == opCallUser {
-				if ev.stackUsed+ins.extra.fn.FrameCost > StackBudget {
+				if ev.stackUsed+ins.extra.fn.FrameCost > ev.effectiveStackBudget() {
 					stopf("R0401", ins.extra.pos, "stack budget exceeded")
 				}
 				ev.stackUsed += ins.extra.fn.FrameCost
@@ -887,6 +887,36 @@ func (ev *evaluator) execLoop() (caught *StopError) {
 
 		case opAttempt:
 			ev.startAttempt(ins)
+
+		case opParallelRange:
+			size := int64(ev.operands[len(ev.operands)-1].u)
+			n := int64(ev.operands[len(ev.operands)-2].u)
+			if n < 0 || size <= 0 {
+				stopf("R0511", ins.extra.pos, "invalid parallel parts range")
+			}
+			var numParts int64
+			if n > 0 {
+				numParts = (n-1)/size + 1
+			}
+			ev.pushOp(Value{u: uint64(numParts)})
+
+		case opParallelCheckBase:
+			numParts := int64(ev.operands[len(ev.operands)-1].u)
+			n := int64(ev.operands[len(ev.operands)-3].u)
+			p := ev.places[len(ev.places)-1]
+			ev.checkParallelBasePlace(p, ins.flag, n, numParts, ins.extra.pos)
+
+		case opParallelRun:
+			ev.runParallel(ins.extra.parallel)
+
+		case opPushParallelPiece:
+			ev.pushParallelPiece(ins)
+
+		case opPushParallelElem:
+			ev.pushParallelElem(ins)
+
+		case opParallelPartDone:
+			return nil
 
 		case opQuestion:
 			// Some or Ok gives its payload and jumps on. None or Err makes the
