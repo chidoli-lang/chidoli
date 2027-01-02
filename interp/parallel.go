@@ -109,7 +109,7 @@ func isPieceExpr(e Expr) bool {
 
 func (c *checker) checkParallelStmt(s *ParallelStmt) {
 	for _, e := range []Expr{s.N, s.Size} {
-		if t := c.checkExpr(e, TypeI64); t != nil && !t.Equal(TypeI64) {
+		if t := c.checkExpr(e, TypeI64); t != nil && !t.Equal(TypeI64) || c.isLiteralExpr(e) && hasFloatLit(e) {
 			pos := exprPos(e)
 			failf("E4001: parts needs i64 at %d:%d", pos.Line, pos.Col)
 		}

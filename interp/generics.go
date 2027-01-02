@@ -875,8 +875,10 @@ func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []strin
 			argPos := exprPos(arg)
 			var argTyp *Type
 			if isPieceExpr(arg) {
-				// A piece is for a slice parameter only, and gives no E4020 (39.3).
+				// A piece is for a slice parameter only, and gives no E4020
+				// (39.3). What can have no piece at all gives its own error.
 				if _, isSlice := ptExpr.(*SliceTypeExpr); !isSlice || mode == ModeNone {
+					c.checkExpr(arg, nil)
 					failf("E4001: piece argument requires ref or mut slice parameter at %d:%d", argPos.Line, argPos.Col)
 				}
 			}
