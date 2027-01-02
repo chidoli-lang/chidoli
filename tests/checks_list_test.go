@@ -691,10 +691,11 @@ func TestCompilerChecksList(t *testing.T) {
 				"a.chi:23:21: shift check\n",
 		},
 		{
-			// Rule 38.3, 30.2 item 7, 12.10: a list or slice field of a managed
-			// struct is no name of a slice or list, so R0201 of names.list[i] and
-			// names.heads[i] is kept in 0..names.list.len and 0..names.heads.len,
-			// while passing the field as a slice parameter omits R0201 in 0..xs.len.
+			// Rule 38.3, 30.2 item 7, 12.10: the rule that omits R0201 in a loop
+			// to the len of a slice or list needs a local name for it. So the check
+			// of names.list[i] and names.heads[i] stays in 0..names.list.len and
+			// 0..names.heads.len. In a function that gets the field as the slice
+			// parameter xs, it is omitted in 0..xs.len.
 			name: "rule_38_3/managed_struct_functions",
 			src: "struct Names {\n" +
 				"    list: List[i64]\n" +
